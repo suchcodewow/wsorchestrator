@@ -174,8 +174,26 @@ export function isDuplicate(status: number, body: string): boolean {
   return status === 409 || /DUPLICATE_FIELD|already exists|duplicate/i.test(body) || ALREADY_SATISFIED.some((sig) => sig.test(body));
 }
 
-/** Attempts for a request that fails with something retryable. */
-const MAX_ATTEMPTS = 4;
+/**
+ * Attempts for a request that fails with something retryable: 1s, 2s, 4s, 8s,
+ * 16s between them, so half a minute of patience in all. Four attempts (7s)
+ * was shorter than a Harness incident usually is.
+ */
+const MAX_ATTEMPTS = 6;
+
+/** Longest one Harness request may take before it is abandoned and retried. */
+const REQUEST_TIMEOUT_MS = 60_000;
+
+/**
+ * A create naming a scope Harness made a moment ago, and has not finished
+ * propagating: the project under an org created in the same second, the
+ * binding inside that project. Retried like a 5xx, on writes only — a read
+ * that finds nothing is an answer, not a race.
+ */
+export function isScopeNotYetVisible(status: number, body: string): boolean {
+  if (status === 404) return true;
+  return status === 400 && /(organization|project|org) with (the )?identifier[^"]*not found/i.test(body);
+}
 
 /**
  * Worth trying again: Harness's own 5xx, and the rate limiter.
@@ -191,7 +209,7 @@ const MAX_ATTEMPTS = 4;
  * success, and a delete treats a 404 the same way, so a request that actually
  * did land before the connection broke converges rather than failing.
  */
-export const isRetryable = (status: number) => status >= 500 || status === 429;
+export const isRetryable = (status: number) => status >= 500 || status === 429 || status === 408;
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -231,21 +249,39 @@ async function rawRequest(
   let status = 0;
   let text = "";
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-    const res = await fetch(`${cfg.baseUrl}${path}?${params}`, {
-      method,
-      headers: {
-        "x-api-key": cfg.apiKey,
-        ...(multipart ? {} : { "Content-Type": "application/json" }),
-      },
-      body: multipart ? (body as FormData) : raw ? (body as string) : body ? JSON.stringify(body) : undefined,
-    });
+    // A request that never got an answer — a reset connection, DNS, a hung
+    // socket — is the most transient failure there is, and it used to escape
+    // this loop entirely: `fetch` throws rather than returning a status, and
+    // the throw went straight out and failed the run. It is retried like a 5xx
+    // now, with a timeout so a hung request cannot stall a build indefinitely.
+    let res: Response;
+    try {
+      res = await fetch(`${cfg.baseUrl}${path}?${params}`, {
+        method,
+        headers: {
+          "x-api-key": cfg.apiKey,
+          ...(multipart ? {} : { "Content-Type": "application/json" }),
+        },
+        body: multipart ? (body as FormData) : raw ? (body as string) : body ? JSON.stringify(body) : undefined,
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch (err) {
+      status = 0;
+      text = `could not reach Harness (${err instanceof Error ? err.message : String(err)})`;
+      if (attempt === MAX_ATTEMPTS) break;
+      await wait(1000 * 2 ** (attempt - 1));
+      continue;
+    }
 
     status = res.status;
     text = await res.text();
     if (res.ok) break;
 
-    // A 4xx is our request being wrong; sending it again will not fix it.
-    if (!isRetryable(res.status) || attempt === MAX_ATTEMPTS) break;
+    // A 4xx is our request being wrong; sending it again will not fix it —
+    // except a write landing before the scope it names has propagated.
+    const write = method === "POST" || method === "PUT";
+    const retry = isRetryable(res.status) || (write && isScopeNotYetVisible(res.status, text) && !isDuplicate(res.status, text));
+    if (!retry || attempt === MAX_ATTEMPTS) break;
 
     // 1s, 2s, 4s. Long enough for a scope to finish propagating, short enough
     // that a room is not left watching a blank screen.
@@ -979,6 +1015,14 @@ const DELEGATE_VERSION_RE = /^\d{2}\.\d{2}\.\d+$/;
  * chart's default image in place, which is the previous behaviour rather than
  * a failure.
  */
+/**
+ * The cheapest call that proves the API key works, for the routine checks:
+ * one organization listed, and the status Harness answered with.
+ */
+export async function harnessPing(): Promise<{ status: number; text: string }> {
+  return rawRequest("GET", "/ng/api/organizations", { pageSize: "1" });
+}
+
 export async function latestDelegateImage(): Promise<string> {
   let res: { status: number; text: string };
   try {

@@ -16,7 +16,7 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 
-import { isDuplicate } from "../src/harness.js";
+import { isDuplicate, isScopeNotYetVisible } from "../src/harness.js";
 import { isDuplicate as isDuplicateFrontend } from "../../frontend/src/lib/harness-retry.ts";
 import { PRODUCTION_FAILURES, expecting, failure } from "./fixtures/production-failures.js";
 
@@ -68,5 +68,21 @@ describe("isDuplicate", () => {
         `runner and frontend disagree about ${f.id} — the two copies of ` + `isDuplicate have drifted; see the note in harness-retry.ts`,
       );
     }
+  });
+});
+
+describe("isScopeNotYetVisible", () => {
+  test("waits for an org or project Harness made a moment ago", () => {
+    assert.equal(isScopeNotYetVisible(404, ""), true);
+    assert.equal(
+      isScopeNotYetVisible(400, '{"status":"ERROR","code":"INVALID_REQUEST","message":"Organization with identifier [ws_abc] not found"}'),
+      true,
+    );
+    assert.equal(isScopeNotYetVisible(400, '{"message":"Project with the identifier attendee_1 not found in org ws_abc"}'), true);
+  });
+
+  test("does not wait on a request that is wrong", () => {
+    assert.equal(isScopeNotYetVisible(400, '{"message":"identifier must match ^[a-zA-Z_][0-9a-zA-Z_]{0,127}$"}'), false);
+    assert.equal(isScopeNotYetVisible(403, '{"message":"not authorized"}'), false);
   });
 });

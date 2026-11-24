@@ -102,8 +102,14 @@ resource "google_cloud_run_v2_job" "runner" {
   template {
     template {
       service_account = google_service_account.runner.email
-      timeout         = "3600s"
-      max_retries     = 0
+      # Three hours. A three-cloud workshop for a large room builds an EKS, an
+      # AKS and a GKE cluster one after another, creates every attendee in
+      # three directories and copies the site's content, and an hour was close
+      # enough to that for a slow provider day to run out the clock mid-apply.
+      # A build that does run out is restarted by the scheduler's tick
+      # (`resumeBuilds` in runner/src/schedule.ts), but not needing it is better.
+      timeout     = "10800s"
+      max_retries = 0
 
       volumes {
         name = "cloudsql"
@@ -294,8 +300,11 @@ resource "google_cloud_run_v2_job" "scheduler" {
   template {
     template {
       service_account = google_service_account.runner.email
-      timeout         = "600s"
-      max_retries     = 0
+      # Long enough for the hourly routine checks the tick also runs
+      # (runner/src/checks.ts): a dozen read-only calls, each given 45 seconds
+      # and one retry when a provider is slow to answer.
+      timeout     = "1800s"
+      max_retries = 0
 
       volumes {
         name = "cloudsql"

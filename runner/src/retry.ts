@@ -13,10 +13,14 @@
 /** Longest error string we ever surface — keeps HTML blobs out of the UI. */
 const MAX_SUMMARY_LEN = 600;
 
-/** How many times a transient failure is tried before giving up (incl. first). */
-const DEFAULT_ATTEMPTS = 4;
+/**
+ * How many times a transient failure is tried before giving up (incl. first).
+ * Six, so 31s of patience at the default backoff: four (7s in all) was shorter
+ * than a Google front-end incident usually lasts.
+ */
+const DEFAULT_ATTEMPTS = 6;
 
-/** First backoff; doubles each retry. 1s → 2s → 4s, as in `harness.ts`. */
+/** First backoff; doubles each retry. 1s → 2s → 4s → 8s → 16s, as in `harness.ts`. */
 const DEFAULT_BASE_DELAY_MS = 1000;
 
 /** HTTP statuses worth another attempt: the rate limiter and transient 5xx. */
@@ -32,7 +36,18 @@ const TRANSIENT_NET = new Set([
   "EPIPE",
   "ECONNABORTED",
   "ERR_NETWORK",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  // undici, which is what `fetch` is, names its own socket failures.
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT",
+  "UND_ERR_SOCKET",
+  "UND_ERR_CLOSED",
 ]);
+
+/** Error names a request that never got an answer ends in: a timeout signal firing. */
+const TRANSIENT_NAMES = new Set(["TimeoutError", "AbortError"]);
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -94,6 +109,14 @@ export function isTransient(err: unknown): boolean {
 
   const code = networkCodeOf(err);
   if (code !== undefined && TRANSIENT_NET.has(code)) return true;
+
+  const name = (err as { name?: unknown })?.name;
+  if (typeof name === "string" && TRANSIENT_NAMES.has(name)) return true;
+
+  // node-fetch, under googleapis, reports its own timeout and a dropped socket
+  // in prose, with no code a caller can match.
+  const message = err instanceof Error ? err.message : "";
+  if (status === undefined && /network timeout at|socket hang up|request-timeout/i.test(message)) return true;
 
   // A Google front-end 5xx sometimes arrives as an HTML page with no status we
   // can parse at all; the page itself is the signal it is server-side.

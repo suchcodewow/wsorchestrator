@@ -116,9 +116,10 @@ export function describeDestroyRetry(message: string, attempts: number): string 
     `Teardown attempt ${attempts} did not finish, on a condition that clears ` +
     `itself — the reaper will try again within a few minutes (attempt ` +
     `${attempts + 1} of ${MAX_DESTROY_ATTEMPTS}). Closing an AWS member account ` +
-    "usually takes a little longer than the provider's ten-minute wait; once " +
-    "the close lands, the next destroy has nothing left to do. No action is " +
-    "needed unless this run is still here after " +
+    "usually takes a little longer than the provider's ten-minute wait, and " +
+    "Google Workspace takes a few minutes to stop counting deleted users in an " +
+    "org unit; once either lands, the next attempt has nothing left to wait " +
+    "for. No action is needed unless this run is still here after " +
     `${MAX_DESTROY_ATTEMPTS} attempts.\n\n${message}`
   );
 }

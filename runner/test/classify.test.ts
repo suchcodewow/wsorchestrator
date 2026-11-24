@@ -11,26 +11,35 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 
-import { AWS_ACCOUNT_WARMUP_SIGNATURES, awsRetryKind, isGkeCapacityError, isSelfClearingDestroyFailure } from "../src/classify.js";
+import {
+  AWS_ACCOUNT_WARMUP_SIGNATURES,
+  applyFailureKind,
+  isGkeCapacityError,
+  isPermanentBuildFailure,
+  isSelfClearingDestroyFailure,
+  staleLockId,
+} from "../src/classify.js";
 import { PRODUCTION_FAILURES, expecting, failure } from "./fixtures/production-failures.js";
 
-describe("awsRetryKind", () => {
-  for (const f of expecting("retry-warmup")) {
-    test(`waits out ${f.id} (${f.run}, ${f.date})`, () => {
-      assert.equal(awsRetryKind(f.message), "warmup", `should be treated as a warm-up wait — ${f.because}`);
-    });
-  }
+/** What each expectation in the corpus means for an apply. */
+const APPLY_KIND = {
+  "retry-warmup": "warmup",
+  "retry-contention": "contention",
+  "retry-other-zone": "capacity",
+  "retry-propagation": "propagation",
+  "unlock-stale": "stale-lock",
+  fail: "permanent",
+} as const;
 
-  for (const f of expecting("retry-contention")) {
-    test(`waits out ${f.id} (${f.run}, ${f.date})`, () => {
-      assert.equal(awsRetryKind(f.message), "contention", `should be treated as contention on the management account — ${f.because}`);
-    });
-  }
-
-  for (const f of expecting("fail")) {
-    test(`does not retry ${f.id} (${f.run}, ${f.date})`, () => {
-      assert.equal(awsRetryKind(f.message), null, `must stay a real failure — ${f.because}`);
-    });
+describe("applyFailureKind", () => {
+  for (const [expect, kind] of Object.entries(APPLY_KIND)) {
+    // A destroy-time message never reaches the apply classifier; what it
+    // means for a teardown is `isSelfClearingDestroyFailure`'s business below.
+    for (const f of expecting(expect as keyof typeof APPLY_KIND).filter((f) => !f.selfClearingDestroy)) {
+      test(`reads ${f.id} (${f.run}, ${f.date}) as ${kind}`, () => {
+        assert.equal(applyFailureKind(f.message), kind, f.because);
+      });
+    }
   }
 
   test("classifies whatever case the provider happens to use", () => {
@@ -38,15 +47,15 @@ describe("awsRetryKind", () => {
     // signature is stored lowercase, so the folding is load-bearing rather than
     // cosmetic.
     const { message } = failure("aws-iam-invalid-token-getuser");
-    assert.equal(awsRetryKind(message.toUpperCase()), "warmup");
-    assert.equal(awsRetryKind(message.toLowerCase()), "warmup");
+    assert.equal(applyFailureKind(message.toUpperCase()), "warmup");
+    assert.equal(applyFailureKind(message.toLowerCase()), "warmup");
   });
 
   test("an empty capture is not a reason to retry", () => {
-    // `applyAwsWithRetry` classifies the stderr it captured. A crash that
-    // printed nothing must not read as a retryable condition, or the apply
-    // loops on an error nobody can see.
-    assert.equal(awsRetryKind(""), null);
+    // A crash that printed nothing must not read as a retryable condition, or
+    // the apply loops on an error nobody can see.
+    assert.equal(applyFailureKind(""), "permanent");
+    assert.equal(applyFailureKind("  \n "), "permanent");
   });
 
   test("a bare AccessDenied is not warm-up", () => {
@@ -55,7 +64,83 @@ describe("awsRetryKind", () => {
     // and adding it would turn a missing IAM policy into an eleven-minute wait
     // followed by a timeout that names the wrong cause.
     assert.ok(!AWS_ACCOUNT_WARMUP_SIGNATURES.some((s) => s.includes("accessdenied")), "see fixture aws-iam-access-denied-orchestrator");
-    assert.equal(awsRetryKind(failure("aws-iam-access-denied-orchestrator").message), null);
+    assert.equal(applyFailureKind(failure("aws-iam-access-denied-orchestrator").message), "permanent");
+  });
+
+  test("the AssumeRole race is warm-up although it says AccessDenied", () => {
+    // The two fixtures differ only in what was refused. Reading the narrow
+    // retryable phrase before the broad permanent word is what separates them.
+    const race = failure("aws-assume-role-into-new-account").message;
+    assert.match(race.toLowerCase(), /accessdenied/);
+    assert.equal(applyFailureKind(race), "warmup");
+  });
+
+  test("a message nobody has seen before gets one more attempt, not a verdict", () => {
+    assert.equal(applyFailureKind("Error: something no provider has said before"), "unrecognised");
+  });
+
+  test("reads documented transient shapes from every cloud as transient", () => {
+    for (const message of [
+      "Error: creating EKS Cluster: operation error EKS: CreateCluster, https response error StatusCode: 503, api error ServiceUnavailableException",
+      'Error: Get "https://management.azure.com/subscriptions/x": dial tcp: lookup management.azure.com: no such host',
+      "Error: googleapi: Error 503: The service is currently unavailable., backendError",
+      "Error: Failed to query available provider packages: could not connect to registry.opentofu.org",
+      "Error: Plugin did not respond",
+      "Error: creating AKS Managed Cluster: unexpected status 429 (429 Too Many Requests)",
+    ]) {
+      assert.equal(applyFailureKind(message), "transient", message);
+    }
+  });
+
+  test("reads documented propagation shapes as propagation", () => {
+    for (const message of [
+      "InvalidParameterException: Role with arn: arn:aws:iam::1:role/x, could not be assumed because it does not exist or the trusted entity is not correct",
+      "Error: creating Role Assignment: PrincipalNotFound: Principal 1234 does not exist in the directory 5678.",
+      "Error 400: Service account ws-x@ws-x.iam.gserviceaccount.com does not exist.",
+    ]) {
+      assert.equal(applyFailureKind(message), "propagation", message);
+    }
+  });
+
+  test("stops on documented quota and configuration shapes", () => {
+    for (const message of [
+      "Error: Quota 'CPUS' exceeded. Limit: 24.0 in region us-west1.",
+      "OperationNotAllowed: Operation could not be completed as it results in exceeding approved standardDav6Family Cores quota.",
+      'Error: Unsupported argument\n  on main.tf line 4: An argument named "foo" is not expected here.',
+      "ConstraintViolationException: You have exceeded the allowed number of AWS accounts.",
+    ]) {
+      assert.equal(applyFailureKind(message), "permanent", message);
+    }
+  });
+});
+
+describe("staleLockId", () => {
+  test("reads the id out of the lock info a killed run left", () => {
+    assert.equal(staleLockId(failure("tofu-state-lock-held").message), "1786234898762790");
+  });
+
+  test("finds nothing when tofu printed no lock info", () => {
+    assert.equal(staleLockId("Error: Error acquiring the state lock"), undefined);
+  });
+});
+
+describe("isPermanentBuildFailure", () => {
+  test("gives a build that ran out of a retry budget another go", () => {
+    // The whole-build retry exists for exactly this: a warm-up that outlasted
+    // eleven minutes, a provider having a bad half hour.
+    assert.equal(isPermanentBuildFailure(failure("aws-assume-role-into-new-account").message), false);
+    assert.equal(isPermanentBuildFailure("Harness POST /ng/api/projects failed (503): unavailable (after up to 6 attempts)"), false);
+  });
+
+  test("does not restart a build only a person can unblock", () => {
+    for (const message of [
+      failure("workspace-domain-user-limit").message,
+      failure("azure-app-registration-denied").message,
+      "Preflight check failed, so nothing was built: Harness API key — refused",
+      "this deployment has no credentials for the cloud(s) this workshop targets",
+    ]) {
+      assert.equal(isPermanentBuildFailure(message), true, message);
+    }
   });
 });
 

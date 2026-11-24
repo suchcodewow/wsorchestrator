@@ -50,6 +50,21 @@ describe("isTransient", () => {
     }
   });
 
+  test("retries a request that ran out of time", () => {
+    // Every client call now carries a timeout, and each reports running out of
+    // it differently: `AbortSignal.timeout` throws a TimeoutError, an aborted
+    // fetch an AbortError, undici its own codes, gaxios through node-fetch text.
+    const timeout = Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
+    const aborted = Object.assign(new Error("This operation was aborted"), { name: "AbortError" });
+    assert.equal(isTransient(timeout), true, "TimeoutError");
+    assert.equal(isTransient(aborted), true, "AbortError");
+    for (const code of ["UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_SOCKET", "EHOSTUNREACH", "ENETUNREACH"]) {
+      assert.equal(isTransient(fetchError(code)), true, code);
+    }
+    assert.equal(isTransient(new Error("network timeout at: https://admin.googleapis.com/x")), true, "node-fetch timeout");
+    assert.equal(isTransient(new Error("socket hang up")), true, "socket hang up");
+  });
+
   test("retries a socket failure hidden on `cause`", () => {
     // undici reports every network fault as `TypeError: fetch failed` with the
     // real code one level down, so checking only the error itself finds nothing.

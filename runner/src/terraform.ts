@@ -27,9 +27,28 @@ type OnLine = (line: TfLine) => void | Promise<void>;
  */
 const DIAGNOSTIC_LINES = 12;
 
+/**
+ * Every OpenTofu process this container has running, so a shutdown can stop
+ * them cleanly.
+ *
+ * Cloud Run ends an execution that runs past its timeout with SIGTERM, and a
+ * tofu killed outright leaves its state lock behind — which is where the
+ * `tofu-state-lock-held` failure in the corpus came from. Interrupted instead,
+ * tofu finishes the call in flight, writes state and releases the lock, so the
+ * resumed build picks up exactly where this one stopped.
+ */
+const running = new Set<ReturnType<typeof spawn>>();
+
+/** Ask every running tofu to stop gracefully; returns how many were asked. */
+export function interruptTerraform(): number {
+  for (const child of running) child.kill("SIGINT");
+  return running.size;
+}
+
 function exec(args: string[], cwd: string, onLine?: OnLine, tee = true): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(TF_BIN, args, { cwd, env: process.env });
+    running.add(child);
 
     // The reason the exit is what it is. `exited with code 1` on its own says
     // only that something went wrong, and it was for a while the entire stored
@@ -53,14 +72,24 @@ function exec(args: string[], cwd: string, onLine?: OnLine, tee = true): Promise
           diagnostics.push(text);
           if (diagnostics.length > DIAGNOSTIC_LINES) diagnostics.shift();
         }
-        void onLine?.({ stream, text });
+        // A log line that cannot be written must not take the apply with it:
+        // a rejected `onLine` here is an unhandled rejection, which ends the
+        // process mid-apply and leaves the state lock behind. The tee above
+        // has already kept the line for Cloud Logging.
+        Promise.resolve()
+          .then(() => onLine?.({ stream, text }))
+          .catch((err: unknown) => console.error(`could not record a ${TF_BIN} line: ${err instanceof Error ? err.message : err}`));
       }
     };
 
     child.stdout.on("data", pump("stdout"));
     child.stderr.on("data", pump("stderr"));
-    child.on("error", reject);
+    child.on("error", (err) => {
+      running.delete(child);
+      reject(err);
+    });
     child.on("close", (code) => {
+      running.delete(child);
       if (code === 0) return resolve();
       const summary = `${TF_BIN} ${args[0]} exited with code ${code}`;
       reject(new Error(diagnostics.length > 0 ? `${summary}\n${diagnostics.join("\n")}` : summary));
@@ -78,6 +107,14 @@ export function tfInit(cwd: string, bucket: string, prefix: string, onLine?: OnL
 
 export function tfApply(cwd: string, onLine?: OnLine) {
   return exec(["apply", "-input=false", "-no-color", "-auto-approve", "-var-file=terraform.tfvars.json"], cwd, onLine);
+}
+
+/**
+ * Release a state lock by id. Only ever called with a lock left by an execution
+ * that lost its run's build claim — see `applyAttemptOutcome` in `classify.ts`.
+ */
+export function tfForceUnlock(cwd: string, lockId: string, onLine?: OnLine) {
+  return exec(["force-unlock", "-force", lockId], cwd, onLine);
 }
 
 export function tfDestroy(cwd: string, onLine?: OnLine) {

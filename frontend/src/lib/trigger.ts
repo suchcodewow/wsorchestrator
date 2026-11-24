@@ -35,7 +35,8 @@ async function triggerRunnerJob(runId: string): Promise<void> {
 export async function reprovisionRun(runId: string): Promise<boolean> {
   const claimed = await db
     .update(workshopRuns)
-    .set({ status: "requested" })
+    // A change applied now supersedes any automatic retry still waiting.
+    .set({ status: "requested", retryAt: null })
     .where(and(eq(workshopRuns.id, runId), eq(workshopRuns.status, "ready"), localRun()))
     .returning({ id: workshopRuns.id });
 
@@ -66,7 +67,8 @@ export type RetryRunError = "not_found" | "not_retryable" | "trigger_failed";
 export async function retryRun(runId: string, viewer: Viewer): Promise<{ ok: true } | { ok: false; error: RetryRunError }> {
   const claimed = await db
     .update(workshopRuns)
-    .set({ status: "requested", error: null })
+    // A person's retry gets the runner's automatic retries afresh.
+    .set({ status: "requested", error: null, autoRetries: 0, retryAt: null })
     .where(and(eq(workshopRuns.id, runId), eq(workshopRuns.status, "failed"), ownedBy(viewer), localRun()))
     .returning({ id: workshopRuns.id });
 

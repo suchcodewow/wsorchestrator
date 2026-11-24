@@ -25,6 +25,9 @@ import { withRetry } from "./retry.js";
 const LOGIN = "https://login.microsoftonline.com";
 const GRAPH = "https://graph.microsoft.com/v1.0";
 
+/** Longest one Graph or token request may take before it is abandoned and retried. */
+const REQUEST_TIMEOUT_MS = 60_000;
+
 /** A Graph failure carrying its status, so `retry.ts` can judge it transient. */
 class GraphError extends Error {
   status: number;
@@ -42,9 +45,13 @@ class GraphError extends Error {
  * thirty round trips to buy nothing. Expiry is treated as a minute early so a
  * token cannot go stale between the check and the call that uses it.
  */
-let cachedToken: { value: string; expiresAt: number } | null = null;
+const GRAPH_SCOPE = "https://graph.microsoft.com/.default";
+const ARM_SCOPE = "https://management.azure.com/.default";
 
-async function accessToken(): Promise<string> {
+const cachedTokens = new Map<string, { value: string; expiresAt: number }>();
+
+async function accessToken(scope: string = GRAPH_SCOPE): Promise<string> {
+  const cachedToken = cachedTokens.get(scope);
   if (cachedToken && Date.now() < cachedToken.expiresAt) return cachedToken.value;
 
   const cfg = azureCfg();
@@ -59,13 +66,14 @@ async function accessToken(): Promise<string> {
     // `.default` asks for whatever application permissions the app has been
     // granted and consented for, which is where
     // UserAuthenticationMethod.ReadWrite.All has to be.
-    scope: "https://graph.microsoft.com/.default",
+    scope,
   });
 
   const res = await fetch(`${LOGIN}/${cfg.tenantId}/oauth2/v2.0/token`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body,
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
 
   const text = await res.text();
@@ -74,11 +82,42 @@ async function accessToken(): Promise<string> {
   }
 
   const json = JSON.parse(text) as { access_token: string; expires_in: number };
-  cachedToken = {
+  const token = {
     value: json.access_token,
     expiresAt: Date.now() + (json.expires_in - 60) * 1000,
   };
-  return cachedToken.value;
+  cachedTokens.set(scope, token);
+  return token.value;
+}
+
+/**
+ * Whether the runner's client secret still signs it in, for the routine checks:
+ * a fresh token for Graph, which is the first thing any Azure build asks for.
+ */
+export async function azureSignIn(): Promise<void> {
+  cachedTokens.clear();
+  await accessToken(GRAPH_SCOPE);
+}
+
+/** One read against Graph, for the routine checks. */
+export function graphGet<T>(path: string): Promise<T | undefined> {
+  return graph<T>("GET", path);
+}
+
+/** One read against Azure Resource Manager, for the routine checks. */
+export async function armGet<T>(path: string): Promise<T> {
+  return withRetry(
+    async () => {
+      const res = await fetch(`https://management.azure.com${path}`, {
+        headers: { Authorization: `Bearer ${await accessToken(ARM_SCOPE)}` },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      const text = await res.text();
+      if (!res.ok) throw new GraphError(`ARM GET ${path} — HTTP ${res.status}: ${text.slice(0, 300)}`, res.status);
+      return JSON.parse(text) as T;
+    },
+    { label: `Azure Resource Manager (GET ${path})` },
+  );
 }
 
 /**
@@ -98,6 +137,7 @@ async function graph<T>(method: "GET" | "POST" | "DELETE", path: string, body?: 
           ...(body ? { "Content-Type": "application/json" } : {}),
         },
         ...(body ? { body: JSON.stringify(body) } : {}),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
 
       if (res.status === 204) return undefined;
