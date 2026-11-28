@@ -45,7 +45,7 @@ export async function GET(req: Request) {
   const filters = liveSessionsFilters(context, (name) => params.get(name));
   const [{ rows, page, hasMore }, counts] = await Promise.all([
     listLiveSessions(reader, context, filters, query),
-    bootcampRecordCounts(reader),
+    bootcampRecordCounts(reader, { context, filters }),
   ]);
   return NextResponse.json({
     people: rows,

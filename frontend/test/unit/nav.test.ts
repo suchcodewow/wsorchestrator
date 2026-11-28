@@ -33,7 +33,7 @@ const EVENTS_ADMIN = [...EVENTS_MANAGER, "Cloud Status", "Event Settings"];
 const ACCOUNT = ["[Account]", "My inbox", "My settings"];
 
 // Mimir and Reporting are for everyone, so every sidebar has an Assessments section holding at least them.
-const MIMIR_ONLY = ["[Assessments]", "Reporting", "Coach Canary"];
+const MIMIR_ONLY = ["[Assessments]", "Coach Canary", "Reporting"];
 const TRAINING_ADMIN = [
   "[Training]",
   "Scheduler",
@@ -71,27 +71,27 @@ const EXPECTED_SIDEBAR: Record<Persona, string[]> = {
   trainingAdmin: [...HOME, ...TRAINING_ADMIN, ...MIMIR_ONLY, ...ACCOUNT, "[Administration]", "Manage users"],
   // Diagnostic is part of the assessments area: an administrator runs it, and only a Participant takes it;
   // an administrator still sees Diagnostic, since whoever sees an entry's settings sees the entry.
-  assessmentsViewer: [...HOME, "[Assessments]", "eVals", "Reporting", "Coach Canary", ...ACCOUNT],
+  assessmentsViewer: [...HOME, "[Assessments]", "eVals", "Coach Canary", "Reporting", ...ACCOUNT],
   assessmentsAdmin: [
     ...HOME,
     "[Assessments]",
     "eVals",
     "Diagnostic",
     "Diagnostic Settings",
-    "Reporting",
-    "Reporting Settings",
     "eVals settings",
     ...MIMIR_ADMIN,
+    "Reporting",
+    "Reporting Settings",
     ...ACCOUNT,
     "[Administration]",
     "Manage users",
   ],
   // The Scheduler, for the active bootcamp's schedule alone, and Cohorts → Current to mark participation; the rest of Training stays a Training Viewer's.
-  guestJudge: [...HOME, "[Training]", "Scheduler", "Cohorts", "[Assessments]", "eVals", "Reporting", "Coach Canary", ...ACCOUNT],
+  guestJudge: [...HOME, "[Training]", "Scheduler", "Cohorts", "[Assessments]", "eVals", "Coach Canary", "Reporting", ...ACCOUNT],
   // A Participant takes the Diagnostic's tests, and has nothing else beyond what everyone has.
-  participant: [...HOME, "[Assessments]", "Diagnostic", "Reporting", "Coach Canary", ...ACCOUNT],
+  participant: [...HOME, "[Assessments]", "Diagnostic", "Coach Canary", "Reporting", ...ACCOUNT],
   // HiBob has people reporting to them: the Canary Wire as well as Bootcamp, under the Reporting everyone has.
-  peopleManager: [...HOME, "[Assessments]", "Reporting", "Coach Canary", ...ACCOUNT],
+  peopleManager: [...HOME, "[Assessments]", "Coach Canary", "Reporting", ...ACCOUNT],
   bothAdmins: [...HOME, ...EVENTS_ADMIN, ...TRAINING_ADMIN, ...MIMIR_ONLY, ...ACCOUNT, "[Administration]", "Manage users"],
   platform: [
     ...HOME,
@@ -101,10 +101,10 @@ const EXPECTED_SIDEBAR: Record<Persona, string[]> = {
     "eVals",
     "Diagnostic",
     "Diagnostic Settings",
-    "Reporting",
-    "Reporting Settings",
     "eVals settings",
     ...MIMIR_ADMIN,
+    "Reporting",
+    "Reporting Settings",
     ...ACCOUNT,
     "[Administration]",
     "Manage users",

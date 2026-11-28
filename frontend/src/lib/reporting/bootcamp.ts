@@ -338,8 +338,18 @@ export async function listBootcampRecords(
 export type BootcampRecordCounts = { total: number; graduates: Record<ReleaseStage, number> } & Record<HistoryStatus, number> &
   Record<TrackFilter, number>;
 
-/** How many people the reader may see with a record, how many are still here, how many are on each track, and how many graduated from each class of the latest released bootcamp, whatever the search. */
-export async function bootcampRecordCounts(reader: BootcampReader): Promise<BootcampRecordCounts> {
+/**
+ * How many people the reader may see with a record, how many are still here,
+ * and how many graduated from each class of the latest released bootcamp,
+ * whatever the search. The track counts are of the people the table shows
+ * (the class, the graduates or everyone, narrowed by `filters`' stage and
+ * status, but not its track), so a chip's number is what pressing it leaves;
+ * without `view` they are of everyone.
+ */
+export async function bootcampRecordCounts(
+  reader: BootcampReader,
+  view?: { context: LiveSessionsContext; filters: LiveSessionsFilters },
+): Promise<BootcampRecordCounts> {
   const { rows } = await db.execute<{ total: number; active: number; sales: number; engineer: number; btc: number; int: number }>(sql`
     select count(*)::int as total, (count(*) filter (where p.active))::int as active,
            (count(*) filter (where p.track = 'sales'))::int as sales,
@@ -349,14 +359,43 @@ export async function bootcampRecordCounts(reader: BootcampReader): Promise<Boot
       from ${people(reader)} p`);
   const total = rows[0]?.total ?? 0;
   const active = rows[0]?.active ?? 0;
+  const tracks = view
+    ? await trackCounts(reader, view.context, view.filters)
+    : { sales: rows[0]?.sales ?? 0, engineer: rows[0]?.engineer ?? 0 };
   return {
     total,
     active,
     inactive: total - active,
-    sales: rows[0]?.sales ?? 0,
-    engineer: rows[0]?.engineer ?? 0,
+    ...tracks,
     graduates: { bootcamp: rows[0]?.btc ?? 0, intermediate: rows[0]?.int ?? 0 },
   };
+}
+
+/** The Sales and Engineer counts among the people Live Sessions' table shows under `filters`, ignoring its track and search. */
+async function trackCounts(
+  reader: BootcampReader,
+  context: LiveSessionsContext,
+  filters: LiveSessionsFilters,
+): Promise<Record<TrackFilter, number>> {
+  const counts: Record<TrackFilter, number> = { sales: 0, engineer: 0 };
+  if (filters.show === "class" && context.class) {
+    const stages = classStages(reader, context.class.bootcamp).filter((st) => !filters.stage || st === filters.stage);
+    if (stages.length === 0) return counts;
+    const { rows } = await db.execute<{ track: TrackFilter; count: number }>(sql`
+      select m.track, count(*)::int as count from (${await cohortMembers(reader, context.class.bootcamp, stages)}) m
+       where m.track in ('sales', 'engineer') group by m.track`);
+    for (const r of rows) counts[r.track] = r.count;
+    return counts;
+  }
+  const where = and(
+    sql`p.track in ('sales', 'engineer')`,
+    filters.show === "graduates" ? (filters.stage ? sql`p.graduated = ${filters.stage}` : sql`p.graduated is not null`) : undefined,
+    filters.status ? STATUS_FILTER[filters.status] : undefined,
+  );
+  const { rows } = await db.execute<{ track: TrackFilter; count: number }>(sql`
+    select p.track, count(*)::int as count from ${people(reader)} p where ${where} group by p.track`);
+  for (const r of rows) counts[r.track] = r.count;
+  return counts;
 }
 
 /** The active bootcamp and whether each class's scores are out. */

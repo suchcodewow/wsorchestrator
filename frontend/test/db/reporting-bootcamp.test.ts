@@ -542,6 +542,15 @@ describe("releasing a class", () => {
       "the rep and the lead graduated from an older bootcamp, so they are only in everyone",
     );
     assert.ok((await bootcampRecordCounts(manager())).graduates.bootcamp >= 1);
+    // A track chip counts the people the table shows, so pressing it leaves exactly that many.
+    for (const params of [{}, { show: "graduates", stage: "bootcamp" }, { show: "all" }] as Record<string, string>[]) {
+      const { context, filters } = await table(manager(), params);
+      const counts = await bootcampRecordCounts(manager(), { context, filters });
+      for (const track of ["sales", "engineer"] as const) {
+        const page = await listLiveSessions(manager(), context, { ...filters, track }, { ...BOOTCAMP_RECORD_LIST, q: SCOPED, page: 1 });
+        assert.equal(counts[track], page.rows.length, `${JSON.stringify(params)} ${track}`);
+      }
+    }
     const everyone = (await table(manager(), { show: "all" })).rows.map((r) => r.email);
     assert.deepEqual(everyone.sort(), [emailOf("lead"), emailOf("newcomer"), emailOf("rep")]);
     // The rep's lead sees them too; the outsider, whose org they are not in, does not.
