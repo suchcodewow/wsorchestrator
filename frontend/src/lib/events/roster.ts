@@ -197,15 +197,15 @@ export type HotelNight = {
   confirmed: number;
 };
 
-/** Rooms each night, from the tracks' hotel nights. Someone on two tracks that night needs one room. */
+/** Rooms each night, from the tracks' hotel nights, nights nobody is on yet included. Someone on two tracks that night needs one room. */
 export async function hotelNights(eventId: string): Promise<HotelNight[]> {
   const { rows } = await db.execute<HotelNight>(sql`
     select n.night, count(distinct r.id) filter (where rsvp.attending is distinct from false)::int as rooms,
            count(distinct r.id) filter (where rsvp.attending)::int as confirmed
       from ${eventTracks} t
       cross join lateral generate_series(t.hotel_from, t.hotel_to) as n(night)
-      join ${eventRosterTracks} rt on rt.track_id = t.id
-      join ${eventRoster} r on r.id = rt.roster_id and not r.excluded and not r."left"
+      left join ${eventRosterTracks} rt on rt.track_id = t.id
+      left join ${eventRoster} r on r.id = rt.roster_id and not r.excluded and not r."left"
       left join lateral (select v.attending from ${eventRsvpResponses} v
                           where v.event_id = r.event_id and v.email = r.email order by v.submitted_at desc limit 1) rsvp on true
      where t.event_id = ${eventId} and t.hotel_from is not null

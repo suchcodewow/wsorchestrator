@@ -13,6 +13,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { employees, eventRoster, eventRsvpResponses, eventRsvpTemplates, events, type EventQuestion } from "@/db/schema";
 import { noteAudit } from "@/lib/audit-context";
+import { endDate } from "@/lib/events/events";
 import { visibleQuestions, type RsvpForm } from "@/lib/events/questions";
 import type { EventRsvpSort } from "@/lib/list-specs";
 import { HAS_OPTIONS, checkAnswers, intakeSubmissionSchema, type AnswerProblem, type IntakeAnswers } from "@/lib/logistics/intake-values";
@@ -77,6 +78,7 @@ export type MyRsvp = {
   name: string;
   location: string;
   startDate: string;
+  endDate: string;
   open: boolean;
   form: RsvpForm;
   attending: boolean | null;
@@ -101,6 +103,7 @@ export async function myRsvp(eventId: string, email: string): Promise<MyRsvp | n
       name: events.name,
       location: events.location,
       startDate: events.startDate,
+      endDate,
       open: events.rsvpOpen,
       introduction: events.rsvpIntroduction,
       questions: events.rsvpQuestions,
@@ -119,6 +122,7 @@ export async function myRsvp(eventId: string, email: string): Promise<MyRsvp | n
     name: event.name,
     location: event.location,
     startDate: event.startDate,
+    endDate: event.endDate,
     open: event.open,
     form: { introduction: event.introduction, questions: event.questions },
     attending: latest?.attending ?? null,

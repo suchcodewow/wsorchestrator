@@ -142,7 +142,7 @@ export function RuleGroupEditor({ group }: { group: EditableRuleGroup | null }) 
         )}
       </motion.div>
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <motion.div variants={riseChild} className="space-y-4">
           <div className="divide-y overflow-hidden rounded-2xl border bg-card shadow-sm">
             <section className="space-y-1.5 px-5 py-4">
@@ -172,7 +172,7 @@ export function RuleGroupEditor({ group }: { group: EditableRuleGroup | null }) 
                   <span className="mt-2 w-12 shrink-0 text-sm text-muted-foreground">
                     {i === 0 ? "Where" : match === "all" ? "and" : "or"}
                   </span>
-                  <div className="grid flex-1 gap-2 sm:grid-cols-[11rem_12rem]">
+                  <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-2">
                     <select
                       aria-label={`Rule ${i + 1} field`}
                       value={rule.field}

@@ -15,6 +15,7 @@ import { HAS_OPTIONS, type IntakeAnswers } from "@/lib/logistics/intake-values";
 import { riseChild, staggerParent } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { Answer, OTHER, Rich } from "../../intake/registration/intake-form";
+import { formatWhen } from "../../(app)/cohort-settings/format";
 import { formatDays } from "../../(app)/events/format";
 
 export type RsvpView = {
@@ -22,6 +23,7 @@ export type RsvpView = {
   name: string;
   location: string;
   startDate: string;
+  endDate: string;
   open: boolean;
   form: { introduction: string; questions: EventQuestion[] };
   attending: boolean | null;
@@ -121,8 +123,8 @@ export function RsvpFiller({ rsvp }: { rsvp: RsvpView }) {
       <motion.div variants={riseChild} className="space-y-1.5">
         <h1 className="text-2xl font-medium tracking-tight">{rsvp.name}</h1>
         <p className="text-sm text-muted-foreground">
-          {[formatDays(rsvp.startDate, rsvp.startDate), rsvp.location].filter(Boolean).join(" · ")}
-          {savedAt && <>, answered {new Date(savedAt).toLocaleString()}</>}
+          {[formatDays(rsvp.startDate, rsvp.endDate), rsvp.location].filter(Boolean).join(" · ")}
+          {savedAt && <>, answered {formatWhen(savedAt)}</>}
         </p>
       </motion.div>
 
@@ -138,7 +140,7 @@ export function RsvpFiller({ rsvp }: { rsvp: RsvpView }) {
         </motion.p>
       )}
 
-      <fieldset disabled={!rsvp.open || busy} className="contents">
+      <fieldset disabled={!rsvp.open || busy} className="min-w-0 space-y-6">
         <motion.div variants={riseChild} className="divide-y overflow-hidden rounded-2xl border bg-card shadow-sm">
           <section className="space-y-2 px-5 py-4">
             <h2 className="text-sm font-medium">

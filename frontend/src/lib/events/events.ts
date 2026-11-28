@@ -47,7 +47,8 @@ export type EventRow = {
 };
 
 const lastDay = sql<number>`coalesce((select max(t.start_day + t.days - 1) from ${eventTracks} t where t.event_id = ${events}.id), 1)`;
-const endDate = sql<string>`(${events.startDate} + (${lastDay} - 1))::text`;
+/** An event's last day, from its tracks: `YYYY-MM-DD`. */
+export const endDate = sql<string>`(${events.startDate} + (${lastDay} - 1))::text`;
 const trackCount = sql<number>`(select count(*)::int from ${eventTracks} t where t.event_id = ${events}.id)`;
 const rosterCount = sql<number>`(select count(*)::int from ${eventRoster} r where r.event_id = ${events}.id and not r.excluded and not r."left")`;
 const groupName = sql<string | null>`(select g.name from ${eventRuleGroups} g where g.id = ${events}.rule_group_id)`;
