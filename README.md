@@ -484,7 +484,7 @@ role does everything the one before it does.
 | **No workshop access**     | Nothing. What everyone starts as.                               |
 | **Workshop Contributor**   | Writes Harness components but cannot run workshops.                |
 | **Workshop Operator**      | Schedules and runs their own workshops.                            |
-| **Event Manager**       | A **Show all events** switch that flips the calendar to every user's events, and can open and delete any of them. Also writes the [workshops and lab guides](#workshops-and-lab-guides). |
+| **Workshop Manager**    | A **Show all workshops** switch that flips the calendar to every user's workshops, and can open and delete any of them. Also writes the [workshops and lab guides](#workshops-and-lab-guides). |
 | **Workshop Administrator** | Sets everyone's workshop role on **Manage users**; **Workshop Settings** (org secrets, templates, GitHub repos); and **Cloud Status**. |
 
 **Scheduler** — a placeholder for now.
@@ -587,6 +587,31 @@ goes to Claude Haiku 4.5. A conversation runs as long as the model can read
 (`anthropic_api_key` on the IaCM workspace, the Harness secret
 `tf_anthropic_api_key`); without it the map and videos work and the coach says
 it is not set up.
+
+**Events** — physical events (an SKO, a kickoff) held at one place over a few
+days, each with tracks at their own times and hotel nights. An event's roster
+is built from HiBob: named rule groups on **Event Settings → Rules** (country,
+department, title, manager chain and so on) pick who is in scope, and every
+HiBob sync re-applies them. Someone the rules no longer match is marked left
+rather than removed, a roster can be locked against the sync, and the changes
+a refresh would make can be previewed first. Guests outside Harness are added
+by hand with at least a name and a role. Each event also has a schedule, an
+RSVP form (from a template on **Event Settings → RSVP Templates**, or its own
+questions) and a summary of the answers.
+
+| Role                     | Adds                                                            |
+| ------------------------ | --------------------------------------------------------------- |
+| *(none)*                 | Nothing. What everyone starts as.                               |
+| **Events Viewer**        | Reads every event.                                              |
+| **Events Administrator** | Creates, changes and removes events; sets everyone's Events role on **Manage users**; **Event Settings**. |
+
+Apart from the role, an event's **Access controls** name employees, or any
+email address, at one of three levels on that event alone: **view**, **edit**
+(its schedule, roster and RSVP form) or **admin**. Only admin, and an Events
+Administrator, sees the answers to RSVP questions marked sensitive, such as
+loyalty numbers, and only an Events Administrator can grant admin. Anyone on an
+event's access list or roster may sign in even when their domain isn't allowed;
+they see that event and nothing else.
 
 **Platform Administrator** is a flag rather than a role in an area. It counts
 as administrator in every area, and adds what reaches past any single one:

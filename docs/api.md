@@ -116,7 +116,7 @@ add it to the table above.
 
 | Page | Endpoint |
 | --- | --- |
-| Events | `GET /api/runs`, `GET /api/runs/calendar?scope=own\|all` |
+| Workshops | `GET /api/runs`, `GET /api/runs/calendar?scope=own\|all` |
 | A workshop | `GET /api/runs/[id]` |
 | Stranded workshops | `GET /api/runs/stranded` |
 | (no page) Components and contributed sets | `GET /api/components`, `GET /api/component-sets`, `GET /api/component-sets/[id]` |
@@ -149,6 +149,10 @@ add it to the table above.
 | Scheduler settings → Facilities / Session types | `GET /api/scheduler/facilities`, `GET /api/scheduler/facilities/[id]`, `GET /api/scheduler/session-types` |
 | Coach Canary → Chat, and its Coach Options dialog | `GET /api/mimir/coach`, `GET /api/mimir/me` |
 | Coach Canary Settings → Coaching | `GET /api/mimir/settings` |
+| Events | `GET /api/events[?past=1]`, `GET /api/events/[id]`, `GET /api/events/track-sources` |
+| An event's schedule, roster, RSVP form and responses | `GET /api/events/[id]/schedule`, `GET /api/events/[id]/roster`, `GET /api/events/[id]/roster/changes`, `GET /api/events/[id]/rsvp/summary`, `GET /api/events/[id]/rsvp/responses` |
+| The RSVP page someone fills in | `GET /api/events/[id]/rsvp/me` |
+| Event Settings → RSVP Templates / Rules | `GET /api/event-settings/templates`, `GET /api/event-settings/templates/[id]`, `GET /api/event-settings/rule-groups`, `GET /api/event-settings/rule-groups/[id]` |
 | Audit Trail | `GET /api/audit` |
 | Labs | `GET /api/lab-workshops`, `GET /api/lab-workshops/[id or slug]`, `GET /api/lab-guides`, `GET /api/lab-guides/[id or slug]`, `GET /api/lab-images` |
 

@@ -26,7 +26,7 @@ export const EMPLOYEE_LIST = spec([
 ]);
 export type EmployeeSort = (typeof EMPLOYEE_LIST.sorts)[number];
 
-export const USER_LIST = spec(["user", "workshopRole", "trainingRole", "assessmentsRole", "platform"]);
+export const USER_LIST = spec(["user", "workshopRole", "trainingRole", "assessmentsRole", "eventsRole", "platform"]);
 export type UserSort = (typeof USER_LIST.sorts)[number];
 
 export const IRIS_PARTICIPANT_LIST = spec(["person", "added", "track", "completed", "finishedAt"]);
@@ -149,6 +149,29 @@ export type JudgeSort = (typeof JUDGE_LIST.sorts)[number];
 
 export const FACILITY_LIST = spec(["name", "rooms", "capacity", "updatedAt"]);
 export type FacilitySort = (typeof FACILITY_LIST.sorts)[number];
+
+/** Events, the soonest to come first; one that has run sorts among the rest by its start. */
+export const EVENT_LIST = spec(["startDate", "name", "location", "roster"], "desc");
+export type EventSort = (typeof EVENT_LIST.sorts)[number];
+
+/** One event's roster, by name. */
+export const EVENT_ROSTER_LIST = spec(["name", "email", "role", "source", "rsvp", "addedAt"]);
+export type EventRosterSort = (typeof EVENT_ROSTER_LIST.sorts)[number];
+
+/** Each person's latest RSVP to one event, the most recently saved first. */
+export const EVENT_RSVP_LIST = spec(["submittedAt", "name", "attending"], "desc");
+export type EventRsvpSort = (typeof EVENT_RSVP_LIST.sorts)[number];
+
+/** Event Settings → Rules. */
+export const EVENT_RULE_GROUP_LIST = spec(["name", "rules", "events", "updatedAt"]);
+export type EventRuleGroupSort = (typeof EVENT_RULE_GROUP_LIST.sorts)[number];
+
+/** Event Settings → RSVP Templates. */
+export const EVENT_TEMPLATE_LIST = spec(["name", "questions", "updatedAt"]);
+export type EventTemplateSort = (typeof EVENT_TEMPLATE_LIST.sorts)[number];
+
+/** Who a rule group matches now, for its preview. */
+export const RULE_MATCH_LIST = spec(["fullName"]);
 
 /** `position` is the order the session dialog offers them in. */
 /** Each person's latest answers to one logistics intake form, the most recently saved first. */

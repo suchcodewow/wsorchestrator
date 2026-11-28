@@ -350,7 +350,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         notes:
           "Test accounts come first, then everyone else, each in the order asked for. pendingAdmins lists the SITE_ADMIN_EMAILS addresses that have not signed in yet, whichever page is asked for.",
         query: listQuery(USER_LIST.sorts, "the name or email"),
-        returns: `{ users: { id, name, email, workshopRole, trainingRole, assessmentsRole, isPlatformAdmin, isBootstrapAdmin, isTestAccount, workshopCount }[], ${PAGE_FIELDS}, pendingAdmins: string[] }`,
+        returns: `{ users: { id, name, email, workshopRole, trainingRole, assessmentsRole, eventsRole, isPlatformAdmin, isBootstrapAdmin, isTestAccount, workshopCount }[], ${PAGE_FIELDS}, pendingAdmins: string[] }`,
       },
       {
         method: "POST",
@@ -371,6 +371,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
             },
             { name: "trainingRole", type: `"viewer" | "administrator" | null`, note: "defaults to null" },
             { name: "assessmentsRole", type: `"viewer" | "administrator" | null`, note: "defaults to null" },
+            { name: "eventsRole", type: `"viewer" | "administrator" | null`, note: "defaults to null" },
             { name: "isPlatformAdmin", type: "boolean", note: "defaults to false" },
           ],
         },
@@ -395,7 +396,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
           fields: [
             {
               name: "area",
-              type: `"workshop" | "training" | "assessments" | "platform"`,
+              type: `"workshop" | "training" | "assessments" | "events" | "platform"`,
               required: true,
               note: "picks which of the fields below applies",
             },
@@ -407,14 +408,14 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
             {
               name: "role",
               type: `"viewer" | "administrator" | null`,
-              note: "required when area is training or assessments; null removes access. An Assessments Administrator also runs Diagnostic; who takes it is set by its Participants, not a role.",
+              note: "required when area is training, assessments or events; null removes access. An Assessments Administrator also runs Diagnostic; who takes it is set by its Participants, not a role.",
             },
             { name: "value", type: "boolean", note: "required when area is platform" },
           ],
         },
         returns: '{ ok: true, area, role } or { ok: true, area: "platform", value }',
         errors: [
-          { status: 400, error: "invalid_body", when: "the body does not match one of the four shapes" },
+          { status: 400, error: "invalid_body", when: "the body does not match one of the five shapes" },
           { status: 403, error: "forbidden", when: "you do not administer that area" },
           { status: 403, error: "platform_target", when: "the target is a platform administrator and you are not" },
           { status: 404, error: "not_found", when: "no such user" },
@@ -463,6 +464,11 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
             },
             {
               name: "assessmentsRole",
+              type: `"viewer" | "administrator" | null`,
+              note: "defaults to null",
+            },
+            {
+              name: "eventsRole",
               type: `"viewer" | "administrator" | null`,
               note: "defaults to null",
             },
@@ -4441,7 +4447,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
               name: "snapshot[]",
               type: "object[]",
               required: true,
-              note: "QA's users before the restore: id, email, name, image, workshopRole, trainingRole, assessmentsRole, irisRole, isPlatformAdmin, calendarScope, accounts[]",
+              note: "QA's users before the restore: id, email, name, image, workshopRole, trainingRole, assessmentsRole, irisRole, eventsRole, isPlatformAdmin, calendarScope, accounts[]",
             },
           ],
         },

@@ -13,18 +13,22 @@ import { Button } from "@/components/ui/button";
 import { EmployeeMatches, useEmployeeSearch, type EmployeeCandidate } from "@/components/employee-picker";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { ASSESSMENTS_ROLES, WORKSHOP_ROLES, TRAINING_ROLES } from "@/db/schema";
+import { ASSESSMENTS_ROLES, EVENTS_ROLES, WORKSHOP_ROLES, TRAINING_ROLES } from "@/db/schema";
 import {
   ASSESSMENTS_ROLE_DESCRIPTIONS,
   ASSESSMENTS_ROLE_LABELS,
   WORKSHOP_ROLE_DESCRIPTIONS,
   WORKSHOP_ROLE_LABELS,
   NO_ASSESSMENTS_ACCESS_LABEL,
+  NO_EVENTS_ACCESS_LABEL,
+  EVENTS_ROLE_DESCRIPTIONS,
+  EVENTS_ROLE_LABELS,
   NO_TRAINING_ACCESS_LABEL,
   PLATFORM_ADMIN_LABEL,
   TRAINING_ROLE_DESCRIPTIONS,
   TRAINING_ROLE_LABELS,
   asAssessmentsRole,
+  asEventsRole,
   asWorkshopRole,
   asTrainingRole,
 } from "@/lib/roles";
@@ -50,6 +54,7 @@ export function AddUserDialog() {
   const [workshopRole, setWorkshopRole] = useState<string>("operator");
   const [trainingRole, setTrainingRole] = useState<string>(NONE);
   const [assessmentsRole, setAssessmentsRole] = useState<string>(NONE);
+  const [eventsRole, setEventsRole] = useState<string>(NONE);
   const [platform, setPlatform] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,6 +69,7 @@ export function AddUserDialog() {
     setWorkshopRole("operator");
     setTrainingRole(NONE);
     setAssessmentsRole(NONE);
+    setEventsRole(NONE);
     setPlatform(false);
     setError(null);
   }
@@ -90,6 +96,7 @@ export function AddUserDialog() {
           workshopRole: platform ? "none" : (asWorkshopRole(workshopRole) ?? "none"),
           trainingRole: platform ? null : asTrainingRole(trainingRole),
           assessmentsRole: platform ? null : asAssessmentsRole(assessmentsRole),
+          eventsRole: platform ? null : asEventsRole(eventsRole),
           isPlatformAdmin: platform,
         }),
       });
@@ -229,6 +236,24 @@ export function AddUserDialog() {
                       value: r,
                       label: ASSESSMENTS_ROLE_LABELS[r],
                       description: ASSESSMENTS_ROLE_DESCRIPTIONS[r],
+                    })),
+                  ]}
+                />
+                <RoleChoice
+                  legend="Events role"
+                  name="add-user-events-role"
+                  value={eventsRole}
+                  onChange={setEventsRole}
+                  options={[
+                    {
+                      value: NONE,
+                      label: NO_EVENTS_ACCESS_LABEL,
+                      description: "Sees only the events they are named on.",
+                    },
+                    ...EVENTS_ROLES.map((r) => ({
+                      value: r,
+                      label: EVENTS_ROLE_LABELS[r],
+                      description: EVENTS_ROLE_DESCRIPTIONS[r],
                     })),
                   ]}
                 />

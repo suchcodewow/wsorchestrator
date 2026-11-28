@@ -142,6 +142,8 @@ export const userSnapshotSchema = z.object({
   evalsRole: z.string().nullable(),
   // Optional, so a snapshot taken before Diagnostic existed still restores.
   irisRole: z.string().nullable().default(null),
+  // Optional, so a snapshot taken before Events existed still restores.
+  eventsRole: z.string().nullable().default(null),
   isPlatformAdmin: z.boolean(),
   calendarScope: z.string(),
   accounts: z.array(
@@ -194,7 +196,7 @@ const STRIP_CREDENTIALS = [
 /** Nobody has access until the snapshot gives it back. */
 const REVOKE_ACCESS = `update users
     set workshop_role = 'none', training_role = null, evals_role = null,
-        iris_role = null, is_platform_admin = false, calendar_scope = 'own'`;
+        iris_role = null, events_role = null, is_platform_admin = false, calendar_scope = 'own'`;
 
 export type FinishResult = {
   migrations: string[];
@@ -254,12 +256,21 @@ export async function finishProductionImport(
       let usersRestored = 0;
       let usersAdded = 0;
       for (const user of input.snapshot) {
-        const roles = [user.workshopRole, user.trainingRole, user.evalsRole, user.irisRole, user.isPlatformAdmin, user.calendarScope];
+        const roles = [
+          user.workshopRole,
+          user.trainingRole,
+          user.evalsRole,
+          user.irisRole,
+          user.isPlatformAdmin,
+          user.calendarScope,
+          user.eventsRole,
+        ];
         const existing = await client.query<{ id: string }>(
           `update users
               set workshop_role = $2::workshop_role, training_role = $3::training_role,
                   evals_role = $4::evals_role, iris_role = $5::iris_role,
-                  is_platform_admin = $6, calendar_scope = $7::calendar_scope
+                  is_platform_admin = $6, calendar_scope = $7::calendar_scope,
+                  events_role = $8::events_role
             where lower(email) = lower($1)
             returning id`,
           [user.email, ...roles],
@@ -274,9 +285,9 @@ export async function finishProductionImport(
           userId = taken.rowCount ? crypto.randomUUID() : user.id;
           await client.query(
             `insert into users (id, email, name, image, workshop_role, training_role,
-                                evals_role, iris_role, is_platform_admin, calendar_scope)
+                                evals_role, iris_role, is_platform_admin, calendar_scope, events_role)
              values ($1, $2, $3, $4, $5::workshop_role, $6::training_role,
-                     $7::evals_role, $8::iris_role, $9, $10::calendar_scope)`,
+                     $7::evals_role, $8::iris_role, $9, $10::calendar_scope, $11::events_role)`,
             [userId, user.email, user.name, user.image, ...roles],
           );
           usersAdded++;

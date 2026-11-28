@@ -10,6 +10,8 @@ import {
   bootcampJudges,
   bootcamps,
   employees,
+  eventAccess,
+  events,
   irisParticipants,
   evalsAssessmentCriteria,
   evalsAssessments,
@@ -18,6 +20,7 @@ import {
   users,
   workshopRuns,
 } from "@/db/schema";
+import type { EventAccessLevel } from "@/db/schema";
 import type { Access } from "@/lib/roles";
 import { TEST_EMAIL_DOMAIN, TEST_PREFIX, assertScratchDatabase, deleteTestRows } from "./db";
 
@@ -52,6 +55,7 @@ export function testScope(name: string) {
       workshopRole: access.workshop,
       trainingRole: access.training,
       assessmentsRole: access.assessments,
+      eventsRole: access.events,
       isPlatformAdmin: access.platform,
     };
     await db
@@ -75,6 +79,15 @@ export function testScope(name: string) {
       await db.insert(irisParticipants).values({ email: address }).onConflictDoNothing();
     } else {
       await db.delete(irisParticipants).where(eq(irisParticipants.email, address));
+    }
+    // Nor is being named on an event: they are put on one of their own, at their level.
+    await db.delete(eventAccess).where(eq(eventAccess.email, address));
+    if (access.eventAccess) {
+      const [event] = await db
+        .insert(events)
+        .values({ name: `${key}'s event`, startDate: "2026-12-01", createdBy: id })
+        .returning({ id: events.id });
+      await db.insert(eventAccess).values({ eventId: event!.id, email: address, level: access.eventAccess });
     }
     // Managing people isn't stored on the user either: HiBob decides it, so a
     // manager is given one employee who reports to them.
@@ -238,6 +251,7 @@ export async function readRoles(id: string) {
       workshop: users.workshopRole,
       training: users.trainingRole,
       assessments: users.assessmentsRole,
+      events: users.eventsRole,
       platform: users.isPlatformAdmin,
       // Spelled out: Drizzle leaves the table off a column in a one-table query.
       judging: sql<boolean>`exists (
@@ -246,6 +260,8 @@ export async function readRoles(id: string) {
       )`,
       manager: sql<boolean>`exists (select 1 from ${employees} e where e.reports_to_email = lower(${users}.email))`,
       participating: sql<boolean>`exists (select 1 from ${irisParticipants} p where p.email = lower(${users}.email))`,
+      eventAccess: sql<EventAccessLevel | null>`(select a.level from ${eventAccess} a where a.email = lower(${users}.email)
+        order by array_position(array['view', 'edit', 'admin'], a.level) desc limit 1)`,
     })
     .from(users)
     .where(eq(users.id, id));

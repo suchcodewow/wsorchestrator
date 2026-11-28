@@ -4,7 +4,7 @@ import "server-only";
 
 import { count, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { employees, users, workshopRuns, type AssessmentsRole, type WorkshopRole, type TrainingRole } from "@/db/schema";
+import { employees, users, workshopRuns, type AssessmentsRole, type EventsRole, type WorkshopRole, type TrainingRole } from "@/db/schema";
 import { noteAudit } from "@/lib/audit-context";
 import { canAddUsers, canDeleteUsers, canManageRoles, type Access } from "@/lib/roles";
 import type { UserSort } from "@/lib/list-specs";
@@ -19,6 +19,7 @@ export type SiteUser = {
   workshopRole: WorkshopRole;
   trainingRole: TrainingRole | null;
   assessmentsRole: AssessmentsRole | null;
+  eventsRole: EventsRole | null;
   isPlatformAdmin: boolean;
   /** Listed in SITE_ADMIN_EMAILS, so made a platform administrator on every sign-in. */
   isBootstrapAdmin: boolean;
@@ -36,6 +37,7 @@ const USER_SORT_COLUMNS = {
   workshopRole: users.workshopRole,
   trainingRole: users.trainingRole,
   assessmentsRole: users.assessmentsRole,
+  eventsRole: users.eventsRole,
   platform: users.isPlatformAdmin,
 } as const;
 
@@ -50,6 +52,7 @@ export async function listSiteUsers(query: ListQuery<UserSort>): Promise<Page<Si
       workshopRole: users.workshopRole,
       trainingRole: users.trainingRole,
       assessmentsRole: users.assessmentsRole,
+      eventsRole: users.eventsRole,
       isPlatformAdmin: users.isPlatformAdmin,
       isTestAccount: users.isTestAccount,
       workshopCount,
@@ -70,6 +73,7 @@ export type NewUserRoles = {
   workshopRole: WorkshopRole;
   trainingRole: TrainingRole | null;
   assessmentsRole: AssessmentsRole | null;
+  eventsRole: EventsRole | null;
   isPlatformAdmin: boolean;
 };
 
@@ -122,6 +126,7 @@ export type RoleChange =
   | { area: "workshop"; role: WorkshopRole }
   | { area: "training"; role: TrainingRole | null }
   | { area: "assessments"; role: AssessmentsRole | null }
+  | { area: "events"; role: EventsRole | null }
   | { area: "platform"; value: boolean };
 
 /**
@@ -167,7 +172,9 @@ export async function setUserRole(
         ? { trainingRole: change.role }
         : change.area === "assessments"
           ? { assessmentsRole: change.role }
-          : { isPlatformAdmin: change.value };
+          : change.area === "events"
+            ? { eventsRole: change.role }
+            : { isPlatformAdmin: change.value };
 
   const updated = await db.update(users).set(set).where(eq(users.id, targetUserId)).returning({ id: users.id });
 

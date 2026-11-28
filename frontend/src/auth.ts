@@ -6,7 +6,16 @@ import { DrizzleAdapter } from "@auth/drizzle-adapter";
 import { headers } from "next/headers";
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { accounts, sessions, users, verificationTokens, type AssessmentsRole, type WorkshopRole, type TrainingRole } from "@/db/schema";
+import {
+  accounts,
+  sessions,
+  users,
+  verificationTokens,
+  type AssessmentsRole,
+  type EventsRole,
+  type WorkshopRole,
+  type TrainingRole,
+} from "@/db/schema";
 import { effectiveAllowedDomains, isEmailAllowed } from "@/lib/allowed-domains";
 import { isAddressReused } from "@/lib/account-linking";
 import { recordAudit, requestIp } from "@/lib/audit";
@@ -17,6 +26,7 @@ import { canImpersonate, type Access } from "@/lib/roles";
 import { isJudgingNow } from "@/lib/scheduler/judging";
 import { isManagerNow } from "@/lib/evals/managers";
 import { isParticipantNow } from "@/lib/iris/participants";
+import { eventAccessNow, isEventGuest } from "@/lib/events/access";
 import { bootstrapAdminEmails, isBootstrapAdmin } from "@/lib/site-admins";
 
 /** The bootstrap administrators in SITE_ADMIN_EMAILS are platform administrators. */
@@ -33,6 +43,7 @@ type UserRow = {
   workshopRole?: WorkshopRole;
   trainingRole?: TrainingRole | null;
   assessmentsRole?: AssessmentsRole | null;
+  eventsRole?: EventsRole | null;
   isPlatformAdmin?: boolean;
 };
 
@@ -42,10 +53,12 @@ async function accessOf(row: UserRow, email: string | null | undefined): Promise
     workshop: row.workshopRole ?? "none",
     training: row.trainingRole ?? null,
     assessments: row.assessmentsRole ?? null,
+    events: row.eventsRole ?? null,
     platform: row.isPlatformAdmin ?? false,
     judging: await isJudgingNow(email),
     manager: await isManagerNow(email),
     participating: await isParticipantNow(email),
+    eventAccess: await eventAccessNow(email),
   };
 }
 
@@ -110,7 +123,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       const why =
         profile && profile.email_verified === false
           ? "unverified_email"
-          : !(await isEmailAllowed(email))
+          : !(await isEmailAllowed(email)) && !(await isEventGuest(email))
             ? "domain_not_allowed"
             : account?.provider === "google" && (await isAddressReused(email, account.providerAccountId))
               ? "address_reused"

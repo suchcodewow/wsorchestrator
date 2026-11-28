@@ -1,6 +1,6 @@
 import type { EndpointGroup } from "./types";
 
-export const EVENT_GROUPS: EndpointGroup[] = [
+export const WORKSHOP_GROUPS: EndpointGroup[] = [
   {
     id: "workshops",
     title: "Workshops",
@@ -15,7 +15,7 @@ export const EVENT_GROUPS: EndpointGroup[] = [
         summary: "Lists the workshops you booked, newest first.",
         access: "contributor",
         token: true,
-        notes: "Only the caller's own workshops, even for an Workshop Manager. Use /api/runs/calendar to see everyone's.",
+        notes: "Only the caller's own workshops, even for a Workshop Manager. Use /api/runs/calendar to see everyone's.",
         returns: "{ runs: Run[] }",
       },
       {
@@ -196,7 +196,7 @@ export const EVENT_GROUPS: EndpointGroup[] = [
         access: "contributor",
         token: true,
         notes:
-          "Without `scope`, an Workshop Manager gets their saved calendar scope and everyone else gets their own workshops. Sorted by `scheduledStart`, latest first.",
+          "Without `scope`, a Workshop Manager gets their saved calendar scope and everyone else gets their own workshops. Sorted by `scheduledStart`, latest first.",
         query: [
           {
             name: "scope",

@@ -17,10 +17,22 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { HEADER_ROW, Pager, PlainHeader, SortHeader, TableSearch } from "@/components/data-table";
 import { Card, CardContent } from "@/components/ui/card";
-import { ASSESSMENTS_ROLES, WORKSHOP_ROLES, TRAINING_ROLES, type AssessmentsRole, type WorkshopRole, type TrainingRole } from "@/db/schema";
+import {
+  ASSESSMENTS_ROLES,
+  EVENTS_ROLES,
+  WORKSHOP_ROLES,
+  TRAINING_ROLES,
+  type AssessmentsRole,
+  type EventsRole,
+  type WorkshopRole,
+  type TrainingRole,
+} from "@/db/schema";
 import {
   ASSESSMENTS_ROLE_DESCRIPTIONS,
   ASSESSMENTS_ROLE_LABELS,
+  EVENTS_ROLE_DESCRIPTIONS,
+  EVENTS_ROLE_LABELS,
+  NO_EVENTS_ACCESS_LABEL,
   WORKSHOP_ROLE_DESCRIPTIONS,
   WORKSHOP_ROLE_LABELS,
   NO_ASSESSMENTS_ACCESS_LABEL,
@@ -29,6 +41,7 @@ import {
   TRAINING_ROLE_DESCRIPTIONS,
   TRAINING_ROLE_LABELS,
   asAssessmentsRole,
+  asEventsRole,
   asWorkshopRole,
   asTrainingRole,
   canDeleteUsers,
@@ -52,18 +65,20 @@ type SiteUser = {
   workshopRole: WorkshopRole;
   trainingRole: TrainingRole | null;
   assessmentsRole: AssessmentsRole | null;
+  eventsRole: EventsRole | null;
   isPlatformAdmin: boolean;
   isBootstrapAdmin: boolean;
   isTestAccount: boolean;
   workshopCount: number;
 };
 
-type Roles = Pick<SiteUser, "workshopRole" | "trainingRole" | "assessmentsRole" | "isPlatformAdmin">;
+type Roles = Pick<SiteUser, "workshopRole" | "trainingRole" | "assessmentsRole" | "eventsRole" | "isPlatformAdmin">;
 
 type Change =
   | { area: "workshop"; role: WorkshopRole }
   | { area: "training"; role: TrainingRole | null }
   | { area: "assessments"; role: AssessmentsRole | null }
+  | { area: "events"; role: EventsRole | null }
   | { area: "platform"; value: boolean };
 
 const ERRORS: Record<string, string> = {
@@ -74,11 +89,12 @@ const ERRORS: Record<string, string> = {
   bootstrap: "That address is in SITE_ADMIN_EMAILS, which makes it a platform administrator on every sign-in.",
 };
 
-/** The training and assessments areas' radio value for "no role", which a radio group can't hold as null. */
+/** The training, assessments and events areas' radio value for "no role", which a radio group can't hold as null. */
 const NO_TRAINING = "none";
 const NO_ASSESSMENTS = "none";
+const NO_EVENTS = "none";
 
-const EVENT_CHIP: Record<WorkshopRole, string> = {
+const WORKSHOP_CHIP: Record<WorkshopRole, string> = {
   none: "text-muted-foreground/70",
   contributor: "text-muted-foreground",
   operator: "text-muted-foreground",
@@ -113,6 +129,7 @@ export function UsersTable({
     workshopRole: u.workshopRole,
     trainingRole: u.trainingRole,
     assessmentsRole: u.assessmentsRole,
+    eventsRole: u.eventsRole,
     isPlatformAdmin: u.isPlatformAdmin,
     ...edits[u.id],
   });
@@ -145,7 +162,9 @@ export function UsersTable({
           ? { trainingRole: next.role }
           : next.area === "assessments"
             ? { assessmentsRole: next.role }
-            : { isPlatformAdmin: next.value };
+            : next.area === "events"
+              ? { eventsRole: next.role }
+              : { isPlatformAdmin: next.value };
 
     const previous = edits[user.id];
     setEdits((e) => ({ ...e, [user.id]: { ...e[user.id], ...patch } }));
@@ -203,7 +222,7 @@ export function UsersTable({
 
         <div className="overflow-hidden rounded-2xl border bg-card shadow-sm">
           <div className="relative overflow-x-auto">
-            <table className="w-full min-w-200 text-sm">
+            <table className="w-full min-w-240 text-sm">
               <thead>
                 <tr className={HEADER_ROW}>
                   <SortHeader column="user" {...sortProps}>
@@ -218,6 +237,9 @@ export function UsersTable({
                   <SortHeader column="assessmentsRole" {...sortProps}>
                     Assessments role
                   </SortHeader>
+                  <SortHeader column="eventsRole" {...sortProps}>
+                    Events role
+                  </SortHeader>
                   <SortHeader column="platform" {...sortProps}>
                     Platform admin
                   </SortHeader>
@@ -231,7 +253,7 @@ export function UsersTable({
               <tbody>
                 {shown.length === 0 && (
                   <tr>
-                    <td colSpan={viewerDeletes ? 6 : 5} className="px-5 py-8 text-center text-muted-foreground">
+                    <td colSpan={viewerDeletes ? 7 : 6} className="px-5 py-8 text-center text-muted-foreground">
                       {query.q ? <>No one matches “{query.q}”.</> : "No one on this page."}
                     </td>
                   </tr>
@@ -267,7 +289,7 @@ export function UsersTable({
                             heading="Workshop role"
                             value={roles.workshopRole}
                             label={WORKSHOP_ROLE_LABELS[roles.workshopRole]}
-                            chip={EVENT_CHIP[roles.workshopRole]}
+                            chip={WORKSHOP_CHIP[roles.workshopRole]}
                             saving={saving === `${u.id}:workshop`}
                             options={WORKSHOP_ROLES.map((r) => ({
                               value: r,
@@ -373,6 +395,49 @@ export function UsersTable({
                       </td>
 
                       <td className="px-5 py-3">
+                        {roles.isPlatformAdmin ? (
+                          <ViaPlatform />
+                        ) : editable(u, "events") ? (
+                          <RoleMenu
+                            heading="Events role"
+                            value={roles.eventsRole ?? NO_EVENTS}
+                            label={roles.eventsRole ? EVENTS_ROLE_LABELS[roles.eventsRole] : NO_EVENTS_ACCESS_LABEL}
+                            chip={
+                              roles.eventsRole === "administrator"
+                                ? "text-brand"
+                                : roles.eventsRole
+                                  ? "text-muted-foreground"
+                                  : "text-muted-foreground/70"
+                            }
+                            saving={saving === `${u.id}:events`}
+                            options={[
+                              {
+                                value: NO_EVENTS,
+                                label: NO_EVENTS_ACCESS_LABEL,
+                                description: "Sees only the events they are named on.",
+                              },
+                              ...EVENTS_ROLES.map((r) => ({
+                                value: r,
+                                label: EVENTS_ROLE_LABELS[r],
+                                description: EVENTS_ROLE_DESCRIPTIONS[r],
+                              })),
+                            ]}
+                            onChange={(v) => {
+                              const role = v === NO_EVENTS ? null : asEventsRole(v);
+                              if (v !== NO_EVENTS && !role) return;
+                              if (role !== roles.eventsRole) {
+                                void change(u, { area: "events", role });
+                              }
+                            }}
+                          />
+                        ) : (
+                          <ReadOnly title={readOnlyTitle}>
+                            {roles.eventsRole ? EVENTS_ROLE_LABELS[roles.eventsRole] : NO_EVENTS_ACCESS_LABEL}
+                          </ReadOnly>
+                        )}
+                      </td>
+
+                      <td className="px-5 py-3">
                         <PlatformCheckbox
                           checked={roles.isPlatformAdmin}
                           saving={saving === `${u.id}:platform`}
@@ -397,7 +462,9 @@ export function UsersTable({
                             <ResetTestAccountButton
                               user={u}
                               blockedBy={
-                                u.workshopCount > 0 ? `Owns ${u.workshopCount} workshop${u.workshopCount === 1 ? "" : "s"} — delete those first` : null
+                                u.workshopCount > 0
+                                  ? `Owns ${u.workshopCount} workshop${u.workshopCount === 1 ? "" : "s"} — delete those first`
+                                  : null
                               }
                             />
                           )}

@@ -103,6 +103,7 @@ export async function createTestAccount(
         workshopRole: users.workshopRole,
         trainingRole: users.trainingRole,
         assessmentsRole: users.assessmentsRole,
+        eventsRole: users.eventsRole,
         themePreference: users.themePreference,
         calendarScope: users.calendarScope,
         isPlatformAdmin: users.isPlatformAdmin,
@@ -117,6 +118,7 @@ export async function createTestAccount(
         workshopRole: source.workshopRole,
         trainingRole: source.trainingRole,
         assessmentsRole: source.assessmentsRole,
+        eventsRole: source.eventsRole,
         themePreference: source.themePreference,
         calendarScope: source.calendarScope,
       };

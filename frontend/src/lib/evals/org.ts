@@ -67,3 +67,31 @@ export function managersFor(chain: string | null, reportsToEmail: string | null,
   const direct = (reportsToEmail ?? "").trim().toLowerCase();
   return direct ? [direct] : [];
 }
+
+/**
+ * Everyone's chain of managers to the top of the company: from their own
+ * manager up to whoever reports to nobody, keyed by their lowercased email.
+ * Someone who reports to nobody has an empty chain. A chain that loops ends
+ * before the repeat; one that runs into someone not in `people` ends with
+ * that last manager named. Unlike `orgUnder`, nobody is left out, so Events
+ * rules can ask who sits under any leader.
+ */
+export function chainsToTop(people: readonly OrgPerson[]): Map<string, string[]> {
+  const managerOf = new Map(people.map((p) => [p.email.toLowerCase(), p.reportsToEmail.toLowerCase()]));
+  const chains = new Map<string, string[]>();
+  for (const person of people) {
+    const email = person.email.toLowerCase();
+    const chain: string[] = [];
+    const seen = new Set([email]);
+    let current = email;
+    for (;;) {
+      const manager = managerOf.get(current);
+      if (!manager || seen.has(manager)) break;
+      chain.push(manager);
+      seen.add(manager);
+      current = manager;
+    }
+    chains.set(email, chain);
+  }
+  return chains;
+}

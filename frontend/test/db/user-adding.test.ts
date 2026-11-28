@@ -27,7 +27,13 @@ const scope = testScope("adduser");
 const made: string[] = [];
 let admin: TestUser;
 
-const NO_ROLES: NewUserRoles = { workshopRole: "none", trainingRole: null, assessmentsRole: null, isPlatformAdmin: false };
+const NO_ROLES: NewUserRoles = {
+  workshopRole: "none",
+  trainingRole: null,
+  assessmentsRole: null,
+  eventsRole: null,
+  isPlatformAdmin: false,
+};
 
 before(async () => {
   await scope.setUp();
@@ -41,7 +47,13 @@ after(async () => {
 describe("addUser", () => {
   test("a platform administrator adds an employee with the roles given", async () => {
     const email = await scope.createEmployee("newcomer");
-    const roles: NewUserRoles = { workshopRole: "manager", trainingRole: "viewer", assessmentsRole: "administrator", isPlatformAdmin: false };
+    const roles: NewUserRoles = {
+      workshopRole: "manager",
+      trainingRole: "viewer",
+      assessmentsRole: "administrator",
+      eventsRole: null,
+      isPlatformAdmin: false,
+    };
     const result = await addUser(admin, email.toUpperCase(), roles);
     assert.ok(result.ok, JSON.stringify(result));
     made.push(result.user.id);

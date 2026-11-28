@@ -7,7 +7,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { auth, pendingBootstrapAdmins } from "@/auth";
-import { ASSESSMENTS_ROLES, WORKSHOP_ROLES, TRAINING_ROLES } from "@/db/schema";
+import { ASSESSMENTS_ROLES, EVENTS_ROLES, WORKSHOP_ROLES, TRAINING_ROLES } from "@/db/schema";
 import { requireCaller } from "@/lib/api-auth";
 import { audited } from "@/lib/audit";
 import { parseListQuery } from "@/lib/paging";
@@ -29,6 +29,7 @@ const postSchema = z.object({
   workshopRole: z.enum(WORKSHOP_ROLES).default("none"),
   trainingRole: z.enum(TRAINING_ROLES).nullable().default(null),
   assessmentsRole: z.enum(ASSESSMENTS_ROLES).nullable().default(null),
+  eventsRole: z.enum(EVENTS_ROLES).nullable().default(null),
   isPlatformAdmin: z.boolean().default(false),
 });
 

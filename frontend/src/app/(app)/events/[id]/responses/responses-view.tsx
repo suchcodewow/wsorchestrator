@@ -1,0 +1,181 @@
+"use client";
+
+/** What the RSVPs add up to, question by question, and everyone's latest answers in a table as wide as the window. */
+
+import { motion } from "framer-motion";
+import { Lock } from "lucide-react";
+import { HEADER_ROW, Pager, PlainHeader, SortHeader, TableSearch, useListParams } from "@/components/data-table";
+import { WideView } from "@/components/wide-view";
+import type { EventQuestion } from "@/db/schema";
+import type { RsvpRow, RsvpSummary } from "@/lib/events/rsvp";
+import type { EventRsvpSort } from "@/lib/list-specs";
+import { HAS_OPTIONS } from "@/lib/logistics/intake-values";
+import { riseChild, staggerParent } from "@/lib/motion";
+import type { ListQuery, Page } from "@/lib/paging";
+import { cn } from "@/lib/utils";
+import { formatWhen } from "../../../cohort-settings/format";
+
+const SHOWN: { id: "yes" | "no" | null; label: string }[] = [
+  { id: null, label: "Everyone" },
+  { id: "yes", label: "Coming" },
+  { id: "no", label: "Not coming" },
+];
+
+export function ResponsesView({
+  query,
+  attending,
+  summary,
+  page,
+  questions,
+  hidesSensitive,
+}: {
+  query: ListQuery<EventRsvpSort>;
+  attending: "yes" | "no" | null;
+  summary: RsvpSummary;
+  page: Page<RsvpRow>;
+  questions: EventQuestion[];
+  hidesSensitive: boolean;
+}) {
+  const { set } = useListParams();
+  const sortProps = { sort: query.sort, dir: query.dir };
+  const lists = summary.questions.filter((q) => HAS_OPTIONS.has(q.kind) && q.options.length > 0);
+
+  return (
+    <motion.div variants={staggerParent(0.05)} initial="hidden" animate="show" className="space-y-6">
+      <motion.div variants={riseChild} className="divide-y overflow-hidden rounded-2xl border bg-card text-sm shadow-sm md:max-w-xl">
+        <Row label="Invited" value={summary.invited.toLocaleString()} />
+        <Row label="Answered" value={`${summary.responded.toLocaleString()} of ${summary.invited.toLocaleString()}`} />
+        <Row label="Coming" value={summary.attending.toLocaleString()} />
+        <Row label="Not coming" value={summary.declined.toLocaleString()} />
+        {hidesSensitive && (
+          <div className="flex items-center gap-1.5 px-5 py-2.5 text-muted-foreground">
+            <Lock className="size-3.5" />
+            Sensitive answers are for Admin only
+          </div>
+        )}
+      </motion.div>
+
+      {lists.length > 0 && (
+        <motion.div variants={riseChild} className="grid gap-4 md:grid-cols-2">
+          {lists.map((q) => {
+            const top = Math.max(1, ...q.options.map((o) => o.count));
+            return (
+              <section key={q.id} className="divide-y overflow-hidden rounded-2xl border bg-card text-sm shadow-sm">
+                <div className="flex items-baseline justify-between gap-3 px-5 py-2.5">
+                  <span className="font-medium">{q.title}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{q.answered.toLocaleString()} answered</span>
+                </div>
+                {q.options.map((o) => (
+                  <div key={o.option} className="relative px-5 py-2">
+                    <div aria-hidden className="absolute inset-y-0 left-0 bg-brand/10" style={{ width: `${(o.count / top) * 100}%` }} />
+                    <div className="relative flex items-center justify-between gap-3">
+                      <span className="truncate">{o.option}</span>
+                      <span className="tabular-nums">{o.count.toLocaleString()}</span>
+                    </div>
+                  </div>
+                ))}
+              </section>
+            );
+          })}
+        </motion.div>
+      )}
+
+      <motion.div variants={riseChild} className="flex flex-wrap items-center gap-3">
+        <TableSearch value={query.q} placeholder="Search by name or email" label="Search RSVPs" />
+        <div role="tablist" aria-label="Show" className="inline-flex rounded-lg border bg-card p-0.5 shadow-xs">
+          {SHOWN.map((s) => (
+            <button
+              key={s.label}
+              role="tab"
+              aria-selected={attending === s.id}
+              onClick={() => set({ attending: s.id })}
+              className={cn(
+                "rounded-md px-3 py-1.5 text-sm transition-colors",
+                attending === s.id ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+      </motion.div>
+
+      <WideView>
+        <motion.div variants={riseChild} className="overflow-hidden rounded-2xl border bg-card shadow-sm">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm" style={{ minWidth: `${32 + questions.length * 12}rem` }}>
+              <thead>
+                <tr className={HEADER_ROW}>
+                  <SortHeader column="name" {...sortProps}>
+                    Name
+                  </SortHeader>
+                  <SortHeader column="attending" {...sortProps}>
+                    Coming
+                  </SortHeader>
+                  {questions.map((q) => (
+                    <PlainHeader key={q.id} className="max-w-60">
+                      <span className="inline-flex items-center gap-1">
+                        {q.sensitive && <Lock className="size-3" />}
+                        <span className="line-clamp-2">{q.title}</span>
+                      </span>
+                    </PlainHeader>
+                  ))}
+                  <SortHeader column="submittedAt" {...sortProps}>
+                    Answered
+                  </SortHeader>
+                </tr>
+              </thead>
+              <tbody>
+                {page.rows.map((r) => (
+                  <tr key={r.email} className="border-b last:border-b-0">
+                    <td className="px-5 py-2.5">
+                      <div className="font-medium">{r.name}</div>
+                      <div className="text-xs text-muted-foreground">{r.email}</div>
+                    </td>
+                    <td className="px-5 py-2.5">{r.attending ? "Yes" : "No"}</td>
+                    {questions.map((q) => {
+                      const a = r.answers[q.id];
+                      return (
+                        <td key={q.id} className="max-w-60 px-5 py-2.5 align-top wrap-break-word">
+                          {a === undefined || (Array.isArray(a) && a.length === 0) ? (
+                            <span className="text-muted-foreground">—</span>
+                          ) : Array.isArray(a) ? (
+                            a.join(", ")
+                          ) : (
+                            a
+                          )}
+                        </td>
+                      );
+                    })}
+                    <td className="px-5 py-2.5 whitespace-nowrap text-muted-foreground">
+                      {formatWhen(new Date(r.submittedAt).toISOString())}
+                    </td>
+                  </tr>
+                ))}
+                {page.rows.length === 0 && (
+                  <tr>
+                    <td colSpan={questions.length + 3} className="px-5 py-8 text-center text-muted-foreground">
+                      {query.q ? "No RSVP matches that search." : "No RSVPs yet."}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          <div className="border-t empty:hidden">
+            <Pager page={page} noun="RSVPs" />
+          </div>
+        </motion.div>
+      </WideView>
+    </motion.div>
+  );
+}
+
+function Row({ label, value }: { label: string; value: React.ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-3 px-5 py-2.5">
+      <span className="text-muted-foreground">{label}</span>
+      <span className="font-medium tabular-nums">{value}</span>
+    </div>
+  );
+}

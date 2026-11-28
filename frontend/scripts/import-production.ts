@@ -180,6 +180,7 @@ async function main() {
                   u.training_role::text    as "trainingRole",
                   u.evals_role::text       as "evalsRole",
                   u.iris_role::text        as "irisRole",
+                  u.events_role::text     as "eventsRole",
                   u.is_platform_admin      as "isPlatformAdmin",
                   u.calendar_scope::text   as "calendarScope",
                   coalesce(
@@ -197,7 +198,8 @@ async function main() {
                    or u.workshop_role <> 'none'
                    or u.training_role is not null
                    or u.evals_role is not null
-                   or u.iris_role is not null)
+                   or u.iris_role is not null
+                   or u.events_role is not null)
             group by u.id
             order by u.email`,
         );

@@ -10,10 +10,13 @@ import { Check, Copy, Link2, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { ASSESSMENTS_ROLES, WORKSHOP_ROLES, INVITE_TTL_MINUTES, TRAINING_ROLES } from "@/db/schema";
+import { ASSESSMENTS_ROLES, EVENTS_ROLES, WORKSHOP_ROLES, INVITE_TTL_MINUTES, TRAINING_ROLES } from "@/db/schema";
 import {
   ASSESSMENTS_ROLE_DESCRIPTIONS,
   ASSESSMENTS_ROLE_LABELS,
+  EVENTS_ROLE_DESCRIPTIONS,
+  EVENTS_ROLE_LABELS,
+  NO_EVENTS_ACCESS_LABEL,
   WORKSHOP_ROLE_DESCRIPTIONS,
   WORKSHOP_ROLE_LABELS,
   NO_ASSESSMENTS_ACCESS_LABEL,
@@ -39,11 +42,13 @@ export function CreateInviteDialog({ viewerAccess }: { viewerAccess: Access }) {
   const offersWorkshop = canManageRoles(viewerAccess, "workshop");
   const offersTraining = canManageRoles(viewerAccess, "training");
   const offersAssessments = canManageRoles(viewerAccess, "assessments");
+  const offersEvents = canManageRoles(viewerAccess, "events");
 
   const [open, setOpen] = useState(false);
   const [workshopRole, setWorkshopRole] = useState<string>(offersWorkshop ? "operator" : NONE);
   const [trainingRole, setTrainingRole] = useState<string>(NONE);
   const [assessmentsRole, setAssessmentsRole] = useState<string>(NONE);
+  const [eventsRole, setEventsRole] = useState<string>(NONE);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<Created | null>(null);
@@ -53,6 +58,7 @@ export function CreateInviteDialog({ viewerAccess }: { viewerAccess: Access }) {
     setWorkshopRole(offersWorkshop ? "operator" : NONE);
     setTrainingRole(NONE);
     setAssessmentsRole(NONE);
+    setEventsRole(NONE);
     setError(null);
     setCreated(null);
     setCopied(false);
@@ -69,6 +75,7 @@ export function CreateInviteDialog({ viewerAccess }: { viewerAccess: Access }) {
           workshopRole: workshopRole === NONE ? null : workshopRole,
           trainingRole: trainingRole === NONE ? null : trainingRole,
           assessmentsRole: assessmentsRole === NONE ? null : assessmentsRole,
+          eventsRole: eventsRole === NONE ? null : eventsRole,
         }),
       });
       const body = await res.json().catch(() => null);
@@ -95,7 +102,7 @@ export function CreateInviteDialog({ viewerAccess }: { viewerAccess: Access }) {
     }
   }
 
-  const grantsSomething = workshopRole !== NONE || trainingRole !== NONE || assessmentsRole !== NONE;
+  const grantsSomething = workshopRole !== NONE || trainingRole !== NONE || assessmentsRole !== NONE || eventsRole !== NONE;
 
   return (
     <>
@@ -192,6 +199,26 @@ export function CreateInviteDialog({ viewerAccess }: { viewerAccess: Access }) {
                       value: r,
                       label: ASSESSMENTS_ROLE_LABELS[r],
                       description: ASSESSMENTS_ROLE_DESCRIPTIONS[r],
+                    })),
+                  ]}
+                />
+              )}
+              {offersEvents && (
+                <RoleChoice
+                  legend="Events role"
+                  name="invite-events-role"
+                  value={eventsRole}
+                  onChange={setEventsRole}
+                  options={[
+                    {
+                      value: NONE,
+                      label: NO_EVENTS_ACCESS_LABEL,
+                      description: "Sees only the events they are named on.",
+                    },
+                    ...EVENTS_ROLES.map((r) => ({
+                      value: r,
+                      label: EVENTS_ROLE_LABELS[r],
+                      description: EVENTS_ROLE_DESCRIPTIONS[r],
                     })),
                   ]}
                 />

@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 import { hibobAuthorization, nameFromEmail, toEmployeeRow } from "@/lib/evals/hibob-record";
 import { inScoreRange, isIsoDay, normalEmail, roundScore } from "@/lib/evals/history-values";
 import { formatScore } from "@/app/(app)/cohort-settings/format";
-import { chainUpTo, managersFor, orgUnder, ORG_ROOT_EMAIL } from "@/lib/evals/org";
+import { chainsToTop, chainUpTo, managersFor, orgUnder, ORG_ROOT_EMAIL } from "@/lib/evals/org";
 import { cleanTitle, isDeferred, listForTitle, splitTitles, titleKey, trackFor } from "@/lib/evals/title-lists";
 
 describe("toEmployeeRow", () => {
@@ -157,6 +157,25 @@ describe("managersFor", () => {
   test("names no one for someone with no manager", () => {
     assert.deepEqual(managersFor(null, "", "carlos@x.com"), []);
     assert.deepEqual(managersFor(null, null, "carlos@x.com"), []);
+  });
+});
+
+describe("chainsToTop", () => {
+  const p = (email: string, reportsToEmail: string) => ({ email, reportsToEmail });
+
+  test("gives everyone their chain to whoever reports to nobody", () => {
+    const chains = chainsToTop([p("ceo@x.com", ""), p("VP@x.com", "ceo@x.com"), p("ic@x.com", "vp@X.com")]);
+    assert.deepEqual(Object.fromEntries(chains), {
+      "ceo@x.com": [],
+      "vp@x.com": ["ceo@x.com"],
+      "ic@x.com": ["vp@x.com", "ceo@x.com"],
+    });
+  });
+
+  test("stops before a loop and at a manager who was not imported", () => {
+    const chains = chainsToTop([p("a@x.com", "b@x.com"), p("b@x.com", "a@x.com"), p("c@x.com", "gone@x.com")]);
+    assert.deepEqual(chains.get("a@x.com"), ["b@x.com"]);
+    assert.deepEqual(chains.get("c@x.com"), ["gone@x.com"]);
   });
 });
 

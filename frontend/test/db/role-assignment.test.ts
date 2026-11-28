@@ -26,7 +26,7 @@ import assert from "node:assert/strict";
 import { inArray } from "drizzle-orm";
 
 import { db } from "@/db";
-import { ASSESSMENTS_ROLES, WORKSHOP_ROLES, TRAINING_ROLES, users } from "@/db/schema";
+import { ASSESSMENTS_ROLES, EVENTS_ROLES, WORKSHOP_ROLES, TRAINING_ROLES, users } from "@/db/schema";
 import type { Access } from "@/lib/roles";
 import { USER_LIST } from "@/lib/list-specs";
 import { setUserRole, listSiteUsers, type RoleChange, type SetRoleError } from "@/lib/site-users";
@@ -44,6 +44,7 @@ const CHANGES: RoleChange[] = [
   ...WORKSHOP_ROLES.map((role) => ({ area: "workshop" as const, role })),
   ...[null, ...TRAINING_ROLES].map((role) => ({ area: "training" as const, role })),
   ...[null, ...ASSESSMENTS_ROLES].map((role) => ({ area: "assessments" as const, role })),
+  ...[null, ...EVENTS_ROLES].map((role) => ({ area: "events" as const, role })),
   { area: "platform", value: true },
   { area: "platform", value: false },
 ];
@@ -58,7 +59,9 @@ function expected(actor: Access, target: Access & { bootstrap: boolean }, change
         ? actor.platform || actor.workshop === "administrator"
         : change.area === "training"
           ? actor.platform || actor.training === "administrator"
-          : actor.platform || actor.assessments === "administrator";
+          : change.area === "assessments"
+            ? actor.platform || actor.assessments === "administrator"
+            : actor.platform || actor.events === "administrator";
   if (!administers) return "forbidden";
   if (target.platform && !actor.platform) return "platform_target";
   if (change.area === "platform" && !change.value && target.bootstrap) return "bootstrap";
@@ -69,6 +72,7 @@ function applied(change: RoleChange, before: Access): Access {
   if (change.area === "workshop") return { ...before, workshop: change.role };
   if (change.area === "training") return { ...before, training: change.role };
   if (change.area === "assessments") return { ...before, assessments: change.role };
+  if (change.area === "events") return { ...before, events: change.role };
   return { ...before, platform: change.value };
 }
 
@@ -186,6 +190,8 @@ describe("the edges", () => {
       judging: false,
       manager: false,
       participating: false,
+      events: null,
+      eventAccess: null,
     });
   });
 
@@ -200,6 +206,8 @@ describe("the edges", () => {
       judging: false,
       manager: false,
       participating: false,
+      events: null,
+      eventAccess: null,
     });
     await setUserRole(admin, target.id, { area: "platform", value: false });
     assert.deepEqual(await readRoles(target.id), {
@@ -210,6 +218,8 @@ describe("the edges", () => {
       judging: false,
       manager: false,
       participating: false,
+      events: null,
+      eventAccess: null,
     });
   });
 
@@ -236,6 +246,8 @@ describe("listSiteUsers", () => {
       judging: false,
       manager: false,
       participating: false,
+      events: null,
+      eventAccess: null,
     });
     const boot = await scope.createUser("list_boot", PERSONAS.platform, MORE_BOOTSTRAP[1]);
     await createRun(plain.id, "one");
@@ -272,7 +284,8 @@ describe("listSiteUsers", () => {
   test("sorts by any column in the database, and pages", async () => {
     const manager = await scope.createUser("sort_manager", PERSONAS.manager);
     const nobody = await scope.createUser("sort_nobody", PERSONAS.nobody);
-    const ids = async (dir: "asc" | "desc") => (await listSiteUsers({ q: "sort_", sort: "workshopRole", dir, page: 1 })).rows.map((u) => u.id);
+    const ids = async (dir: "asc" | "desc") =>
+      (await listSiteUsers({ q: "sort_", sort: "workshopRole", dir, page: 1 })).rows.map((u) => u.id);
     assert.deepEqual(await ids("desc"), [manager.id, nobody.id]);
     assert.deepEqual(await ids("asc"), [nobody.id, manager.id]);
 

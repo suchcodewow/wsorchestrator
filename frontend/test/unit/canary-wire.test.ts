@@ -264,6 +264,8 @@ describe("scope", () => {
     judging: false,
     manager: false,
     participating: false,
+    events: null,
+    eventAccess: null,
     ...over,
   });
   const boss = { access: access({ manager: true }), email: "zed@harness.io" };

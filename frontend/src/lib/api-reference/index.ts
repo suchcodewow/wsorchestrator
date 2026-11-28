@@ -10,7 +10,8 @@
 import { ACCOUNT_GROUPS } from "./account";
 import { ADMIN_GROUPS } from "./admin";
 import { CONTENT_GROUPS } from "./content";
-import { EVENT_GROUPS } from "./workshops";
+import { WORKSHOP_GROUPS } from "./workshops";
+import { EVENTS_GROUPS } from "./events";
 import { GAMES_GROUPS } from "./games";
 import { IRIS_GROUPS } from "./iris";
 import { MIMIR_GROUPS } from "./mimir";
@@ -27,7 +28,8 @@ const byId = (groups: EndpointGroup[], id: string): EndpointGroup => {
 
 const ALL = [
   ...ACCOUNT_GROUPS,
-  ...EVENT_GROUPS,
+  ...WORKSHOP_GROUPS,
+  ...EVENTS_GROUPS,
   ...CONTENT_GROUPS,
   ...ADMIN_GROUPS,
   ...IRIS_GROUPS,
@@ -50,6 +52,8 @@ export const GROUPS: EndpointGroup[] = [
   "my-org-secrets-templates",
   "workshop-settings",
   "cloud-status",
+  "events",
+  "event-settings",
   "scheduler",
   "cohorts",
   "mimir-map",

@@ -4,7 +4,7 @@
  *
  * The sidebar is the only place most people learn a feature exists, so these
  * pin the exact entries per role rather than "at least these": a platform
- * page appearing for an workshop administrator is as much a bug as one missing
+ * page appearing for a workshop administrator is as much a bug as one missing
  * for the platform administrator. Visibility is not access — every page checks
  * again on the server, which `test/e2e` covers — but a link that 404s is how a
  * mismatch between the two first shows up.
@@ -31,6 +31,8 @@ const WORKSHOPS_USER = ["[Workshops]", "Workshop Guides", "Orchestrator"];
 const WORKSHOPS_MANAGER = [...WORKSHOPS_USER];
 const WORKSHOPS_ADMIN = [...WORKSHOPS_MANAGER, "Cloud Status", "Workshop Settings"];
 const ACCOUNT = ["[Account]", "My inbox", "My settings"];
+const EVENTS_USER = ["[Events]", "Events"];
+const EVENTS_ADMIN = [...EVENTS_USER, "Event Settings"];
 
 // Mimir and Reporting are for everyone, so every sidebar has an Assessments section holding at least them.
 const MIMIR_ONLY = ["[Assessments]", "Reporting", "Coach Canary"];
@@ -93,9 +95,15 @@ const EXPECTED_SIDEBAR: Record<Persona, string[]> = {
   // HiBob has people reporting to them: the Canary Wire as well as Bootcamp, under the Reporting everyone has.
   peopleManager: [...HOME, "[Assessments]", "Reporting", "Coach Canary", ...ACCOUNT],
   bothAdmins: [...HOME, ...WORKSHOPS_ADMIN, ...TRAINING_ADMIN, ...MIMIR_ONLY, ...ACCOUNT, "[Administration]", "Manage users"],
+  // Named on one event's Access controls: Events, for the events they are on, and nothing else beyond what everyone has.
+  eventEditor: [...HOME, ...EVENTS_USER, ...MIMIR_ONLY, ...ACCOUNT],
+  eventGuest: [...HOME, ...EVENTS_USER, ...MIMIR_ONLY, ...ACCOUNT],
+  eventsViewer: [...HOME, ...EVENTS_USER, ...MIMIR_ONLY, ...ACCOUNT],
+  eventsAdmin: [...HOME, ...EVENTS_ADMIN, ...MIMIR_ONLY, ...ACCOUNT, "[Administration]", "Manage users"],
   platform: [
     ...HOME,
     ...WORKSHOPS_ADMIN,
+    ...EVENTS_ADMIN,
     ...TRAINING_ADMIN,
     "[Assessments]",
     "eVals",

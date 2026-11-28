@@ -4,7 +4,7 @@
  * Every lookup of a single event goes through `ownedBy`, so these are the rules
  * behind the run page and every run API route at once:
  * - an operator (or contributor) sees and acts on their own workshops only;
- * - an workshop manager or administrator, and a platform administrator, on
+ * - a workshop manager or administrator, and a platform administrator, on
  *   everyone's;
  * - someone with no event access — never granted it, a training-only user, or
  *   demoted — on nobody's, including the events they booked themselves.
