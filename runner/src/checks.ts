@@ -173,7 +173,10 @@ const CHECKS: Check[] = [
     configured: () => has("GCP_TFSTATE_BUCKET"),
     run: async () => {
       const bucket = gcpCfg().stateBucket;
-      const res = await googleGet(`https://storage.googleapis.com/storage/v1/b/${encodeURIComponent(bucket)}`);
+      // List one object rather than read the bucket: the runner holds
+      // roles/storage.objectAdmin, which lets it use state but not
+      // storage.buckets.get, so reading the bucket answers 403 on a healthy one.
+      const res = await googleGet(`https://storage.googleapis.com/storage/v1/b/${encodeURIComponent(bucket)}/o?maxResults=1&fields=kind`);
       if (res.status === 200) return ok(`gs://${bucket}`);
       return fail(`gs://${bucket} answered HTTP ${res.status}`, refused(res.status) || res.status === 404);
     },
