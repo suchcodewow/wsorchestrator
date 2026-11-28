@@ -13,7 +13,7 @@ const ERRORS: Record<string, string> = {
   not_found: "That account no longer exists.",
   forbidden: "Only a platform administrator can delete accounts.",
   bootstrap: "That address is in SITE_ADMIN_EMAILS, which recreates it as a platform administrator on its next sign-in.",
-  owns_events: "This person owns events. Delete those first.",
+  owns_workshops: "This person owns workshops. Delete those first.",
   unauthorized: "Sign in again to delete this account.",
 };
 

@@ -1,4 +1,4 @@
-/** Lists events, and books a new one. */
+/** Lists workshops, and books a new one. */
 
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -7,14 +7,14 @@ import {
   CLOUDS,
   DAY_SECONDS,
   DEFAULT_TTL_DAYS,
-  EVENT_MODES,
+  WORKSHOP_MODES,
   MAX_TTL_DAYS,
   MAX_USERS,
   SCENARIOS,
   limitsFor,
   type ScenarioId,
 } from "@/db/schema";
-import { canCreateEvents, canUseEvents } from "@/lib/roles";
+import { canCreateWorkshops, canUseWorkshops } from "@/lib/roles";
 import { withClusterScenario } from "@/lib/scenario-catalog";
 import { createScheduledRun, listRunsForUser } from "@/lib/runs";
 import { startRunNow } from "@/lib/trigger";
@@ -25,9 +25,9 @@ export async function GET(req: Request) {
   if (!caller) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
-  // Someone without event access has no events, including ones they booked
+  // Someone without workshop access has no workshops, including ones they booked
   // before losing it — the same rule `ownedBy` applies to a single event.
-  if (!canUseEvents(caller.access)) {
+  if (!canUseWorkshops(caller.access)) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
   const runs = await listRunsForUser(caller.id);
@@ -37,7 +37,7 @@ export async function GET(req: Request) {
 const createSchema = z
   .object({
     name: z.string().trim().min(1).max(200),
-    mode: z.enum(EVENT_MODES).default("workshop"),
+    mode: z.enum(WORKSHOP_MODES).default("workshop"),
     userCount: z.number().int().min(1).max(MAX_USERS),
     ttlDays: z.number().int().min(1).max(MAX_TTL_DAYS).default(DEFAULT_TTL_DAYS),
     clouds: z.array(z.enum(CLOUDS)).max(CLOUDS.length),
@@ -73,7 +73,7 @@ const createSchema = z
       });
     }
     // A scenario builds on a cloud environment, so selecting one for a cloud
-    // this event does not run on describes something that can never be applied.
+    // this workshop does not run on describes something that can never be applied.
     const stranded = v.scenarios.filter((id) => {
       const scenario = SCENARIOS.find((s) => s.id === id);
       return !scenario || !v.clouds.includes(scenario.cloud);
@@ -82,7 +82,7 @@ const createSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["scenarios"],
-        message: `scenario(s) ${stranded.join(", ")} need a cloud this event does not run on`,
+        message: `scenario(s) ${stranded.join(", ")} need a cloud this workshop does not run on`,
       });
     }
   });
@@ -93,7 +93,7 @@ export const POST = audited(async function POST(req: Request) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 
-  if (!canCreateEvents(caller.access)) {
+  if (!canCreateWorkshops(caller.access)) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 

@@ -34,7 +34,11 @@ begin
   end if;
 
   -- `create type` has no `if not exists`, so the guards are explicit.
-  if not exists (select 1 from pg_type where typname = 'site_role') then
+  -- 20261128204328_workshops_rename.sql renamed site_role to workshop_role,
+  -- type and column alike.
+  if to_regtype('workshop_role') is not null then
+    raise notice 'workshop_role type already exists — skipped';
+  elsif not exists (select 1 from pg_type where typname = 'site_role') then
     create type site_role as enum ('operator', 'manager', 'administrator');
   else
     raise notice 'site_role type already exists — skipped';
@@ -46,8 +50,11 @@ begin
     raise notice 'calendar_scope type already exists — skipped';
   end if;
 
+  if to_regtype('workshop_role') is null then
+    alter table users add column if not exists site_role site_role not null default 'operator';
+  end if;
+
   alter table users
-    add column if not exists site_role site_role not null default 'operator',
     add column if not exists calendar_scope calendar_scope
       not null default 'own';
 

@@ -38,14 +38,12 @@ export type ThemePreference = (typeof THEME_PREFERENCES)[number];
 export const themePreference = pgEnum("theme_preference", THEME_PREFERENCES);
 
 /**
- * The event area's roles, lowest first — `lib/roles.ts` compares by position.
- * The database type keeps its original name, `site_role`, from before the
- * site had more than one functional area.
+ * The workshop area's roles, lowest first — `lib/roles.ts` compares by position.
  */
-export const EVENT_ROLES = ["none", "contributor", "operator", "manager", "administrator"] as const;
-export type EventRole = (typeof EVENT_ROLES)[number];
+export const WORKSHOP_ROLES = ["none", "contributor", "operator", "manager", "administrator"] as const;
+export type WorkshopRole = (typeof WORKSHOP_ROLES)[number];
 
-export const eventRole = pgEnum("site_role", EVENT_ROLES);
+export const workshopRole = pgEnum("workshop_role", WORKSHOP_ROLES);
 
 /** The training area's roles, lowest first. No role at all is no access. */
 export const TRAINING_ROLES = ["viewer", "administrator"] as const;
@@ -62,6 +60,12 @@ export const ASSESSMENTS_ROLES = ["viewer", "administrator"] as const;
 export type AssessmentsRole = (typeof ASSESSMENTS_ROLES)[number];
 
 export const assessmentsRole = pgEnum("evals_role", ASSESSMENTS_ROLES);
+
+/** The Events area's roles, lowest first. No role at all is no access, beyond the events someone is named on. */
+export const EVENTS_ROLES = ["viewer", "administrator"] as const;
+export type EventsRole = (typeof EVENTS_ROLES)[number];
+
+export const eventsRole = pgEnum("events_role", EVENTS_ROLES);
 
 /**
  * The roles Diagnostic had, as Iris, while it was an area of its own. It is part of the
@@ -92,9 +96,10 @@ export const users = pgTable("users", {
   emailVerified: timestamp("emailVerified", { mode: "date" }),
   image: text("image"),
   themePreference: themePreference("theme_preference").notNull().default("system"),
-  eventRole: eventRole("site_role").notNull().default("none"),
+  workshopRole: workshopRole("workshop_role").notNull().default("none"),
   trainingRole: trainingRole("training_role"),
   assessmentsRole: assessmentsRole("evals_role"),
+  eventsRole: eventsRole("events_role"),
   /** No longer read; see IRIS_ROLES. */
   irisRole: irisRole("iris_role"),
   isPlatformAdmin: boolean("is_platform_admin").notNull().default(false),
@@ -177,14 +182,14 @@ export const CLOUD_LABELS: Record<Cloud, string> = {
   gcp: "Google Cloud Platform",
 };
 
-export const EVENT_MODES = ["workshop", "challenge"] as const;
-export type EventMode = (typeof EVENT_MODES)[number];
+export const WORKSHOP_MODES = ["workshop", "challenge"] as const;
+export type WorkshopMode = (typeof WORKSHOP_MODES)[number];
 
-export const eventMode = pgEnum("event_mode", EVENT_MODES);
+export const workshopMode = pgEnum("workshop_mode", WORKSHOP_MODES);
 
 export const MAX_USERS = 50;
 
-export const EVENT_LIMITS: Record<EventMode, { maxUsers: number; defaultUsers: number; minClouds: number; maxClouds: number }> = {
+export const WORKSHOP_LIMITS: Record<WorkshopMode, { maxUsers: number; defaultUsers: number; minClouds: number; maxClouds: number }> = {
   workshop: {
     maxUsers: MAX_USERS,
     defaultUsers: 10,
@@ -194,13 +199,13 @@ export const EVENT_LIMITS: Record<EventMode, { maxUsers: number; defaultUsers: n
   challenge: { maxUsers: 8, defaultUsers: 1, minClouds: 1, maxClouds: 1 },
 };
 
-export const limitsFor = (mode: EventMode) => EVENT_LIMITS[mode];
+export const limitsFor = (mode: WorkshopMode) => WORKSHOP_LIMITS[mode];
 
 /**
  * The scenario catalog lives in its own import-free module so the runner's
  * tests can load it and check it against the Terraform manifests it mirrors.
- * Re-exported here because this is where the rest of the event vocabulary
- * (`CLOUDS`, `EVENT_MODES`, `EVENT_LIMITS`) lives, and callers should not have
+ * Re-exported here because this is where the rest of the workshop vocabulary
+ * (`CLOUDS`, `WORKSHOP_MODES`, `WORKSHOP_LIMITS`) lives, and callers should not have
  * to know which of the two files a constant came from.
  */
 export { SCENARIOS, isScenarioId, scenariosForCloud, scenariosForClouds, type ScenarioId } from "@/lib/scenario-catalog";
@@ -230,7 +235,7 @@ export const workshopRuns = pgTable(
       .notNull()
       .references(() => users.id),
     name: text("name").notNull(),
-    mode: eventMode("mode").notNull().default("workshop"),
+    mode: workshopMode("mode").notNull().default("workshop"),
     slug: text("slug").notNull(),
     userCount: integer("user_count").notNull(),
     clouds: text("clouds").array().$type<Cloud[]>().notNull().default([]),
@@ -395,9 +400,10 @@ export const userInvites = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     tokenHash: text("token_hash").notNull().unique(),
-    eventRole: eventRole("event_role"),
+    workshopRole: workshopRole("workshop_role"),
     trainingRole: trainingRole("training_role"),
     assessmentsRole: assessmentsRole("evals_role"),
+    eventsRole: eventsRole("events_role"),
     /** No longer read or written; see IRIS_ROLES. */
     irisRole: irisRole("iris_role"),
     createdBy: text("created_by")
@@ -720,7 +726,7 @@ export const MAX_TEMPLATE_SOURCES = 25;
 export type HarnessTemplateSource = typeof harnessTemplateSources.$inferSelect;
 
 /**
- * Where a workshop's copy of a repository lands: once in the event's
+ * Where a workshop's copy of a repository lands: once in the workshop's
  * organization, or once inside every attendee's own project.
  */
 export const REPO_SCOPES = ["org", "project"] as const;
@@ -827,6 +833,13 @@ export const employees = pgTable(
      * column was. Set alongside `orgDepth`, and null wherever it is.
      */
     managementChain: text("management_chain"),
+    /**
+     * Lowercased emails from this person's manager to the top of the company,
+     * joined with `;`, whoever the Organization Leader is (`chainsToTop`).
+     * Events rules match "reports up to" on it. Empty for someone who reports
+     * to nobody; null for anyone who has left.
+     */
+    companyChain: text("company_chain"),
     /**
      * Null for anyone not under the leader. Otherwise, first that applies:
      * the track an administrator set by hand (`trackOverride`), which is
@@ -3959,7 +3972,7 @@ export const TOUR_LIMITS = { steps: 30, title: 120, body: 1000 } as const;
  * A walk-through of one kind of page: highlight boxes shown in order, each
  * pointing at an element, played the first time someone opens the page and
  * whenever they press the header's question mark. `pathPattern` says which
- * pages (`/events/[id]`); `pathRegex` is made from it on save, so a page's
+ * pages (`/workshops/[id]`); `pathRegex` is made from it on save, so a page's
  * tour is found in one query. Saving replaces every step and adds one to
  * `version`, which plays the tour again for everyone who saw an earlier one.
  */
@@ -4051,3 +4064,297 @@ export const cohortAdditions = pgTable(
     check("cohort_additions_follows_check", sql`${t.follows} is null or ${t.follows} in ('sales', 'engineer')`),
   ],
 );
+
+/* ------------------------------------------------------------------ *
+ * Events: an SKO, a QBR or any gathering at one place, with any number
+ * of tracks, a roster drawn from HiBob by rules, and an RSVP form.
+ * ------------------------------------------------------------------ */
+
+/**
+ * What someone named on one event's Access controls may do there: `view`
+ * reads it, `edit` changes it, and `admin` also reads the answers to its
+ * sensitive RSVP questions. Only an Events Administrator grants `admin`.
+ */
+export const EVENT_ACCESS_LEVELS = ["view", "edit", "admin"] as const;
+export type EventAccessLevel = (typeof EVENT_ACCESS_LEVELS)[number];
+
+/** An RSVP question: an intake question that may be marked sensitive, which only event admins read the answers to. */
+export type EventQuestion = IntakeQuestion & { sensitive: boolean };
+
+export const EVENT_LIMITS = {
+  name: 200,
+  location: 300,
+  /** Tracks on one event. */
+  tracks: 20,
+  /** The days a track runs. */
+  trackDays: 30,
+  /** How far from the event's start a track may begin, in days. */
+  trackStart: 60,
+  /** People named on one event's Access controls. */
+  access: 200,
+  /** People on one event's roster. */
+  roster: 10_000,
+  /** Rule groups, RSVP templates. */
+  ruleGroups: 200,
+  templates: 200,
+  rules: 30,
+  /** Values one rule matches against. */
+  values: 50,
+  value: 300,
+  personName: 100,
+  role: 200,
+  notes: 2000,
+  presenter: 200,
+} as const;
+
+/** How a rule group combines its rules: everyone matching each of them, or anyone matching one. */
+export const RULE_MATCHES = ["all", "any"] as const;
+export type RuleMatch = (typeof RULE_MATCHES)[number];
+
+/** One rule of a group; `field` and `operator` are from `lib/events/fields.ts`, which turns them into SQL. */
+export type EventRule = { id: string; field: string; operator: string; values: string[] };
+
+/**
+ * Who should attend, as rules on the HiBob employee list, set up in Event
+ * Settings → Rules. An event names one, and its roster is whoever matches.
+ */
+export const eventRuleGroups = pgTable(
+  "event_rule_groups",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    match: text("match").$type<RuleMatch>().notNull().default("all"),
+    rules: jsonb("rules").$type<EventRule[]>().notNull().default([]),
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("event_rule_groups_name_idx").on(sql`lower(${t.name})`),
+    check("event_rule_groups_match_check", sql`${t.match} in ('all', 'any')`),
+  ],
+);
+
+/** An RSVP form to start an event's from, set up in Event Settings → RSVP Templates. */
+export const eventRsvpTemplates = pgTable(
+  "event_rsvp_templates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    introduction: text("introduction").notNull().default(""),
+    questions: jsonb("questions").$type<EventQuestion[]>().notNull().default([]),
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("event_rsvp_templates_name_idx").on(sql`lower(${t.name})`)],
+);
+
+/**
+ * One event at one place. Its days are its tracks' days, counted from
+ * `startDate`. Its roster follows `ruleGroupId` after every HiBob sync until
+ * `rosterLocked`; its RSVP form is its own copy, however it was started.
+ */
+export const events = pgTable(
+  "events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    /** Where it is held: a city, a hotel, an address. */
+    location: text("location").notNull().default(""),
+    /** The rooms its sessions pick from, if it is held at one of Scheduler settings' facilities. */
+    facilityId: uuid("facility_id").references(() => facilities.id, { onDelete: "set null" }),
+    /** Day 1 of the event. */
+    startDate: date("start_date", { mode: "string" }).notNull(),
+    ruleGroupId: uuid("rule_group_id").references(() => eventRuleGroups.id, { onDelete: "set null" }),
+    /** The roster stays as it is through HiBob syncs, apart from marking who has left. */
+    rosterLocked: boolean("roster_locked").notNull().default(false),
+    rsvpOpen: boolean("rsvp_open").notNull().default(false),
+    rsvpIntroduction: text("rsvp_introduction").notNull().default(""),
+    rsvpQuestions: jsonb("rsvp_questions").$type<EventQuestion[]>().notNull().default([]),
+    /** The template its form was last started from; nothing follows from it afterwards. */
+    rsvpTemplateId: uuid("rsvp_template_id").references(() => eventRsvpTemplates.id, { onDelete: "set null" }),
+    rosterRefreshedAt: timestamp("roster_refreshed_at", { withTimezone: true }),
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("events_start_idx").on(t.startDate)],
+);
+
+/**
+ * One track of an event, running `days` days from its `startDay`. Its
+ * attendees need a hotel room from the night of `hotelFrom` to the night of
+ * `hotelTo`, each a day of the event (0 is the night before day 1); null for
+ * no hotel. With a rule group, only those of the roster matching it are on
+ * the track; without one, everyone on the roster is.
+ */
+export const eventTracks = pgTable(
+  "event_tracks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    position: integer("position").notNull().default(0),
+    startDay: integer("start_day").notNull().default(1),
+    days: integer("days").notNull().default(1),
+    hotelFrom: integer("hotel_from"),
+    hotelTo: integer("hotel_to"),
+    ruleGroupId: uuid("rule_group_id").references(() => eventRuleGroups.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("event_tracks_event_idx").on(t.eventId, t.position),
+    check("event_tracks_days_check", sql`${t.days} between 1 and 30 and ${t.startDay} between 1 and 60`),
+    check(
+      "event_tracks_hotel_check",
+      sql`(${t.hotelFrom} is null) = (${t.hotelTo} is null) and (${t.hotelFrom} is null or ${t.hotelFrom} between 0 and 90 and ${t.hotelTo} between ${t.hotelFrom} and 90)`,
+    ),
+  ],
+);
+
+/** Someone named on one event's Access controls: anyone at all, by email, employee or not. */
+export const eventAccess = pgTable(
+  "event_access",
+  {
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    /** Lowercased. */
+    email: text("email").notNull(),
+    level: text("level").$type<EventAccessLevel>().notNull(),
+    addedBy: text("added_by").references(() => users.id, { onDelete: "set null" }),
+    addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.eventId, t.email] }),
+    index("event_access_email_idx").on(t.email),
+    check("event_access_level_check", sql`${t.level} in ('view', 'edit', 'admin')`),
+  ],
+);
+
+/** How someone came to be on a roster: matched by the event's rules, or added by hand. */
+export const ROSTER_SOURCES = ["rule", "added"] as const;
+export type RosterSource = (typeof ROSTER_SOURCES)[number];
+
+/**
+ * One person in scope to attend an event. An employee is their email, and
+ * their name and details are read from `employees`; someone from outside the
+ * company has at least a first name, last name and role, and an email only if
+ * given. `excluded` is someone taken off by hand, whom the rules never put
+ * back; `left` someone HiBob no longer sends. `tracksPinned` keeps the tracks
+ * picked for them by hand through a rules refresh.
+ */
+export const eventRoster = pgTable(
+  "event_roster",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    /** Lowercased; null for an outside guest given none. */
+    email: text("email"),
+    external: boolean("external").notNull().default(false),
+    /** An outside guest's; an employee's are read from `employees`. */
+    firstName: text("first_name").notNull().default(""),
+    lastName: text("last_name").notNull().default(""),
+    role: text("role").notNull().default(""),
+    source: text("source").$type<RosterSource>().notNull(),
+    excluded: boolean("excluded").notNull().default(false),
+    left: boolean("left").notNull().default(false),
+    tracksPinned: boolean("tracks_pinned").notNull().default(false),
+    notes: text("notes").notNull().default(""),
+    addedBy: text("added_by").references(() => users.id, { onDelete: "set null" }),
+    addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("event_roster_email_idx")
+      .on(t.eventId, t.email)
+      .where(sql`${t.email} is not null`),
+    index("event_roster_event_idx").on(t.eventId, t.addedAt),
+    check("event_roster_source_check", sql`${t.source} in ('rule', 'added')`),
+  ],
+);
+
+/** The tracks one person on a roster attends. */
+export const eventRosterTracks = pgTable(
+  "event_roster_tracks",
+  {
+    rosterId: uuid("roster_id")
+      .notNull()
+      .references(() => eventRoster.id, { onDelete: "cascade" }),
+    trackId: uuid("track_id")
+      .notNull()
+      .references(() => eventTracks.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.rosterId, t.trackId] }), index("event_roster_tracks_track_idx").on(t.trackId)],
+);
+
+/**
+ * One session on one day of one event track, laid out as a bootcamp's are
+ * (`scheduleSessions`): lane 0 the main line, 1 and 2 beside it.
+ */
+export const eventSessions = pgTable(
+  "event_sessions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    trackId: uuid("track_id")
+      .notNull()
+      .references(() => eventTracks.id, { onDelete: "cascade" }),
+    /** 1-based within the track: day 1 is the track's first day. */
+    day: integer("day").notNull(),
+    start: integer("start_minute").notNull(),
+    minutes: integer("minutes").notNull(),
+    lane: integer("lane").notNull().default(0),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    emoji: text("emoji").notNull().default(""),
+    color: text("color").$type<SessionColor>().notNull().default("slate"),
+    roomId: uuid("room_id").references(() => facilityRooms.id, { onDelete: "set null" }),
+    presenter: text("presenter").notNull().default(""),
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("event_sessions_day_idx").on(t.trackId, t.day, t.start),
+    index("event_sessions_event_idx").on(t.eventId),
+    check("event_sessions_day_check", sql`${t.day} between 1 and 30`),
+    check("event_sessions_minutes_check", sql`${t.minutes} between 15 and 600 and ${t.minutes} % 15 = 0`),
+    check("event_sessions_lane_check", sql`${t.lane} between 0 and 2`),
+    check("event_sessions_start_check", sql`${t.start} >= 0 and ${t.start} % 15 = 0 and ${t.start} + ${t.minutes} <= 1440`),
+  ],
+);
+
+/**
+ * One person's RSVP to one event, as its form stood when they saved it.
+ * Changing it adds a row: the latest is their answer, the ones before it are
+ * kept. `attending` is the answer to the question every RSVP opens with.
+ */
+export const eventRsvpResponses = pgTable(
+  "event_rsvp_responses",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    /** Lowercased. */
+    email: text("email").notNull(),
+    attending: boolean("attending").notNull(),
+    answers: jsonb("answers").$type<Record<string, string | string[]>>().notNull().default({}),
+    /** Who saved it, when someone with edit access answered for them. */
+    savedBy: text("saved_by").references(() => users.id, { onDelete: "set null" }),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("event_rsvp_responses_event_email_idx").on(t.eventId, t.email, t.submittedAt)],
+);
+
+export type EventRecord = typeof events.$inferSelect;
+export type EventTrack = typeof eventTracks.$inferSelect;
+export type EventRuleGroup = typeof eventRuleGroups.$inferSelect;
+export type EventRsvpTemplate = typeof eventRsvpTemplates.$inferSelect;

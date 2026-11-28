@@ -1,12 +1,12 @@
 /**
  * Which pages a tour belongs to. A tour is written against a path pattern, not
- * a URL, so one tour serves every event's page: `/events/[id]` matches
- * `/events/3f2c…` and `/events/9a1b…` alike, where a `[name]` segment stands
+ * a URL, so one tour serves every workshop's page: `/workshops/[id]` matches
+ * `/workshops/3f2c…` and `/workshops/9a1b…` alike, where a `[name]` segment stands
  * for any one segment and every other segment must match as written.
  *
  * The database stores the pattern and the regex made from it, so finding a
  * page's tour is one indexed query; when two patterns match, the one with
- * more written-out segments wins (`/events/new` over `/events/[id]`).
+ * more written-out segments wins (`/workshops/new` over `/workshops/[id]`).
  *
  * Pure, so the header, the routes and the unit suite share it.
  */

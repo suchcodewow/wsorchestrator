@@ -1,4 +1,4 @@
-/** Moves an event's end time to now, so it tears down normally. */
+/** Moves a workshop's end time to now, so it tears down normally. */
 
 import { NextResponse } from "next/server";
 import { sessionOrToken } from "@/lib/api-auth";

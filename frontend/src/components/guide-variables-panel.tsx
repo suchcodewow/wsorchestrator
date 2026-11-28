@@ -23,14 +23,14 @@ export function GuideVariablesPanel({
   used,
   values,
   provided,
-  event,
+  workshop,
   context,
 }: {
   /** The variables this guide actually uses, in the order it first uses them. */
   used: GuideVariableName[];
   values: GuideValues;
   provided: GuideValues;
-  event: { name: string; email: string } | null;
+  workshop: { name: string; email: string } | null;
   context: GuideContext;
 }) {
   const router = useRouter();
@@ -46,7 +46,7 @@ export function GuideVariablesPanel({
   }
 
   function save() {
-    // Only what differs from the run is kept, so a value the event provisions
+    // Only what differs from the run is kept, so a value the workshop provisions
     // stays live rather than being frozen into the cookie at first read.
     const typed: GuideValues = { ...context.typed };
     for (const name of used) {
@@ -87,8 +87,8 @@ export function GuideVariablesPanel({
     <section aria-label="Your details" className="mb-8 rounded-xl border bg-card/60 p-4">
       <p className="text-sm font-medium">Your details</p>
       <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-        {event
-          ? `Filled in from ${event.name}. Anything you change here is kept for you.`
+        {workshop
+          ? `Filled in from ${workshop.name}. Anything you change here is kept for you.`
           : "This guide writes these into its steps and commands wherever it needs them."}
       </p>
 

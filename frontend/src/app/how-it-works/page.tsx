@@ -121,7 +121,7 @@ const LIFECYCLE: LifeNode[] = [
     Icon: Boxes,
     title: "Harness org",
     kind: "up",
-    pill: "every event",
+    pill: "every workshop",
     desc: "A Harness organization is created with one project per attendee.",
   },
   {
@@ -176,7 +176,7 @@ const MARKER: Record<LifeNode["kind"], string> = {
 export default async function HowItWorks() {
   const session = await auth();
   const signedIn = Boolean(session?.user);
-  const appHref = signedIn ? "/events" : "/signin";
+  const appHref = signedIn ? "/workshops" : "/signin";
 
   return (
     <div className="relative min-h-screen">

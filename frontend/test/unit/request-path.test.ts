@@ -24,7 +24,7 @@ const lands = (value: string) => new URL(value, ORIGIN).origin;
 
 describe("returnPath", () => {
   test("keeps an ordinary path with its query and fragment", () => {
-    for (const path of ["/", "/events", "/events/abc?tab=runs", "/lab-guides/setup#step-2", "/signinx", "/settings/signin"]) {
+    for (const path of ["/", "/workshops", "/workshops/abc?tab=runs", "/lab-guides/setup#step-2", "/signinx", "/settings/signin"]) {
       assert.equal(returnPath(path), path);
     }
   });
@@ -58,12 +58,12 @@ describe("returnPath", () => {
 
   test("every accepted value stays on our origin", () => {
     for (const value of [
-      "/events",
+      "/workshops",
       "/%2F%2Fevil.example",
       "/.//evil.example",
       "/@evil.example",
-      "/events?next=//evil.example",
-      "/events#//evil.example",
+      "/workshops?next=//evil.example",
+      "/workshops#//evil.example",
     ]) {
       const kept = returnPath(value);
       if (kept !== null) assert.equal(lands(kept), ORIGIN, value);

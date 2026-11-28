@@ -10,7 +10,14 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { auth, signInPath } from "@/auth";
-import { ASSESSMENTS_ROLE_LABELS, EVENT_ROLE_LABELS, TRAINING_ROLE_LABELS, hasNoAccess, homePath } from "@/lib/roles";
+import {
+  ASSESSMENTS_ROLE_LABELS,
+  EVENTS_ROLE_LABELS,
+  WORKSHOP_ROLE_LABELS,
+  TRAINING_ROLE_LABELS,
+  hasNoAccess,
+  homePath,
+} from "@/lib/roles";
 import { readInvite, type InviteGrant } from "@/lib/user-invites";
 import { InviteView } from "./invite-view";
 
@@ -22,9 +29,10 @@ export const metadata: Metadata = {
 
 function grantLabels(grant: InviteGrant): string[] {
   return [
-    ...(grant.eventRole ? [EVENT_ROLE_LABELS[grant.eventRole]] : []),
+    ...(grant.workshopRole ? [WORKSHOP_ROLE_LABELS[grant.workshopRole]] : []),
     ...(grant.trainingRole ? [TRAINING_ROLE_LABELS[grant.trainingRole]] : []),
     ...(grant.assessmentsRole ? [ASSESSMENTS_ROLE_LABELS[grant.assessmentsRole]] : []),
+    ...(grant.eventsRole ? [EVENTS_ROLE_LABELS[grant.eventsRole]] : []),
   ];
 }
 

@@ -30,19 +30,19 @@ import { PERSONAS, type Persona } from "../support/access";
 
 describe("patterns", () => {
   test("accepts literal and [name] segments only", () => {
-    for (const ok of ["/", "/events", "/events/[id]", "/me/check-pc", "/labs/[slug]/guide.v2"]) {
+    for (const ok of ["/", "/workshops", "/workshops/[id]", "/me/check-pc", "/labs/[slug]/guide.v2"]) {
       assert.ok(isTourPattern(ok), ok);
     }
-    for (const bad of ["", "events", "/events/", "//events", "/events/*", "/events/[1d]", "/a b", "/(app)/x"]) {
+    for (const bad of ["", "workshops", "/workshops/", "//workshops", "/workshops/*", "/workshops/[1d]", "/a b", "/(app)/x"]) {
       assert.ok(!isTourPattern(bad), bad);
     }
   });
 
   test("a [name] segment stands for exactly one segment", () => {
-    const re = new RegExp(patternRegex("/events/[id]"));
-    assert.ok(re.test("/events/3f2c"));
-    assert.ok(!re.test("/events"));
-    assert.ok(!re.test("/events/3f2c/runs"));
+    const re = new RegExp(patternRegex("/workshops/[id]"));
+    assert.ok(re.test("/workshops/3f2c"));
+    assert.ok(!re.test("/workshops"));
+    assert.ok(!re.test("/workshops/3f2c/runs"));
     assert.ok(!re.test("/xevents/3f2c"));
   });
 
@@ -55,16 +55,16 @@ describe("patterns", () => {
   test("the root pattern matches the root alone", () => {
     const re = new RegExp(patternRegex("/"));
     assert.ok(re.test("/"));
-    assert.ok(!re.test("/events"));
+    assert.ok(!re.test("/workshops"));
   });
 
   test("written-out segments make a pattern more specific", () => {
-    assert.ok(patternSpecificity("/events/new") > patternSpecificity("/events/[id]"));
+    assert.ok(patternSpecificity("/workshops/new") > patternSpecificity("/workshops/[id]"));
     assert.equal(patternSpecificity("/[a]/[b]"), 0);
   });
 
   test("suggests [id] for segments that are records, not pages", () => {
-    assert.equal(suggestPattern("/events/3f2c1b8e-1d2a-4c3b-9a8f-0e1d2c3b4a59"), "/events/[id]");
+    assert.equal(suggestPattern("/workshops/3f2c1b8e-1d2a-4c3b-9a8f-0e1d2c3b4a59"), "/workshops/[id]");
     assert.equal(suggestPattern("/cohorts/42/attendees"), "/cohorts/[id]/attendees");
     assert.equal(suggestPattern("/labs/cm3k9z0qe0000abcd1234efgh"), "/labs/[id]");
     assert.equal(suggestPattern("/scheduler-settings/checklist"), "/scheduler-settings/checklist");
@@ -72,8 +72,8 @@ describe("patterns", () => {
   });
 
   test("a path is cleaned of its query, hash and trailing slash", () => {
-    assert.equal(normalizePath("/events/?tab=runs"), "/events");
-    assert.equal(normalizePath("/events#top"), "/events");
+    assert.equal(normalizePath("/workshops/?tab=runs"), "/workshops");
+    assert.equal(normalizePath("/workshops#top"), "/workshops");
     assert.equal(normalizePath("/"), "/");
   });
 });
@@ -223,9 +223,9 @@ describe("building a target from a pick", () => {
 
 describe("who may write a page's tour", () => {
   const CASES: [path: string, editors: Persona[]][] = [
-    ["/events", ["eventAdmin", "bothAdmins", "platform"]],
-    ["/events/[id]", ["eventAdmin", "bothAdmins", "platform"]],
-    ["/settings/domains", ["eventAdmin", "bothAdmins", "platform"]],
+    ["/workshops", ["workshopAdmin", "bothAdmins", "platform"]],
+    ["/workshops/[id]", ["workshopAdmin", "bothAdmins", "platform"]],
+    ["/workshop-settings/org-secrets", ["workshopAdmin", "bothAdmins", "platform"]],
     ["/scheduler", ["trainingAdmin", "bothAdmins", "platform"]],
     ["/scheduler-settings", ["trainingAdmin", "bothAdmins", "platform"]],
     ["/recordings", ["trainingAdmin", "bothAdmins", "platform"]],

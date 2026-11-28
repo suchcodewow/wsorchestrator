@@ -525,7 +525,7 @@ export function GuideEditor({
         {tab !== "preview" && (
           <p className="text-xs leading-relaxed text-muted-foreground">
             Write <code className="text-foreground">{"{{project}}"}</code> in a sentence, a command or a link and each reader sees their
-            own, taken from the row they claimed on their event page. The <span className="text-foreground">Placeholder</span> menu lists
+            own, taken from the row they claimed on their workshop page. The <span className="text-foreground">Placeholder</span> menu lists
             every one; the preview leaves them as written.
           </p>
         )}

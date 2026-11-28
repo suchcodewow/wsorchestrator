@@ -257,13 +257,15 @@ describe("withHiBob", () => {
 
 describe("scope", () => {
   const access = (over: Partial<Access>): Access => ({
-    event: "none",
+    workshop: "none",
     training: null,
     assessments: null,
     platform: false,
     judging: false,
     manager: false,
     participating: false,
+    events: null,
+    eventAccess: null,
     ...over,
   });
   const boss = { access: access({ manager: true }), email: "zed@harness.io" };

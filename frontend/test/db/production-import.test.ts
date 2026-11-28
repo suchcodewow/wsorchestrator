@@ -136,7 +136,7 @@ describe("finishProductionImport", () => {
 
     // As a production backup arrives, after the job's quarantine.
     await probe.query(`
-      insert into users (id, email, site_role, is_platform_admin) values
+      insert into users (id, email, workshop_role, is_platform_admin) values
         ('prod-admin', 'prod-admin@example.test', 'administrator', true),
         ('prod-qa-admin', 'qa-admin@example.test', 'none', false),
         ('qa-admin', 'someone-else@example.test', 'contributor', false);
@@ -179,10 +179,11 @@ describe("finishProductionImport", () => {
             email: "QA-Admin@example.test",
             name: "QA Admin",
             image: null,
-            eventRole: "administrator",
+            workshopRole: "administrator",
             trainingRole: null,
             evalsRole: null,
             irisRole: null,
+            eventsRole: null,
             isPlatformAdmin: true,
             calendarScope: "own",
             accounts: [{ type: "oidc", provider: "google", providerAccountId: "g-qa" }],
@@ -193,10 +194,11 @@ describe("finishProductionImport", () => {
             email: "new@example.test",
             name: "New",
             image: null,
-            eventRole: "operator",
+            workshopRole: "operator",
             trainingRole: "viewer",
             evalsRole: null,
             irisRole: "taker",
+            eventsRole: null,
             isPlatformAdmin: false,
             calendarScope: "all",
             accounts: [{ type: "oidc", provider: "google", providerAccountId: "g-new" }],
@@ -215,7 +217,7 @@ describe("finishProductionImport", () => {
     const added = (await q(`select id from users where email = 'new@example.test'`))[0].id;
     assert.notEqual(added, "qa-admin", "a QA id production already uses is not reused");
 
-    assert.deepEqual(await q(`select id, site_role::text as role, is_platform_admin as platform from users order by email`), [
+    assert.deepEqual(await q(`select id, workshop_role::text as role, is_platform_admin as platform from users order by email`), [
       { id: added, role: "operator", platform: false },
       { id: "prod-admin", role: "none", platform: false },
       { id: "prod-qa-admin", role: "administrator", platform: true },

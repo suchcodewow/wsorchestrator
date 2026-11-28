@@ -76,7 +76,7 @@ describe("createTestAccount", () => {
     assert.equal(row!.name, "Diagnostic tester");
     assert.ok(row!.email!.endsWith(`@${TEST_ACCOUNT_DOMAIN}`), row!.email!);
     assert.deepEqual(
-      [row!.isTestAccount, row!.eventRole, row!.trainingRole, row!.assessmentsRole, row!.isPlatformAdmin],
+      [row!.isTestAccount, row!.workshopRole, row!.trainingRole, row!.assessmentsRole, row!.isPlatformAdmin],
       [true, "none", null, null, false],
     );
   });
@@ -95,7 +95,7 @@ describe("createTestAccount", () => {
 
     const [row] = await db.select().from(users).where(eq(users.id, result.account.id));
     assert.deepEqual(
-      [row!.eventRole, row!.trainingRole, row!.assessmentsRole, row!.themePreference, row!.calendarScope],
+      [row!.workshopRole, row!.trainingRole, row!.assessmentsRole, row!.themePreference, row!.calendarScope],
       ["manager", "viewer", "viewer", "dark", "all"],
     );
     assert.deepEqual([row!.isTestAccount, row!.isPlatformAdmin, row!.name], [true, false, "Copy of source"]);
@@ -105,9 +105,9 @@ describe("createTestAccount", () => {
     assert.equal((await db.select().from(irisAttempts).where(eq(irisAttempts.userId, row!.id))).length, 0);
 
     // Once: a later change to the source does not reach the copy.
-    await db.update(users).set({ eventRole: "none" }).where(eq(users.id, source.id));
-    const [again] = await db.select({ eventRole: users.eventRole }).from(users).where(eq(users.id, row!.id));
-    assert.equal(again!.eventRole, "manager");
+    await db.update(users).set({ workshopRole: "none" }).where(eq(users.id, source.id));
+    const [again] = await db.select({ workshopRole: users.workshopRole }).from(users).where(eq(users.id, row!.id));
+    assert.equal(again!.workshopRole, "manager");
   });
 
   test("copies an employee who has never signed in as no roles", async () => {
@@ -118,7 +118,7 @@ describe("createTestAccount", () => {
 
     const [row] = await db.select().from(users).where(eq(users.id, result.account.id));
     assert.deepEqual(
-      [row!.isTestAccount, row!.eventRole, row!.trainingRole, row!.assessmentsRole, row!.isPlatformAdmin],
+      [row!.isTestAccount, row!.workshopRole, row!.trainingRole, row!.assessmentsRole, row!.isPlatformAdmin],
       [true, "none", null, null, false],
     );
     assert.equal((await db.select().from(irisTakers).where(eq(irisTakers.userId, row!.id))).length, 0);
@@ -164,7 +164,7 @@ describe("resetTestAccount", () => {
 
     const owner = await flagged("owner");
     await createRun(owner.id, "owned");
-    assert.deepEqual(await resetTestAccount(admin, owner.id), { ok: false, error: "owns_events" });
+    assert.deepEqual(await resetTestAccount(admin, owner.id), { ok: false, error: "owns_workshops" });
 
     const account = await flagged("prod");
     assert.deepEqual(await asProduction(() => resetTestAccount(admin, account.id)), { ok: false, error: "production" });

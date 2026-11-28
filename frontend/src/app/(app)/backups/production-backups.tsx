@@ -55,7 +55,7 @@ export function ProductionBackups({
           <code className="text-foreground">
             {source.project}/{source.instance}
           </code>
-          &apos;s backups to see production&apos;s workshops, guides and settings here. Imported events are read-only, and this
+          &apos;s backups to see production&apos;s workshops, guides and settings here. Imported workshops are read-only, and this
           deployment&apos;s runner never acts on them.
         </p>
       </div>
@@ -71,7 +71,7 @@ export function ProductionBackups({
         <div className="px-5 py-2.5">
           <span className="font-medium">Changed: </span>
           <span className="text-muted-foreground">
-            every imported event is marked production&apos;s and read-only; roles are reset to what they are here now; migrations are
+            every imported workshop is marked production&apos;s and read-only; roles are reset to what they are here now; migrations are
             applied.
           </span>
         </div>
@@ -178,7 +178,7 @@ function ImportDialog({
           body.error === "confirmation_mismatch"
             ? "That is not this deployment's instance name."
             : body.error === "runs_hold_resources"
-              ? "Events here still hold resources. Tear them down first."
+              ? "Workshops here still hold resources. Tear them down first."
               : body.error === "not_restorable"
                 ? "That backup did not complete, so it cannot be imported."
                 : `Could not start the import (${res.status})`,
@@ -245,8 +245,8 @@ function ImportDialog({
 
             <ul className="grid gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm leading-relaxed">
               <li>A backup of this deployment is taken first. Restoring it undoes the import.</li>
-              <li>The reaper and the scheduler are paused while it runs. Scheduled events here are lost.</li>
-              <li>Production&apos;s events arrive read-only, with their attendee passwords removed.</li>
+              <li>The reaper and the scheduler are paused while it runs. Scheduled workshops here are lost.</li>
+              <li>Production&apos;s workshops arrive read-only, with their attendee passwords removed.</li>
               <li>
                 Production&apos;s saved Harness tokens, org secrets, template sources and API tokens are removed. Re-add this
                 deployment&apos;s own afterwards.
@@ -257,7 +257,7 @@ function ImportDialog({
             {blocked && (
               <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3">
                 <p className="text-sm font-medium text-destructive">
-                  {holding.length === 1 ? "1 event here still holds resources" : `${holding.length} events here still hold resources`}
+                  {holding.length === 1 ? "1 workshop here still holds resources" : `${holding.length} workshops here still hold resources`}
                 </p>
                 <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                   The import would erase the only record of them. End and tear them down, or delete them, first.

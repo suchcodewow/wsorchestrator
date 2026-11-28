@@ -1,0 +1,288 @@
+/**
+ * An event's RSVP: its form, everyone's answers, and what they add up to.
+ * Every RSVP opens with whether they are coming; the event's own questions
+ * follow for those who are. An answer to a question marked sensitive (a
+ * loyalty number, a passport name) is read only at the Admin level: by an
+ * Events Administrator, or someone they named at Admin on that event.
+ */
+
+import "server-only";
+
+import { and, eq, sql } from "drizzle-orm";
+import { z } from "zod";
+import { db } from "@/db";
+import { employees, eventRoster, eventRsvpResponses, eventRsvpTemplates, events, type EventQuestion } from "@/db/schema";
+import { noteAudit } from "@/lib/audit-context";
+import { visibleQuestions, type RsvpForm } from "@/lib/events/questions";
+import type { EventRsvpSort } from "@/lib/list-specs";
+import { HAS_OPTIONS, checkAnswers, intakeSubmissionSchema, type AnswerProblem, type IntakeAnswers } from "@/lib/logistics/intake-values";
+import { PAGE_SIZE, pageWindow, toPage, type ListQuery, type Page } from "@/lib/paging";
+import { containsPattern, orderFor } from "@/lib/paging-sql";
+
+export async function saveRsvpForm(
+  eventId: string,
+  form: RsvpForm & { open?: boolean },
+): Promise<{ ok: true; updatedAt: Date } | { ok: false; error: "not_found" }> {
+  const [row] = await db
+    .update(events)
+    .set({
+      rsvpIntroduction: form.introduction,
+      rsvpQuestions: form.questions,
+      ...(form.open !== undefined && { rsvpOpen: form.open }),
+      updatedAt: new Date(),
+    })
+    .where(eq(events.id, eventId))
+    .returning({ name: events.name, updatedAt: events.updatedAt });
+  if (!row) return { ok: false, error: "not_found" };
+  noteAudit({ target: eventId, targetLabel: `RSVP for ${row.name}`, detail: { questions: form.questions.length, open: form.open } });
+  return { ok: true, updatedAt: row.updatedAt };
+}
+
+/** Opens or closes the RSVP without touching its questions. */
+export async function setRsvpOpen(eventId: string, open: boolean): Promise<{ ok: true } | { ok: false; error: "not_found" }> {
+  const [row] = await db
+    .update(events)
+    .set({ rsvpOpen: open, updatedAt: new Date() })
+    .where(eq(events.id, eventId))
+    .returning({ name: events.name });
+  if (!row) return { ok: false, error: "not_found" };
+  noteAudit({ target: eventId, targetLabel: `RSVP for ${row.name}`, detail: { open } });
+  return { ok: true };
+}
+
+/** Replaces the event's form with a copy of a template's; the questions are the event's own from then on. */
+export async function applyTemplate(
+  eventId: string,
+  templateId: string,
+): Promise<{ ok: true; form: RsvpForm } | { ok: false; error: "not_found" }> {
+  const [template] = await db
+    .select({ name: eventRsvpTemplates.name, introduction: eventRsvpTemplates.introduction, questions: eventRsvpTemplates.questions })
+    .from(eventRsvpTemplates)
+    .where(eq(eventRsvpTemplates.id, templateId));
+  if (!template) return { ok: false, error: "not_found" };
+  const [row] = await db
+    .update(events)
+    .set({ rsvpIntroduction: template.introduction, rsvpQuestions: template.questions, rsvpTemplateId: templateId, updatedAt: new Date() })
+    .where(eq(events.id, eventId))
+    .returning({ name: events.name });
+  if (!row) return { ok: false, error: "not_found" };
+  noteAudit({ target: eventId, targetLabel: `RSVP for ${row.name}`, detail: { template: template.name } });
+  return { ok: true, form: { introduction: template.introduction, questions: template.questions } };
+}
+
+// ─── Answering ──────────────────────────────────────────────────────────────
+
+export type MyRsvp = {
+  eventId: string;
+  name: string;
+  location: string;
+  startDate: string;
+  open: boolean;
+  form: RsvpForm;
+  attending: boolean | null;
+  answers: IntakeAnswers;
+  submittedAt: Date | null;
+};
+
+/** Whether `email` is on an event's roster and not taken off it. */
+async function onRoster(eventId: string, email: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: eventRoster.id })
+    .from(eventRoster)
+    .where(and(eq(eventRoster.eventId, eventId), eq(eventRoster.email, email.toLowerCase()), eq(eventRoster.excluded, false)));
+  return Boolean(row);
+}
+
+/** Someone's RSVP as they would see it, or null if they are not on the roster. */
+export async function myRsvp(eventId: string, email: string): Promise<MyRsvp | null> {
+  if (!(await onRoster(eventId, email))) return null;
+  const [event] = await db
+    .select({
+      name: events.name,
+      location: events.location,
+      startDate: events.startDate,
+      open: events.rsvpOpen,
+      introduction: events.rsvpIntroduction,
+      questions: events.rsvpQuestions,
+    })
+    .from(events)
+    .where(eq(events.id, eventId));
+  if (!event) return null;
+  const [latest] = await db
+    .select({ attending: eventRsvpResponses.attending, answers: eventRsvpResponses.answers, submittedAt: eventRsvpResponses.submittedAt })
+    .from(eventRsvpResponses)
+    .where(and(eq(eventRsvpResponses.eventId, eventId), eq(eventRsvpResponses.email, email.toLowerCase())))
+    .orderBy(sql`${eventRsvpResponses.submittedAt} desc`)
+    .limit(1);
+  return {
+    eventId,
+    name: event.name,
+    location: event.location,
+    startDate: event.startDate,
+    open: event.open,
+    form: { introduction: event.introduction, questions: event.questions },
+    attending: latest?.attending ?? null,
+    answers: latest?.answers ?? {},
+    submittedAt: latest?.submittedAt ?? null,
+  };
+}
+
+export const rsvpSubmissionSchema = intakeSubmissionSchema.extend({ attending: z.boolean() }).strict();
+
+export type RsvpError = AnswerProblem | { problem: "not_on_roster" } | { problem: "closed" };
+
+/**
+ * Saves `email`'s RSVP as a new row. Someone coming answers the form as it
+ * stands; someone not coming answers nothing more. `savedBy` is whoever with
+ * Edit saved it for them, who may do so while the RSVP is closed.
+ */
+export async function saveRsvp(
+  eventId: string,
+  email: string,
+  input: z.infer<typeof rsvpSubmissionSchema>,
+  savedBy: string | null = null,
+): Promise<{ ok: true } | { ok: false; error: RsvpError }> {
+  const address = email.toLowerCase();
+  noteAudit({ target: eventId, targetLabel: `RSVP of ${address}`, detail: { attending: input.attending } });
+  if (!(await onRoster(eventId, address))) return { ok: false, error: { problem: "not_on_roster" } };
+  const [event] = await db.select({ open: events.rsvpOpen, questions: events.rsvpQuestions }).from(events).where(eq(events.id, eventId));
+  if (!event) return { ok: false, error: { problem: "not_on_roster" } };
+  if (!event.open && !savedBy) return { ok: false, error: { problem: "closed" } };
+  let answers: IntakeAnswers = {};
+  if (input.attending) {
+    const checked = checkAnswers({ introduction: "", questions: event.questions }, input.answers);
+    if (!checked.ok) return { ok: false, error: checked.error };
+    answers = checked.answers;
+  }
+  await db.insert(eventRsvpResponses).values({ eventId, email: address, attending: input.attending, answers, savedBy });
+  return { ok: true };
+}
+
+// ─── Reading everyone's ─────────────────────────────────────────────────────
+
+export type RsvpRow = {
+  email: string;
+  name: string;
+  attending: boolean;
+  /** Only the answers the reader may see. */
+  answers: IntakeAnswers;
+  submittedAt: Date;
+};
+
+const SORT = {
+  submittedAt: sql`x.submitted_at`,
+  name: sql`lower(x.name)`,
+  attending: sql`x.attending`,
+} as const;
+
+/** Each person's latest RSVP and who they are, as SQL rows `x`. */
+const latestRsvps = (eventId: string) => sql`
+  select distinct on (v.email) v.email, v.attending, v.answers, v.submitted_at,
+         coalesce(
+           (select nullif(e.full_name, '') from ${employees} e where e.email = v.email order by e.active desc limit 1),
+           (select nullif(trim(r.first_name || ' ' || r.last_name), '') from ${eventRoster} r where r.event_id = v.event_id and r.email = v.email),
+           v.email) as name
+    from ${eventRsvpResponses} v
+   where v.event_id = ${eventId}
+   order by v.email, v.submitted_at desc`;
+
+/** The answers `questions` allows: a sensitive question's are left out for anyone below Admin. */
+function keepVisible(answers: IntakeAnswers, questions: EventQuestion[]): IntakeAnswers {
+  const ids = new Set(questions.map((q) => q.id));
+  return Object.fromEntries(Object.entries(answers).filter(([k]) => ids.has(k)));
+}
+
+/** One page of everyone's latest RSVP. `attending` narrows to those coming or not. */
+export async function listRsvps(
+  eventId: string,
+  query: ListQuery<EventRsvpSort>,
+  seesSensitive: boolean,
+  attending: boolean | null = null,
+): Promise<Page<RsvpRow>> {
+  const [event] = await db.select({ questions: events.rsvpQuestions }).from(events).where(eq(events.id, eventId));
+  const questions = visibleQuestions(event?.questions ?? [], seesSensitive);
+  const { limit, offset } = pageWindow(query.page);
+  const pattern = query.q ? containsPattern(query.q) : null;
+  const { rows } = await db.execute<{
+    email: string;
+    name: string;
+    attending: boolean;
+    answers: IntakeAnswers;
+    submitted_at: string | Date;
+  }>(sql`
+    select * from (${latestRsvps(eventId)}) x
+     where true
+       ${attending === null ? sql`` : sql`and x.attending = ${attending}`}
+       ${pattern ? sql`and (x.name ilike ${pattern} or x.email ilike ${pattern})` : sql``}
+     order by ${sql.join(orderFor(SORT[query.sort], query.dir, sql`lower(x.name)`, sql`x.email`), sql`, `)}
+     limit ${limit} offset ${offset}`);
+  return toPage(
+    rows.map((r) => ({
+      email: r.email,
+      name: r.name,
+      attending: r.attending,
+      answers: keepVisible(r.answers, questions),
+      submittedAt: new Date(r.submitted_at),
+    })),
+    query.page,
+  );
+}
+
+export type QuestionSummary = {
+  id: string;
+  title: string;
+  kind: EventQuestion["kind"];
+  /** How many coming answered it. */
+  answered: number;
+  /** For a list question, how many picked each option, the options in order and then anything written in. */
+  options: { option: string; count: number }[];
+};
+
+export type RsvpSummary = {
+  /** On the roster, not taken off and not left. */
+  invited: number;
+  responded: number;
+  attending: number;
+  declined: number;
+  questions: QuestionSummary[];
+};
+
+/** What the RSVPs add up to, question by question, without the sensitive ones below Admin. */
+export async function rsvpSummary(eventId: string, seesSensitive: boolean): Promise<RsvpSummary | null> {
+  const [event] = await db.select({ questions: events.rsvpQuestions }).from(events).where(eq(events.id, eventId));
+  if (!event) return null;
+  const questions = visibleQuestions(event.questions, seesSensitive);
+  const { rows: totals } = await db.execute<Omit<RsvpSummary, "questions">>(sql`
+    select (select count(*)::int from ${eventRoster} r where r.event_id = ${eventId} and not r.excluded and not r."left") as invited,
+           count(*)::int as responded,
+           count(*) filter (where x.attending)::int as attending,
+           count(*) filter (where not x.attending)::int as declined
+      from (${latestRsvps(eventId)}) x`);
+  const summaries = await Promise.all(
+    questions.map(async (q): Promise<QuestionSummary> => {
+      const { rows } = await db.execute<{ option: string; count: number }>(sql`
+        select a.option, count(*)::int as count
+          from (${latestRsvps(eventId)}) x
+          cross join lateral (
+            select jsonb_array_elements_text(case jsonb_typeof(x.answers -> ${q.id})
+                     when 'array' then x.answers -> ${q.id}
+                     when 'string' then jsonb_build_array(x.answers -> ${q.id})
+                     else '[]'::jsonb end) as option) a
+         where x.attending
+         group by a.option
+         order by count(*) desc
+         limit ${PAGE_SIZE}`);
+      const { rows: answered } = await db.execute<{ n: number }>(sql`
+        select count(*)::int as n from (${latestRsvps(eventId)}) x where x.attending and x.answers ? ${q.id}`);
+      const order = new Map(q.options.map((o, i) => [o, i]));
+      const options = HAS_OPTIONS.has(q.kind)
+        ? [
+            ...q.options.map((o) => ({ option: o, count: rows.find((r) => r.option === o)?.count ?? 0 })),
+            ...rows.filter((r) => !order.has(r.option)),
+          ]
+        : [];
+      return { id: q.id, title: q.title, kind: q.kind, answered: answered[0]?.n ?? 0, options };
+    }),
+  );
+  return { ...totals[0]!, questions: summaries };
+}

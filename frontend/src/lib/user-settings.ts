@@ -46,7 +46,7 @@ export async function setCalendarScope(scope: CalendarScope): Promise<void> {
 
   const result = await savePreferences(session.user, { calendarScope: scope });
   await recordPreference(session.user, "Set which events their calendar shows.", { calendarScope: scope }, result);
-  if (result.ok) revalidatePath("/events");
+  if (result.ok) revalidatePath("/workshops");
 }
 
 /** Saves the whole favorites list; they are whoever is at the screen's, even while viewing as someone else. */

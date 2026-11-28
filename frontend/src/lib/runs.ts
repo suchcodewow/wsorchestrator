@@ -1,4 +1,4 @@
-/** Books, reconfigures, extends and deletes events. */
+/** Books, reconfigures, extends and deletes workshops. */
 
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -16,11 +16,11 @@ import {
   workshopRuns,
   type CalendarScope,
   type Cloud,
-  type EventMode,
+  type WorkshopMode,
   type ScenarioId,
   type WorkshopRun,
 } from "@/db/schema";
-import { canManageAnyEvent, canSeeAllEvents, canUseEvents, type Access } from "@/lib/roles";
+import { canManageAnyWorkshop, canSeeAllWorkshops, canUseWorkshops, type Access } from "@/lib/roles";
 import { deploymentEnvironment, localRun } from "@/lib/deployment";
 import { withClusterScenario } from "@/lib/scenario-catalog";
 import { noteAudit } from "@/lib/audit-context";
@@ -28,11 +28,11 @@ import { noteAudit } from "@/lib/audit-context";
 export type Viewer = { id: string; access: Access };
 
 /**
- * The runs `viewer` may see and act on. Someone moved to "No event access"
- * still owns the events they booked, but loses them along with the area.
+ * The runs `viewer` may see and act on. Someone moved to "No workshop access"
+ * still owns the workshops they booked, but loses them along with the area.
  */
 export const ownedBy = (viewer: Viewer) =>
-  !canUseEvents(viewer.access) ? sql`false` : canManageAnyEvent(viewer.access) ? undefined : eq(workshopRuns.userId, viewer.id);
+  !canUseWorkshops(viewer.access) ? sql`false` : canManageAnyWorkshop(viewer.access) ? undefined : eq(workshopRuns.userId, viewer.id);
 
 /**
  * The runs `viewer` may change: theirs, and created by this deployment. A run
@@ -62,7 +62,7 @@ function humanDuration(seconds: number): string {
 
 export async function createScheduledRun(input: {
   name: string;
-  mode: EventMode;
+  mode: WorkshopMode;
   userCount: number;
   clouds: Cloud[];
   scenarios?: ScenarioId[];
@@ -133,7 +133,7 @@ export async function updateRunConfig(
 
   const clouds = [...new Set(input.clouds)];
 
-  // Only scenarios belonging to a cloud this event actually runs on. A stale
+  // Only scenarios belonging to a cloud this workshop actually runs on. A stale
   // checkbox from before the cloud was changed would otherwise ask the runner
   // to apply a layer against an environment that was never built.
   //
@@ -159,7 +159,7 @@ export async function updateRunConfig(
       return { ok: false, error: "cloud_removal_not_allowed" };
     }
     // Scenarios are deliberately exempt from the rule above. A cloud cannot be
-    // taken away from a live event because attendees are working in it; a
+    // taken away from a live workshop because attendees are working in it; a
     // scenario is the opposite — being able to switch an issue off mid-challenge
     // is the point of it being a checkbox. Turning one off destroys only its own
     // layer, and the cluster underneath stays.
@@ -255,7 +255,7 @@ export async function extendRun(
 export type EndRunError = "not_found" | "not_running";
 
 /**
- * Bring a live event's end time forward to now, so the reaper tears it down on
+ * Bring a live workshop's end time forward to now, so the reaper tears it down on
  * its next tick exactly as it would have at the hour it was booked for.
  *
  * Only a `ready` run qualifies, because `expires_at` is what the reaper reads
@@ -297,7 +297,7 @@ export async function listRunsForUser(userId: string) {
 }
 
 export async function listCalendarRuns(viewer: Viewer, scope: CalendarScope = "own") {
-  const showAll = scope === "all" && canSeeAllEvents(viewer.access);
+  const showAll = scope === "all" && canSeeAllWorkshops(viewer.access);
 
   return db
     .select({

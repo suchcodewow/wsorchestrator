@@ -58,7 +58,7 @@ export const CONTENT_GROUPS: EndpointGroup[] = [
     id: "components",
     title: "Components",
     intro:
-      "Components are the Harness secrets, connectors and templates created in every workshop's organization. A component set is a contributor's candidate set of Harness components: it is tested in a sandbox run, submitted, and then published into every workshop by an Event Manager. A set moves testing → submitted → approved or rejected.",
+      "Components are the Harness secrets, connectors and templates created in every workshop's organization. A component set is a contributor's candidate set of Harness components: it is tested in a sandbox run, submitted, and then published into every workshop by a Workshop Manager. A set moves testing → submitted → approved or rejected.",
     endpoints: [
       {
         method: "GET",
@@ -91,7 +91,7 @@ export const CONTENT_GROUPS: EndpointGroup[] = [
         summary: "Lists component sets, oldest change first.",
         access: "contributor",
         token: true,
-        notes: "An Event Manager sees every set. Anyone else sees only the sets they wrote.",
+        notes: "A Workshop Manager sees every set. Anyone else sees only the sets they wrote.",
         query: [
           {
             name: "status",
@@ -108,7 +108,7 @@ export const CONTENT_GROUPS: EndpointGroup[] = [
         access: "contributor",
         token: true,
         notes:
-          'The set starts as `testing`. The sandbox run is a real Harness-only event owned by you: "Sandbox — {name}", one user, no clouds, torn down after 2 hours. It is started at once; `started: false` means the immediate start failed and the scheduler will pick it up.',
+          'The set starts as `testing`. The sandbox run is a real Harness-only workshop owned by you: "Sandbox — {name}", one user, no clouds, torn down after 2 hours. It is started at once; `started: false` means the immediate start failed and the scheduler will pick it up.',
         body: {
           kind: "json",
           fields: [
@@ -134,7 +134,7 @@ export const CONTENT_GROUPS: EndpointGroup[] = [
         summary: "Reads one component set and the components it proposes.",
         access: "contributor",
         token: true,
-        notes: "Only the set's author or an Event Manager can read it; anyone else gets 404.",
+        notes: "Only the set's author or a Workshop Manager can read it; anyone else gets 404.",
         params: idParam,
         returns:
           "{ set: { id, name, status, authorId, notes, createdAt, updatedAt }, components: { identifier, kind, scope, name, description, spec, requires, dependsOn, versionLabel, builtin }[] }",
@@ -147,7 +147,7 @@ export const CONTENT_GROUPS: EndpointGroup[] = [
         access: "contributor",
         token: true,
         notes:
-          "Only the set's author or an Event Manager. The set must still be `testing`. Earlier sandbox runs keep their link to the set but tested the old components.",
+          "Only the set's author or a Workshop Manager. The set must still be `testing`. Earlier sandbox runs keep their link to the set but tested the old components.",
         params: idParam,
         body: { kind: "json", fields: componentFields },
         returns: "{ setId: string, components: number }",
@@ -165,7 +165,7 @@ export const CONTENT_GROUPS: EndpointGroup[] = [
         access: "signedIn",
         token: true,
         notes:
-          "Despite the method, nothing is deleted: the set moves from `submitted` back to `testing`. Only the set's author or an Event Manager. Unlike the other set routes, this one does not require the Event Contributor role.",
+          "Despite the method, nothing is deleted: the set moves from `submitted` back to `testing`. Only the set's author or a Workshop Manager. Unlike the other set routes, this one does not require the Workshop Contributor role.",
         params: idParam,
         returns: `{ setId: string, status: "testing" }`,
         errors: [
@@ -179,7 +179,7 @@ export const CONTENT_GROUPS: EndpointGroup[] = [
         summary: "Offers a tested set for review.",
         access: "contributor",
         token: true,
-        notes: "Only the set's author, an Event Manager included. A set with no sandbox runs can still be submitted; `untested` says so.",
+        notes: "Only the set's author, a Workshop Manager included. A set with no sandbox runs can still be submitted; `untested` says so.",
         params: idParam,
         body: {
           kind: "json",
@@ -252,7 +252,7 @@ export const CONTENT_GROUPS: EndpointGroup[] = [
         access: "public",
         token: true,
         notes:
-          "Accepts an id or a slug. An Event Manager also gets `usedIn`, the workshops that include the guide, unpublished ones too; for anyone else the field is absent.",
+          "Accepts an id or a slug. A Workshop Manager also gets `usedIn`, the workshops that include the guide, unpublished ones too; for anyone else the field is absent.",
         params: [{ name: "id", type: "string", required: true, note: "the guide's id or slug" }],
         returns: "{ guide: Guide & { authorName }, usedIn?: { slug, title }[] }",
         errors: [{ status: 404, error: "not_found", when: "no guide has that id or slug" }],
@@ -433,7 +433,7 @@ export const CONTENT_GROUPS: EndpointGroup[] = [
         summary: "Lists workshops, most recently changed first.",
         access: "public",
         token: true,
-        notes: "An Event Manager also sees unpublished workshops; anyone else sees published ones only.",
+        notes: "A Workshop Manager also sees unpublished workshops; anyone else sees published ones only.",
         returns: "{ workshops: { id, slug, title, summary, published, updatedAt, authorName, guideCount: number }[] }",
       },
       {
@@ -465,7 +465,7 @@ export const CONTENT_GROUPS: EndpointGroup[] = [
         summary: "Reads one workshop with its guides in order.",
         access: "public",
         token: true,
-        notes: "Accepts an id or a slug. An unpublished workshop is found only by an Event Manager; anyone else gets 404.",
+        notes: "Accepts an id or a slug. An unpublished workshop is found only by a Workshop Manager; anyone else gets 404.",
         params: [{ name: "id", type: "string", required: true, note: "the workshop's id or slug" }],
         returns: "{ workshop: Workshop & { authorName, guides: { id, slug, title, summary }[] } }",
         errors: [{ status: 404, error: "not_found", when: "no such workshop, or it is unpublished and you are not an editor" }],

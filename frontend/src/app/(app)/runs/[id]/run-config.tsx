@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * The form for changing an event's users and clouds. The run page gives it
+ * The form for changing a workshop's users and clouds. The run page gives it
  * its heading and its row in the page's card.
  */
 
@@ -17,12 +17,12 @@ import { ScenarioPicker } from "@/components/scenario-picker";
 import { withClusterScenario } from "@/lib/scenario-catalog";
 
 const ERRORS: Record<string, string> = {
-  locked: "This event can no longer be changed.",
-  shrink_not_allowed: "A running event can only grow — attendee accounts are already in use.",
-  cloud_removal_not_allowed: "A cloud already provisioned for a running event can't be removed.",
+  locked: "This workshop can no longer be changed.",
+  shrink_not_allowed: "A running workshop can only grow — attendee accounts are already in use.",
+  cloud_removal_not_allowed: "A cloud already provisioned for a running workshop can't be removed.",
   invalid_body: "Check the attendee count and cloud selection.",
-  exceeds_mode_limits: "That user count or cloud selection is outside what this event kind allows.",
-  not_found: "This event no longer exists.",
+  exceeds_mode_limits: "That user count or cloud selection is outside what this workshop kind allows.",
+  not_found: "This workshop no longer exists.",
 };
 
 export function RunConfig({

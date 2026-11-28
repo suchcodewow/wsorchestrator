@@ -259,7 +259,7 @@ server, so run them yourself before pushing a change to who may do what.
   instead of running.
 - **`test/db/`** runs the rules that need rows. It checks `setUserRole` for
   every actor, target and change, which is about a thousand calls with the
-  reason for each refusal. It also covers whose events each role can see or act
+  reason for each refusal. It also covers whose workshops each role can see or act
   on, and what a personal access token carries.
 - **`test/e2e/`** starts `.next/standalone/server.js` on port 3100 (`E2E_PORT`)
   with a bare environment: the scratch database, a throwaway `AUTH_SECRET`, and
@@ -433,5 +433,5 @@ while viewing as one. A test account's address is on `test-account.invalid`,
 so nobody can sign in as it. Production refuses to make one, finds none to
 view as, and refuses every change as one, so a row that arrives there in a
 restored backup does nothing. On QA, remember that a test account's actions
-are as real as anyone's: creating an event as one provisions real cloud
+are as real as anyone's: creating a workshop as one provisions real cloud
 accounts, just as it would for you.

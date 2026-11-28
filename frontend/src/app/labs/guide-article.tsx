@@ -89,7 +89,7 @@ export async function GuideArticle({
             used={variables.used}
             values={reader.values}
             provided={reader.provided}
-            event={reader.event}
+            workshop={reader.workshop}
             context={reader.context}
           />
 

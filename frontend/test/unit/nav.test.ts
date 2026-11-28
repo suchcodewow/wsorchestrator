@@ -4,7 +4,7 @@
  *
  * The sidebar is the only place most people learn a feature exists, so these
  * pin the exact entries per role rather than "at least these": a platform
- * page appearing for an event administrator is as much a bug as one missing
+ * page appearing for a workshop administrator is as much a bug as one missing
  * for the platform administrator. Visibility is not access — every page checks
  * again on the server, which `test/e2e` covers — but a link that 404s is how a
  * mismatch between the two first shows up.
@@ -14,9 +14,9 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
 import { NAV_SECTIONS, isNavItemActive, navItemAt, visibleSections, type NavItem } from "@/lib/nav";
-import { SITE_SETTINGS_TABS, visibleSettingsTabs } from "@/app/(app)/settings/tabs";
+import { WORKSHOP_SETTINGS_TABS, visibleWorkshopSettingsTabs } from "@/app/(app)/workshop-settings/tabs";
 import { MY_SETTINGS_TABS, visibleMySettingsTabs } from "@/app/(app)/me/tabs";
-import { canUseEvents } from "@/lib/roles";
+import { canUseWorkshops } from "@/lib/roles";
 import type { Access } from "@/lib/roles";
 import { EVERY_ACCESS, PERSONAS, describeAccess, type Persona } from "../support/access";
 
@@ -27,10 +27,12 @@ function sidebar(a: Access): string[] {
 
 const HOME = ["[Home]", "Welcome"];
 
-const EVENTS_USER = ["[Events]", "Event Guides", "Orchestrator"];
-const EVENTS_MANAGER = [...EVENTS_USER];
-const EVENTS_ADMIN = [...EVENTS_MANAGER, "Cloud Status", "Event Settings"];
+const WORKSHOPS_USER = ["[Workshops]", "Workshop Guides", "Orchestrator"];
+const WORKSHOPS_MANAGER = [...WORKSHOPS_USER];
+const WORKSHOPS_ADMIN = [...WORKSHOPS_MANAGER, "Cloud Status", "Workshop Settings"];
 const ACCOUNT = ["[Account]", "My inbox", "My settings"];
+const EVENTS_USER = ["[Events]", "Events"];
+const EVENTS_ADMIN = [...EVENTS_USER, "Event Settings"];
 
 // Mimir and Reporting are for everyone, so every sidebar has an Assessments section holding at least them.
 const MIMIR_ONLY = ["[Assessments]", "Coach Canary", "Reporting"];
@@ -52,10 +54,10 @@ const MIMIR_ADMIN = ["Coach Canary", "Coach Canary Settings"];
 
 const EXPECTED_SIDEBAR: Record<Persona, string[]> = {
   nobody: [...HOME, ...MIMIR_ONLY, ...ACCOUNT],
-  contributor: [...HOME, ...EVENTS_USER, ...MIMIR_ONLY, ...ACCOUNT],
-  operator: [...HOME, ...EVENTS_USER, ...MIMIR_ONLY, ...ACCOUNT],
-  manager: [...HOME, ...EVENTS_MANAGER, ...MIMIR_ONLY, ...ACCOUNT],
-  eventAdmin: [...HOME, ...EVENTS_ADMIN, ...MIMIR_ONLY, ...ACCOUNT, "[Administration]", "Manage users"],
+  contributor: [...HOME, ...WORKSHOPS_USER, ...MIMIR_ONLY, ...ACCOUNT],
+  operator: [...HOME, ...WORKSHOPS_USER, ...MIMIR_ONLY, ...ACCOUNT],
+  manager: [...HOME, ...WORKSHOPS_MANAGER, ...MIMIR_ONLY, ...ACCOUNT],
+  workshopAdmin: [...HOME, ...WORKSHOPS_ADMIN, ...MIMIR_ONLY, ...ACCOUNT, "[Administration]", "Manage users"],
   trainingViewer: [
     ...HOME,
     "[Training]",
@@ -92,9 +94,15 @@ const EXPECTED_SIDEBAR: Record<Persona, string[]> = {
   participant: [...HOME, "[Assessments]", "Diagnostic", "Coach Canary", "Reporting", ...ACCOUNT],
   // HiBob has people reporting to them: the Canary Wire as well as Bootcamp, under the Reporting everyone has.
   peopleManager: [...HOME, "[Assessments]", "Coach Canary", "Reporting", ...ACCOUNT],
-  bothAdmins: [...HOME, ...EVENTS_ADMIN, ...TRAINING_ADMIN, ...MIMIR_ONLY, ...ACCOUNT, "[Administration]", "Manage users"],
+  bothAdmins: [...HOME, ...WORKSHOPS_ADMIN, ...TRAINING_ADMIN, ...MIMIR_ONLY, ...ACCOUNT, "[Administration]", "Manage users"],
+  // Named on one event's Access controls: Events, for the events they are on, and nothing else beyond what everyone has.
+  eventEditor: [...HOME, ...EVENTS_USER, ...MIMIR_ONLY, ...ACCOUNT],
+  eventGuest: [...HOME, ...EVENTS_USER, ...MIMIR_ONLY, ...ACCOUNT],
+  eventsViewer: [...HOME, ...EVENTS_USER, ...MIMIR_ONLY, ...ACCOUNT],
+  eventsAdmin: [...HOME, ...EVENTS_ADMIN, ...MIMIR_ONLY, ...ACCOUNT, "[Administration]", "Manage users"],
   platform: [
     ...HOME,
+    ...WORKSHOPS_ADMIN,
     ...EVENTS_ADMIN,
     ...TRAINING_ADMIN,
     "[Assessments]",
@@ -182,8 +190,8 @@ describe("isNavItemActive", () => {
   const evalsSettings = link("eVals settings");
 
   test("matches the page itself and anything beneath it", () => {
-    assert.equal(isNavItemActive("/events", orchestrator), true);
-    assert.equal(isNavItemActive("/events/2026-09", orchestrator), true);
+    assert.equal(isNavItemActive("/workshops", orchestrator), true);
+    assert.equal(isNavItemActive("/workshops/2026-09", orchestrator), true);
   });
 
   test("matches the extra paths an entry claims", () => {
@@ -193,7 +201,7 @@ describe("isNavItemActive", () => {
 
   test("does not match a path that merely starts with the same letters", () => {
     const item: NavItem = { ...orchestrator, href: "/event", also: [] };
-    assert.equal(isNavItemActive("/events", item), false);
+    assert.equal(isNavItemActive("/workshops", item), false);
   });
 
   test("scheduler settings does not also light up the Scheduler entry", () => {
@@ -220,40 +228,40 @@ describe("isNavItemActive", () => {
   });
 });
 
-describe("event settings tabs", () => {
-  const labels = (a: Access) => visibleSettingsTabs(a).map((t) => t.label);
+describe("workshop settings tabs", () => {
+  const labels = (a: Access) => visibleWorkshopSettingsTabs(a).map((t) => t.label);
 
-  test("every event administrator gets every tab, platform administrators included", () => {
-    for (const a of [PERSONAS.eventAdmin, PERSONAS.platform]) {
+  test("every workshop administrator gets every tab, platform administrators included", () => {
+    for (const a of [PERSONAS.workshopAdmin, PERSONAS.platform]) {
       assert.deepEqual(labels(a), ["Org Secrets", "Templates", "GitHub Repos"], describeAccess(a));
     }
   });
 
   test("sign-in domains is not here: it belongs to Admin Settings", () => {
-    // It decides who may sign in at all, which reaches past the event area.
+    // It decides who may sign in at all, which reaches past the workshop area.
     for (const a of EVERY_ACCESS) assert.ok(!labels(a).includes("Sign-in domains"), describeAccess(a));
   });
 
-  test("every tab lives under /settings", () => {
-    for (const t of SITE_SETTINGS_TABS) assert.match(t.href, /^\/settings\//);
+  test("every tab lives under /workshop-settings", () => {
+    for (const t of WORKSHOP_SETTINGS_TABS) assert.match(t.href, /^\/workshop-settings\//);
   });
 });
 
 describe("My settings tabs", () => {
   const labels = (a: Access) => visibleMySettingsTabs(a).map((t) => t.label);
-  const EVENT_TABS = ["My Harness tokens", "My org secrets", "My templates"];
+  const WORKSHOP_TABS = ["My Harness tokens", "My org secrets", "My templates"];
   const EVERYONE = ["Check PC", "My API tokens"];
   const FIRST = "Preferences";
 
-  test("anyone in the event area gets the event tabs, then the rest", () => {
-    for (const a of EVERY_ACCESS.filter(canUseEvents)) {
-      assert.deepEqual(labels(a), [FIRST, ...EVENT_TABS, ...EVERYONE], describeAccess(a));
+  test("anyone in the workshop area gets the workshop tabs, then the rest", () => {
+    for (const a of EVERY_ACCESS.filter(canUseWorkshops)) {
+      assert.deepEqual(labels(a), [FIRST, ...WORKSHOP_TABS, ...EVERYONE], describeAccess(a));
     }
   });
 
   test("anyone else gets only Preferences, Check PC and their API tokens", () => {
     // A guest judge, a Training or eVals-only user, or someone given nothing.
-    for (const a of EVERY_ACCESS.filter((a) => !canUseEvents(a))) {
+    for (const a of EVERY_ACCESS.filter((a) => !canUseWorkshops(a))) {
       assert.deepEqual(labels(a), [FIRST, ...EVERYONE], describeAccess(a));
     }
   });

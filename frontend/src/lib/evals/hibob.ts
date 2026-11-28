@@ -22,7 +22,8 @@ import { db } from "@/db";
 import { employees, hibobSyncRuns, users, type HibobSyncStatus, type HibobSyncTrigger } from "@/db/schema";
 import { hibobAuthorization, toEmployeeRow } from "@/lib/evals/hibob-record";
 import { firstNameOf, preferredFullName } from "@/lib/logistics/intake-values";
-import { orgUnder } from "@/lib/evals/org";
+import { chainsToTop, orgUnder } from "@/lib/evals/org";
+import { refreshRostersAfterSync } from "@/lib/events/roster";
 import { getOrgLeaderEmail } from "@/lib/evals/settings";
 import { emailsWithTimezone, slackTimezones } from "@/lib/evals/timezones";
 import { trackFor } from "@/lib/evals/title-lists";
@@ -183,6 +184,8 @@ export async function syncHibobEmployees(trigger: HibobSyncTrigger, actorId: str
     const leaderEmail = (await getOrgLeaderEmail()).toLowerCase();
     const chainOf = new Map(orgUnder(unique, leaderEmail).map((p) => [p.id, p.chain]));
     const orgDepth = new Map([...chainOf].map(([id, chain]) => [id, chain.length]));
+    // And everyone's chain to the top of the company, for Events rules.
+    const companyChainOf = chainsToTop(unique);
     // Each of them gets a track as things stand now: one set by hand first,
     // then an ignored title, then deferred if they started too close to the
     // next bootcamp, then their title's list.
@@ -235,6 +238,7 @@ export async function syncHibobEmployees(trigger: HibobSyncTrigger, actorId: str
                 importedAt,
                 orgDepth: orgDepth.get(r.id) ?? null,
                 managementChain: chainOf.get(r.id)?.join(";") ?? null,
+                companyChain: companyChainOf.get(r.email.toLowerCase())?.join(";") ?? "",
                 track: trackFor(
                   {
                     inOrg: orgDepth.has(r.id),
@@ -274,6 +278,7 @@ export async function syncHibobEmployees(trigger: HibobSyncTrigger, actorId: str
               importedAt: sql`excluded.imported_at`,
               orgDepth: sql`excluded.org_depth`,
               managementChain: sql`excluded.management_chain`,
+              companyChain: sql`excluded.company_chain`,
               track: sql`excluded.track`,
               active: sql`true`,
               timezone: sql`coalesce(${employees.timezone}, excluded.timezone)`,
@@ -291,7 +296,7 @@ export async function syncHibobEmployees(trigger: HibobSyncTrigger, actorId: str
       // track stays, so Live Sessions history can still be narrowed to Sales or Engineer.
       await tx
         .update(employees)
-        .set({ active: false, orgDepth: null, managementChain: null })
+        .set({ active: false, orgDepth: null, managementChain: null, companyChain: null })
         .where(and(eq(employees.active, true), ne(employees.importedAt, importedAt)));
       await tx
         .update(hibobSyncRuns)
@@ -304,6 +309,9 @@ export async function syncHibobEmployees(trigger: HibobSyncTrigger, actorId: str
         })
         .where(eq(hibobSyncRuns.id, runId));
     });
+
+    // Every event roster follows the employee list it was just given.
+    await refreshRostersAfterSync();
 
     return { ok: true, runId, count: unique.length, skipped };
   } catch (err) {

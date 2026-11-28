@@ -25,7 +25,7 @@ import { httpStatusOf, mapConcurrent, summarize } from "./retry.js";
  * leftovers that would trip one up.
  *
  * Two callers. `routineChecks` runs every hour on the scheduler's tick and tells
- * the administrators in Slack when something stops working, before an event is
+ * the administrators in Slack when something stops working, before a workshop is
  * built on it. `preflight` runs the checks one build needs at the start of that
  * build, so a credential that broke since the last hour fails the build in
  * seconds, with its name, instead of twenty minutes in with half a workshop
@@ -447,7 +447,7 @@ const CHECKS: Check[] = [
     configured: () => true,
     run: async () => {
       // Builds start `PROVISION_LEAD_HOURS` ahead, so within the hour every
-      // event should be ready or nearly. One never started, or failed, is
+      // workshop should be ready or nearly. One never started, or failed, is
       // behind already; one still building is behind once half an hour is left.
       const behind = (await upcomingRuns(1)).filter(
         (r) => r.status === "scheduled" || r.status === "failed" || r.scheduled_start.getTime() < Date.now() + 30 * 60_000,

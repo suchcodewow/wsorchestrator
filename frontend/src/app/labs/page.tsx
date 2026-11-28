@@ -30,7 +30,7 @@ export default async function LabsPage() {
     <div className="mx-auto max-w-3xl">
       <div className="flex items-start justify-between gap-6">
         <div>
-          <h1 className="text-2xl font-medium tracking-tight">Event Guides</h1>
+          <h1 className="text-2xl font-medium tracking-tight">Workshop Guides</h1>
         </div>
 
         {canEdit && (

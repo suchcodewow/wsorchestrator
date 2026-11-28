@@ -1,4 +1,4 @@
-// Seed a fully-built demo event into a local database, so the run page and the
+// Seed a fully-built demo workshop into a local database, so the run page and the
 // attendee page can be worked on without a real provision.
 //
 // Both pages are pure reads — the run view reads `workshop_runs` + `run_logs` +
@@ -6,13 +6,13 @@
 // accounts — so everything they render can be written directly. Nothing here
 // touches a cloud, Workspace, or Harness.
 //
-//   node frontend/scripts/seed-demo.mjs                    # the default event
+//   node frontend/scripts/seed-demo.mjs                    # the default workshop
 //   node frontend/scripts/seed-demo.mjs --status applying  # mid-build instead
 //   node frontend/scripts/seed-demo.mjs --mode challenge   # one env per person
 //   node frontend/scripts/seed-demo.mjs --clean            # remove seeded rows
 //
 // Every row it writes is marked with `seeded_demo` in the run's outputs, and
-// --clean deletes exactly those runs (the child tables cascade). Real events
+// --clean deletes exactly those runs (the child tables cascade). Real workshops
 // have no such marker and are never touched.
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -101,7 +101,7 @@ if (!connectionString) {
   process.exit(1);
 }
 
-// A refusal, not a warning: this writes fabricated events, and the one place
+// A refusal, not a warning: this writes fabricated workshops, and the one place
 // they must never appear is the deployed database.
 if (/\/cloudsql\/|(?<!local)host=/.test(connectionString)) {
   console.error("DATABASE_URL looks like Cloud SQL. This script is local-only.");
@@ -260,7 +260,7 @@ const azurePortalUrl = (group) =>
 
 /**
  * The Terraform outputs a workshop's roots emit, restricted to the clouds the
- * event asked for: one shared environment per cloud, with a cluster in it, and
+ * workshop asked for: one shared environment per cloud, with a cluster in it, and
  * an AWS-generated console password per attendee. Keys and URL shapes match
  * runner/terraform/workshops/*.
  */
@@ -485,17 +485,17 @@ try {
         where outputs->>'seeded_demo' = 'true'
         returning id, name`,
     );
-    console.log(rows.length === 0 ? "No seeded events to remove." : `Removed ${rows.length} seeded event(s):`);
+    console.log(rows.length === 0 ? "No seeded workshops to remove." : `Removed ${rows.length} seeded workshop(s):`);
     for (const r of rows) console.log(`   ${r.name}  ${r.id}`);
     process.exit(0);
   }
 
   // The run needs a real owner: `user_id` is a foreign key, and the run page
-  // resolves the viewer against it to decide whose event this is.
+  // resolves the viewer against it to decide whose workshop this is.
   const { rows: owners } = await client.query(
     opts.owner
       ? `select id, email from users where email = $1`
-      : `select id, email from users order by is_platform_admin desc, site_role = 'administrator' desc, email limit 1`,
+      : `select id, email from users order by is_platform_admin desc, workshop_role = 'administrator' desc, email limit 1`,
     opts.owner ? [opts.owner] : [],
   );
   if (owners.length === 0) {
@@ -514,7 +514,7 @@ try {
   // passwords, are keyed by them.
   const outputs = buildOutputs(opts.mode, opts.clouds, slug, runId, emails);
   // Cloud-independent, so it is set here rather than in `buildOutputs`: every
-  // event gets a Harness org, and the attendee page links the room to it.
+  // workshop gets a Harness org, and the attendee page links the room to it.
   outputs.harness_org = orgId;
   outputs.harness_org_url = harnessOrgUrl(orgId);
   // One project per attendee, keyed by address — the map the attendee page
@@ -571,7 +571,7 @@ try {
         email,
         password(),
         hasAzure ? accessPass() : null,
-        // Sized to outlast the event, as the runner does.
+        // Sized to outlast the workshop, as the runner does.
         hasAzure ? new Date(expiresAt.getTime() + 3600 * 1000) : null,
         claim?.[0] ?? null,
         claim?.[1] ?? null,

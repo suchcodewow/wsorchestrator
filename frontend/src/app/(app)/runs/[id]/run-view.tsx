@@ -1,6 +1,6 @@
 "use client";
 
-/** One event: its status, credentials, resources and log. */
+/** One workshop: its status, credentials, resources and log. */
 
 import { StatusBadge } from "@/components/status-badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -38,10 +38,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { riseChild, staggerParent } from "@/lib/motion";
-import { DeleteEventButton } from "./delete-event-button";
+import { DeleteWorkshopButton } from "./delete-workshop-button";
 import { EndNowButton } from "./end-now-button";
-import { ExtendEventButton } from "./extend-event-button";
-import { RetryEventButton } from "./retry-event-button";
+import { ExtendWorkshopButton } from "./extend-workshop-button";
+import { RetryWorkshopButton } from "./retry-workshop-button";
 import { RetryTeardownButton } from "./retry-teardown-button";
 import { RunConfig } from "./run-config";
 
@@ -131,7 +131,7 @@ export function RunView({
       setData(await res.json());
       return;
     }
-    if (res.status === 404) router.replace("/events");
+    if (res.status === 404) router.replace("/workshops");
   }, [runId, router]);
 
   const { status, scheduledStart, deleteRequested, expiresAt } = data.run;
@@ -144,7 +144,7 @@ export function RunView({
 
     // Past its end time but still `ready`: the reaper has not picked it up yet.
     // Polled slower than a live build, since that wait is a scheduler tick long,
-    // and it is how ending an event early shows up here without a reload.
+    // and it is how ending a workshop early shows up here without a reload.
     if (overdue) {
       const timer = setInterval(refresh, 10_000);
       return () => clearInterval(timer);
@@ -185,11 +185,11 @@ export function RunView({
     <motion.div variants={staggerParent(0.05)} initial="hidden" animate="show" className="space-y-6">
       <motion.div variants={riseChild}>
         <Link
-          href="/events"
+          href="/workshops"
           className="group mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
         >
           <ArrowLeft className="size-4 transition-transform duration-200 group-hover:-translate-x-0.5" />
-          Back to events
+          Back to workshops
         </Link>
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
           <div className="min-w-0">
@@ -226,11 +226,11 @@ export function RunView({
             <StatusBadge status={run.status} />
             {!imported && (
               <>
-                <RetryEventButton run={run} onRetried={refresh} />
+                <RetryWorkshopButton run={run} onRetried={refresh} />
                 <RetryTeardownButton run={run} onRetried={refresh} />
-                <ExtendEventButton run={run} onExtended={refresh} />
+                <ExtendWorkshopButton run={run} onExtended={refresh} />
                 <EndNowButton run={run} owned={owned} onEnded={refresh} />
-                <DeleteEventButton run={run} owned={owned} onRequested={refresh} />
+                <DeleteWorkshopButton run={run} owned={owned} onRequested={refresh} />
               </>
             )}
           </div>
@@ -241,7 +241,7 @@ export function RunView({
         <motion.div variants={riseChild}>
           <Card className="border-amber-500/40 bg-amber-500/5">
             <CardContent className="py-4 text-sm">
-              Imported from production. This is a read-only copy of the production event, so it cannot be changed, started or deleted here,
+              Imported from production. This is a read-only copy of the production workshop, so it cannot be changed, started or deleted here,
               and this deployment&apos;s runner never acts on it. Its attendee passwords were removed during the import.
             </CardContent>
           </Card>
@@ -252,7 +252,7 @@ export function RunView({
         <motion.div variants={riseChild}>
           <Card className="border-amber-500/40 bg-amber-500/5">
             <CardContent className="py-4 text-sm">
-              Deletion requested — this event is being torn down and will disappear in a few minutes.
+              Deletion requested — this workshop is being torn down and will disappear in a few minutes.
             </CardContent>
           </Card>
         </motion.div>

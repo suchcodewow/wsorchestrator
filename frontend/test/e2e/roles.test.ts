@@ -26,13 +26,13 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 
 import { db } from "@/db";
-import { users } from "@/db/schema";
+import { eventAccess, users } from "@/db/schema";
 import { mintToken, revokeToken } from "@/lib/api-tokens";
 import { NAV_SECTIONS, canEditTour, visibleSections } from "@/lib/nav";
 import {
   canAuditProjects,
   canContributeComponents,
-  canCreateEvents,
+  canCreateWorkshops,
   canAddUsers,
   canDeleteUsers,
   canImpersonate,
@@ -47,7 +47,7 @@ import {
   canManageMimir,
   canRunMimirStudio,
   canManageTrainingSettings,
-  canManageSettings,
+  canManageWorkshopSettings,
   canManageConnectors,
   canManageSignInDomains,
   canManageTimedJobs,
@@ -63,12 +63,15 @@ import {
   canSeeCanaryWire,
   canSeeReporting,
   canSeeScheduler,
-  canSeeAllEvents,
+  canSeeAllWorkshops,
   canTakeIris,
   canUseEvals,
-  canUseEvents,
+  canUseWorkshops,
   canUseTraining,
   canViewAuditTrail,
+  canUseEvents,
+  canManageEvents,
+  canManageEventSettings,
   homePath,
   type Access,
 } from "@/lib/roles";
@@ -78,6 +81,7 @@ import { REPORTING_SETTINGS_TABS } from "@/app/(app)/reporting-settings/tabs";
 import { MIMIR_TABS } from "@/app/(app)/coach-canary/tabs";
 import { MIMIR_SETTINGS_TABS } from "@/app/(app)/coach-canary-settings/tabs";
 import { SCHEDULER_SETTINGS_TABS } from "@/app/(app)/scheduler-settings/tabs";
+import { EVENT_SETTINGS_TABS } from "@/app/(app)/event-settings/tabs";
 import { LOGISTICS_SETTINGS_TABS } from "@/app/(app)/logistics-settings/tabs";
 import { GAMES_TABS } from "@/app/(app)/games/tabs";
 import { GAMES_SETTINGS_TABS } from "@/app/(app)/games-settings/tabs";
@@ -85,7 +89,7 @@ import { LOGISTICS_TABS } from "@/app/(app)/logistics/tabs";
 import { EVALS_TABS } from "@/app/(app)/evals/tabs";
 import { visibleReportingTabs } from "@/app/(app)/reporting/tabs";
 import { COHORTS_TABS } from "@/app/(app)/cohorts/tabs";
-import { visibleSettingsTabs } from "@/app/(app)/settings/tabs";
+import { visibleWorkshopSettingsTabs } from "@/app/(app)/workshop-settings/tabs";
 import { visibleMySettingsTabs } from "@/app/(app)/me/tabs";
 import { PERSONAS, PERSONA_NAMES, type Persona } from "../support/access";
 import { createRun, createSession, readRoles, testScope, type TestUser } from "../support/seed";
@@ -195,12 +199,12 @@ type PageCase = {
 
 const PAGES: Record<string, PageCase> = {
   "/": { path: () => "/", expect: () => ({ to: "/welcome" }), signedOut: 200 },
-  "/events": {
-    path: () => "/events",
-    expect: (a) => (canUseEvents(a) ? 200 : { to: homePath(a) }),
+  "/workshops": {
+    path: () => "/workshops",
+    expect: (a) => (canUseWorkshops(a) ? 200 : { to: homePath(a) }),
   },
-  "/runs/<own event>": { path: () => "/runs/:own", expect: gated(canUseEvents) },
-  "/runs/<someone else's>": { path: () => `/runs/${aliceRun}`, expect: gated(canSeeAllEvents) },
+  "/runs/<own event>": { path: () => "/runs/:own", expect: gated(canUseWorkshops) },
+  "/runs/<someone else's>": { path: () => `/runs/${aliceRun}`, expect: gated(canSeeAllWorkshops) },
   "/scheduler": { path: () => "/scheduler", expect: gated(canSeeScheduler) },
   "/scheduler/<a bootcamp>": { path: () => `/scheduler/${bootcampId}`, expect: gated(canSeeScheduler) },
   "/scheduler/active": { path: () => "/scheduler/active", expect: gated(canSeeScheduler) },
@@ -212,6 +216,27 @@ const PAGES: Record<string, PageCase> = {
   "/survey-results": { path: () => "/survey-results", expect: gated(canUseTraining) },
   "/survey-results/<unknown>": { path: () => `/survey-results/${MISSING}`, expect: () => 404 },
   "/survey-results/superlatives/<unknown>": { path: () => `/survey-results/superlatives/${MISSING}`, expect: () => 404 },
+  "/events": { path: () => "/events", expect: gated(canUseEvents) },
+  "/events?past": { path: () => "/events?past=1", expect: gated(canUseEvents) },
+  // An event someone cannot open is not there, whoever they are.
+  "/events/<unknown>": { path: () => `/events/${MISSING}`, expect: () => 404 },
+  "/events/<unknown>/schedule": { path: () => `/events/${MISSING}/schedule`, expect: () => 404 },
+  "/events/<unknown>/roster": { path: () => `/events/${MISSING}/roster`, expect: () => 404 },
+  "/events/<unknown>/rsvp": { path: () => `/events/${MISSING}/rsvp`, expect: () => 404 },
+  "/events/<unknown>/responses": { path: () => `/events/${MISSING}/responses`, expect: () => 404 },
+  "/events/<not an id>": { path: () => "/events/nonsense", expect: () => 404 },
+  "/event-settings": {
+    path: () => "/event-settings",
+    expect: (a) => (canManageEventSettings(a) ? { to: EVENT_SETTINGS_TABS[0]!.href } : 404),
+  },
+  "/event-settings/rsvp-templates": { path: () => "/event-settings/rsvp-templates", expect: gated(canManageEventSettings) },
+  "/event-settings/rsvp-templates/new": { path: () => "/event-settings/rsvp-templates/new", expect: gated(canManageEventSettings) },
+  "/event-settings/rsvp-templates/<unknown>": { path: () => `/event-settings/rsvp-templates/${MISSING}`, expect: () => 404 },
+  "/event-settings/rules": { path: () => "/event-settings/rules", expect: gated(canManageEventSettings) },
+  "/event-settings/rules/new": { path: () => "/event-settings/rules/new", expect: gated(canManageEventSettings) },
+  "/event-settings/rules/<unknown>": { path: () => `/event-settings/rules/${MISSING}`, expect: () => 404 },
+  // Anyone signed in is told whether an RSVP is theirs.
+  "/rsvp/<unknown>": { path: () => `/rsvp/${MISSING}`, expect: () => 200 },
   "/scheduler-settings": {
     path: () => "/scheduler-settings",
     expect: (a) => (canManageTrainingSettings(a) ? { to: SCHEDULER_SETTINGS_TABS[0]!.href } : 404),
@@ -468,18 +493,18 @@ const PAGES: Record<string, PageCase> = {
     path: () => "/audit?q=nothing&sort=actor&page=2",
     expect: gated(canViewAuditTrail),
   },
-  "/settings": {
-    path: () => "/settings",
-    expect: (a) => (canManageSettings(a) ? { to: visibleSettingsTabs(a)[0]!.href } : 404),
+  "/workshop-settings": {
+    path: () => "/workshop-settings",
+    expect: (a) => (canManageWorkshopSettings(a) ? { to: visibleWorkshopSettingsTabs(a)[0]!.href } : 404),
   },
-  "/settings/org-secrets": { path: () => "/settings/org-secrets", expect: gated(canManageSettings) },
-  "/settings/templates": { path: () => "/settings/templates", expect: gated(canManageSettings) },
-  "/settings/repos": { path: () => "/settings/repos", expect: gated(canManageSettings) },
+  "/workshop-settings/org-secrets": { path: () => "/workshop-settings/org-secrets", expect: gated(canManageWorkshopSettings) },
+  "/workshop-settings/templates": { path: () => "/workshop-settings/templates", expect: gated(canManageWorkshopSettings) },
+  "/workshop-settings/repos": { path: () => "/workshop-settings/repos", expect: gated(canManageWorkshopSettings) },
   "/admin-settings/timed-jobs": { path: () => "/admin-settings/timed-jobs", expect: gated(canManageTimedJobs) },
   "/me": { path: () => "/me", expect: (a) => ({ to: visibleMySettingsTabs(a)[0]!.href }) },
-  "/me/tokens": { path: () => "/me/tokens", expect: gated(canUseEvents) },
-  "/me/org-secrets": { path: () => "/me/org-secrets", expect: gated(canUseEvents) },
-  "/me/templates": { path: () => "/me/templates", expect: gated(canUseEvents) },
+  "/me/tokens": { path: () => "/me/tokens", expect: gated(canUseWorkshops) },
+  "/me/org-secrets": { path: () => "/me/org-secrets", expect: gated(canUseWorkshops) },
+  "/me/templates": { path: () => "/me/templates", expect: gated(canUseWorkshops) },
   "/me/preferences": { path: () => "/me/preferences", expect: () => 200 },
   "/me/check-pc": { path: () => "/me/check-pc", expect: () => 200 },
   "/me/api-tokens": { path: () => "/me/api-tokens", expect: () => 200 },
@@ -565,10 +590,10 @@ const form = () => new FormData();
 
 const ROUTES: RouteCase[] = [
   // Events
-  { method: "GET", path: "/api/runs", allowed: canUseEvents },
-  { method: "POST", path: "/api/runs", allowed: canCreateEvents, body: () => ({}) },
+  { method: "GET", path: "/api/runs", allowed: canUseWorkshops },
+  { method: "POST", path: "/api/runs", allowed: canCreateWorkshops, body: () => ({}) },
   { method: "GET", path: "/api/runs/stranded", allowed: canManageBackups },
-  { method: "GET", path: "/api/runs/calendar", allowed: canUseEvents },
+  { method: "GET", path: "/api/runs/calendar", allowed: canUseWorkshops },
 
   // Platform
   { method: "GET", path: "/api/backups", allowed: canManageBackups, unconfigured: true, sessionOnly: true },
@@ -589,18 +614,18 @@ const ROUTES: RouteCase[] = [
   { method: "DELETE", path: `/api/settings/frame-domains/${MISSING}`, allowed: canManageSignInDomains, sessionOnly: true },
 
   // Event administration
-  { method: "GET", path: "/api/settings/org-secrets", allowed: canManageSettings },
-  { method: "POST", path: "/api/settings/org-secrets", allowed: canManageSettings, body: form },
-  { method: "PATCH", path: `/api/settings/org-secrets/${MISSING}`, allowed: canManageSettings, body: form },
-  { method: "DELETE", path: `/api/settings/org-secrets/${MISSING}`, allowed: canManageSettings },
-  { method: "GET", path: "/api/settings/templates", allowed: canManageSettings },
-  { method: "POST", path: "/api/settings/templates", allowed: canManageSettings, body: () => ({}) },
-  { method: "POST", path: "/api/settings/templates/lookup", allowed: canManageSettings, body: () => ({}) },
-  { method: "DELETE", path: `/api/settings/templates/${MISSING}`, allowed: canManageSettings },
-  { method: "GET", path: "/api/settings/repos", allowed: canManageSettings },
-  { method: "POST", path: "/api/settings/repos", allowed: canManageSettings, body: () => ({}) },
-  { method: "PATCH", path: `/api/settings/repos/${MISSING}`, allowed: canManageSettings, body: () => ({}) },
-  { method: "DELETE", path: `/api/settings/repos/${MISSING}`, allowed: canManageSettings },
+  { method: "GET", path: "/api/workshop-settings/org-secrets", allowed: canManageWorkshopSettings },
+  { method: "POST", path: "/api/workshop-settings/org-secrets", allowed: canManageWorkshopSettings, body: form },
+  { method: "PATCH", path: `/api/workshop-settings/org-secrets/${MISSING}`, allowed: canManageWorkshopSettings, body: form },
+  { method: "DELETE", path: `/api/workshop-settings/org-secrets/${MISSING}`, allowed: canManageWorkshopSettings },
+  { method: "GET", path: "/api/workshop-settings/templates", allowed: canManageWorkshopSettings },
+  { method: "POST", path: "/api/workshop-settings/templates", allowed: canManageWorkshopSettings, body: () => ({}) },
+  { method: "POST", path: "/api/workshop-settings/templates/lookup", allowed: canManageWorkshopSettings, body: () => ({}) },
+  { method: "DELETE", path: `/api/workshop-settings/templates/${MISSING}`, allowed: canManageWorkshopSettings },
+  { method: "GET", path: "/api/workshop-settings/repos", allowed: canManageWorkshopSettings },
+  { method: "POST", path: "/api/workshop-settings/repos", allowed: canManageWorkshopSettings, body: () => ({}) },
+  { method: "PATCH", path: `/api/workshop-settings/repos/${MISSING}`, allowed: canManageWorkshopSettings, body: () => ({}) },
+  { method: "DELETE", path: `/api/workshop-settings/repos/${MISSING}`, allowed: canManageWorkshopSettings },
   { method: "GET", path: "/api/settings/timed-jobs", allowed: canManageTimedJobs },
   { method: "GET", path: "/api/settings/google-meetings-mode", allowed: canManageConnectors },
   { method: "GET", path: "/api/settings/google-meetings-invites", allowed: canManageConnectors },
@@ -612,8 +637,8 @@ const ROUTES: RouteCase[] = [
   { method: "PUT", path: "/api/settings/slack-mode", allowed: canManageConnectors, body: () => ({}) },
   { method: "PATCH", path: "/api/settings/timed-jobs/missing", allowed: canManageTimedJobs, body: () => ({ enabled: true }) },
   { method: "PATCH", path: "/api/settings/timed-jobs/missing", allowed: canManageTimedJobs, body: () => ({ schedule: null }) },
-  { method: "POST", path: `/api/me/harness-tokens/${MISSING}/deploy`, allowed: canManageSettings, body: () => ({}) },
-  { method: "POST", path: `/api/me/harness-tokens/${MISSING}/scrub`, allowed: canManageSettings },
+  { method: "POST", path: `/api/me/harness-tokens/${MISSING}/deploy`, allowed: canManageWorkshopSettings, body: () => ({}) },
+  { method: "POST", path: `/api/me/harness-tokens/${MISSING}/scrub`, allowed: canManageWorkshopSettings },
 
   // Diagnostic
   { method: "GET", path: "/api/diagnostic/me", allowed: canTakeIris },
@@ -687,6 +712,45 @@ const ROUTES: RouteCase[] = [
     unconfigured: true,
     sessionOnly: true,
   },
+  // Events. On /api/events/{id}/… an event someone cannot open is a 404 for everyone, so an unknown id gets past every gate.
+  { method: "GET", path: "/api/events", allowed: canUseEvents },
+  { method: "POST", path: "/api/events", allowed: canManageEvents, body: () => ({}) },
+  { method: "GET", path: "/api/events/track-sources", allowed: canUseEvents },
+  { method: "GET", path: `/api/events/${MISSING}`, allowed: true },
+  { method: "PATCH", path: `/api/events/${MISSING}`, allowed: true, body: () => ({}) },
+  { method: "DELETE", path: `/api/events/${MISSING}`, allowed: true },
+  { method: "GET", path: `/api/events/${MISSING}/schedule`, allowed: true },
+  { method: "PUT", path: `/api/events/${MISSING}/schedule/layout`, allowed: true, body: () => ({}) },
+  { method: "POST", path: `/api/events/${MISSING}/sessions`, allowed: true, body: () => ({}) },
+  { method: "PATCH", path: `/api/events/${MISSING}/sessions/${MISSING}`, allowed: true, body: () => ({}) },
+  { method: "DELETE", path: `/api/events/${MISSING}/sessions/${MISSING}`, allowed: true },
+  { method: "GET", path: `/api/events/${MISSING}/roster`, allowed: true },
+  { method: "POST", path: `/api/events/${MISSING}/roster`, allowed: true, body: () => ({}) },
+  { method: "GET", path: `/api/events/${MISSING}/roster/changes`, allowed: true },
+  { method: "POST", path: `/api/events/${MISSING}/roster/refresh`, allowed: true, body: () => ({}) },
+  { method: "GET", path: `/api/events/${MISSING}/roster/${MISSING}`, allowed: true },
+  { method: "PATCH", path: `/api/events/${MISSING}/roster/${MISSING}`, allowed: true, body: () => ({}) },
+  { method: "DELETE", path: `/api/events/${MISSING}/roster/${MISSING}`, allowed: true },
+  { method: "PUT", path: `/api/events/${MISSING}/rsvp/form`, allowed: true, body: () => ({}) },
+  { method: "POST", path: `/api/events/${MISSING}/rsvp/template`, allowed: true, body: () => ({}) },
+  { method: "GET", path: `/api/events/${MISSING}/rsvp/responses`, allowed: true },
+  { method: "PUT", path: `/api/events/${MISSING}/rsvp/responses`, allowed: true, body: () => ({}) },
+  { method: "GET", path: `/api/events/${MISSING}/rsvp/summary`, allowed: true },
+  { method: "GET", path: `/api/events/${MISSING}/rsvp/me`, allowed: true },
+  { method: "PUT", path: `/api/events/${MISSING}/rsvp/me`, allowed: true, body: () => ({}) },
+  { method: "GET", path: "/api/event-settings/rule-groups", allowed: canUseEvents },
+  { method: "POST", path: "/api/event-settings/rule-groups", allowed: canManageEventSettings, body: () => ({}) },
+  { method: "POST", path: "/api/event-settings/rule-groups/preview", allowed: canManageEventSettings, body: () => ({}) },
+  { method: "GET", path: `/api/event-settings/rule-groups/${MISSING}`, allowed: canUseEvents },
+  { method: "PATCH", path: `/api/event-settings/rule-groups/${MISSING}`, allowed: canManageEventSettings, body: () => ({}) },
+  { method: "DELETE", path: `/api/event-settings/rule-groups/${MISSING}`, allowed: canManageEventSettings },
+  { method: "GET", path: "/api/event-settings/fields/department", allowed: canManageEventSettings },
+  { method: "GET", path: "/api/event-settings/templates", allowed: canUseEvents },
+  { method: "POST", path: "/api/event-settings/templates", allowed: canManageEventSettings, body: () => ({}) },
+  { method: "GET", path: `/api/event-settings/templates/${MISSING}`, allowed: canUseEvents },
+  { method: "PUT", path: `/api/event-settings/templates/${MISSING}`, allowed: canManageEventSettings, body: () => ({}) },
+  { method: "DELETE", path: `/api/event-settings/templates/${MISSING}`, allowed: canManageEventSettings },
+
   { method: "GET", path: "/api/cohorts/previous", allowed: canUseTraining },
   { method: "GET", path: "/api/cohorts/previous/2000-01-01", allowed: canUseTraining },
   { method: "GET", path: "/api/scheduler/bootcamps", allowed: canSeeScheduler },
@@ -967,7 +1031,7 @@ const ROUTES: RouteCase[] = [
   { method: "POST", path: `/api/users/test-accounts/${MISSING}/reset`, allowed: canImpersonate, sessionOnly: true },
 
   // Components
-  { method: "GET", path: "/api/components", allowed: canUseEvents },
+  { method: "GET", path: "/api/components", allowed: canUseWorkshops },
   { method: "GET", path: "/api/component-sets", allowed: canContributeComponents },
   { method: "POST", path: "/api/component-sets", allowed: canContributeComponents, body: () => ({}) },
   { method: "GET", path: `/api/component-sets/${MISSING}`, allowed: canContributeComponents },
@@ -1108,6 +1172,51 @@ for (const via of ["session", "token"] as const)
     }
   });
 
+describe("someone named on an event", () => {
+  // The matrix asks about an id that names nothing; these ask about the events
+  // the seed names eventGuest (View) and eventEditor (Edit) on.
+  const eventOf = async (p: Persona) => {
+    const [row] = await db
+      .select({ id: eventAccess.eventId })
+      .from(eventAccess)
+      .where(eq(eventAccess.email, people[p].email.toLowerCase()));
+    return row!.id;
+  };
+
+  test("opens the event at their level, and no other event", async () => {
+    const guestEvent = await eventOf("eventGuest");
+    const editorEvent = await eventOf("eventEditor");
+    const checks: [Who, string, string, unknown, number][] = [
+      ["eventGuest", "GET", `/api/events/${guestEvent}`, undefined, 200],
+      ["eventGuest", "GET", `/events/${guestEvent}/schedule`, undefined, 200],
+      ["eventGuest", "GET", `/events/${guestEvent}/roster`, undefined, 200],
+      ["eventGuest", "GET", `/api/events/${guestEvent}/rsvp/summary`, undefined, 200],
+      ["eventGuest", "PATCH", `/api/events/${guestEvent}`, { location: "e2e" }, 403],
+      ["eventGuest", "GET", `/api/events/${editorEvent}`, undefined, 404],
+      ["eventEditor", "PATCH", `/api/events/${editorEvent}`, { location: "e2e" }, 200],
+      // Only an Events Administrator grants Admin, or deletes an event.
+      ["eventEditor", "PATCH", `/api/events/${editorEvent}`, { access: [{ email: "someone@example.com", level: "admin" }] }, 403],
+      ["eventEditor", "DELETE", `/api/events/${editorEvent}`, undefined, 403],
+      ["nobody", "GET", `/api/events/${guestEvent}`, undefined, 404],
+      ["nobody", "GET", `/events/${guestEvent}/schedule`, undefined, 404],
+      ["eventsViewer", "GET", `/api/events/${guestEvent}`, undefined, 200],
+      ["eventsViewer", "PATCH", `/api/events/${guestEvent}`, { location: "e2e" }, 403],
+    ];
+    const wrong: string[] = [];
+    for (const [who, method, path, body, want] of checks) {
+      const { status } = await send(who, method, path, body);
+      if (status !== want) wrong.push(`${label(who)} ${method} ${path}: got ${status}, want ${want}`);
+    }
+    assert.deepEqual(wrong, []);
+  });
+
+  test("lists only the events they are named on", async () => {
+    const { body } = await send("eventGuest", "GET", "/api/events?past=1");
+    const ids = (JSON.parse(body) as { events: { id: string }[] }).events.map((e) => e.id);
+    assert.deepEqual(ids, [await eventOf("eventGuest")]);
+  });
+});
+
 describe("a guest judge in the Scheduler", () => {
   // The matrix asks about an id that names nothing, which a judge is refused
   // like anyone without a training role; these ask about the active bootcamp,
@@ -1207,8 +1316,8 @@ describe("events over the API", () => {
     for (const p of PERSONA_NAMES) {
       const a = PERSONAS[p];
       for (const [which, runId, reachable] of [
-        ["own", ownRun[p], canUseEvents(a)],
-        ["alice's", aliceRun, canSeeAllEvents(a)],
+        ["own", ownRun[p], canUseWorkshops(a)],
+        ["alice's", aliceRun, canSeeAllWorkshops(a)],
       ] as const) {
         // Asking to end or retry a scheduled event is refused as "not running"
         // once it is found, so any answer but 404 means the lookup reached it.
@@ -1286,53 +1395,78 @@ describe("personal access tokens", () => {
 describe("PATCH /api/users/:id", () => {
   const patch = (who: Persona, id: string, body: unknown) => send(who, "PATCH", `/api/users/${id}`, body);
 
-  test("an event administrator sets event roles, and only event roles", async () => {
+  test("a workshop administrator sets workshop roles, and only workshop roles", async () => {
     const target = await scope.createUser("u_target1", PERSONAS.operator);
-    assert.equal((await patch("eventAdmin", target.id, { area: "event", role: "manager" })).status, 200);
-    assert.equal((await readRoles(target.id))?.event, "manager");
+    assert.equal((await patch("workshopAdmin", target.id, { area: "workshop", role: "manager" })).status, 200);
+    assert.equal((await readRoles(target.id))?.workshop, "manager");
 
-    assert.equal((await patch("eventAdmin", target.id, { area: "training", role: "viewer" })).status, 403);
-    assert.equal((await patch("eventAdmin", target.id, { area: "platform", value: true })).status, 403);
+    assert.equal((await patch("workshopAdmin", target.id, { area: "training", role: "viewer" })).status, 403);
+    assert.equal((await patch("workshopAdmin", target.id, { area: "platform", value: true })).status, 403);
     assert.deepEqual(await readRoles(target.id), {
-      event: "manager",
+      workshop: "manager",
       training: null,
       assessments: null,
       platform: false,
       judging: false,
       manager: false,
       participating: false,
+      events: null,
+      eventAccess: null,
     });
   });
 
   test("a training administrator sets training roles, and only training roles", async () => {
     const target = await scope.createUser("u_target2", PERSONAS.operator);
     assert.equal((await patch("trainingAdmin", target.id, { area: "training", role: "viewer" })).status, 200);
-    assert.equal((await patch("trainingAdmin", target.id, { area: "event", role: "manager" })).status, 403);
+    assert.equal((await patch("trainingAdmin", target.id, { area: "workshop", role: "manager" })).status, 403);
     assert.equal((await patch("trainingAdmin", target.id, { area: "assessments", role: "viewer" })).status, 403);
     assert.deepEqual(await readRoles(target.id), {
-      event: "operator",
+      workshop: "operator",
       training: "viewer",
       assessments: null,
       platform: false,
       judging: false,
       manager: false,
       participating: false,
+      events: null,
+      eventAccess: null,
     });
   });
 
   test("an eVals administrator sets eVals roles, and only eVals roles", async () => {
     const target = await scope.createUser("u_target6", PERSONAS.operator);
     assert.equal((await patch("assessmentsAdmin", target.id, { area: "assessments", role: "viewer" })).status, 200);
-    assert.equal((await patch("assessmentsAdmin", target.id, { area: "event", role: "manager" })).status, 403);
+    assert.equal((await patch("assessmentsAdmin", target.id, { area: "workshop", role: "manager" })).status, 403);
     assert.equal((await patch("assessmentsAdmin", target.id, { area: "training", role: "viewer" })).status, 403);
     assert.deepEqual(await readRoles(target.id), {
-      event: "operator",
+      workshop: "operator",
       training: null,
       assessments: "viewer",
       platform: false,
       judging: false,
       manager: false,
       participating: false,
+      events: null,
+      eventAccess: null,
+    });
+  });
+
+  test("an Events administrator sets Events roles, and only Events roles", async () => {
+    const target = await scope.createUser("u_target_events", PERSONAS.operator);
+    assert.equal((await patch("eventsAdmin", target.id, { area: "events", role: "viewer" })).status, 200);
+    assert.equal((await patch("eventsAdmin", target.id, { area: "workshop", role: "manager" })).status, 403);
+    assert.equal((await patch("eventsAdmin", target.id, { area: "training", role: "viewer" })).status, 403);
+    assert.equal((await patch("workshopAdmin", target.id, { area: "events", role: "administrator" })).status, 403);
+    assert.deepEqual(await readRoles(target.id), {
+      workshop: "operator",
+      training: null,
+      assessments: null,
+      events: "viewer",
+      platform: false,
+      judging: false,
+      manager: false,
+      participating: false,
+      eventAccess: null,
     });
   });
 
@@ -1347,40 +1481,43 @@ describe("PATCH /api/users/:id", () => {
   test("a platform administrator sets anything, on anyone", async () => {
     const target = await scope.createUser("u_target3", PERSONAS.nobody);
     for (const body of [
-      { area: "event", role: "administrator" },
+      { area: "workshop", role: "administrator" },
       { area: "training", role: "administrator" },
       { area: "assessments", role: "administrator" },
+      { area: "events", role: "administrator" },
       { area: "platform", value: true },
     ]) {
       assert.equal((await patch("platform", target.id, body)).status, 200, JSON.stringify(body));
     }
     assert.deepEqual(await readRoles(target.id), {
-      event: "administrator",
+      workshop: "administrator",
       training: "administrator",
       assessments: "administrator",
       platform: true,
       judging: false,
       manager: false,
       participating: false,
+      events: "administrator",
+      eventAccess: null,
     });
   });
 
   test("only a platform administrator touches another one", async () => {
     const target = await scope.createUser("u_target4", PERSONAS.platform);
-    assert.equal((await patch("eventAdmin", target.id, { area: "event", role: "none" })).status, 403);
+    assert.equal((await patch("workshopAdmin", target.id, { area: "workshop", role: "none" })).status, 403);
     assert.equal((await patch("trainingAdmin", target.id, { area: "training", role: null })).status, 403);
     assert.equal((await patch("assessmentsAdmin", target.id, { area: "assessments", role: null })).status, 403);
     assert.deepEqual(await readRoles(target.id), PERSONAS.platform);
   });
 
   test("nobody changes their own roles", async () => {
-    for (const p of ["eventAdmin", "trainingAdmin", "assessmentsAdmin", "platform"] as const) {
+    for (const p of ["workshopAdmin", "trainingAdmin", "assessmentsAdmin", "platform"] as const) {
       const body =
         p === "trainingAdmin"
           ? { area: "training", role: null }
           : p === "assessmentsAdmin"
             ? { area: "assessments", role: null }
-            : { area: "event", role: "none" };
+            : { area: "workshop", role: "none" };
       assert.equal((await patch(p, people[p].id, body)).status, 409, p);
       assert.deepEqual(await readRoles(people[p].id), PERSONAS[p]);
     }
@@ -1393,10 +1530,10 @@ describe("PATCH /api/users/:id", () => {
   });
 
   test("an unknown user is 404, and a malformed change is 400", async () => {
-    assert.equal((await patch("platform", MISSING, { area: "event", role: "manager" })).status, 404);
+    assert.equal((await patch("platform", MISSING, { area: "workshop", role: "manager" })).status, 404);
     const target = await scope.createUser("u_target5", PERSONAS.operator);
     for (const body of [
-      { area: "event", role: "owner" },
+      { area: "workshop", role: "owner" },
       { area: "assessments", role: "manager" },
       { area: "iris", role: "taker" },
       { area: "platform" },
@@ -1474,7 +1611,7 @@ describe("invite links", () => {
   }
 
   test("someone with no access signs in, opens the link, and gets its roles", async () => {
-    const path = await link("eventAdmin", { eventRole: "manager", trainingRole: null });
+    const path = await link("workshopAdmin", { workshopRole: "manager", trainingRole: null });
     const newcomer = await scope.createUser("inv_newcomer", PERSONAS.nobody);
     const cookie = await createSession(newcomer.id);
 
@@ -1484,21 +1621,23 @@ describe("invite links", () => {
 
     const res = await accept(cookie, path.split("/").pop()!);
     assert.equal(res.status, 200, res.body);
-    assert.deepEqual(JSON.parse(res.body), { applied: true, home: "/events" });
+    assert.deepEqual(JSON.parse(res.body), { applied: true, home: "/workshops" });
     assert.deepEqual(await readRoles(newcomer.id), {
-      event: "manager",
+      workshop: "manager",
       training: null,
       assessments: null,
       platform: false,
       judging: false,
       manager: false,
       participating: false,
+      events: null,
+      eventAccess: null,
     });
-    assert.equal((await send({ cookie }, "GET", "/events")).status, 200);
+    assert.equal((await send({ cookie }, "GET", "/workshops")).status, 200);
   });
 
   test("signed out, the link goes through sign-in and back", async () => {
-    const path = await link("eventAdmin", { eventRole: "operator", trainingRole: null });
+    const path = await link("workshopAdmin", { workshopRole: "operator", trainingRole: null });
     const res = await fetch(`${server.baseUrl}${path}`, { redirect: "manual" });
     assert.ok(isRedirect(res.status), String(res.status));
     const to = new URL(res.headers.get("location")!, server.baseUrl);
@@ -1507,7 +1646,7 @@ describe("invite links", () => {
   });
 
   test("someone who already has access keeps what they have", async () => {
-    const path = await link("platform", { eventRole: "administrator", trainingRole: "administrator" });
+    const path = await link("platform", { workshopRole: "administrator", trainingRole: "administrator" });
     const res = await accept(cookies.operator, path.split("/").pop()!);
     assert.equal(res.status, 200, res.body);
     assert.equal(JSON.parse(res.body).applied, false);
@@ -1515,15 +1654,15 @@ describe("invite links", () => {
   });
 
   test("an administrator links only the areas they administer", async () => {
-    assert.equal((await create("trainingAdmin", { eventRole: "operator", trainingRole: null })).status, 403);
-    assert.equal((await create("eventAdmin", { eventRole: null, trainingRole: "viewer" })).status, 403);
-    assert.equal((await create("trainingAdmin", { eventRole: null, trainingRole: "viewer" })).status, 201);
-    assert.equal((await create("trainingAdmin", { eventRole: null, trainingRole: null, assessmentsRole: "viewer" })).status, 403);
-    assert.equal((await create("assessmentsAdmin", { eventRole: null, trainingRole: null, assessmentsRole: "viewer" })).status, 201);
+    assert.equal((await create("trainingAdmin", { workshopRole: "operator", trainingRole: null })).status, 403);
+    assert.equal((await create("workshopAdmin", { workshopRole: null, trainingRole: "viewer" })).status, 403);
+    assert.equal((await create("trainingAdmin", { workshopRole: null, trainingRole: "viewer" })).status, 201);
+    assert.equal((await create("trainingAdmin", { workshopRole: null, trainingRole: null, assessmentsRole: "viewer" })).status, 403);
+    assert.equal((await create("assessmentsAdmin", { workshopRole: null, trainingRole: null, assessmentsRole: "viewer" })).status, 201);
   });
 
   test("an eVals link lands its newcomer on eVals", async () => {
-    const path = await link("assessmentsAdmin", { eventRole: null, trainingRole: null, assessmentsRole: "viewer" });
+    const path = await link("assessmentsAdmin", { workshopRole: null, trainingRole: null, assessmentsRole: "viewer" });
     const newcomer = await scope.createUser("inv_evals", PERSONAS.nobody);
     const cookie = await createSession(newcomer.id);
     const res = await accept(cookie, path.split("/").pop()!);
@@ -1534,7 +1673,7 @@ describe("invite links", () => {
   });
 
   test("an assessments link does not open Diagnostic: only being a Participant does", async () => {
-    const path = await link("assessmentsAdmin", { eventRole: null, trainingRole: null, assessmentsRole: "viewer" });
+    const path = await link("assessmentsAdmin", { workshopRole: null, trainingRole: null, assessmentsRole: "viewer" });
     const newcomer = await scope.createUser("inv_iris", PERSONAS.nobody);
     const cookie = await createSession(newcomer.id);
     const res = await accept(cookie, path.split("/").pop()!);
@@ -1544,12 +1683,12 @@ describe("invite links", () => {
 
   test("a link that grants nothing, or platform administration, is not made", async () => {
     for (const body of [
-      { eventRole: "none", trainingRole: null },
-      { eventRole: null, trainingRole: null },
-      { eventRole: null, trainingRole: null, assessmentsRole: null },
+      { workshopRole: "none", trainingRole: null },
+      { workshopRole: null, trainingRole: null },
+      { workshopRole: null, trainingRole: null, assessmentsRole: null },
       // Diagnostic has no role of its own to grant any more.
-      { eventRole: null, trainingRole: null, assessmentsRole: null, irisRole: "taker" },
-      { eventRole: "operator", trainingRole: null, platform: true },
+      { workshopRole: null, trainingRole: null, assessmentsRole: null, irisRole: "taker" },
+      { workshopRole: "operator", trainingRole: null, platform: true },
     ]) {
       const res = await create("platform", body);
       if ("platform" in body) {
@@ -1638,10 +1777,10 @@ describe("a session carries the roles as they are now", () => {
   test("a demotion takes effect on the next request", async () => {
     const user = await scope.createUser("demote", PERSONAS.operator);
     const cookie = await createSession(user.id);
-    assert.equal((await send({ cookie }, "GET", "/events")).status, 200);
+    assert.equal((await send({ cookie }, "GET", "/workshops")).status, 200);
 
     await scope.createUser("demote", PERSONAS.nobody);
-    const after = await send({ cookie }, "GET", "/events");
+    const after = await send({ cookie }, "GET", "/workshops");
     assert.deepEqual([after.status, after.location], [307, "/welcome"]);
     assert.equal((await send({ cookie }, "GET", "/api/runs")).status, 403);
   });
@@ -1665,12 +1804,12 @@ describe("a session carries the roles as they are now", () => {
     };
     assert.equal(await land("/runs"), "/runs");
     for (const evil of ["//evil.example", "/\\evil.example", "/\t/evil.example", "https://evil.example"]) {
-      assert.equal(await land(evil), "/events", JSON.stringify(evil));
+      assert.equal(await land(evil), "/workshops", JSON.stringify(evil));
     }
   });
 
   test("a signed-out cookie is signed out", async () => {
-    const res = await send({ cookie: `wo_test_${randomUUID()}` }, "GET", "/events");
+    const res = await send({ cookie: `wo_test_${randomUUID()}` }, "GET", "/workshops");
     assert.ok(isRedirect(res.status) && res.location === "/signin", JSON.stringify(res));
   });
 });
@@ -1694,7 +1833,7 @@ describe("viewing the app as an employee", () => {
       nameOnRecord: "viewed employee",
     });
     assert.equal((await send({ cookie }, "GET", "/backups")).status, 404);
-    const page = await send({ cookie }, "GET", "/events");
+    const page = await send({ cookie }, "GET", "/workshops");
     assert.equal(page.status, 200);
     assert.ok(page.body.includes("Viewing as"), "the header says whom the app is shown as");
 
@@ -1729,7 +1868,7 @@ describe("viewing the app as an employee", () => {
     const shown = await me(cookie);
     assert.ok(shown.id.startsWith("employee:"), shown.id);
     assert.deepEqual(shown.access, PERSONAS.nobody);
-    const events = await send({ cookie }, "GET", "/events");
+    const events = await send({ cookie }, "GET", "/workshops");
     assert.deepEqual([events.status, events.location], [307, "/welcome"]);
     const welcome = await send({ cookie }, "GET", "/welcome");
     assert.equal(welcome.status, 200);

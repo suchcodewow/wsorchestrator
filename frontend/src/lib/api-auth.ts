@@ -13,7 +13,7 @@ import { noteAudit, noteCaller } from "@/lib/audit-context";
 import {
   canManageEvalsSettings,
   canManageMimir,
-  canManageSettings,
+  canManageWorkshopSettings,
   canRefreshCanaryWire,
   canRunMimirStudio,
   canSeeCanaryWire,
@@ -81,7 +81,7 @@ export function requireUser(req: Request) {
 }
 
 export function requireAdministrator(req: Request) {
-  return requireCaller(req, canManageSettings);
+  return requireCaller(req, canManageWorkshopSettings);
 }
 
 /** An Assessments Viewer or above, for what eVals shows. */

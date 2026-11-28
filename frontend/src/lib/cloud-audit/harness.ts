@@ -171,7 +171,7 @@ export async function auditHarness(owners: OwnerMaps): Promise<CloudAuditResult>
         name,
         url: orgsUrl(cfg),
       },
-      columns: { id: "Organization", name: "Event name", state: "Created" },
+      columns: { id: "Organization", name: "Workshop name", state: "Created" },
       missing: missingFromCloud(
         known,
         entries.flatMap((e) => (e.organization?.identifier ? [e.organization.identifier] : [])),

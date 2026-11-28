@@ -648,7 +648,7 @@ export async function deleteAccountUser(email: string): Promise<boolean> {
 }
 
 /* ------------------------------------------------------------------ *
- * Cloud credentials — the event's Google service account key, stored as
+ * Cloud credentials — the workshop's Google service account key, stored as
  * an org secret and wired to an org Google Cloud connector.
  * ------------------------------------------------------------------ */
 
@@ -769,7 +769,7 @@ export async function deleteSecret(orgId: string, identifier: string): Promise<v
  *
  * `executeOnDelegate: false` runs the connector's cloud calls on the Harness
  * platform rather than through a delegate. Manual credentials are self-
- * contained, so nothing here needs one — and the event's delegates are
+ * contained, so nothing here needs one — and the workshop's delegates are
  * best-effort and may not exist at all, which would otherwise leave the
  * connector permanently failing its test.
  */
@@ -935,14 +935,14 @@ export async function importRepo(orgId: string, projectId: string | undefined, i
 }
 
 /* ------------------------------------------------------------------ *
- * Delegate tokens — an org-scoped token per event, for the delegates
+ * Delegate tokens — an org-scoped token per workshop, for the delegates
  * the runner installs into each workshop cluster.
  * ------------------------------------------------------------------ */
 
 const DELEGATE_TOKEN_PATH = "/ng/api/delegate-token-ng";
 
 /**
- * Get (creating if needed) an ORG-scoped delegate token for the event's org,
+ * Get (creating if needed) an ORG-scoped delegate token for the workshop's org,
  * returning its secret value. It is the token's org scope that makes every
  * delegate registered with it an organization-level delegate.
  *
@@ -1057,7 +1057,7 @@ export async function latestDelegateImage(): Promise<string> {
 }
 
 /**
- * Revoke the event's org delegate token at teardown, before the org is deleted.
+ * Revoke the workshop's org delegate token at teardown, before the org is deleted.
  * Best-effort: a missing token (nothing was ever created) or an unsupported
  * shape must not block org deletion, so callers wrap this and ignore failures.
  */

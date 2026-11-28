@@ -386,7 +386,7 @@ export function carriedAnswers(form: IntakeForm, answers: IntakeAnswers): Intake
   return kept;
 }
 
-const questionSchema = z
+export const questionSchema = z
   .object({
     id: z.string().trim().min(1).max(64),
     kind: z.enum(INTAKE_QUESTION_KINDS),
