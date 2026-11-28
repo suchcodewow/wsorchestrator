@@ -223,7 +223,7 @@ export async function withRetry<T>(fn: () => Promise<T>, opts: RetryOptions): Pr
  *
  * Bounded rather than a bare `Promise.all` because the things being called are
  * rate-limited cloud APIs (AWS account operations especially), and unbounded
- * fan-out is how you discover a throttling limit during an event.
+ * fan-out is how you discover a throttling limit during a workshop.
  *
  * **Every item is attempted.** The first failure is re-thrown once the rest have
  * settled, rather than immediately: an apply abandoned mid-flight leaves

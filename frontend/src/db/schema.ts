@@ -38,14 +38,12 @@ export type ThemePreference = (typeof THEME_PREFERENCES)[number];
 export const themePreference = pgEnum("theme_preference", THEME_PREFERENCES);
 
 /**
- * The event area's roles, lowest first — `lib/roles.ts` compares by position.
- * The database type keeps its original name, `site_role`, from before the
- * site had more than one functional area.
+ * The workshop area's roles, lowest first — `lib/roles.ts` compares by position.
  */
-export const EVENT_ROLES = ["none", "contributor", "operator", "manager", "administrator"] as const;
-export type EventRole = (typeof EVENT_ROLES)[number];
+export const WORKSHOP_ROLES = ["none", "contributor", "operator", "manager", "administrator"] as const;
+export type WorkshopRole = (typeof WORKSHOP_ROLES)[number];
 
-export const eventRole = pgEnum("site_role", EVENT_ROLES);
+export const workshopRole = pgEnum("workshop_role", WORKSHOP_ROLES);
 
 /** The training area's roles, lowest first. No role at all is no access. */
 export const TRAINING_ROLES = ["viewer", "administrator"] as const;
@@ -92,7 +90,7 @@ export const users = pgTable("users", {
   emailVerified: timestamp("emailVerified", { mode: "date" }),
   image: text("image"),
   themePreference: themePreference("theme_preference").notNull().default("system"),
-  eventRole: eventRole("site_role").notNull().default("none"),
+  workshopRole: workshopRole("workshop_role").notNull().default("none"),
   trainingRole: trainingRole("training_role"),
   assessmentsRole: assessmentsRole("evals_role"),
   /** No longer read; see IRIS_ROLES. */
@@ -177,14 +175,14 @@ export const CLOUD_LABELS: Record<Cloud, string> = {
   gcp: "Google Cloud Platform",
 };
 
-export const EVENT_MODES = ["workshop", "challenge"] as const;
-export type EventMode = (typeof EVENT_MODES)[number];
+export const WORKSHOP_MODES = ["workshop", "challenge"] as const;
+export type WorkshopMode = (typeof WORKSHOP_MODES)[number];
 
-export const eventMode = pgEnum("event_mode", EVENT_MODES);
+export const workshopMode = pgEnum("workshop_mode", WORKSHOP_MODES);
 
 export const MAX_USERS = 50;
 
-export const EVENT_LIMITS: Record<EventMode, { maxUsers: number; defaultUsers: number; minClouds: number; maxClouds: number }> = {
+export const WORKSHOP_LIMITS: Record<WorkshopMode, { maxUsers: number; defaultUsers: number; minClouds: number; maxClouds: number }> = {
   workshop: {
     maxUsers: MAX_USERS,
     defaultUsers: 10,
@@ -194,13 +192,13 @@ export const EVENT_LIMITS: Record<EventMode, { maxUsers: number; defaultUsers: n
   challenge: { maxUsers: 8, defaultUsers: 1, minClouds: 1, maxClouds: 1 },
 };
 
-export const limitsFor = (mode: EventMode) => EVENT_LIMITS[mode];
+export const limitsFor = (mode: WorkshopMode) => WORKSHOP_LIMITS[mode];
 
 /**
  * The scenario catalog lives in its own import-free module so the runner's
  * tests can load it and check it against the Terraform manifests it mirrors.
- * Re-exported here because this is where the rest of the event vocabulary
- * (`CLOUDS`, `EVENT_MODES`, `EVENT_LIMITS`) lives, and callers should not have
+ * Re-exported here because this is where the rest of the workshop vocabulary
+ * (`CLOUDS`, `WORKSHOP_MODES`, `WORKSHOP_LIMITS`) lives, and callers should not have
  * to know which of the two files a constant came from.
  */
 export { SCENARIOS, isScenarioId, scenariosForCloud, scenariosForClouds, type ScenarioId } from "@/lib/scenario-catalog";
@@ -230,7 +228,7 @@ export const workshopRuns = pgTable(
       .notNull()
       .references(() => users.id),
     name: text("name").notNull(),
-    mode: eventMode("mode").notNull().default("workshop"),
+    mode: workshopMode("mode").notNull().default("workshop"),
     slug: text("slug").notNull(),
     userCount: integer("user_count").notNull(),
     clouds: text("clouds").array().$type<Cloud[]>().notNull().default([]),
@@ -395,7 +393,7 @@ export const userInvites = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     tokenHash: text("token_hash").notNull().unique(),
-    eventRole: eventRole("event_role"),
+    workshopRole: workshopRole("workshop_role"),
     trainingRole: trainingRole("training_role"),
     assessmentsRole: assessmentsRole("evals_role"),
     /** No longer read or written; see IRIS_ROLES. */
@@ -720,7 +718,7 @@ export const MAX_TEMPLATE_SOURCES = 25;
 export type HarnessTemplateSource = typeof harnessTemplateSources.$inferSelect;
 
 /**
- * Where a workshop's copy of a repository lands: once in the event's
+ * Where a workshop's copy of a repository lands: once in the workshop's
  * organization, or once inside every attendee's own project.
  */
 export const REPO_SCOPES = ["org", "project"] as const;
@@ -3959,7 +3957,7 @@ export const TOUR_LIMITS = { steps: 30, title: 120, body: 1000 } as const;
  * A walk-through of one kind of page: highlight boxes shown in order, each
  * pointing at an element, played the first time someone opens the page and
  * whenever they press the header's question mark. `pathPattern` says which
- * pages (`/events/[id]`); `pathRegex` is made from it on save, so a page's
+ * pages (`/workshops/[id]`); `pathRegex` is made from it on save, so a page's
  * tour is found in one query. Saving replaces every step and adds one to
  * `version`, which plays the tour again for everyone who saw an earlier one.
  */

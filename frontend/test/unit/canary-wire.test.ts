@@ -257,7 +257,7 @@ describe("withHiBob", () => {
 
 describe("scope", () => {
   const access = (over: Partial<Access>): Access => ({
-    event: "none",
+    workshop: "none",
     training: null,
     assessments: null,
     platform: false,

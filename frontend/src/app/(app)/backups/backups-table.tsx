@@ -350,7 +350,7 @@ function RestoreDialog({
             ) : stranded.length > 0 ? (
               <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3">
                 <p className="text-sm font-medium text-destructive">
-                  {stranded.length === 1 ? "1 event would be stranded" : `${stranded.length} events would be stranded`}
+                  {stranded.length === 1 ? "1 workshop would be stranded" : `${stranded.length} workshops would be stranded`}
                 </p>
                 <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                   Their records go, but their cloud resources keep running and will need deleting by hand.
@@ -367,7 +367,7 @@ function RestoreDialog({
                 </ul>
               </div>
             ) : (
-              <p className="text-sm text-muted-foreground">No events were provisioned after this backup, so nothing will be stranded.</p>
+              <p className="text-sm text-muted-foreground">No workshops were provisioned after this backup, so nothing will be stranded.</p>
             )}
 
             <div className="grid gap-1.5">

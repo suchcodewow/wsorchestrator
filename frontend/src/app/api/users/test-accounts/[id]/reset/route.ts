@@ -10,7 +10,7 @@ const STATUS_FOR: Record<ResetTestAccountError, number> = {
   production: 409,
   forbidden: 403,
   not_found: 404,
-  owns_events: 409,
+  owns_workshops: 409,
 };
 
 export const POST = audited(async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {

@@ -100,7 +100,7 @@ export async function createTestAccount(
     if (isBootstrapAdmin(address)) return { ok: false, error: "platform_source" };
     const [source] = await db
       .select({
-        eventRole: users.eventRole,
+        workshopRole: users.workshopRole,
         trainingRole: users.trainingRole,
         assessmentsRole: users.assessmentsRole,
         themePreference: users.themePreference,
@@ -114,7 +114,7 @@ export async function createTestAccount(
     if (source) {
       if (source.isPlatformAdmin) return { ok: false, error: "platform_source" };
       copied = {
-        eventRole: source.eventRole,
+        workshopRole: source.workshopRole,
         trainingRole: source.trainingRole,
         assessmentsRole: source.assessmentsRole,
         themePreference: source.themePreference,
@@ -169,9 +169,9 @@ export async function suggestTestAccountName(skip?: string): Promise<string | nu
  * - `production`  — this deployment is production.
  * - `forbidden`   — only a platform administrator resets them.
  * - `not_found`   — no test account has that id; a real account is never reset.
- * - `owns_events` — an event keeps its owner, and is torn down through the event.
+ * - `owns_workshops` — an event keeps its owner, and is torn down through the event.
  */
-export type ResetTestAccountError = "production" | "forbidden" | "not_found" | "owns_events";
+export type ResetTestAccountError = "production" | "forbidden" | "not_found" | "owns_workshops";
 
 /**
  * Gives a test account a fresh start: everything that is its own goes, as if
@@ -187,8 +187,8 @@ export async function resetTestAccount(
   if (!testAccountsAllowed()) return { ok: false, error: "production" };
   if (!canImpersonate(actor.access)) return { ok: false, error: "forbidden" };
 
-  const [{ events }] = await db.select({ events: count() }).from(workshopRuns).where(eq(workshopRuns.userId, id));
-  if (events > 0) return { ok: false, error: "owns_events" };
+  const [{ workshops }] = await db.select({ workshops: count() }).from(workshopRuns).where(eq(workshopRuns.userId, id));
+  if (workshops > 0) return { ok: false, error: "owns_workshops" };
 
   try {
     const reset = await db.transaction(async (tx) => {
@@ -203,9 +203,9 @@ export async function resetTestAccount(
     if (!reset) return { ok: false, error: "not_found" };
     noteAudit({ targetLabel: reset.email ?? undefined });
   } catch (err) {
-    // An event made since the count above still holds its owner.
+    // A workshop made since the count above still holds its owner.
     const e = err as { code?: string; cause?: { code?: string } } | null;
-    if ((e?.code ?? e?.cause?.code) === "23503") return { ok: false, error: "owns_events" };
+    if ((e?.code ?? e?.cause?.code) === "23503") return { ok: false, error: "owns_workshops" };
     throw err;
   }
   return { ok: true };

@@ -1,6 +1,6 @@
 "use client";
 
-/** Adds a day to an event's lifetime. */
+/** Adds a day to a workshop's lifetime. */
 
 import { useState } from "react";
 import { CalendarPlus, Loader2 } from "lucide-react";
@@ -8,14 +8,14 @@ import { Button } from "@/components/ui/button";
 import type { RunStatus, WorkshopRun } from "@/db/schema";
 
 const ERRORS: Record<string, string> = {
-  not_found: "This event no longer exists.",
-  not_extendable: "This event is being torn down, so there is nothing left to extend.",
+  not_found: "This workshop no longer exists.",
+  not_extendable: "This workshop is being torn down, so there is nothing left to extend.",
   unauthorized: "Sign in again to extend this event.",
 };
 
 const GONE = new Set<RunStatus>(["destroying", "destroyed", "failed"]);
 
-export function ExtendEventButton({ run, onExtended }: { run: WorkshopRun; onExtended: () => void }) {
+export function ExtendWorkshopButton({ run, onExtended }: { run: WorkshopRun; onExtended: () => void }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

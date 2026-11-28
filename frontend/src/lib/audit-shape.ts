@@ -124,7 +124,7 @@ export const AUDIT_FILTER_DEFAULT: AuditFilter = { activity: null, system: true,
 const SETTINGS_GROUPS = new Set([
   "account",
   "evals",
-  "event-settings",
+  "workshop-settings",
   "harness-tokens",
   "internal",
   "my-org-secrets-templates",

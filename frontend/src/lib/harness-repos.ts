@@ -2,7 +2,7 @@
  * The GitHub repositories every workshop's Harness account gets a copy of.
  *
  * An administrator lists them once here; each provision imports them with the
- * Harness Code importer — into the event's organization, or into every
+ * Harness Code importer — into the workshop's organization, or into every
  * attendee's own project, depending on the scope chosen per repository.
  */
 

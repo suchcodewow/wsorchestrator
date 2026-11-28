@@ -17,7 +17,10 @@ begin
     return;
   end if;
 
-  alter table users alter column site_role set default 'none';
+  -- 20261128204328_workshops_rename.sql renames the column to workshop_role.
+  if exists (select 1 from information_schema.columns where table_name = 'users' and column_name = 'site_role') then
+    alter table users alter column site_role set default 'none';
+  end if;
 end $$;
 
 commit;

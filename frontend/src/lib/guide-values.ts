@@ -16,7 +16,7 @@ import { EMPTY_GUIDE_CONTEXT, GUIDE_CONTEXT_COOKIE, parseGuideContext, type Guid
 export type GuideReader = {
   context: GuideContext;
   /** The run and account the cookie names, if both still exist. */
-  event: { name: string; email: string } | null;
+  workshop: { name: string; email: string } | null;
   /** What the run provisioned, before anything the reader typed over it. */
   provided: GuideValues;
   values: GuideValues;
@@ -24,7 +24,7 @@ export type GuideReader = {
 
 const NO_READER: GuideReader = {
   context: EMPTY_GUIDE_CONTEXT,
-  event: null,
+  workshop: null,
   provided: {},
   values: {},
 };
@@ -84,10 +84,10 @@ function valuesOf(run: RunRow, email: string): GuideValues {
   return values;
 }
 
-async function eventValues(
+async function workshopValues(
   runId: string,
   accountId: number,
-): Promise<{ event: { name: string; email: string }; values: GuideValues } | null> {
+): Promise<{ workshop: { name: string; email: string }; values: GuideValues } | null> {
   const [run, account] = await Promise.all([
     db.query.workshopRuns.findFirst({
       where: eq(workshopRuns.id, runId),
@@ -102,14 +102,14 @@ async function eventValues(
   if (!run || !account) return null;
 
   return {
-    event: { name: run.name, email: account.email },
+    workshop: { name: run.name, email: account.email },
     values: valuesOf(run, account.email),
   };
 }
 
 /**
  * Read once per guide render. The account is looked up rather than trusted from
- * the cookie so an ended event — accounts deleted with the run — stops filling
+ * the cookie so an ended workshop — accounts deleted with the run — stops filling
  * guides in with a project that is gone.
  */
 export async function readGuideReader(): Promise<GuideReader> {
@@ -118,13 +118,13 @@ export async function readGuideReader(): Promise<GuideReader> {
 
   const context = parseGuideContext(raw);
 
-  const provisioned = context.runId !== null && context.accountId !== null ? await eventValues(context.runId, context.accountId) : null;
+  const provisioned = context.runId !== null && context.accountId !== null ? await workshopValues(context.runId, context.accountId) : null;
 
   const provided = provisioned?.values ?? {};
 
   return {
     context,
-    event: provisioned?.event ?? null,
+    workshop: provisioned?.workshop ?? null,
     provided,
     values: { ...provided, ...context.typed },
   };

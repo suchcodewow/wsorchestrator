@@ -3,13 +3,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/auth";
-import { ASSESSMENTS_ROLES, EVENT_ROLES, TRAINING_ROLES } from "@/db/schema";
+import { ASSESSMENTS_ROLES, WORKSHOP_ROLES, TRAINING_ROLES } from "@/db/schema";
 import { canDeleteUsers, canManageUsers } from "@/lib/roles";
 import { deleteUser, setUserRole, type DeleteUserError, type SetRoleError } from "@/lib/site-users";
 import { audited } from "@/lib/audit";
 
 const patchSchema = z.discriminatedUnion("area", [
-  z.object({ area: z.literal("event"), role: z.enum(EVENT_ROLES) }),
+  z.object({ area: z.literal("workshop"), role: z.enum(WORKSHOP_ROLES) }),
   z.object({ area: z.literal("training"), role: z.enum(TRAINING_ROLES).nullable() }),
   z.object({ area: z.literal("assessments"), role: z.enum(ASSESSMENTS_ROLES).nullable() }),
   z.object({ area: z.literal("platform"), value: z.boolean() }),
@@ -50,7 +50,7 @@ const DELETE_STATUS_FOR: Record<DeleteUserError, number> = {
   self: 409,
   forbidden: 403,
   bootstrap: 409,
-  owns_events: 409,
+  owns_workshops: 409,
 };
 
 export const DELETE = audited(async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {

@@ -115,7 +115,7 @@ export async function resolveToken(presented: string): Promise<TokenBearer | nul
       tokenHash: apiTokens.tokenHash,
       expiresAt: apiTokens.expiresAt,
       revokedAt: apiTokens.revokedAt,
-      eventRole: users.eventRole,
+      workshopRole: users.workshopRole,
       trainingRole: users.trainingRole,
       assessmentsRole: users.assessmentsRole,
       isPlatformAdmin: users.isPlatformAdmin,
@@ -144,7 +144,7 @@ export async function resolveToken(presented: string): Promise<TokenBearer | nul
   return {
     id: row.userId,
     access: {
-      event: row.eventRole,
+      workshop: row.workshopRole,
       training: row.trainingRole,
       assessments: row.assessmentsRole,
       platform: row.isPlatformAdmin,

@@ -441,12 +441,12 @@ function EmptyState({ status, noun }: { status: RunStatus; noun: string }) {
   const pending = status === "scheduled" || status === "requested" || status === "provisioning" || status === "applying";
   const message =
     status === "scheduled"
-      ? "This event hasn't started yet."
+      ? "This workshop hasn't started yet."
       : pending
         ? `Accounts are being created.`
         : status === "failed"
-          ? "This event didn't finish.."
-          : `This event has ended and its ${noun} accounts have been deleted.`;
+          ? "This workshop didn't finish.."
+          : `This workshop has ended and its ${noun} accounts have been deleted.`;
 
   return (
     <Card>

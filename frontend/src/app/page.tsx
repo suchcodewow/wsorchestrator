@@ -2,7 +2,7 @@
 
 import { auth } from "@/auth";
 import { AmbientBackdrop } from "@/components/ambient-backdrop";
-import { EventTimeline } from "@/components/event-timeline";
+import { WorkshopTimeline } from "@/components/workshop-timeline";
 import { SiteHeader } from "@/components/site-header";
 import { Button } from "@/components/ui/button";
 import { WELCOME_HREF } from "@/lib/nav";
@@ -56,8 +56,8 @@ export default async function Home() {
           </section>
 
           <div className="mx-auto max-w-6xl space-y-20 px-6 pt-16 pb-24 sm:pt-20">
-            <EventTimeline path="workshops" />
-            <EventTimeline path="training" />
+            <WorkshopTimeline path="workshops" />
+            <WorkshopTimeline path="training" />
           </div>
         </LandingHero>
       </main>

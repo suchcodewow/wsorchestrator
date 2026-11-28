@@ -55,7 +55,7 @@ export function OrgSecretsView({
   /** True on My settings, where the secrets are one account's own. */
   mine?: boolean;
 }) {
-  const api = mine ? "/api/me/org-secrets" : "/api/settings/org-secrets";
+  const api = mine ? "/api/me/org-secrets" : "/api/workshop-settings/org-secrets";
   const secrets = page.rows;
   const sortProps = { sort: query.sort, dir: query.dir };
   const router = useRouter();

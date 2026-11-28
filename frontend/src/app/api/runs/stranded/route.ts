@@ -1,4 +1,4 @@
-/** The events a restore to a given time would strand. */
+/** The workshops a restore to a given time would strand. */
 
 import { NextResponse } from "next/server";
 import { sessionOrToken } from "@/lib/api-auth";

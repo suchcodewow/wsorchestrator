@@ -49,7 +49,7 @@ export function testScope(name: string) {
     const id = `${TEST_PREFIX}${scope}${key}`;
     const address = email ?? `${scope}${key}@${TEST_EMAIL_DOMAIN}`.toLowerCase();
     const roles = {
-      eventRole: access.event,
+      workshopRole: access.workshop,
       trainingRole: access.training,
       assessmentsRole: access.assessments,
       isPlatformAdmin: access.platform,
@@ -235,7 +235,7 @@ export async function createRun(userId: string, name: string): Promise<string> {
 export async function readRoles(id: string) {
   const [row] = await db
     .select({
-      event: users.eventRole,
+      workshop: users.workshopRole,
       training: users.trainingRole,
       assessments: users.assessmentsRole,
       platform: users.isPlatformAdmin,

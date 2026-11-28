@@ -4,7 +4,7 @@ import "server-only";
 
 import { count, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { employees, users, workshopRuns, type AssessmentsRole, type EventRole, type TrainingRole } from "@/db/schema";
+import { employees, users, workshopRuns, type AssessmentsRole, type WorkshopRole, type TrainingRole } from "@/db/schema";
 import { noteAudit } from "@/lib/audit-context";
 import { canAddUsers, canDeleteUsers, canManageRoles, type Access } from "@/lib/roles";
 import type { UserSort } from "@/lib/list-specs";
@@ -16,7 +16,7 @@ export type SiteUser = {
   id: string;
   name: string | null;
   email: string | null;
-  eventRole: EventRole;
+  workshopRole: WorkshopRole;
   trainingRole: TrainingRole | null;
   assessmentsRole: AssessmentsRole | null;
   isPlatformAdmin: boolean;
@@ -24,16 +24,16 @@ export type SiteUser = {
   isBootstrapAdmin: boolean;
   /** Made to test the app as; see src/lib/test-accounts.ts. */
   isTestAccount: boolean;
-  eventCount: number;
+  workshopCount: number;
 };
 
 // Qualified by hand: in a single-table select Drizzle leaves column names bare,
 // and a bare "id" inside this subquery would be workshop_runs.id.
-const eventCount = sql<number>`(select count(*)::int from ${workshopRuns} where ${workshopRuns}."user_id" = ${users}."id")`;
+const workshopCount = sql<number>`(select count(*)::int from ${workshopRuns} where ${workshopRuns}."user_id" = ${users}."id")`;
 
 const USER_SORT_COLUMNS = {
   user: sql`lower(coalesce(nullif(${users.name}, ''), ${users.email}))`,
-  eventRole: users.eventRole,
+  workshopRole: users.workshopRole,
   trainingRole: users.trainingRole,
   assessmentsRole: users.assessmentsRole,
   platform: users.isPlatformAdmin,
@@ -47,12 +47,12 @@ export async function listSiteUsers(query: ListQuery<UserSort>): Promise<Page<Si
       id: users.id,
       name: users.name,
       email: users.email,
-      eventRole: users.eventRole,
+      workshopRole: users.workshopRole,
       trainingRole: users.trainingRole,
       assessmentsRole: users.assessmentsRole,
       isPlatformAdmin: users.isPlatformAdmin,
       isTestAccount: users.isTestAccount,
-      eventCount,
+      workshopCount,
     })
     .from(users)
     .where(searchAny(query.q, [users.name, users.email]))
@@ -67,7 +67,7 @@ export async function listSiteUsers(query: ListQuery<UserSort>): Promise<Page<Si
 }
 
 export type NewUserRoles = {
-  eventRole: EventRole;
+  workshopRole: WorkshopRole;
   trainingRole: TrainingRole | null;
   assessmentsRole: AssessmentsRole | null;
   isPlatformAdmin: boolean;
@@ -119,7 +119,7 @@ export async function addUser(
 }
 
 export type RoleChange =
-  | { area: "event"; role: EventRole }
+  | { area: "workshop"; role: WorkshopRole }
   | { area: "training"; role: TrainingRole | null }
   | { area: "assessments"; role: AssessmentsRole | null }
   | { area: "platform"; value: boolean };
@@ -161,8 +161,8 @@ export async function setUserRole(
   }
 
   const set =
-    change.area === "event"
-      ? { eventRole: change.role }
+    change.area === "workshop"
+      ? { workshopRole: change.role }
       : change.area === "training"
         ? { trainingRole: change.role }
         : change.area === "assessments"
@@ -181,10 +181,10 @@ export async function setUserRole(
  * - `forbidden`   — only a platform administrator deletes accounts.
  * - `bootstrap`   — SITE_ADMIN_EMAILS would recreate it, as a platform
  *                   administrator, on their next sign-in.
- * - `owns_events` — events keep their owner, and carry cloud resources that
- *                   are torn down through the event, not by deleting a person.
+ * - `owns_workshops` — workshops keep their owner, and carry cloud resources that
+ *                   are torn down through the workshop, not by deleting a person.
  */
-export type DeleteUserError = "not_found" | "self" | "forbidden" | "bootstrap" | "owns_events";
+export type DeleteUserError = "not_found" | "self" | "forbidden" | "bootstrap" | "owns_workshops";
 
 /** Removes an account, its sessions and its own settings; what they authored stays, unattributed. */
 export async function deleteUser(
@@ -200,15 +200,15 @@ export async function deleteUser(
   noteAudit({ targetLabel: target.email ?? undefined });
   if (isBootstrapAdmin(target.email)) return { ok: false, error: "bootstrap" };
 
-  const [{ events }] = await db.select({ events: count() }).from(workshopRuns).where(eq(workshopRuns.userId, targetUserId));
-  if (events > 0) return { ok: false, error: "owns_events" };
+  const [{ workshops }] = await db.select({ workshops: count() }).from(workshopRuns).where(eq(workshopRuns.userId, targetUserId));
+  if (workshops > 0) return { ok: false, error: "owns_workshops" };
 
   try {
     const deleted = await db.delete(users).where(eq(users.id, targetUserId)).returning({ id: users.id });
     if (deleted.length === 0) return { ok: false, error: "not_found" };
   } catch (err) {
-    // An event created since the count above still holds its owner.
-    if (pgCode(err) === "23503") return { ok: false, error: "owns_events" };
+    // A workshop created since the count above still holds its owner.
+    if (pgCode(err) === "23503") return { ok: false, error: "owns_workshops" };
     throw err;
   }
   return { ok: true };

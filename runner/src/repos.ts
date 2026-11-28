@@ -7,7 +7,7 @@ import { importRepo } from "./harness.js";
  * These are the rows in Settings → GitHub Repos: repositories an administrator
  * named once — the sample application a lab builds, an infrastructure module the
  * pipelines reference — that every workshop should have on hand. Each row says
- * where it belongs: `"org"` means one copy in the event's organization, shared
+ * where it belongs: `"org"` means one copy in the workshop's organization, shared
  * by the room, and `"project"` means a copy of its own inside every attendee's
  * project, which is what a lab that has attendees committing to it needs.
  *
@@ -30,7 +30,7 @@ import { importRepo } from "./harness.js";
  * against a live org and project that each held one.
  */
 
-/** Import the org-scoped repositories once, into the event's organization. */
+/** Import the org-scoped repositories once, into the workshop's organization. */
 export async function importOrgRepos(run: RunRow, orgId: string): Promise<void> {
   const repos = (await loadRepos()).filter((r) => r.scope === "org");
   if (repos.length === 0) return;

@@ -9,7 +9,7 @@
  * should not happen as a side effect.
  *
  * The rules it encodes:
- * - Event roles are ranked none < contributor < operator < manager <
+ * - Workshop roles are ranked none < contributor < operator < manager <
  *   administrator, and each includes the ones below it.
  * - Training roles are ranked viewer < administrator; no training role is no
  *   training access.
@@ -24,12 +24,12 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { ASSESSMENTS_ROLES, EVENT_ROLES, TRAINING_ROLES, type AssessmentsRole, type EventRole, type TrainingRole } from "@/db/schema";
+import { ASSESSMENTS_ROLES, WORKSHOP_ROLES, TRAINING_ROLES, type AssessmentsRole, type WorkshopRole, type TrainingRole } from "@/db/schema";
 import * as roles from "@/lib/roles";
 import type { Access } from "@/lib/roles";
 import { EVERY_ACCESS, PERSONAS, describeAccess } from "../support/access";
 
-const EVENT_RANK: Record<EventRole, number> = {
+const WORKSHOP_RANK: Record<WorkshopRole, number> = {
   none: 0,
   contributor: 1,
   operator: 2,
@@ -41,7 +41,7 @@ const TRAINING_RANK: Record<TrainingRole, number> = { viewer: 1, administrator: 
 
 const EVALS_RANK: Record<AssessmentsRole, number> = { viewer: 1, administrator: 2 };
 
-const event = (min: EventRole) => (a: Access) => a.platform || EVENT_RANK[a.event] >= EVENT_RANK[min];
+const event = (min: WorkshopRole) => (a: Access) => a.platform || WORKSHOP_RANK[a.workshop] >= WORKSHOP_RANK[min];
 
 const training = (min: TrainingRole) => (a: Access) =>
   a.platform || (a.training !== null && TRAINING_RANK[a.training] >= TRAINING_RANK[min]);
@@ -54,14 +54,14 @@ const platformOnly = (a: Access) => a.platform;
 type Check = (a: Access) => boolean;
 
 const POLICY: Record<string, { actual: Check; expected: Check }> = {
-  canUseEvents: { actual: roles.canUseEvents, expected: event("contributor") },
+  canUseWorkshops: { actual: roles.canUseWorkshops, expected: event("contributor") },
   canContributeComponents: { actual: roles.canContributeComponents, expected: event("contributor") },
-  canCreateEvents: { actual: roles.canCreateEvents, expected: event("operator") },
+  canCreateWorkshops: { actual: roles.canCreateWorkshops, expected: event("operator") },
   canPublishComponents: { actual: roles.canPublishComponents, expected: event("manager") },
-  canSeeAllEvents: { actual: roles.canSeeAllEvents, expected: event("manager") },
-  canManageAnyEvent: { actual: roles.canManageAnyEvent, expected: event("manager") },
+  canSeeAllWorkshops: { actual: roles.canSeeAllWorkshops, expected: event("manager") },
+  canManageAnyWorkshop: { actual: roles.canManageAnyWorkshop, expected: event("manager") },
   canManageLabGuides: { actual: roles.canManageLabGuides, expected: event("manager") },
-  canManageSettings: { actual: roles.canManageSettings, expected: event("administrator") },
+  canManageWorkshopSettings: { actual: roles.canManageWorkshopSettings, expected: event("administrator") },
   canAuditProjects: { actual: roles.canAuditProjects, expected: event("administrator") },
 
   canUseTraining: { actual: roles.canUseTraining, expected: training("viewer") },
@@ -117,7 +117,7 @@ const POLICY: Record<string, { actual: Check; expected: Check }> = {
   },
 
   "canManageRoles(event)": {
-    actual: (a) => roles.canManageRoles(a, "event"),
+    actual: (a) => roles.canManageRoles(a, "workshop"),
     expected: event("administrator"),
   },
   "canManageRoles(training)": {
@@ -143,7 +143,7 @@ const POLICY: Record<string, { actual: Check; expected: Check }> = {
 test("the combinations cover every role", () => {
   // 5 event × (none + 2 training) × (none + 2 assessments) × platform on/off × judging or not × managing or not
   // × a Diagnostic Participant or not.
-  assert.equal(EVERY_ACCESS.length, EVENT_ROLES.length * (TRAINING_ROLES.length + 1) * (ASSESSMENTS_ROLES.length + 1) * 2 * 2 * 2 * 2);
+  assert.equal(EVERY_ACCESS.length, WORKSHOP_ROLES.length * (TRAINING_ROLES.length + 1) * (ASSESSMENTS_ROLES.length + 1) * 2 * 2 * 2 * 2);
   assert.equal(new Set(EVERY_ACCESS.map(describeAccess)).size, EVERY_ACCESS.length);
 });
 
@@ -170,8 +170,8 @@ describe("every permission, for every combination of roles", () => {
 });
 
 describe("the areas are independent", () => {
-  test("an event administrator has no training access and no platform powers", () => {
-    const a = PERSONAS.eventAdmin;
+  test("an workshop administrator has no training access and no platform powers", () => {
+    const a = PERSONAS.workshopAdmin;
     assert.equal(roles.canUseTraining(a), false);
     assert.equal(roles.canManageRoles(a, "training"), false);
     assert.equal(roles.canManageRoles(a, "platform"), false);
@@ -181,17 +181,17 @@ describe("the areas are independent", () => {
     assert.equal(roles.canDeleteUsers(a), false);
   });
 
-  test("an event administrator keeps the event settings, cloud status and user management", () => {
-    const a = PERSONAS.eventAdmin;
-    assert.equal(roles.canManageSettings(a), true);
+  test("an workshop administrator keeps the event settings, cloud status and user management", () => {
+    const a = PERSONAS.workshopAdmin;
+    assert.equal(roles.canManageWorkshopSettings(a), true);
     assert.equal(roles.canAuditProjects(a), true);
     assert.equal(roles.canManageUsers(a), true);
   });
 
   test("a training administrator has no event access", () => {
     const a = PERSONAS.trainingAdmin;
-    assert.equal(roles.canUseEvents(a), false);
-    assert.equal(roles.canManageRoles(a, "event"), false);
+    assert.equal(roles.canUseWorkshops(a), false);
+    assert.equal(roles.canManageRoles(a, "workshop"), false);
     assert.equal(roles.canManageUsers(a), true);
   });
 
@@ -204,8 +204,8 @@ describe("the areas are independent", () => {
 
   test("an eVals administrator has no event access", () => {
     const a = PERSONAS.assessmentsAdmin;
-    assert.equal(roles.canUseEvents(a), false);
-    assert.equal(roles.canManageRoles(a, "event"), false);
+    assert.equal(roles.canUseWorkshops(a), false);
+    assert.equal(roles.canManageRoles(a, "workshop"), false);
     assert.equal(roles.canManageUsers(a), true);
   });
 
@@ -229,7 +229,7 @@ describe("the areas are independent", () => {
       "assessmentsViewer",
       "assessmentsAdmin",
       "platform",
-      "eventAdmin",
+      "workshopAdmin",
       "trainingAdmin",
       "guestJudge",
       "peopleManager",
@@ -245,10 +245,10 @@ describe("the areas are independent", () => {
   });
 });
 
-describe("eventRoleOf / trainingRoleOf / assessmentsRoleOf", () => {
+describe("workshopRoleOf / trainingRoleOf / assessmentsRoleOf", () => {
   test("return the stored role for everyone but a platform administrator", () => {
     for (const a of EVERY_ACCESS.filter((a) => !a.platform)) {
-      assert.equal(roles.eventRoleOf(a), a.event, describeAccess(a));
+      assert.equal(roles.workshopRoleOf(a), a.workshop, describeAccess(a));
       assert.equal(roles.trainingRoleOf(a), a.training, describeAccess(a));
       assert.equal(roles.assessmentsRoleOf(a), a.assessments, describeAccess(a));
     }
@@ -256,7 +256,7 @@ describe("eventRoleOf / trainingRoleOf / assessmentsRoleOf", () => {
 
   test("make a platform administrator an administrator in every area, whatever is stored", () => {
     for (const a of EVERY_ACCESS.filter((a) => a.platform)) {
-      assert.equal(roles.eventRoleOf(a), "administrator", describeAccess(a));
+      assert.equal(roles.workshopRoleOf(a), "administrator", describeAccess(a));
       assert.equal(roles.trainingRoleOf(a), "administrator", describeAccess(a));
       assert.equal(roles.assessmentsRoleOf(a), "administrator", describeAccess(a));
     }
@@ -267,7 +267,7 @@ describe("homePath", () => {
   test("is the first area someone can use", () => {
     for (const a of EVERY_ACCESS) {
       const want = event("contributor")(a)
-        ? "/events"
+        ? "/workshops"
         : training("viewer")(a)
           ? "/scheduler"
           : evals("viewer")(a) || a.judging
@@ -300,10 +300,10 @@ describe("accessBadges", () => {
     assert.deepEqual(roles.accessBadges(PERSONAS.nobody), []);
   });
 
-  test("shows the event role, then the training role, then the assessments role", () => {
+  test("shows the workshop role, then the training role, then the assessments role", () => {
     assert.deepEqual(
       roles.accessBadges({
-        event: "manager",
+        workshop: "manager",
         training: "viewer",
         assessments: "viewer",
         platform: false,
@@ -311,19 +311,19 @@ describe("accessBadges", () => {
         manager: false,
         participating: false,
       }),
-      ["Event Manager", "Training Viewer", "Assessments Viewer"],
+      ["Workshop Manager", "Training Viewer", "Assessments Viewer"],
     );
     assert.deepEqual(roles.accessBadges(PERSONAS.trainingAdmin), ["Training Administrator"]);
     assert.deepEqual(roles.accessBadges(PERSONAS.assessmentsAdmin), ["Assessments Administrator"]);
-    assert.deepEqual(roles.accessBadges(PERSONAS.contributor), ["Event Contributor"]);
+    assert.deepEqual(roles.accessBadges(PERSONAS.contributor), ["Workshop Contributor"]);
   });
 });
 
 describe("labels", () => {
   test("every event, training and assessments role has a label and a description", () => {
-    for (const r of EVENT_ROLES) {
-      assert.ok(roles.EVENT_ROLE_LABELS[r], r);
-      assert.ok(roles.EVENT_ROLE_DESCRIPTIONS[r], r);
+    for (const r of WORKSHOP_ROLES) {
+      assert.ok(roles.WORKSHOP_ROLE_LABELS[r], r);
+      assert.ok(roles.WORKSHOP_ROLE_DESCRIPTIONS[r], r);
     }
     for (const r of TRAINING_ROLES) {
       assert.ok(roles.TRAINING_ROLE_LABELS[r], r);
@@ -351,21 +351,21 @@ describe("labels", () => {
     }
   });
 
-  test("the lowest event role reads as no access", () => {
-    assert.equal(roles.EVENT_ROLE_LABELS.none, "No event access");
+  test("the lowest workshop role reads as no access", () => {
+    assert.equal(roles.WORKSHOP_ROLE_LABELS.none, "No workshop access");
   });
 });
 
-describe("asEventRole / asTrainingRole / asAssessmentsRole", () => {
+describe("asWorkshopRole / asTrainingRole / asAssessmentsRole", () => {
   test("accept exactly the stored values", () => {
-    for (const r of EVENT_ROLES) assert.equal(roles.asEventRole(r), r);
+    for (const r of WORKSHOP_ROLES) assert.equal(roles.asWorkshopRole(r), r);
     for (const r of TRAINING_ROLES) assert.equal(roles.asTrainingRole(r), r);
     for (const r of ASSESSMENTS_ROLES) assert.equal(roles.asAssessmentsRole(r), r);
   });
 
   test("reject anything else", () => {
     for (const bad of ["", "Administrator", "admin", "viewer ", null, undefined, 3, {}, ["manager"]]) {
-      assert.equal(roles.asEventRole(bad), null, JSON.stringify(bad));
+      assert.equal(roles.asWorkshopRole(bad), null, JSON.stringify(bad));
     }
     for (const bad of ["", "none", "Viewer", "manager", null, undefined, 1]) {
       assert.equal(roles.asTrainingRole(bad), null, JSON.stringify(bad));
@@ -373,7 +373,7 @@ describe("asEventRole / asTrainingRole / asAssessmentsRole", () => {
     }
   });
 
-  test("an event role is not a training role, even where the names match", () => {
+  test("a workshop role is not a training role, even where the names match", () => {
     // "administrator" is both, which is fine; "none" and "manager" are event only.
     assert.equal(roles.asTrainingRole("none"), null);
     assert.equal(roles.asTrainingRole("administrator"), "administrator");

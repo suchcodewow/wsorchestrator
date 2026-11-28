@@ -102,7 +102,7 @@ const REPO_BODY = [
     name: "scope",
     type: '"org" | "project"',
     required: true,
-    note: "import once into the event's organization, or into every attendee's project",
+    note: "import once into the workshop's organization, or into every attendee's project",
   },
 ];
 
@@ -140,7 +140,7 @@ export const ACCOUNT_GROUPS: EndpointGroup[] = [
           kind: "json",
           fields: [
             { name: "themePreference", type: '"light" | "dark" | "system"' },
-            { name: "calendarScope", type: '"own" | "all"', note: "Event Manager or above only" },
+            { name: "calendarScope", type: '"own" | "all"', note: "Workshop Manager or above only" },
             {
               name: "favoriteTabs",
               type: "{ href: string, label: string }[]",
@@ -162,7 +162,7 @@ export const ACCOUNT_GROUPS: EndpointGroup[] = [
         errors: [
           { status: 400, error: "invalid_body", when: "the body is not a JSON object" },
           { status: 400, error: "invalid", when: "a value is not one of the allowed ones" },
-          { status: 403, error: "forbidden", when: "calendarScope is sent by someone below Event Manager" },
+          { status: 403, error: "forbidden", when: "calendarScope is sent by someone below Workshop Manager" },
           { status: 409, error: "not_an_employee", when: "preferredName is sent by an account with no employee record" },
         ],
       },
@@ -454,7 +454,7 @@ export const ACCOUNT_GROUPS: EndpointGroup[] = [
         method: "POST",
         path: "/api/me/harness-tokens/{id}/deploy",
         summary: "Creates a Harness organization with the token and fills it with the content you pick.",
-        access: "eventAdmin",
+        access: "workshopAdmin",
         token: true,
         notes:
           "Writes to the real Harness account the token belongs to, and the token needs core_account_edit there. It creates the organization, then writes org secrets with their real values (your own win over the site's when identifiers match), then copies connectors, variables, templates, environments and infrastructure, policies, policy sets and filters from each template source, creating projects for project-level sources. Each deployed secret is overwritten with a placeholder after the scrub window. Sending the same org name as this token's last deploy re-runs into that organization and leaves what is already there alone. Problems with single items are reported in steps, not as HTTP errors. Can take up to 300 seconds.",
@@ -487,7 +487,7 @@ export const ACCOUNT_GROUPS: EndpointGroup[] = [
         method: "POST",
         path: "/api/me/harness-tokens/{id}/scrub",
         summary: "Overwrites the secret values this token deployed, now rather than when the window ends.",
-        access: "eventAdmin",
+        access: "workshopAdmin",
         token: true,
         notes:
           "Writes to the real Harness account the token belongs to. Nothing is deleted: each deployed secret not yet scrubbed or skipped gets its value replaced with the placeholder 123 and a placeholder tag. A secret someone changed in Harness since the deploy is skipped and left alone; one already gone counts as scrubbed. The organization and copied content stay. Can take up to 120 seconds.",
@@ -599,16 +599,16 @@ export const ACCOUNT_GROUPS: EndpointGroup[] = [
     ],
   },
   {
-    id: "event-settings",
-    title: "Event settings",
+    id: "workshop-settings",
+    title: "Workshop settings",
     intro:
       "The site's own org secrets, template sources and repositories, which every workshop and every deploy with official ticked uses.",
     endpoints: [
       {
         method: "GET",
-        path: "/api/settings/org-secrets",
+        path: "/api/workshop-settings/org-secrets",
         summary: "Lists the site's org secrets a page at a time, without their values.",
-        access: "eventAdmin",
+        access: "workshopAdmin",
         token: true,
         notes: "configured is false when secrets encryption isn't set up. usable is false when a value can no longer be decrypted.",
         query: listQuery(ORG_SECRET_LIST.sorts, ORG_SECRET_SEARCH),
@@ -616,9 +616,9 @@ export const ACCOUNT_GROUPS: EndpointGroup[] = [
       },
       {
         method: "POST",
-        path: "/api/settings/org-secrets",
+        path: "/api/workshop-settings/org-secrets",
         summary: "Adds an org secret every workshop's Harness organization gets.",
-        access: "eventAdmin",
+        access: "workshopAdmin",
         token: true,
         notes: "Write-only: the value is stored encrypted and never returned.",
         body: { kind: "multipart", fields: ORG_SECRET_FORM },
@@ -627,9 +627,9 @@ export const ACCOUNT_GROUPS: EndpointGroup[] = [
       },
       {
         method: "PATCH",
-        path: "/api/settings/org-secrets/{id}",
+        path: "/api/workshop-settings/org-secrets/{id}",
         summary: "Replaces one of the site's org secrets.",
-        access: "eventAdmin",
+        access: "workshopAdmin",
         token: true,
         notes: "A full replace: send the identifier, kind and value or file again. Write-only, like POST.",
         params: ID_PARAM("org secret"),
@@ -639,9 +639,9 @@ export const ACCOUNT_GROUPS: EndpointGroup[] = [
       },
       {
         method: "DELETE",
-        path: "/api/settings/org-secrets/{id}",
+        path: "/api/workshop-settings/org-secrets/{id}",
         summary: "Removes one of the site's org secrets.",
-        access: "eventAdmin",
+        access: "workshopAdmin",
         token: true,
         params: ID_PARAM("org secret"),
         returns: '{ id, status: "removed" }',
@@ -649,9 +649,9 @@ export const ACCOUNT_GROUPS: EndpointGroup[] = [
       },
       {
         method: "GET",
-        path: "/api/settings/templates",
+        path: "/api/workshop-settings/templates",
         summary: "Lists the site's template sources.",
-        access: "eventAdmin",
+        access: "workshopAdmin",
         token: true,
         notes: "With ?status=1 it checks each source live with Harness, which is slow. The stored tokens are never returned.",
         query: [{ name: "status", type: '"1"', note: "add a live check of each source" }],
@@ -659,9 +659,9 @@ export const ACCOUNT_GROUPS: EndpointGroup[] = [
       },
       {
         method: "POST",
-        path: "/api/settings/templates",
+        path: "/api/workshop-settings/templates",
         summary: "Checks a Harness token can see an organization or project, and saves it as a site template source.",
-        access: "eventAdmin",
+        access: "workshopAdmin",
         token: true,
         notes:
           "Calls Harness with the token. The token is stored encrypted and is write-only. The site can hold 25 sources. Error bodies carry Harness's message in detail when it gave one.",
@@ -671,9 +671,9 @@ export const ACCOUNT_GROUPS: EndpointGroup[] = [
       },
       {
         method: "DELETE",
-        path: "/api/settings/templates/{id}",
+        path: "/api/workshop-settings/templates/{id}",
         summary: "Forgets a site template source.",
-        access: "eventAdmin",
+        access: "workshopAdmin",
         token: true,
         notes: "Only the saved token goes; nothing changes in Harness.",
         params: ID_PARAM("template source"),
@@ -682,9 +682,9 @@ export const ACCOUNT_GROUPS: EndpointGroup[] = [
       },
       {
         method: "POST",
-        path: "/api/settings/templates/lookup",
+        path: "/api/workshop-settings/templates/lookup",
         summary: "Lists the organizations a Harness token can see, or one organization's projects.",
-        access: "eventAdmin",
+        access: "workshopAdmin",
         token: true,
         changesNothing: true,
         notes: "Calls Harness with the token you send and stores nothing.",
@@ -694,18 +694,18 @@ export const ACCOUNT_GROUPS: EndpointGroup[] = [
       },
       {
         method: "GET",
-        path: "/api/settings/repos",
+        path: "/api/workshop-settings/repos",
         summary: "Lists the GitHub repositories every workshop imports into Harness, a page at a time.",
-        access: "eventAdmin",
+        access: "workshopAdmin",
         token: true,
         query: listQuery(REPO_LIST.sorts, "the address, the GitHub or Harness name, the level or who added it"),
         returns: `{ repos: { id, url, providerRepo, identifier, scope: "org" | "project", createdAt, addedBy: string | null }[], ${PAGE_FIELDS} }`,
       },
       {
         method: "POST",
-        path: "/api/settings/repos",
+        path: "/api/workshop-settings/repos",
         summary: "Adds a GitHub repository for workshops to import.",
-        access: "eventAdmin",
+        access: "workshopAdmin",
         token: true,
         body: { kind: "json", fields: REPO_BODY },
         returns: "201 { ok: true }",
@@ -713,9 +713,9 @@ export const ACCOUNT_GROUPS: EndpointGroup[] = [
       },
       {
         method: "PATCH",
-        path: "/api/settings/repos/{id}",
+        path: "/api/workshop-settings/repos/{id}",
         summary: "Edits one of the repositories workshops import.",
-        access: "eventAdmin",
+        access: "workshopAdmin",
         token: true,
         notes: "A full replace: url and scope are required again, and a blank identifier resets it to the GitHub name.",
         params: ID_PARAM("repository"),
@@ -725,9 +725,9 @@ export const ACCOUNT_GROUPS: EndpointGroup[] = [
       },
       {
         method: "DELETE",
-        path: "/api/settings/repos/{id}",
+        path: "/api/workshop-settings/repos/{id}",
         summary: "Forgets one of the repositories workshops import.",
-        access: "eventAdmin",
+        access: "workshopAdmin",
         token: true,
         notes: "Repositories already imported into Harness are not touched.",
         params: ID_PARAM("repository"),

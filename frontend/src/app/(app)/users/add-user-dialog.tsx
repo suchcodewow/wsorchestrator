@@ -13,19 +13,19 @@ import { Button } from "@/components/ui/button";
 import { EmployeeMatches, useEmployeeSearch, type EmployeeCandidate } from "@/components/employee-picker";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { ASSESSMENTS_ROLES, EVENT_ROLES, TRAINING_ROLES } from "@/db/schema";
+import { ASSESSMENTS_ROLES, WORKSHOP_ROLES, TRAINING_ROLES } from "@/db/schema";
 import {
   ASSESSMENTS_ROLE_DESCRIPTIONS,
   ASSESSMENTS_ROLE_LABELS,
-  EVENT_ROLE_DESCRIPTIONS,
-  EVENT_ROLE_LABELS,
+  WORKSHOP_ROLE_DESCRIPTIONS,
+  WORKSHOP_ROLE_LABELS,
   NO_ASSESSMENTS_ACCESS_LABEL,
   NO_TRAINING_ACCESS_LABEL,
   PLATFORM_ADMIN_LABEL,
   TRAINING_ROLE_DESCRIPTIONS,
   TRAINING_ROLE_LABELS,
   asAssessmentsRole,
-  asEventRole,
+  asWorkshopRole,
   asTrainingRole,
 } from "@/lib/roles";
 import { cn } from "@/lib/utils";
@@ -47,7 +47,7 @@ export function AddUserDialog() {
   const [query, setQuery] = useState("");
   const [listOpen, setListOpen] = useState(false);
   const [person, setPerson] = useState<EmployeeCandidate | null>(null);
-  const [eventRole, setEventRole] = useState<string>("operator");
+  const [workshopRole, setWorkshopRole] = useState<string>("operator");
   const [trainingRole, setTrainingRole] = useState<string>(NONE);
   const [assessmentsRole, setAssessmentsRole] = useState<string>(NONE);
   const [platform, setPlatform] = useState(false);
@@ -61,7 +61,7 @@ export function AddUserDialog() {
   function reset() {
     setQuery("");
     setPerson(null);
-    setEventRole("operator");
+    setWorkshopRole("operator");
     setTrainingRole(NONE);
     setAssessmentsRole(NONE);
     setPlatform(false);
@@ -87,7 +87,7 @@ export function AddUserDialog() {
           email: person.email,
           // A platform administrator's area roles are hidden, so none are kept
           // to come back into force if the flag is later taken away.
-          eventRole: platform ? "none" : (asEventRole(eventRole) ?? "none"),
+          workshopRole: platform ? "none" : (asWorkshopRole(workshopRole) ?? "none"),
           trainingRole: platform ? null : asTrainingRole(trainingRole),
           assessmentsRole: platform ? null : asAssessmentsRole(assessmentsRole),
           isPlatformAdmin: platform,
@@ -190,14 +190,14 @@ export function AddUserDialog() {
             {!platform && (
               <>
                 <RoleChoice
-                  legend="Event role"
-                  name="add-user-event-role"
-                  value={eventRole}
-                  onChange={setEventRole}
-                  options={EVENT_ROLES.map((r) => ({
+                  legend="Workshop role"
+                  name="add-user-workshop-role"
+                  value={workshopRole}
+                  onChange={setWorkshopRole}
+                  options={WORKSHOP_ROLES.map((r) => ({
                     value: r,
-                    label: EVENT_ROLE_LABELS[r],
-                    description: EVENT_ROLE_DESCRIPTIONS[r],
+                    label: WORKSHOP_ROLE_LABELS[r],
+                    description: WORKSHOP_ROLE_DESCRIPTIONS[r],
                   }))}
                 />
                 <RoleChoice

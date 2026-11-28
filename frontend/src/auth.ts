@@ -6,7 +6,7 @@ import { DrizzleAdapter } from "@auth/drizzle-adapter";
 import { headers } from "next/headers";
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { accounts, sessions, users, verificationTokens, type AssessmentsRole, type EventRole, type TrainingRole } from "@/db/schema";
+import { accounts, sessions, users, verificationTokens, type AssessmentsRole, type WorkshopRole, type TrainingRole } from "@/db/schema";
 import { effectiveAllowedDomains, isEmailAllowed } from "@/lib/allowed-domains";
 import { isAddressReused } from "@/lib/account-linking";
 import { recordAudit, requestIp } from "@/lib/audit";
@@ -30,7 +30,7 @@ async function applyBootstrapAdmin(email: string | null | undefined) {
 }
 
 type UserRow = {
-  eventRole?: EventRole;
+  workshopRole?: WorkshopRole;
   trainingRole?: TrainingRole | null;
   assessmentsRole?: AssessmentsRole | null;
   isPlatformAdmin?: boolean;
@@ -39,7 +39,7 @@ type UserRow = {
 /** What a stored user may do; an empty row is an account that has none. */
 async function accessOf(row: UserRow, email: string | null | undefined): Promise<Access> {
   return {
-    event: row.eventRole ?? "none",
+    workshop: row.workshopRole ?? "none",
     training: row.trainingRole ?? null,
     assessments: row.assessmentsRole ?? null,
     platform: row.isPlatformAdmin ?? false,

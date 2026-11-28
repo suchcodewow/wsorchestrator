@@ -1,4 +1,4 @@
-/** Adds a day to an event's lifetime. */
+/** Adds a day to a workshop's lifetime. */
 
 import { NextResponse } from "next/server";
 import { sessionOrToken } from "@/lib/api-auth";

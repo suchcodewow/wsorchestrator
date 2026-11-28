@@ -1,11 +1,11 @@
 "use client";
 
-/** The month calendar of scheduled events. */
+/** The month calendar of scheduled workshops. */
 
 import { isActiveStatus, statusChip, statusDot } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import type { CalendarScope, Cloud, EventMode, RunStatus } from "@/db/schema";
+import type { CalendarScope, Cloud, WorkshopMode, RunStatus } from "@/db/schema";
 import { DAY_SECONDS } from "@/db/schema";
 import { EASE, SPRING_SNAPPY } from "@/lib/motion";
 import { setCalendarScope } from "@/lib/user-settings";
@@ -15,12 +15,12 @@ import gsap from "gsap";
 import { CalendarRange, ChevronLeft, ChevronRight, Plus, Swords } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
-import { CreateEventDialog } from "./create-event-dialog";
+import { CreateWorkshopDialog } from "./create-workshop-dialog";
 
-type CalendarEvent = {
+type CalendarWorkshop = {
   id: string;
   name: string;
-  mode: EventMode;
+  mode: WorkshopMode;
   status: RunStatus;
   scheduledStart: string | null;
   ttlSeconds: number;
@@ -43,7 +43,7 @@ function dayFraction(d: Date): number {
   return (d.getHours() + d.getMinutes() / 60) / 24;
 }
 
-function durationDays(e: CalendarEvent, start: Date): number {
+function durationDays(e: CalendarWorkshop, start: Date): number {
   const seconds = e.expiresAt ? (new Date(e.expiresAt).getTime() - start.getTime()) / 1000 : e.ttlSeconds;
   return Math.max(1, Math.round(seconds / DAY_SECONDS));
 }
@@ -54,20 +54,20 @@ const DATE_ROW = 34;
 const LANE = 26;
 const BASE_CELL = 120;
 
-function eventTitle(e: CalendarEvent, days: number): string {
+function workshopTitle(e: CalendarWorkshop, days: number): string {
   const span = `${days} day${days === 1 ? "" : "s"}`;
   const starts = e.scheduledStart ? `starts ${new Date(e.scheduledStart).toLocaleString()} · ` : "";
   const ends = e.expiresAt ? `, ends ${new Date(e.expiresAt).toLocaleString()}` : "";
   return `${e.name} · ${starts}runs ${span}${ends}`;
 }
 
-export function EventCalendar({
-  events,
-  canSeeAllEvents,
+export function WorkshopCalendar({
+  workshops,
+  canSeeAllWorkshops,
   initialScope,
 }: {
-  events: CalendarEvent[];
-  canSeeAllEvents: boolean;
+  workshops: CalendarWorkshop[];
+  canSeeAllWorkshops: boolean;
   initialScope: CalendarScope;
 }) {
   const router = useRouter();
@@ -75,7 +75,7 @@ export function EventCalendar({
   const [view, setView] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1));
   const [dialogOpen, setDialogOpen] = useState(false);
   const [initialDate, setInitialDate] = useState<Date | null>(null);
-  const [mode, setMode] = useState<EventMode>("workshop");
+  const [mode, setMode] = useState<WorkshopMode>("workshop");
   const [scope, setScope] = useState<CalendarScope>(initialScope);
   const [, startScopeTransition] = useTransition();
   const showingAll = scope === "all";
@@ -103,7 +103,7 @@ export function EventCalendar({
   const mounted = useRef(false);
 
   const placed = useMemo(() => {
-    const spans = events
+    const spans = workshops
       .filter((e) => e.scheduledStart)
       .map((e) => {
         const start = new Date(e.scheduledStart!);
@@ -140,7 +140,7 @@ export function EventCalendar({
       lane.set(s.e.id, l);
     }
     return { spans, lane };
-  }, [events]);
+  }, [workshops]);
 
   const cells = useMemo(() => {
     const startWeekday = new Date(year, month, 1).getDay();
@@ -161,7 +161,7 @@ export function EventCalendar({
     const out: {
       days: (number | null)[];
       segments: {
-        e: CalendarEvent;
+        e: CalendarWorkshop;
         lane: number;
         colStart: number;
         span: number;
@@ -302,7 +302,7 @@ export function EventCalendar({
                 </AnimatePresence>
               </div>
 
-              {canSeeAllEvents && (
+              {canSeeAllWorkshops && (
                 <button
                   type="button"
                   role="switch"
@@ -316,7 +316,7 @@ export function EventCalendar({
                   )}
                 >
                   <CalendarRange className="size-3.5 shrink-0" />
-                  Show all events
+                  Show all workshops
                   <span
                     aria-hidden
                     className={cn(
@@ -446,7 +446,7 @@ export function EventCalendar({
                                 {s.roundRight && <span className="shrink-0 tabular-nums opacity-80">{s.days}d</span>}
                               </motion.button>
                             </TooltipTrigger>
-                            <TooltipContent>{eventTitle(s.e, s.days)}</TooltipContent>
+                            <TooltipContent>{workshopTitle(s.e, s.days)}</TooltipContent>
                           </Tooltip>
                         ))}
                       </div>
@@ -470,7 +470,7 @@ export function EventCalendar({
           </div>
         </motion.div>
 
-        <CreateEventDialog open={dialogOpen} onOpenChange={setDialogOpen} initialDate={initialDate} mode={mode} />
+        <CreateWorkshopDialog open={dialogOpen} onOpenChange={setDialogOpen} initialDate={initialDate} mode={mode} />
       </div>
     </TooltipProvider>
   );

@@ -5,7 +5,7 @@
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { CLOUDS, CLOUD_LABELS, DEFAULT_TTL_DAYS, MAX_TTL_DAYS, limitsFor, type Cloud, type EventMode, type ScenarioId } from "@/db/schema";
+import { CLOUDS, CLOUD_LABELS, DEFAULT_TTL_DAYS, MAX_TTL_DAYS, limitsFor, type Cloud, type WorkshopMode, type ScenarioId } from "@/db/schema";
 import { ScenarioPicker } from "@/components/scenario-picker";
 import { withClusterScenario } from "@/lib/scenario-catalog";
 import { SPRING_SNAPPY, riseChild, staggerParent } from "@/lib/motion";
@@ -27,7 +27,7 @@ function toLocalInput(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-const COPY: Record<EventMode, { title: string; description: string; noun: string; who: string }> = {
+const COPY: Record<WorkshopMode, { title: string; description: string; noun: string; who: string }> = {
   workshop: {
     title: "Schedule a workshop",
     description: "Attendee accounts and one shared cloud environment are created at the start time.",
@@ -42,7 +42,7 @@ const COPY: Record<EventMode, { title: string; description: string; noun: string
   },
 };
 
-export function CreateEventDialog({
+export function CreateWorkshopDialog({
   open,
   onOpenChange,
   initialDate,
@@ -51,7 +51,7 @@ export function CreateEventDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialDate: Date | null;
-  mode: EventMode;
+  mode: WorkshopMode;
 }) {
   const copy = COPY[mode];
   const limits = limitsFor(mode);
@@ -85,7 +85,7 @@ export function CreateEventDialog({
 
   function toggleCloud(cloud: Cloud) {
     // Changing the cloud clears the scenarios: they belong to a cloud, so any
-    // that were ticked describe an environment this event will no longer build.
+    // that were ticked describe an environment this workshop will no longer build.
     setScenarios([]);
     if (singleCloud) {
       setClouds([cloud]);

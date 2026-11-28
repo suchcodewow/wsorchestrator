@@ -18,12 +18,12 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { INVITE_TTL_MINUTES, userInvites, users, type AssessmentsRole, type EventRole, type TrainingRole } from "@/db/schema";
+import { INVITE_TTL_MINUTES, userInvites, users, type AssessmentsRole, type WorkshopRole, type TrainingRole } from "@/db/schema";
 import { canManageRoles, type Access } from "@/lib/roles";
 
 /** What a link grants; null leaves that area without access. */
 export type InviteGrant = {
-  eventRole: Exclude<EventRole, "none"> | null;
+  workshopRole: Exclude<WorkshopRole, "none"> | null;
   trainingRole: TrainingRole | null;
   assessmentsRole: AssessmentsRole | null;
 };
@@ -37,7 +37,7 @@ const sha256 = (value: string) => createHash("sha256").update(value, "utf8").dig
 /** Whether `access` administers every area `grant` hands out. */
 export function mayGrant(access: Access, grant: InviteGrant): boolean {
   return (
-    (grant.eventRole === null || canManageRoles(access, "event")) &&
+    (grant.workshopRole === null || canManageRoles(access, "workshop")) &&
     (grant.trainingRole === null || canManageRoles(access, "training")) &&
     (grant.assessmentsRole === null || canManageRoles(access, "assessments"))
   );
@@ -53,7 +53,7 @@ export async function createInvite(
   actor: { id: string; access: Access },
   grant: InviteGrant,
 ): Promise<{ ok: true; token: string; expiresAt: Date } | { ok: false; error: CreateInviteError }> {
-  if (grant.eventRole === null && grant.trainingRole === null && grant.assessmentsRole === null) {
+  if (grant.workshopRole === null && grant.trainingRole === null && grant.assessmentsRole === null) {
     return { ok: false, error: "empty" };
   }
   if (!mayGrant(actor.access, grant)) return { ok: false, error: "forbidden" };
@@ -63,7 +63,7 @@ export async function createInvite(
 
   await db.insert(userInvites).values({
     tokenHash: sha256(token),
-    eventRole: grant.eventRole,
+    workshopRole: grant.workshopRole,
     trainingRole: grant.trainingRole,
     assessmentsRole: grant.assessmentsRole,
     createdBy: actor.id,
@@ -93,13 +93,13 @@ export async function readInvite(token: string): Promise<{ ok: true; invite: Inv
   const [row] = await db
     .select({
       id: userInvites.id,
-      eventRole: userInvites.eventRole,
+      workshopRole: userInvites.workshopRole,
       trainingRole: userInvites.trainingRole,
       assessmentsRole: userInvites.assessmentsRole,
       expiresAt: userInvites.expiresAt,
       creatorName: users.name,
       creatorEmail: users.email,
-      creatorEvent: users.eventRole,
+      creatorWorkshop: users.workshopRole,
       creatorTraining: users.trainingRole,
       creatorAssessments: users.assessmentsRole,
       creatorPlatform: users.isPlatformAdmin,
@@ -112,12 +112,12 @@ export async function readInvite(token: string): Promise<{ ok: true; invite: Inv
   if (row.expiresAt.getTime() <= Date.now()) return { ok: false, error: "expired" };
 
   const grant: InviteGrant = {
-    eventRole: row.eventRole === "none" ? null : row.eventRole,
+    workshopRole: row.workshopRole === "none" ? null : row.workshopRole,
     trainingRole: row.trainingRole,
     assessmentsRole: row.assessmentsRole,
   };
   const creator: Access = {
-    event: row.creatorEvent,
+    workshop: row.creatorWorkshop,
     training: row.creatorTraining,
     assessments: row.creatorAssessments,
     platform: row.creatorPlatform,
@@ -156,14 +156,14 @@ export async function acceptInvite(
     const updated = await tx
       .update(users)
       .set({
-        eventRole: invite.grant.eventRole ?? "none",
+        workshopRole: invite.grant.workshopRole ?? "none",
         trainingRole: invite.grant.trainingRole,
         assessmentsRole: invite.grant.assessmentsRole,
       })
       .where(
         and(
           eq(users.id, userId),
-          eq(users.eventRole, "none"),
+          eq(users.workshopRole, "none"),
           isNull(users.trainingRole),
           isNull(users.assessmentsRole),
           eq(users.isPlatformAdmin, false),

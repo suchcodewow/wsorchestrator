@@ -78,7 +78,7 @@ const PATHS = {
   training: { heading: "Training", stages: TRAINING_STAGES },
 } as const;
 
-export function EventTimeline({ path, className }: { path: keyof typeof PATHS; className?: string }) {
+export function WorkshopTimeline({ path, className }: { path: keyof typeof PATHS; className?: string }) {
   const { heading, stages } = PATHS[path];
   const headingId = `timeline-${path}`;
 

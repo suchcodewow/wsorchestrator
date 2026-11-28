@@ -24,7 +24,7 @@ const ERRORS: Record<string, string> = {
   production: "Test accounts can't be made on production.",
   forbidden: "Only a platform administrator can do this.",
   not_found: "That test account no longer exists.",
-  owns_events: "This test account owns events. Delete those first.",
+  owns_workshops: "This test account owns workshops. Delete those first.",
   unauthorized: "Sign in again to do this.",
 };
 

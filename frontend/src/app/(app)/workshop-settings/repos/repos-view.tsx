@@ -118,7 +118,7 @@ export function ReposView({ query, page }: { query: ListQuery<RepoSort>; page: P
                     busy={busy === row.id}
                     onCancel={() => setEditing(null)}
                     onSave={async (values) => {
-                      const ok = await send(row.id, `/api/settings/repos/${row.id}`, { method: "PATCH", body: JSON.stringify(values) });
+                      const ok = await send(row.id, `/api/workshop-settings/repos/${row.id}`, { method: "PATCH", body: JSON.stringify(values) });
                       if (ok) setEditing(null);
                     }}
                   />
@@ -171,7 +171,7 @@ export function ReposView({ query, page }: { query: ListQuery<RepoSort>; page: P
                           disabled={busy === row.id}
                           className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                           onClick={() =>
-                            send(row.id, `/api/settings/repos/${row.id}`, {
+                            send(row.id, `/api/workshop-settings/repos/${row.id}`, {
                               method: "DELETE",
                             })
                           }
@@ -189,7 +189,7 @@ export function ReposView({ query, page }: { query: ListQuery<RepoSort>; page: P
                   busy={busy === "new"}
                   onCancel={() => setAdding(false)}
                   onSave={async (values) => {
-                    const ok = await send("new", "/api/settings/repos", {
+                    const ok = await send("new", "/api/workshop-settings/repos", {
                       method: "POST",
                       body: JSON.stringify(values),
                     });
@@ -235,7 +235,7 @@ export function ReposView({ query, page }: { query: ListQuery<RepoSort>; page: P
             </p>
             <p>
               <span className="font-medium text-foreground">Nothing to tear down.</span> An imported repository is a copy inside the
-              event&rsquo;s organization, and goes when the organization does.
+              workshop&rsquo;s organization, and goes when the organization does.
             </p>
           </CardContent>
         </Card>

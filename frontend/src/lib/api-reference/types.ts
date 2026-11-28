@@ -1,6 +1,6 @@
 /** The shape of an entry in the API reference catalog. */
 
-import { ASSESSMENTS_ROLE_LABELS, EVENT_ROLE_LABELS, PLATFORM_ADMIN_LABEL, TRAINING_ROLE_LABELS } from "@/lib/roles";
+import { ASSESSMENTS_ROLE_LABELS, WORKSHOP_ROLE_LABELS, PLATFORM_ADMIN_LABEL, TRAINING_ROLE_LABELS } from "@/lib/roles";
 
 export type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
@@ -8,11 +8,11 @@ export type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
  * Who may call it:
  *   public       anyone, signed in or not
  *   signedIn     any signed-in account (things that are only ever your own)
- *   contributor  Event Contributor or above            (canUseEvents / canContributeComponents)
- *   operator     Event Operator or above               (canCreateEvents)
- *   eventOwner   the event's owner, or Event Manager or above
- *   manager      Event Manager or above                (canSeeAllEvents, canManageLabGuides, canPublishComponents)
- *   eventAdmin   Event Administrator                   (canManageSettings, canAuditProjects)
+ *   contributor  Workshop Contributor or above            (canUseWorkshops / canContributeComponents)
+ *   operator     Workshop Operator or above               (canCreateWorkshops)
+ *   workshopOwner   the workshop's owner, or Workshop Manager or above
+ *   manager      Workshop Manager or above                (canSeeAllWorkshops, canManageLabGuides, canPublishComponents)
+ *   workshopAdmin   Workshop Administrator                   (canManageWorkshopSettings, canAuditProjects)
  *   trainingViewer Training Viewer or above           (canUseTraining)
  *   scheduleReader Training Viewer or above, or a guest judge on the active bootcamp for that bootcamp (canSeeScheduler, mayReadBootcamp)
  *   cohortReader Training Viewer or above, or a guest judge on the active bootcamp (canSeeCurrentCohort)
@@ -36,9 +36,9 @@ export type AccessKey =
   | "signedIn"
   | "contributor"
   | "operator"
-  | "eventOwner"
+  | "workshopOwner"
   | "manager"
-  | "eventAdmin"
+  | "workshopAdmin"
   | "trainingViewer"
   | "scheduleReader"
   | "cohortReader"
@@ -61,11 +61,11 @@ export type AccessKey =
 export const ACCESS_LABELS: Record<AccessKey, string> = {
   public: "Anyone",
   signedIn: "Any signed-in account",
-  contributor: `${EVENT_ROLE_LABELS.contributor} or above`,
-  operator: `${EVENT_ROLE_LABELS.operator} or above`,
-  eventOwner: `The event's owner, or ${EVENT_ROLE_LABELS.manager} or above`,
-  manager: `${EVENT_ROLE_LABELS.manager} or above`,
-  eventAdmin: EVENT_ROLE_LABELS.administrator,
+  contributor: `${WORKSHOP_ROLE_LABELS.contributor} or above`,
+  operator: `${WORKSHOP_ROLE_LABELS.operator} or above`,
+  workshopOwner: `The workshop's owner, or ${WORKSHOP_ROLE_LABELS.manager} or above`,
+  manager: `${WORKSHOP_ROLE_LABELS.manager} or above`,
+  workshopAdmin: WORKSHOP_ROLE_LABELS.administrator,
   trainingViewer: `${TRAINING_ROLE_LABELS.viewer} or above`,
   scheduleReader: `${TRAINING_ROLE_LABELS.viewer} or above, or a guest judge on the active bootcamp for that bootcamp alone`,
   cohortReader: `${TRAINING_ROLE_LABELS.viewer} or above, or a guest judge on the active bootcamp`,

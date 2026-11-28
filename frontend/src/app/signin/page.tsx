@@ -12,7 +12,7 @@ import { SignInHero } from "./signin-hero";
 
 const CAPABILITIES = [
   { Icon: CalendarDays, text: "Plan workshops and bootcamps" },
-  { Icon: Activity, text: "Follow every event as it runs" },
+  { Icon: Activity, text: "Follow every workshop as it runs" },
   { Icon: FlaskConical, text: "Record how everyone scored" },
 ];
 
@@ -32,7 +32,7 @@ function errorMessage(error: string | undefined): string | null {
 
 export default async function SignInPage({ searchParams }: { searchParams: Promise<{ callbackUrl?: string; error?: string }> }) {
   const params = await searchParams;
-  const target = returnPath(params.callbackUrl) ?? "/events";
+  const target = returnPath(params.callbackUrl) ?? "/workshops";
   const problem = errorMessage(params.error);
 
   const session = await auth();

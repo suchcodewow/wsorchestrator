@@ -26,7 +26,7 @@ export const EMPLOYEE_LIST = spec([
 ]);
 export type EmployeeSort = (typeof EMPLOYEE_LIST.sorts)[number];
 
-export const USER_LIST = spec(["user", "eventRole", "trainingRole", "assessmentsRole", "platform"]);
+export const USER_LIST = spec(["user", "workshopRole", "trainingRole", "assessmentsRole", "platform"]);
 export type UserSort = (typeof USER_LIST.sorts)[number];
 
 export const IRIS_PARTICIPANT_LIST = spec(["person", "added", "track", "completed", "finishedAt"]);

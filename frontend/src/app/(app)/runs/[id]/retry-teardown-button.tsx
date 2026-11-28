@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import type { RunStatus, WorkshopRun } from "@/db/schema";
 
 const ERRORS: Record<string, string> = {
-  not_found: "This event no longer exists.",
+  not_found: "This workshop no longer exists.",
   not_retryable: "This teardown isn't in a failed state anymore — it may already be running again.",
   unauthorized: "Sign in again to retry this teardown.",
 };

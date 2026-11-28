@@ -26,7 +26,7 @@ import assert from "node:assert/strict";
 import { inArray } from "drizzle-orm";
 
 import { db } from "@/db";
-import { ASSESSMENTS_ROLES, EVENT_ROLES, TRAINING_ROLES, users } from "@/db/schema";
+import { ASSESSMENTS_ROLES, WORKSHOP_ROLES, TRAINING_ROLES, users } from "@/db/schema";
 import type { Access } from "@/lib/roles";
 import { USER_LIST } from "@/lib/list-specs";
 import { setUserRole, listSiteUsers, type RoleChange, type SetRoleError } from "@/lib/site-users";
@@ -41,7 +41,7 @@ const MORE_BOOTSTRAP = ["bootstrap2@roles.test", "bootstrap3@roles.test"];
 const ALL_BOOTSTRAP = [BOOTSTRAP_EMAIL, ...MORE_BOOTSTRAP].join(",");
 
 const CHANGES: RoleChange[] = [
-  ...EVENT_ROLES.map((role) => ({ area: "event" as const, role })),
+  ...WORKSHOP_ROLES.map((role) => ({ area: "workshop" as const, role })),
   ...[null, ...TRAINING_ROLES].map((role) => ({ area: "training" as const, role })),
   ...[null, ...ASSESSMENTS_ROLES].map((role) => ({ area: "assessments" as const, role })),
   { area: "platform", value: true },
@@ -54,8 +54,8 @@ function expected(actor: Access, target: Access & { bootstrap: boolean }, change
   const administers =
     change.area === "platform"
       ? actor.platform
-      : change.area === "event"
-        ? actor.platform || actor.event === "administrator"
+      : change.area === "workshop"
+        ? actor.platform || actor.workshop === "administrator"
         : change.area === "training"
           ? actor.platform || actor.training === "administrator"
           : actor.platform || actor.assessments === "administrator";
@@ -66,7 +66,7 @@ function expected(actor: Access, target: Access & { bootstrap: boolean }, change
 }
 
 function applied(change: RoleChange, before: Access): Access {
-  if (change.area === "event") return { ...before, event: change.role };
+  if (change.area === "workshop") return { ...before, workshop: change.role };
   if (change.area === "training") return { ...before, training: change.role };
   if (change.area === "assessments") return { ...before, assessments: change.role };
   return { ...before, platform: change.value };
@@ -138,12 +138,12 @@ describe("the edges", () => {
     const operator = await scope.createUser("nf_operator", PERSONAS.operator);
     const missing = "wo_test_assign_does_not_exist";
 
-    assert.deepEqual(await setUserRole(admin, missing, { area: "event", role: "manager" }), {
+    assert.deepEqual(await setUserRole(admin, missing, { area: "workshop", role: "manager" }), {
       ok: false,
       error: "not_found",
     });
     // Refused before the lookup, so it says nothing about who exists.
-    assert.deepEqual(await setUserRole(operator, missing, { area: "event", role: "manager" }), {
+    assert.deepEqual(await setUserRole(operator, missing, { area: "workshop", role: "manager" }), {
       ok: false,
       error: "forbidden",
     });
@@ -169,7 +169,7 @@ describe("the edges", () => {
   test("a bootstrap address may still have its event, training and eVals roles changed", async () => {
     const admin = await scope.createUser("bs2_actor", PERSONAS.platform);
     const target = await scope.createUser("bs2_target", PERSONAS.platform, MORE_BOOTSTRAP[0]);
-    assert.deepEqual(await setUserRole(admin, target.id, { area: "event", role: "operator" }), {
+    assert.deepEqual(await setUserRole(admin, target.id, { area: "workshop", role: "operator" }), {
       ok: true,
     });
     assert.deepEqual(await setUserRole(admin, target.id, { area: "training", role: "viewer" }), {
@@ -179,7 +179,7 @@ describe("the edges", () => {
       ok: true,
     });
     assert.deepEqual(await readRoles(target.id), {
-      event: "operator",
+      workshop: "operator",
       training: "viewer",
       assessments: "viewer",
       platform: true,
@@ -193,7 +193,7 @@ describe("the edges", () => {
     // A former platform administrator falls back to whatever they held underneath.
     const admin = await scope.createUser("fall_actor", PERSONAS.platform);
     const target = await scope.createUser("fall_target", {
-      event: "manager",
+      workshop: "manager",
       training: "viewer",
       assessments: null,
       platform: true,
@@ -203,7 +203,7 @@ describe("the edges", () => {
     });
     await setUserRole(admin, target.id, { area: "platform", value: false });
     assert.deepEqual(await readRoles(target.id), {
-      event: "manager",
+      workshop: "manager",
       training: "viewer",
       assessments: null,
       platform: false,
@@ -217,10 +217,10 @@ describe("the edges", () => {
     // Callers pass the session's access. A stale session that still says
     // administrator is refused only once it expires — pinned so that changing
     // this is a decision, not an accident.
-    const actor: TestUser = await scope.createUser("stale", PERSONAS.eventAdmin);
+    const actor: TestUser = await scope.createUser("stale", PERSONAS.workshopAdmin);
     const target = await scope.createUser("stale_target", PERSONAS.operator);
     await scope.createUser("stale", PERSONAS.nobody);
-    assert.deepEqual(await setUserRole(actor, target.id, { area: "event", role: "manager" }), {
+    assert.deepEqual(await setUserRole(actor, target.id, { area: "workshop", role: "manager" }), {
       ok: true,
     });
   });
@@ -229,7 +229,7 @@ describe("the edges", () => {
 describe("listSiteUsers", () => {
   test("reports each user's roles, bootstrap status and event count", async () => {
     const plain = await scope.createUser("list_plain", {
-      event: "manager",
+      workshop: "manager",
       training: "viewer",
       assessments: "administrator",
       platform: false,
@@ -249,30 +249,30 @@ describe("listSiteUsers", () => {
     );
     assert.deepEqual(
       {
-        eventRole: listed.get(plain.id)?.eventRole,
+        workshopRole: listed.get(plain.id)?.workshopRole,
         trainingRole: listed.get(plain.id)?.trainingRole,
         assessmentsRole: listed.get(plain.id)?.assessmentsRole,
         isPlatformAdmin: listed.get(plain.id)?.isPlatformAdmin,
         isBootstrapAdmin: listed.get(plain.id)?.isBootstrapAdmin,
-        eventCount: listed.get(plain.id)?.eventCount,
+        workshopCount: listed.get(plain.id)?.workshopCount,
       },
       {
-        eventRole: "manager",
+        workshopRole: "manager",
         trainingRole: "viewer",
         assessmentsRole: "administrator",
         isPlatformAdmin: false,
         isBootstrapAdmin: false,
-        eventCount: 2,
+        workshopCount: 2,
       },
     );
     assert.equal(listed.get(boot.id)?.isBootstrapAdmin, true);
-    assert.equal(listed.get(boot.id)?.eventCount, 0);
+    assert.equal(listed.get(boot.id)?.workshopCount, 0);
   });
 
   test("sorts by any column in the database, and pages", async () => {
     const manager = await scope.createUser("sort_manager", PERSONAS.manager);
     const nobody = await scope.createUser("sort_nobody", PERSONAS.nobody);
-    const ids = async (dir: "asc" | "desc") => (await listSiteUsers({ q: "sort_", sort: "eventRole", dir, page: 1 })).rows.map((u) => u.id);
+    const ids = async (dir: "asc" | "desc") => (await listSiteUsers({ q: "sort_", sort: "workshopRole", dir, page: 1 })).rows.map((u) => u.id);
     assert.deepEqual(await ids("desc"), [manager.id, nobody.id]);
     assert.deepEqual(await ids("asc"), [nobody.id, manager.id]);
 
@@ -288,10 +288,10 @@ describe("listSiteUsers", () => {
       .update(users)
       .set({ isTestAccount: true })
       .where(inArray(users.id, [testB.id, testC.id]));
-    const ids = async (sort: "user" | "eventRole", dir: "asc" | "desc") =>
+    const ids = async (sort: "user" | "workshopRole", dir: "asc" | "desc") =>
       (await listSiteUsers({ q: "first_", sort, dir, page: 1 })).rows.map((u) => u.id);
     assert.deepEqual(await ids("user", "asc"), [testB.id, testC.id, real.id]);
     assert.deepEqual(await ids("user", "desc"), [testC.id, testB.id, real.id]);
-    assert.deepEqual(await ids("eventRole", "asc"), [testB.id, testC.id, real.id]);
+    assert.deepEqual(await ids("workshopRole", "asc"), [testB.id, testC.id, real.id]);
   });
 });

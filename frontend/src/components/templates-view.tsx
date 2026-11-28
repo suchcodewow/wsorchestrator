@@ -40,7 +40,7 @@ export function TemplatesView({
   /** True on My settings, where the sources are one account's own. */
   mine?: boolean;
 }) {
-  const api = mine ? "/api/me/templates" : "/api/settings/templates";
+  const api = mine ? "/api/me/templates" : "/api/workshop-settings/templates";
   const router = useRouter();
   const [token, setToken] = useState("");
   const [reveal, setReveal] = useState(false);

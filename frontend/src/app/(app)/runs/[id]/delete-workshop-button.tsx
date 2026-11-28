@@ -1,6 +1,6 @@
 "use client";
 
-/** Deletes an event, after saying what that tears down. */
+/** Deletes a workshop, after saying what that tears down. */
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -10,8 +10,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import type { RunStatus, WorkshopRun } from "@/db/schema";
 
 const ERRORS: Record<string, string> = {
-  not_found: "This event no longer exists.",
-  in_flight: "This event can only be deleted once provisioning has finished.",
+  not_found: "This workshop no longer exists.",
+  in_flight: "This workshop can only be deleted once provisioning has finished.",
   unauthorized: "Sign in again to delete this event.",
 };
 
@@ -24,35 +24,35 @@ function consequence(run: WorkshopRun): {
     case "scheduled":
       return {
         blurb: "Nothing has been provisioned yet, so this only takes it off the calendar.",
-        confirm: "Delete event",
+        confirm: "Delete workshop",
       };
     case "destroyed":
       return {
-        blurb: "This event is already torn down, so only its record and build log are removed.",
-        confirm: "Delete event",
+        blurb: "This workshop is already torn down, so only its record and build log are removed.",
+        confirm: "Delete workshop",
       };
     case "requested":
     case "provisioning":
     case "applying":
       return {
         blurb: "Provisioning is still running, so wait for it to finish before deleting.",
-        confirm: "Delete event",
+        confirm: "Delete workshop",
         disabled: true,
       };
     case "destroying":
       return {
-        blurb: "Teardown is already running, so the event is removed as soon as it finishes.",
+        blurb: "Teardown is already running, so the workshop is removed as soon as it finishes.",
         confirm: "Delete when torn down",
       };
     default:
       return {
-        blurb: "Everything this event created is torn down first, which takes a few minutes.",
+        blurb: "Everything this workshop created is torn down first, which takes a few minutes.",
         confirm: "Tear down and delete",
       };
   }
 }
 
-export function DeleteEventButton({ run, owned, onRequested }: { run: WorkshopRun; owned: boolean; onRequested: () => void }) {
+export function DeleteWorkshopButton({ run, owned, onRequested }: { run: WorkshopRun; owned: boolean; onRequested: () => void }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
@@ -72,7 +72,7 @@ export function DeleteEventButton({ run, owned, onRequested }: { run: WorkshopRu
 
       setOpen(false);
       if (body?.outcome === "deleted") {
-        router.push("/events");
+        router.push("/workshops");
         router.refresh();
       } else {
         onRequested();
@@ -108,7 +108,7 @@ export function DeleteEventButton({ run, owned, onRequested }: { run: WorkshopRu
 
           {!owned && (
             <p className="rounded-lg border border-amber-500/40 bg-amber-500/8 px-3 py-2 text-sm">
-              This event belongs to someone else and they are not asked first.
+              This workshop belongs to someone else and they are not asked first.
             </p>
           )}
 

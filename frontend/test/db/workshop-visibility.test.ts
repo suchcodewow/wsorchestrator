@@ -3,8 +3,8 @@
  *
  * Every lookup of a single event goes through `ownedBy`, so these are the rules
  * behind the run page and every run API route at once:
- * - an operator (or contributor) sees and acts on their own events only;
- * - an event manager or administrator, and a platform administrator, on
+ * - an operator (or contributor) sees and acts on their own workshops only;
+ * - an workshop manager or administrator, and a platform administrator, on
  *   everyone's;
  * - someone with no event access — never granted it, a training-only user, or
  *   demoted — on nobody's, including the events they booked themselves.
@@ -25,8 +25,8 @@ import { createRun, testScope, type TestUser } from "../support/seed";
 
 const scope = testScope("runs");
 
-const seesEveryonesEvents = (a: Access) => a.platform || a.event === "manager" || a.event === "administrator";
-const seesOwnEvents = (a: Access) => a.platform || a.event !== "none";
+const seesEveryonesWorkshops = (a: Access) => a.platform || a.workshop === "manager" || a.workshop === "administrator";
+const seesOwnWorkshops = (a: Access) => a.platform || a.workshop !== "none";
 
 let alice: TestUser;
 let aliceRun: string;
@@ -52,8 +52,8 @@ describe("getRunForViewer", () => {
       const a = PERSONAS[p];
       const own = await getRunForViewer(ownRun[p], people[p]);
       const other = await getRunForViewer(aliceRun, people[p]);
-      assert.equal(own !== null, seesOwnEvents(a), "own event");
-      assert.equal(other !== null, seesEveryonesEvents(a), "someone else's event");
+      assert.equal(own !== null, seesOwnWorkshops(a), "own event");
+      assert.equal(other !== null, seesEveryonesWorkshops(a), "someone else's event");
     });
   }
 
@@ -72,11 +72,11 @@ describe("listCalendarRuns", () => {
       const own = await ids(people[p], "own");
       const all = await ids(people[p], "all");
 
-      assert.equal(own.has(ownRun[p]), seesOwnEvents(a), "own, in their own calendar");
+      assert.equal(own.has(ownRun[p]), seesOwnWorkshops(a), "own, in their own calendar");
       assert.equal(own.has(aliceRun), false, "someone else's, in their own calendar");
       // "all" is only honoured for those allowed it; everyone else gets their own.
-      assert.equal(all.has(aliceRun), seesEveryonesEvents(a), "someone else's, asking for all");
-      if (!seesEveryonesEvents(a)) assert.deepEqual(all, own);
+      assert.equal(all.has(aliceRun), seesEveryonesWorkshops(a), "someone else's, asking for all");
+      if (!seesEveryonesWorkshops(a)) assert.deepEqual(all, own);
     });
   }
 });
@@ -99,8 +99,8 @@ describe("acting on an event", () => {
       for (const p of PERSONA_NAMES) {
         const a = PERSONAS[p];
         for (const [which, runId, reachable] of [
-          ["own", ownRun[p], seesOwnEvents(a)],
-          ["alice's", aliceRun, seesEveryonesEvents(a)],
+          ["own", ownRun[p], seesOwnWorkshops(a)],
+          ["alice's", aliceRun, seesEveryonesWorkshops(a)],
         ] as const) {
           const result = await attempt(runId, people[p]);
           const found = result.ok || result.error !== "not_found";
@@ -120,8 +120,8 @@ describe("acting on an event", () => {
       const victim = await createRun(alice.id, `for ${p} to try`);
       const result = await deleteRun(victim, people[p]);
       const deleted = result.ok;
-      if (deleted !== seesEveryonesEvents(a)) {
-        wrong.push(`${p}: ${JSON.stringify(result)}, want deleted=${seesEveryonesEvents(a)}`);
+      if (deleted !== seesEveryonesWorkshops(a)) {
+        wrong.push(`${p}: ${JSON.stringify(result)}, want deleted=${seesEveryonesWorkshops(a)}`);
       }
       if (!deleted && result.error !== "not_found") {
         wrong.push(`${p}: refused as ${result.error}, want not_found`);

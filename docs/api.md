@@ -117,11 +117,11 @@ add it to the table above.
 | Page | Endpoint |
 | --- | --- |
 | Events | `GET /api/runs`, `GET /api/runs/calendar?scope=own\|all` |
-| An event | `GET /api/runs/[id]` |
-| Stranded events | `GET /api/runs/stranded` |
+| A workshop | `GET /api/runs/[id]` |
+| Stranded workshops | `GET /api/runs/stranded` |
 | (no page) Components and contributed sets | `GET /api/components`, `GET /api/component-sets`, `GET /api/component-sets/[id]` |
 | Cloud status | `GET /api/cloud-status` |
-| Settings → org secrets / templates / repos | `GET /api/settings/org-secrets`, `GET /api/settings/templates[?status=1]`, `GET /api/settings/repos` |
+| Workshop Settings → org secrets / templates / repos | `GET /api/workshop-settings/org-secrets`, `GET /api/workshop-settings/templates[?status=1]`, `GET /api/workshop-settings/repos` |
 | My Harness tokens | `GET /api/me/harness-tokens` |
 | My org secrets / templates | `GET /api/me/org-secrets`, `GET /api/me/templates[?status=1]` |
 | My settings (theme, calendar scope) | `GET`/`PATCH /api/me` |

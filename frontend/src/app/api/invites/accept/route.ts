@@ -33,7 +33,7 @@ export const POST = audited(async function POST(req: Request) {
 
   const access: Access = result.applied
     ? {
-        event: result.grant.eventRole ?? "none",
+        workshop: result.grant.workshopRole ?? "none",
         training: result.grant.trainingRole,
         assessments: result.grant.assessmentsRole,
         platform: false,

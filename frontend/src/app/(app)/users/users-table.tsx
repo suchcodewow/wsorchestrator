@@ -17,19 +17,19 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { HEADER_ROW, Pager, PlainHeader, SortHeader, TableSearch } from "@/components/data-table";
 import { Card, CardContent } from "@/components/ui/card";
-import { ASSESSMENTS_ROLES, EVENT_ROLES, TRAINING_ROLES, type AssessmentsRole, type EventRole, type TrainingRole } from "@/db/schema";
+import { ASSESSMENTS_ROLES, WORKSHOP_ROLES, TRAINING_ROLES, type AssessmentsRole, type WorkshopRole, type TrainingRole } from "@/db/schema";
 import {
   ASSESSMENTS_ROLE_DESCRIPTIONS,
   ASSESSMENTS_ROLE_LABELS,
-  EVENT_ROLE_DESCRIPTIONS,
-  EVENT_ROLE_LABELS,
+  WORKSHOP_ROLE_DESCRIPTIONS,
+  WORKSHOP_ROLE_LABELS,
   NO_ASSESSMENTS_ACCESS_LABEL,
   NO_TRAINING_ACCESS_LABEL,
   PLATFORM_ADMIN_LABEL,
   TRAINING_ROLE_DESCRIPTIONS,
   TRAINING_ROLE_LABELS,
   asAssessmentsRole,
-  asEventRole,
+  asWorkshopRole,
   asTrainingRole,
   canDeleteUsers,
   canManageRoles,
@@ -49,19 +49,19 @@ type SiteUser = {
   id: string;
   name: string | null;
   email: string | null;
-  eventRole: EventRole;
+  workshopRole: WorkshopRole;
   trainingRole: TrainingRole | null;
   assessmentsRole: AssessmentsRole | null;
   isPlatformAdmin: boolean;
   isBootstrapAdmin: boolean;
   isTestAccount: boolean;
-  eventCount: number;
+  workshopCount: number;
 };
 
-type Roles = Pick<SiteUser, "eventRole" | "trainingRole" | "assessmentsRole" | "isPlatformAdmin">;
+type Roles = Pick<SiteUser, "workshopRole" | "trainingRole" | "assessmentsRole" | "isPlatformAdmin">;
 
 type Change =
-  | { area: "event"; role: EventRole }
+  | { area: "workshop"; role: WorkshopRole }
   | { area: "training"; role: TrainingRole | null }
   | { area: "assessments"; role: AssessmentsRole | null }
   | { area: "platform"; value: boolean };
@@ -78,7 +78,7 @@ const ERRORS: Record<string, string> = {
 const NO_TRAINING = "none";
 const NO_ASSESSMENTS = "none";
 
-const EVENT_CHIP: Record<EventRole, string> = {
+const EVENT_CHIP: Record<WorkshopRole, string> = {
   none: "text-muted-foreground/70",
   contributor: "text-muted-foreground",
   operator: "text-muted-foreground",
@@ -110,7 +110,7 @@ export function UsersTable({
   const sortProps = { sort: query.sort, dir: query.dir };
 
   const rolesOf = (u: SiteUser): Roles => ({
-    eventRole: u.eventRole,
+    workshopRole: u.workshopRole,
     trainingRole: u.trainingRole,
     assessmentsRole: u.assessmentsRole,
     isPlatformAdmin: u.isPlatformAdmin,
@@ -124,8 +124,8 @@ export function UsersTable({
   function deleteBlockedBy(user: SiteUser): string | null {
     if (user.id === viewerId) return "You can't delete your own account";
     if (user.isBootstrapAdmin) return "Listed in SITE_ADMIN_EMAILS, so it would come straight back";
-    if (user.eventCount > 0) {
-      return `Owns ${user.eventCount} event${user.eventCount === 1 ? "" : "s"} — delete those first`;
+    if (user.workshopCount > 0) {
+      return `Owns ${user.workshopCount} workshop${user.workshopCount === 1 ? "" : "s"} — delete those first`;
     }
     return null;
   }
@@ -139,8 +139,8 @@ export function UsersTable({
 
   async function change(user: SiteUser, next: Change) {
     const patch: Partial<Roles> =
-      next.area === "event"
-        ? { eventRole: next.role }
+      next.area === "workshop"
+        ? { workshopRole: next.role }
         : next.area === "training"
           ? { trainingRole: next.role }
           : next.area === "assessments"
@@ -209,8 +209,8 @@ export function UsersTable({
                   <SortHeader column="user" {...sortProps}>
                     User
                   </SortHeader>
-                  <SortHeader column="eventRole" {...sortProps}>
-                    Event role
+                  <SortHeader column="workshopRole" {...sortProps}>
+                    Workshop role
                   </SortHeader>
                   <SortHeader column="trainingRole" {...sortProps}>
                     Training role
@@ -262,27 +262,27 @@ export function UsersTable({
                       <td className="px-5 py-3">
                         {roles.isPlatformAdmin ? (
                           <ViaPlatform />
-                        ) : editable(u, "event") ? (
+                        ) : editable(u, "workshop") ? (
                           <RoleMenu
-                            heading="Event role"
-                            value={roles.eventRole}
-                            label={EVENT_ROLE_LABELS[roles.eventRole]}
-                            chip={EVENT_CHIP[roles.eventRole]}
-                            saving={saving === `${u.id}:event`}
-                            options={EVENT_ROLES.map((r) => ({
+                            heading="Workshop role"
+                            value={roles.workshopRole}
+                            label={WORKSHOP_ROLE_LABELS[roles.workshopRole]}
+                            chip={EVENT_CHIP[roles.workshopRole]}
+                            saving={saving === `${u.id}:workshop`}
+                            options={WORKSHOP_ROLES.map((r) => ({
                               value: r,
-                              label: EVENT_ROLE_LABELS[r],
-                              description: EVENT_ROLE_DESCRIPTIONS[r],
+                              label: WORKSHOP_ROLE_LABELS[r],
+                              description: WORKSHOP_ROLE_DESCRIPTIONS[r],
                             }))}
                             onChange={(v) => {
-                              const role = asEventRole(v);
-                              if (role && role !== roles.eventRole) {
-                                void change(u, { area: "event", role });
+                              const role = asWorkshopRole(v);
+                              if (role && role !== roles.workshopRole) {
+                                void change(u, { area: "workshop", role });
                               }
                             }}
                           />
                         ) : (
-                          <ReadOnly title={readOnlyTitle}>{EVENT_ROLE_LABELS[roles.eventRole]}</ReadOnly>
+                          <ReadOnly title={readOnlyTitle}>{WORKSHOP_ROLE_LABELS[roles.workshopRole]}</ReadOnly>
                         )}
                       </td>
 
@@ -397,7 +397,7 @@ export function UsersTable({
                             <ResetTestAccountButton
                               user={u}
                               blockedBy={
-                                u.eventCount > 0 ? `Owns ${u.eventCount} event${u.eventCount === 1 ? "" : "s"} — delete those first` : null
+                                u.workshopCount > 0 ? `Owns ${u.workshopCount} workshop${u.workshopCount === 1 ? "" : "s"} — delete those first` : null
                               }
                             />
                           )}

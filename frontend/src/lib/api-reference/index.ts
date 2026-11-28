@@ -10,7 +10,7 @@
 import { ACCOUNT_GROUPS } from "./account";
 import { ADMIN_GROUPS } from "./admin";
 import { CONTENT_GROUPS } from "./content";
-import { EVENT_GROUPS } from "./events";
+import { EVENT_GROUPS } from "./workshops";
 import { GAMES_GROUPS } from "./games";
 import { IRIS_GROUPS } from "./iris";
 import { MIMIR_GROUPS } from "./mimir";
@@ -36,11 +36,11 @@ const ALL = [
   ...PRESENTATIONS_GROUPS,
 ];
 
-/** In reading order: yourself, then events, then content, then administration. */
+/** In reading order: yourself, then workshops, then content, then administration. */
 export const GROUPS: EndpointGroup[] = [
   "account",
   "inbox",
-  "events",
+  "workshops",
   "attendees",
   "components",
   "lab-workshops",
@@ -48,7 +48,7 @@ export const GROUPS: EndpointGroup[] = [
   "lab-images",
   "harness-tokens",
   "my-org-secrets-templates",
-  "event-settings",
+  "workshop-settings",
   "cloud-status",
   "scheduler",
   "cohorts",

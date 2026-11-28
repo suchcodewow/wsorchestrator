@@ -1,16 +1,16 @@
 /** The functional areas, the roles within each, and what each one may do. */
 
-import { ASSESSMENTS_ROLES, EVENT_ROLES, TRAINING_ROLES, type AssessmentsRole, type EventRole, type TrainingRole } from "@/db/schema";
+import { ASSESSMENTS_ROLES, WORKSHOP_ROLES, TRAINING_ROLES, type AssessmentsRole, type WorkshopRole, type TrainingRole } from "@/db/schema";
 
 /**
  * Everything a signed-in user may do, one entry per functional area. A
  * platform administrator counts as an administrator in every area, whatever
- * their stored per-area roles say — so read roles through `eventRoleOf`,
+ * their stored per-area roles say — so read roles through `workshopRoleOf`,
  * `trainingRoleOf` and `assessmentsRoleOf`, never off this object directly.
  * Diagnostic is part of the assessments area, not an area of its own.
  */
 export type Access = {
-  event: EventRole;
+  workshop: WorkshopRole;
   training: TrainingRole | null;
   assessments: AssessmentsRole | null;
   platform: boolean;
@@ -34,22 +34,22 @@ export type Access = {
 };
 
 /** An area whose roles are granted by that area's own administrators. */
-export type Area = "event" | "training" | "assessments";
+export type Area = "workshop" | "training" | "assessments";
 
-export const EVENT_ROLE_LABELS: Record<EventRole, string> = {
-  none: "No event access",
-  contributor: "Event Contributor",
-  operator: "Event Operator",
-  manager: "Event Manager",
-  administrator: "Event Administrator",
+export const WORKSHOP_ROLE_LABELS: Record<WorkshopRole, string> = {
+  none: "No workshop access",
+  contributor: "Workshop Contributor",
+  operator: "Workshop Operator",
+  manager: "Workshop Manager",
+  administrator: "Workshop Administrator",
 };
 
-export const EVENT_ROLE_DESCRIPTIONS: Record<EventRole, string> = {
-  none: "Cannot see or run events.",
-  contributor: "Writes Harness components but cannot run events.",
-  operator: "Schedules and runs their own events.",
-  manager: "Also sees every user's events, can delete any of them, and writes the lab guides.",
-  administrator: "Also manages event settings and everyone's event role.",
+export const WORKSHOP_ROLE_DESCRIPTIONS: Record<WorkshopRole, string> = {
+  none: "Cannot see or run workshops.",
+  contributor: "Writes Harness components but cannot run workshops.",
+  operator: "Schedules and runs their own workshops.",
+  manager: "Also sees every user's workshops, can delete any of them, and writes the lab guides.",
+  administrator: "Also manages workshop settings and everyone's workshop role.",
 };
 
 export const TRAINING_ROLE_LABELS: Record<TrainingRole, string> = {
@@ -82,8 +82,8 @@ export const PLATFORM_ADMIN_LABEL = "Platform Administrator";
 export const PLATFORM_ADMIN_DESCRIPTION =
   "An administrator in every area. Also runs backups and sign-in domains, and grants platform administration.";
 
-export function eventRoleOf(access: Access): EventRole {
-  return access.platform ? "administrator" : access.event;
+export function workshopRoleOf(access: Access): WorkshopRole {
+  return access.platform ? "administrator" : access.workshop;
 }
 
 export function trainingRoleOf(access: Access): TrainingRole | null {
@@ -94,8 +94,8 @@ export function assessmentsRoleOf(access: Access): AssessmentsRole | null {
   return access.platform ? "administrator" : access.assessments;
 }
 
-function eventAtLeast(access: Access, minimum: EventRole): boolean {
-  return EVENT_ROLES.indexOf(eventRoleOf(access)) >= EVENT_ROLES.indexOf(minimum);
+function workshopAtLeast(access: Access, minimum: WorkshopRole): boolean {
+  return WORKSHOP_ROLES.indexOf(workshopRoleOf(access)) >= WORKSHOP_ROLES.indexOf(minimum);
 }
 
 function trainingAtLeast(access: Access, minimum: TrainingRole): boolean {
@@ -108,25 +108,25 @@ function assessmentsAtLeast(access: Access, minimum: AssessmentsRole): boolean {
   return role !== null && ASSESSMENTS_ROLES.indexOf(role) >= ASSESSMENTS_ROLES.indexOf(minimum);
 }
 
-// The event area.
+// The workshop area.
 
-export const canUseEvents = (access: Access) => eventAtLeast(access, "contributor");
+export const canUseWorkshops = (access: Access) => workshopAtLeast(access, "contributor");
 
-export const canCreateEvents = (access: Access) => eventAtLeast(access, "operator");
+export const canCreateWorkshops = (access: Access) => workshopAtLeast(access, "operator");
 
-export const canContributeComponents = (access: Access) => eventAtLeast(access, "contributor");
+export const canContributeComponents = (access: Access) => workshopAtLeast(access, "contributor");
 
-export const canPublishComponents = (access: Access) => eventAtLeast(access, "manager");
+export const canPublishComponents = (access: Access) => workshopAtLeast(access, "manager");
 
-export const canSeeAllEvents = (access: Access) => eventAtLeast(access, "manager");
+export const canSeeAllWorkshops = (access: Access) => workshopAtLeast(access, "manager");
 
-export const canManageAnyEvent = (access: Access) => eventAtLeast(access, "manager");
+export const canManageAnyWorkshop = (access: Access) => workshopAtLeast(access, "manager");
 
-export const canManageLabGuides = (access: Access) => eventAtLeast(access, "manager");
+export const canManageLabGuides = (access: Access) => workshopAtLeast(access, "manager");
 
-export const canManageSettings = (access: Access) => eventAtLeast(access, "administrator");
+export const canManageWorkshopSettings = (access: Access) => workshopAtLeast(access, "administrator");
 
-export const canAuditProjects = (access: Access) => eventAtLeast(access, "administrator");
+export const canAuditProjects = (access: Access) => workshopAtLeast(access, "administrator");
 
 // The training area.
 
@@ -252,8 +252,8 @@ export const canSearchTestAccounts = (access: Access) => canImpersonate(access) 
 /** Whether `access` may set other people's role in `area`, or the platform flag. */
 export function canManageRoles(access: Access, area: Area | "platform"): boolean {
   switch (area) {
-    case "event":
-      return eventAtLeast(access, "administrator");
+    case "workshop":
+      return workshopAtLeast(access, "administrator");
     case "training":
       return trainingAtLeast(access, "administrator");
     case "assessments":
@@ -264,7 +264,7 @@ export function canManageRoles(access: Access, area: Area | "platform"): boolean
 }
 
 export const canManageUsers = (access: Access) =>
-  canManageRoles(access, "event") || canManageRoles(access, "training") || canManageRoles(access, "assessments");
+  canManageRoles(access, "workshop") || canManageRoles(access, "training") || canManageRoles(access, "assessments");
 
 export const canDeleteUsers = (access: Access) => access.platform;
 
@@ -276,8 +276,8 @@ export function accessBadges(access: Access): string[] {
   if (access.platform) return [PLATFORM_ADMIN_LABEL];
 
   const badges: string[] = [];
-  if (access.event !== "none" && access.event !== "operator") {
-    badges.push(EVENT_ROLE_LABELS[access.event]);
+  if (access.workshop !== "none" && access.workshop !== "operator") {
+    badges.push(WORKSHOP_ROLE_LABELS[access.workshop]);
   }
   if (access.training) badges.push(TRAINING_ROLE_LABELS[access.training]);
   if (access.assessments) badges.push(ASSESSMENTS_ROLE_LABELS[access.assessments]);
@@ -289,19 +289,19 @@ export function accessBadges(access: Access): string[] {
  * guest judge may still have nothing by this measure: judging is not a role.
  */
 export const hasNoAccess = (access: Access) =>
-  !access.platform && access.event === "none" && access.training === null && access.assessments === null;
+  !access.platform && access.workshop === "none" && access.training === null && access.assessments === null;
 
 /** Where a signed-in user lands: the first area they can use. */
 export function homePath(access: Access): string {
-  if (canUseEvents(access)) return "/events";
+  if (canUseWorkshops(access)) return "/workshops";
   if (canUseTraining(access)) return "/scheduler";
   if (canSeeEvals(access)) return "/evals";
   if (canSeeCanaryWire(access)) return "/reporting/canary-wire";
   return "/welcome";
 }
 
-export function asEventRole(value: unknown): EventRole | null {
-  return EVENT_ROLES.includes(value as EventRole) ? (value as EventRole) : null;
+export function asWorkshopRole(value: unknown): WorkshopRole | null {
+  return WORKSHOP_ROLES.includes(value as WorkshopRole) ? (value as WorkshopRole) : null;
 }
 
 export function asTrainingRole(value: unknown): TrainingRole | null {

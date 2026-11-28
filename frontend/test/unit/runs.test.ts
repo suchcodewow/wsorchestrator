@@ -18,7 +18,7 @@ import assert from "node:assert/strict";
 
 import { PgDialect } from "drizzle-orm/pg-core";
 
-import { canManageAnyEvent, canUseEvents, type Access } from "@/lib/roles";
+import { canManageAnyWorkshop, canUseWorkshops, type Access } from "@/lib/roles";
 import { ownedBy, slugify } from "@/lib/runs";
 import { EVERY_ACCESS, PERSONAS, describeAccess } from "../support/access";
 
@@ -97,7 +97,7 @@ describe("ownedBy", () => {
 
   test("a manager, event administrator or platform administrator is not filtered", () => {
     assert.equal(render(PERSONAS.manager), undefined);
-    assert.equal(render(PERSONAS.eventAdmin), undefined);
+    assert.equal(render(PERSONAS.workshopAdmin), undefined);
     assert.equal(render(PERSONAS.platform), undefined);
   });
 
@@ -114,11 +114,11 @@ describe("ownedBy", () => {
     assert.deepEqual(render(PERSONAS.trainingAdmin), nothing);
   });
 
-  test("every combination of roles gets one of the three answers, matching canUseEvents / canManageAnyEvent", () => {
+  test("every combination of roles gets one of the three answers, matching canUseWorkshops / canManageAnyWorkshop", () => {
     for (const access of EVERY_ACCESS) {
       const got = render(access);
-      if (!canUseEvents(access)) assert.equal(got?.sql, "false", describeAccess(access));
-      else if (canManageAnyEvent(access)) assert.equal(got, undefined, describeAccess(access));
+      if (!canUseWorkshops(access)) assert.equal(got?.sql, "false", describeAccess(access));
+      else if (canManageAnyWorkshop(access)) assert.equal(got, undefined, describeAccess(access));
       else assert.equal(got?.sql, '"workshop_runs"."user_id" = $1', describeAccess(access));
     }
   });

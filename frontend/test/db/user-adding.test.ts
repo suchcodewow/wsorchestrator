@@ -27,7 +27,7 @@ const scope = testScope("adduser");
 const made: string[] = [];
 let admin: TestUser;
 
-const NO_ROLES: NewUserRoles = { eventRole: "none", trainingRole: null, assessmentsRole: null, isPlatformAdmin: false };
+const NO_ROLES: NewUserRoles = { workshopRole: "none", trainingRole: null, assessmentsRole: null, isPlatformAdmin: false };
 
 before(async () => {
   await scope.setUp();
@@ -41,14 +41,14 @@ after(async () => {
 describe("addUser", () => {
   test("a platform administrator adds an employee with the roles given", async () => {
     const email = await scope.createEmployee("newcomer");
-    const roles: NewUserRoles = { eventRole: "manager", trainingRole: "viewer", assessmentsRole: "administrator", isPlatformAdmin: false };
+    const roles: NewUserRoles = { workshopRole: "manager", trainingRole: "viewer", assessmentsRole: "administrator", isPlatformAdmin: false };
     const result = await addUser(admin, email.toUpperCase(), roles);
     assert.ok(result.ok, JSON.stringify(result));
     made.push(result.user.id);
 
     const [row] = await db.select().from(users).where(eq(users.id, result.user.id));
     assert.deepEqual(
-      [row!.email, row!.name, row!.eventRole, row!.trainingRole, row!.assessmentsRole, row!.isPlatformAdmin],
+      [row!.email, row!.name, row!.workshopRole, row!.trainingRole, row!.assessmentsRole, row!.isPlatformAdmin],
       [email, "newcomer employee", "manager", "viewer", "administrator", false],
     );
   });
@@ -64,7 +64,7 @@ describe("addUser", () => {
 
   test("an area administrator may not add anyone", async () => {
     const email = await scope.createEmployee("refused");
-    for (const persona of [PERSONAS.eventAdmin, PERSONAS.trainingAdmin, PERSONAS.assessmentsAdmin]) {
+    for (const persona of [PERSONAS.workshopAdmin, PERSONAS.trainingAdmin, PERSONAS.assessmentsAdmin]) {
       assert.deepEqual(await addUser({ access: persona }, email, NO_ROLES), { ok: false, error: "forbidden" });
     }
   });

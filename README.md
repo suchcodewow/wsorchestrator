@@ -6,8 +6,8 @@ attendees, and which clouds are needed. At its start time the app provisions a
 per attendee inside it, a **Harness organization** holding a project per
 attendee, and a dedicated **ephemeral cloud environment**, then streams the
 build results back. Everything auto-destroys when the TTL expires (1 day by
-default, 3 at most, chosen when the event is created and extendable a day at a
-time from the event's page).
+default, 3 at most, chosen when the workshop is created and extendable a day at a
+time from the workshop's page).
 
 All three clouds are provisioned via Terraform: Google Cloud gets an ephemeral
 project per workshop, AWS a member account, and Azure a resource group — each
@@ -43,7 +43,7 @@ cloud whose credentials are missing fails its preflight rather than starting.
   folder, hold the actual resources (GKE, Artifact Registry, …), no state.
 - **`runner-sa`** is scoped at the **folder** level (broad inside workshops,
   sealed outside) plus `billing.user` on the billing account.
-- **Harness** is not per-project: one organization is created per event in a
+- **Harness** is not per-project: one organization is created per workshop in a
   single long-lived Harness account, with a project per attendee. Each attendee
   administers their own project and can view the rest of the org. Projects are
   deleted before the org, which Harness requires.
@@ -155,7 +155,7 @@ is created by `make bootstrap` and is likewise git-ignored — don't hand-write 
 
 **Harness, before you start you need:**
 
-Every event becomes a Harness organization with a project per attendee, so this
+Every workshop becomes a Harness organization with a project per attendee, so this
 is not optional — `harness_account_id` and `harness_api_key` have no defaults
 and the first apply stops without them.
 
@@ -275,7 +275,7 @@ make infra
 ## 4. Authorize the runner in Google Workspace
 
 `runner-sa` now exists, so the delegation deferred in step 0 can be granted. It
-is what lets the runner create the per-event org unit and attendee accounts;
+is what lets the runner create the per-workshop org unit and attendee accounts;
 without it, provisioning fails at the first Admin SDK call.
 
 Take `runner-sa`'s **client ID** — a numeric value, not its email. It is in the
@@ -335,7 +335,7 @@ them, and applies the database schema. It prints the app URL when done.
 
 Open `APP_URL` and sign in with Google. If your address is in
 `site_admin_emails`, that first sign-in is what makes you a platform
-administrator — the user menu should show the Platform Administrator badge, a **Show all events** switch, and
+administrator — the user menu should show the Platform Administrator badge, a **Show all workshops** switch, and
 **Manage users** (see [Site roles](#site-roles)).
 
 Then schedule a workshop — give it a name, an attendee count, and tick **Google
@@ -476,16 +476,16 @@ The site is divided into functional areas, and every user holds a role in each
 one separately. An area's administrators set everyone's role in that area and
 no other.
 
-**Events** — the orchestrator, lab guides and components. Cumulative: each
+**Workshops** — the orchestrator, lab guides and components. Cumulative: each
 role does everything the one before it does.
 
 | Role                    | Adds                                                            |
 | ----------------------- | --------------------------------------------------------------- |
-| **No event access**     | Nothing. What everyone starts as.                               |
-| **Event Contributor**   | Writes Harness components but cannot run events.                |
-| **Event Operator**      | Schedules and runs their own events.                            |
+| **No workshop access**     | Nothing. What everyone starts as.                               |
+| **Workshop Contributor**   | Writes Harness components but cannot run workshops.                |
+| **Workshop Operator**      | Schedules and runs their own workshops.                            |
 | **Event Manager**       | A **Show all events** switch that flips the calendar to every user's events, and can open and delete any of them. Also writes the [workshops and lab guides](#workshops-and-lab-guides). |
-| **Event Administrator** | Sets everyone's event role on **Manage users**; **Event Settings** (org secrets, templates, GitHub repos); and **Cloud Status**. |
+| **Workshop Administrator** | Sets everyone's workshop role on **Manage users**; **Workshop Settings** (org secrets, templates, GitHub repos); and **Cloud Status**. |
 
 **Scheduler** — a placeholder for now.
 
@@ -603,10 +603,10 @@ app, and the page refuses to try. Nobody can change their own roles — that
 takes a second administrator, so a mis-click can't leave the site with nobody
 able to hand them back.
 
-Deleting an event that owns live accounts and cloud projects does not drop the
+Deleting a workshop that owns live accounts and cloud projects does not drop the
 record on the spot: the run is expired immediately and flagged, the reaper
 tears down Workspace accounts, the org unit, and the cloud resources on its
-next tick, and the event disappears when that finishes. An event that hasn't
+next tick, and the workshop disappears when that finishes. A workshop that hasn't
 provisioned yet, or that has already been torn down, is deleted outright. One
 mid-provision can't be deleted until it settles — the teardown needs to know
 what exists.
@@ -711,10 +711,10 @@ spells out what that means and requires the instance name typed by hand:
 - The app is offline for the length of the restore.
 - Every session is rolled back, so whoever pressed the button is signed out.
 - Site roles revert to what they were at that moment.
-- **Events provisioned since the backup are stranded.** Their rows vanish while
+- **Workshops provisioned since the backup are stranded.** Their rows vanish while
   their GCP projects, Workspace accounts, and Harness organizations keep
   running, and the reaper only tears down what it has a row for. The dialog
-  lists those events by name and id before you confirm, and the same list is
+  lists those workshops by name and id before you confirm, and the same list is
   written to Cloud Logging — not to a table, which the restore would erase.
 
 Press **Back up now** first. Rolling back to 03:00 discards everything since,

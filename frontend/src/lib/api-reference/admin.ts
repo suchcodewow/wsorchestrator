@@ -247,7 +247,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
     id: "page-tours",
     title: "Page tours",
     intro:
-      "The walk-through a page plays the first time someone opens it, and again from the question mark in the header. A tour is written against a path pattern, where a [name] segment stands for any one segment: /events/[id] serves every event's page. When several patterns match a page, the one with the most written-out segments wins.",
+      "The walk-through a page plays the first time someone opens it, and again from the question mark in the header. A tour is written against a path pattern, where a [name] segment stands for any one segment: /workshops/[id] serves every workshop's page. When several patterns match a page, the one with the most written-out segments wins.",
     endpoints: [
       {
         method: "GET",
@@ -269,7 +269,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         token: true,
         notes:
           "Every step is replaced and the version goes up by one, which plays the tour again for everyone who saw an earlier version. A target needs at least one way of finding its element: tour (a data-tour attribute), id, role with name, or path (a CSS selector).",
-        query: [{ name: "pattern", type: "string", required: true, note: "a path pattern: /events/[id]" }],
+        query: [{ name: "pattern", type: "string", required: true, note: "a path pattern: /workshops/[id]" }],
         body: {
           kind: "json",
           fields: [
@@ -299,7 +299,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         summary: "Removes the tour of a path pattern, and the record of who saw it.",
         access: "pageAdmin",
         token: true,
-        query: [{ name: "pattern", type: "string", required: true, note: "a path pattern: /events/[id]" }],
+        query: [{ name: "pattern", type: "string", required: true, note: "a path pattern: /workshops/[id]" }],
         returns: "{ ok: true }",
         errors: [
           { status: 400, error: "invalid_pattern", when: "pattern is missing or not a path pattern" },
@@ -350,7 +350,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         notes:
           "Test accounts come first, then everyone else, each in the order asked for. pendingAdmins lists the SITE_ADMIN_EMAILS addresses that have not signed in yet, whichever page is asked for.",
         query: listQuery(USER_LIST.sorts, "the name or email"),
-        returns: `{ users: { id, name, email, eventRole, trainingRole, assessmentsRole, isPlatformAdmin, isBootstrapAdmin, isTestAccount, eventCount }[], ${PAGE_FIELDS}, pendingAdmins: string[] }`,
+        returns: `{ users: { id, name, email, workshopRole, trainingRole, assessmentsRole, isPlatformAdmin, isBootstrapAdmin, isTestAccount, workshopCount }[], ${PAGE_FIELDS}, pendingAdmins: string[] }`,
       },
       {
         method: "POST",
@@ -365,7 +365,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
           fields: [
             { name: "email", type: "string", required: true, note: "an employee's address" },
             {
-              name: "eventRole",
+              name: "workshopRole",
               type: `"none" | "contributor" | "operator" | "manager" | "administrator"`,
               note: `defaults to "none"`,
             },
@@ -395,14 +395,14 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
           fields: [
             {
               name: "area",
-              type: `"event" | "training" | "assessments" | "platform"`,
+              type: `"workshop" | "training" | "assessments" | "platform"`,
               required: true,
               note: "picks which of the fields below applies",
             },
             {
               name: "role",
               type: `"none" | "contributor" | "operator" | "manager" | "administrator"`,
-              note: "required when area is event",
+              note: "required when area is workshop",
             },
             {
               name: "role",
@@ -429,14 +429,14 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "platform",
         token: false,
         notes:
-          "Removes the account, its sessions and its own settings. What they authored stays, unattributed. Irreversible. Refused while the user owns any event, because events are torn down through the event, not by deleting a person.",
+          "Removes the account, its sessions and its own settings. What they authored stays, unattributed. Irreversible. Refused while the user owns any workshop, because workshops are torn down through the workshop, not by deleting a person.",
         params: [{ name: "id", type: "string", required: true, note: "the user's id" }],
         returns: "{ ok: true }",
         errors: [
           { status: 404, error: "not_found", when: "no such user" },
           { status: 409, error: "self", when: "the target is you" },
           { status: 409, error: "bootstrap", when: "the user is in SITE_ADMIN_EMAILS, so sign-in would recreate them" },
-          { status: 409, error: "owns_events", when: "the user owns one or more events" },
+          { status: 409, error: "owns_workshops", when: "the user owns one or more workshops" },
         ],
       },
       {
@@ -451,10 +451,10 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
           kind: "json",
           fields: [
             {
-              name: "eventRole",
+              name: "workshopRole",
               type: `"none" | "contributor" | "operator" | "manager" | "administrator" | null`,
               required: true,
-              note: `null or "none" grants no event access`,
+              note: `null or "none" grants no workshop access`,
             },
             {
               name: "trainingRole",
@@ -549,7 +549,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         returns: "{ ok: true }",
         errors: [
           { status: 404, error: "not_found", when: "no test account has that id; a real account is never reset" },
-          { status: 409, error: "owns_events", when: "the account owns one or more events" },
+          { status: 409, error: "owns_workshops", when: "the account owns one or more workshops" },
           { status: 409, error: "production", when: "this deployment is production" },
         ],
       },
@@ -3669,7 +3669,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "canaryWire",
         token: true,
         notes:
-          "Built from the newest pull and today's exemptions, so a past month counts whoever was accountable then. A rep is pre-bootcamp, and counted in no rate, until the month after the first BTC they attended (a released class they were assessed in); someone pinned to the exempt track on Cohorts → Current counts in every month. With no BTC, someone whose HiBob start date is before the first BTC on record counts in every month, since the records don't go back far enough to have them; anyone else with none counts in none. None of this applies to SDRs, who never attend bootcamp: they count from their first full month at Harness by HiBob's start date (starting October 2 counts from November, October 1 from October), and in every month with no start date. Names, titles and managers are the HiBob sync's (the employee list), matched by email, with Mindtickle's for anyone HiBob doesn't have; an IC is someone nobody in HiBob reports to. Rates are percentages to one place, null when nothing is owed. A role's and the totals' rates are in people: of the learners who owe something this month, the share who finished everything they owe. A team's and a rep's are in modules. A cell is keyed by module label: accountable cells are counted, exempt ones are pre-bootcamp work and off-role ones (neither) are another edition's module, shown but not counted. atPt is the event's moment in Pacific, empty when only the day is known. lastActivity is the newest completion in the month's content. hasSnapshot is false until the first pull from Mindtickle has finished, and every list is then empty. With format=csv, the same month as a CSV download, one row per rep.",
+          "Built from the newest pull and today's exemptions, so a past month counts whoever was accountable then. A rep is pre-bootcamp, and counted in no rate, until the month after the first BTC they attended (a released class they were assessed in); someone pinned to the exempt track on Cohorts → Current counts in every month. With no BTC, someone whose HiBob start date is before the first BTC on record counts in every month, since the records don't go back far enough to have them; anyone else with none counts in none. None of this applies to SDRs, who never attend bootcamp: they count from their first full month at Harness by HiBob's start date (starting October 2 counts from November, October 1 from October), and in every month with no start date. Names, titles and managers are the HiBob sync's (the employee list), matched by email, with Mindtickle's for anyone HiBob doesn't have; an IC is someone nobody in HiBob reports to. Rates are percentages to one place, null when nothing is owed. A role's and the totals' rates are in people: of the learners who owe something this month, the share who finished everything they owe. A team's and a rep's are in modules. A cell is keyed by module label: accountable cells are counted, exempt ones are pre-bootcamp work and off-role ones (neither) are another edition's module, shown but not counted. atPt is the workshop's moment in Pacific, empty when only the day is known. lastActivity is the newest completion in the month's content. hasSnapshot is false until the first pull from Mindtickle has finished, and every list is then empty. With format=csv, the same month as a CSV download, one row per rep.",
         query: [
           {
             name: "month",
@@ -4279,7 +4279,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "platform",
         token: false,
         notes:
-          "Overwrites the whole database, including sessions, with the backup. Irreversible. Events created since the backup that still hold cloud resources lose their only record; they are returned as stranded. The attempt is written to the audit log before it runs.",
+          "Overwrites the whole database, including sessions, with the backup. Irreversible. Workshops created since the backup that still hold cloud resources lose their only record; they are returned as stranded. The attempt is written to the audit log before it runs.",
         params: [{ name: "id", type: "string", required: true, note: "the backup run id" }],
         body: {
           kind: "json",
@@ -4343,7 +4343,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
           { status: 400, error: "invalid_body", when: "confirmation is missing" },
           { status: 400, error: "confirmation_mismatch", when: "confirmation is not this instance's name" },
           { status: 409, error: "not_restorable", when: "the backup did not succeed" },
-          { status: 409, error: "runs_hold_resources", when: "events here still hold cloud resources; holding lists them" },
+          { status: 409, error: "runs_hold_resources", when: "workshops here still hold cloud resources; holding lists them" },
           { status: 503, error: "not_configured", when: "AUTH_URL or TF_RUNNER_JOB is unset" },
           { status: 502, error: "permission_denied", when: "Google Cloud refused the app's credentials" },
           { status: 502, error: "unavailable", when: "Cloud SQL or Cloud Run failed for another reason" },
@@ -4441,7 +4441,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
               name: "snapshot[]",
               type: "object[]",
               required: true,
-              note: "QA's users before the restore: id, email, name, image, eventRole, trainingRole, assessmentsRole, irisRole, isPlatformAdmin, calendarScope, accounts[]",
+              note: "QA's users before the restore: id, email, name, image, workshopRole, trainingRole, assessmentsRole, irisRole, isPlatformAdmin, calendarScope, accounts[]",
             },
           ],
         },

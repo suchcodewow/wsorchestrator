@@ -2,11 +2,11 @@
 
 import { redirect } from "next/navigation";
 import { auth, signInPath } from "@/auth";
-import { visibleSettingsTabs } from "./tabs";
+import { visibleWorkshopSettingsTabs } from "./tabs";
 
-export default async function SiteSettingsPage() {
+export default async function WorkshopSettingsPage() {
   const session = await auth();
   if (!session?.user) redirect(await signInPath());
 
-  redirect(visibleSettingsTabs(session.user.access)[0]!.href);
+  redirect(visibleWorkshopSettingsTabs(session.user.access)[0]!.href);
 }
