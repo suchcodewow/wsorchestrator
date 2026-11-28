@@ -15,7 +15,7 @@ import "server-only";
 
 import { eq, inArray, lt, or, isNull } from "drizzle-orm";
 import { db } from "@/db";
-import { timedJobs, type TimedJobStatus } from "@/db/schema";
+import { routineChecks, timedJobs, type RoutineCheckStatus, type TimedJobStatus } from "@/db/schema";
 import { describeCron, lastDue, nextDue, parseCron, scheduleProblem } from "@/lib/cron";
 import { TIMED_JOB_RUNS, type TimedJobContext } from "@/lib/timed-job-runs";
 import { TIMED_JOBS, timedJobDef, type TimedJobDef } from "@/lib/timed-jobs-registry";
@@ -78,6 +78,33 @@ export async function listTimedJobs(): Promise<TimedJobRow[]> {
       lastDetail: row?.lastDetail ?? null,
     };
   });
+}
+
+/** One routine check's last result, as the tab and the API show it. */
+export type RoutineCheckRow = {
+  key: string;
+  label: string;
+  status: RoutineCheckStatus;
+  detail: string;
+  checkedAt: string;
+  changedAt: string;
+};
+
+const CHECK_ORDER: Record<RoutineCheckStatus, number> = { fail: 0, warn: 1, ok: 2, skipped: 3 };
+
+/** What the routine checks last found, failing first; a few dozen rows at most, so never more than 100. */
+export async function listRoutineChecks(): Promise<RoutineCheckRow[]> {
+  const rows = await db.select().from(routineChecks).orderBy(routineChecks.label).limit(100);
+  return rows
+    .map((row) => ({
+      key: row.key,
+      label: row.label,
+      status: row.status,
+      detail: row.detail,
+      checkedAt: row.checkedAt.toISOString(),
+      changedAt: row.changedAt.toISOString(),
+    }))
+    .sort((a, b) => CHECK_ORDER[a.status] - CHECK_ORDER[b.status]);
 }
 
 /** Switches a job on or off, or false for a key that is not a job. */

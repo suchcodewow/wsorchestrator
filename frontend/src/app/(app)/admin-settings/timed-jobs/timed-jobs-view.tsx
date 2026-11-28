@@ -3,20 +3,20 @@
 /**
  * Each timed job, with its schedule, how it last ran, and a switch. The app's
  * own jobs can be given a schedule here; the reaper's and the scheduler's are
- * set in Terraform.
+ * set in Terraform. Below them, what the routine checks last found.
  */
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
-import { CheckCircle2, CircleDashed, Loader2, MinusCircle, Pencil, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, CircleDashed, Loader2, MinusCircle, Pencil, XCircle } from "lucide-react";
 import { HEADER_ROW, PlainHeader } from "@/components/data-table";
 import { PillSwitch } from "@/components/pill-switch";
 import { Button } from "@/components/ui/button";
-import type { TimedJobStatus } from "@/db/schema";
+import type { RoutineCheckStatus, TimedJobStatus } from "@/db/schema";
 import { zoneName } from "@/lib/cron";
 import { riseChild, staggerParent } from "@/lib/motion";
-import type { TimedJobRow } from "@/lib/timed-jobs";
+import type { RoutineCheckRow, TimedJobRow } from "@/lib/timed-jobs";
 import { cn } from "@/lib/utils";
 import { ScheduleDialog } from "./schedule-dialog";
 
@@ -33,12 +33,19 @@ const STATUS: Record<TimedJobStatus, { label: string; Icon: typeof CheckCircle2;
   skipped: { label: "Skipped", Icon: MinusCircle, className: "text-muted-foreground" },
 };
 
+const CHECK_STATUS: Record<RoutineCheckStatus, { label: string; Icon: typeof CheckCircle2; className: string }> = {
+  ok: { label: "Passing", Icon: CheckCircle2, className: "text-emerald-600 dark:text-emerald-400" },
+  warn: { label: "Warning", Icon: AlertTriangle, className: "text-amber-600 dark:text-amber-400" },
+  fail: { label: "Failing", Icon: XCircle, className: "text-destructive" },
+  skipped: { label: "Skipped", Icon: MinusCircle, className: "text-muted-foreground" },
+};
+
 const ERRORS: Record<string, string> = {
   not_found: "That job no longer exists — reload the page.",
   forbidden: "Your own role changed — reload the page.",
 };
 
-export function TimedJobsView({ jobs }: { jobs: TimedJobRow[] }) {
+export function TimedJobsView({ jobs, checks }: { jobs: TimedJobRow[]; checks: RoutineCheckRow[] }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -161,6 +168,8 @@ export function TimedJobsView({ jobs }: { jobs: TimedJobRow[] }) {
         </div>
       </motion.div>
 
+      {checks.length > 0 && <RoutineChecks checks={checks} />}
+
       {editing && (
         <ScheduleDialog
           job={editing}
@@ -171,6 +180,40 @@ export function TimedJobsView({ jobs }: { jobs: TimedJobRow[] }) {
           }}
         />
       )}
+    </motion.div>
+  );
+}
+
+/** What the routine checks last found, one row per credential, quota or leftover. */
+function RoutineChecks({ checks }: { checks: RoutineCheckRow[] }) {
+  const failing = checks.filter((c) => c.status === "fail").length;
+  const warning = checks.filter((c) => c.status === "warn").length;
+  const latest = checks.reduce((a, c) => (c.checkedAt > a ? c.checkedAt : a), checks[0].checkedAt);
+  return (
+    <motion.div variants={riseChild} className="space-y-2">
+      <div className="space-y-1">
+        <h3 className="font-medium">Routine checks</h3>
+        <p className="text-sm text-muted-foreground">
+          {failing} failing, {warning} warning · checked {WHEN.format(new Date(latest))}
+        </p>
+      </div>
+      <div className="divide-y overflow-hidden rounded-2xl border bg-card shadow-sm">
+        {checks.map((check) => {
+          const status = CHECK_STATUS[check.status];
+          return (
+            <div key={check.key} className="flex items-start gap-3 px-5 py-2.5 text-sm">
+              <status.Icon className={cn("mt-0.5 size-4 shrink-0", status.className)} aria-label={status.label} />
+              <div className="min-w-0">
+                <span className="font-medium">{check.label}</span>
+                <span className="text-muted-foreground"> — {check.detail}</span>
+                {check.status !== "ok" && check.status !== "skipped" && (
+                  <span className="text-muted-foreground"> (since {WHEN.format(new Date(check.changedAt))})</span>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </motion.div>
   );
 }

@@ -51,8 +51,16 @@ import {
   unknownScenarios,
   type Scenario,
 } from "./scenarios.js";
-import { tfApply, tfDestroy, tfInit, tfOutput, warmProviderCache, withWorkDir, type TfLine } from "./terraform.js";
-import { awsAttemptOutcome, isGkeCapacityError, type AwsRetryKind } from "./classify.js";
+import { tfApply, tfDestroy, tfForceUnlock, tfInit, tfOutput, warmProviderCache, withWorkDir, type TfLine } from "./terraform.js";
+import {
+  applyAttemptOutcome,
+  freshRetryBudget,
+  isGkeCapacityError,
+  isPermanentBuildFailure,
+  isPermanentFailure,
+  AUTO_RETRY_DELAYS_MS,
+  type ApplyRetryKind,
+} from "./classify.js";
 import { issueAccessPass, tapPolicy } from "./graph.js";
 import { allocateEmails, createAccount, createOrgUnit } from "./directory.js";
 import { recordOutputResources } from "./resources.js";
@@ -78,11 +86,17 @@ import {
   projectUrl,
 } from "./harness.js";
 import { notifyBuild } from "./slack-notice.js";
+import { preflight } from "./checks.js";
 import {
   accountsFor,
   accountsWithPasswordsFor,
   addAccount,
+  beatBuild,
+  claimBuild,
   getRun,
+  MAX_AUTO_RETRIES,
+  releaseBuild,
+  scheduleBuildRetry,
   log,
   recordResource,
   runCreatorEmail,
@@ -135,21 +149,67 @@ const DELEGATE_GKE_TF_SOURCE = "delegates/gke";
 const DELEGATE_AKS_TF_SOURCE = "delegates/aks";
 const DELEGATE_EKS_TF_SOURCE = "delegates/eks";
 
-/** Provision one workshop end to end: Workspace OU, accounts, then clouds. */
+/** How often a live build refreshes its claim; see `claimBuild`. */
+const BUILD_HEARTBEAT_MS = 30_000;
+
+/**
+ * How long a new execution waits for the claim when another holds it. Covers a
+ * retry that starts while the execution that scheduled it is still letting go,
+ * and a claim whose release was lost, which goes stale in `BUILD_STALE_AFTER`.
+ */
+const CLAIM_PATIENCE_MS = 4 * 60_000;
+
+/**
+ * Provision one workshop end to end: Workspace OU, accounts, then clouds.
+ *
+ * Owns the run for as long as it builds (see `claimBuild`), so two executions
+ * can never build one run at once — a double trigger, or a restarted build
+ * whose predecessor is still letting go, waits or stands down rather than
+ * racing the first over the same state.
+ */
 export async function runWorkshop(runId: string): Promise<void> {
   const run = await getRun(runId);
   if (!run) {
     throw new Error(`run ${runId} not found, or it belongs to another deployment`);
   }
 
+  const deadline = Date.now() + CLAIM_PATIENCE_MS;
+  while (!(await claimBuild(runId))) {
+    if (Date.now() >= deadline) {
+      console.log(`run ${runId}: another execution is building it; standing down`);
+      await log(runId, "system", "Another build of this workshop is already running, so this one stood down.");
+      return;
+    }
+    await wait(30_000);
+  }
+
+  const heartbeat = setInterval(() => {
+    beatBuild(runId).catch((err: unknown) => console.error(`run ${runId}: heartbeat failed: ${err instanceof Error ? err.message : err}`));
+  }, BUILD_HEARTBEAT_MS);
+  try {
+    await build(run);
+  } finally {
+    clearInterval(heartbeat);
+    await releaseBuild(runId).catch((err: unknown) => console.error(`run ${runId}: could not release the build claim: ${err}`));
+  }
+}
+
+async function build(run: RunRow): Promise<void> {
+  const runId = run.id;
   try {
     await setProvisioning(runId);
-    // Only a first build: a grow or a retry of a live workshop is not "setup".
-    if (!run.expires_at) await notifyBuild(runId, "started");
+    // Only a first build, and only its first attempt: a grow, a retry of a live
+    // workshop, or an automatic retry is not "setup" starting.
+    if (!run.expires_at && run.auto_retries === 0) await notifyBuild(runId, "started");
 
     // Before anything is created: a cloud this deployment has no credentials
     // for fails here, not two minutes in with a roster already built.
     assertCloudsConfigured(run.clouds);
+
+    // Then that every credential the run is about to lean on still works, and
+    // that the quotas it is about to spend have room. Read-only and seconds
+    // long; see `preflight` in checks.ts.
+    await preflight(run);
 
     // A sandbox run creates no Google Workspace accounts. It exists to apply a
     // handful of Harness entities and let their author try them, and throwaway
@@ -262,6 +322,28 @@ export async function runWorkshop(runId: string): Promise<void> {
     // one-liner lands in the log and the `error` column instead.
     const message = summarize(err);
     await log(runId, "stderr", message);
+
+    // Anything not known to be final gets the whole build again, on its own,
+    // after a pause: what it already built is adopted, so the second pass is
+    // minutes, and a person hears about it only if that does not work either.
+    const delayMs = AUTO_RETRY_DELAYS_MS[run.auto_retries];
+    if (delayMs !== undefined && !isPermanentBuildFailure(message)) {
+      const attempt = await scheduleBuildRetry(
+        runId,
+        !!run.expires_at,
+        `${message}\n\nRetrying automatically (attempt ${run.auto_retries + 1} of ${MAX_AUTO_RETRIES}).`,
+        delayMs,
+      );
+      await log(
+        runId,
+        "system",
+        `The build stopped on something a retry can fix, so it starts again on its own in ` +
+          `${Math.round(delayMs / 60_000)} minute(s) (automatic retry ${attempt} of ${MAX_AUTO_RETRIES}). ` +
+          `Everything already built is kept.`,
+      );
+      return;
+    }
+
     if (run.expires_at) {
       // This workshop was already live — a grow or a retry (a first provision
       // has no expiry until it goes ready). A failure here must not tear down
@@ -417,8 +499,8 @@ async function installDelegates(run: RunRow, outputs: Record<string, unknown>): 
         // delegate running in the cluster that lab is about.
         delegate_tags: target.cloud,
       });
-      await tfInit(workDir, stateBucket(), `${run.state_prefix}/delegate/${target.cloud}`, (l) => log(run.id, l.stream, l.text));
-      await tfApply(workDir, (l) => log(run.id, l.stream, l.text));
+      await initWithRetry(run, workDir, stateBucket(), `${run.state_prefix}/delegate/${target.cloud}`);
+      await applyWithRetry(run, workDir);
       await log(run.id, "stdout", `delegate ${delegateName} installed`);
       // Keyed by cloud: a multi-cloud workshop installs one per cluster, and
       // each is its own thing to see.
@@ -683,57 +765,143 @@ async function provisionHarness(run: RunRow): Promise<HarnessProvision> {
   };
 }
 
-const AWS_RETRY_REASONS: Record<AwsRetryKind, string> = {
+/** What the run log says each kind of wait is for. */
+const RETRY_REASONS: Record<ApplyRetryKind, string> = {
   contention:
     "AWS Organizations is busy with another workshop's account (only one " + "account is created at a time across the organization)",
-  warmup: "the new AWS account is still activating (a brand-new account answers " + "OptInRequired on EC2 for its first few minutes)",
+  warmup:
+    "the new AWS account is still activating (a brand-new account refuses EC2 " +
+    "and the role that reaches into it for its first few minutes)",
+  propagation:
+    "something this apply just created is not visible to the service using it yet (identities and APIs take a minute to propagate)",
+  transient: "the cloud or the network had a transient failure",
+  capacity: "the cloud is out of capacity for this request right now",
+  "stale-lock": "a previous attempt that was stopped left its state lock behind; it has been released",
+  unrecognised: "the failure is not one the runner recognises, so it is given one more attempt before being reported",
 };
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/**
- * Apply an AWS root, retrying the failures that are only a matter of timing:
- * another run holding the organization, or this run's own account not being
- * switched on yet.
- *
- * Retrying the whole apply is safe and cheap here: Terraform is convergent and
- * the state already records whatever the failed attempt built, so a retry
- * re-plans (seconds) and resumes where it stopped rather than starting over.
- *
- * Anything else is a real failure and is rethrown on the spot.
- */
-async function applyAwsWithRetry(run: RunRow, workDir: string): Promise<void> {
-  const attempts: Record<AwsRetryKind, number> = { contention: 0, warmup: 0 };
+/** The log sink every tofu call in a build writes through. */
+const tfLine = (run: RunRow) => (l: TfLine) => log(run.id, l.stream, l.text);
 
-  for (;;) {
-    // Held back rather than logged as it arrives, because whether a line is a
-    // failure is not known until the attempt ends. Every AWS run trips the
-    // warm-up race once — the account is ACTIVE the moment it exists but EC2
-    // answers OptInRequired for another minute — and the attempt that hits it
-    // goes on to succeed. Streaming that diagnostic live paints a red
-    // `Error: ... not subscribed to this service` block into the log of a run
-    // that is fine, which reads as a broken workshop and has been reported as
-    // one. Once the attempt has ended the same lines can be logged at a
-    // severity that reflects what actually happened.
-    //
-    // Nothing is lost by waiting. tofu writes stderr only at the end of an
-    // apply, so there is no live output to delay; the progress a watcher wants
-    // is on stdout and still streams. `exec` tees to this process's stderr
-    // independently, so Cloud Logging keeps the unabridged copy either way.
-    const held: string[] = [];
+/** Waits between `tofu init` attempts. */
+const INIT_RETRY_DELAYS_MS = [15_000, 30_000, 60_000];
+
+/**
+ * `tofu init`, retried unless the failure is the configuration's own.
+ *
+ * Init talks to the provider registry and to the GCS backend, and both have bad
+ * minutes. Neither said anything about the workshop, and both used to fail the
+ * run on the spot: there was no retry here at all.
+ */
+async function initWithRetry(run: RunRow, workDir: string, bucket: string, prefix: string): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    let captured = "";
     try {
-      await tfApply(workDir, (l) => {
-        if (l.stream === "stderr") {
-          held.push(l.text);
-          return;
-        }
+      await tfInit(workDir, bucket, prefix, (l) => {
+        if (l.stream === "stderr") captured += `${l.text}\n`;
         return log(run.id, l.stream, l.text);
       });
-      // Exit 0, so anything on stderr was a warning, not a fault.
-      await replay(run.id, held, "stdout");
       return;
     } catch (err) {
-      const outcome = awsAttemptOutcome(held.join("\n"), attempts);
+      const delayMs = INIT_RETRY_DELAYS_MS[attempt];
+      const text = captured || (err instanceof Error ? err.message : String(err));
+      if (delayMs === undefined || isPermanentFailure(text)) throw err;
+      await log(run.id, "system", `terraform init failed (${summarize(err)}); retrying in ${delayMs / 1000}s.`);
+      await wait(delayMs);
+    }
+  }
+}
+
+/** `tofu output`, which reads state from GCS, retried over a GCS blip. */
+async function outputWithRetry(workDir: string): Promise<Record<string, unknown>> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await tfOutput(workDir);
+    } catch (err) {
+      if (attempt >= 2) throw err;
+      await wait(10_000 * (attempt + 1));
+    }
+  }
+}
+
+/** Zone failover for a root that builds a zonal GKE cluster. */
+type ZoneFailover = {
+  region: string;
+  zones: string[];
+  writeVarsForZone: (zone: string) => void;
+};
+
+/**
+ * Apply (or destroy) a root, retrying everything a retry can fix.
+ *
+ * This is the one place any build applies Terraform, for every cloud and every
+ * root, so the policy in `applyAttemptOutcome` reaches all of them. It used to
+ * live only in the AWS path; Azure, the GCP project, the sandbox, every
+ * challenge root and every delegate had no retry at all, and a single 503 from
+ * any of them failed the workshop.
+ *
+ * Retrying the whole apply is safe and cheap: Terraform is convergent and the
+ * state already records whatever the failed attempt built, so a retry re-plans
+ * (seconds) and resumes where it stopped.
+ *
+ * stderr is held back rather than logged as it arrives, because whether a line
+ * is a failure is not known until the attempt ends. Every AWS run trips the
+ * warm-up race once, and streaming that diagnostic live paints a red error into
+ * the log of a run that is fine. Nothing is lost by waiting: tofu writes stderr
+ * only at the end of an apply, the progress a watcher wants is on stdout and
+ * still streams, and `exec` tees everything to Cloud Logging independently.
+ *
+ * With `zones`, a GKE stockout first moves the cluster to the next zone (see
+ * `GKE_CAPACITY_SIGNATURES`); only once every zone has been tried does capacity
+ * become a wait, and the walk then starts again from the first zone.
+ */
+async function applyWithRetry(
+  run: RunRow,
+  workDir: string,
+  opts: { action?: "apply" | "destroy"; zones?: ZoneFailover } = {},
+): Promise<void> {
+  const action = opts.action ?? "apply";
+  const spent = freshRetryBudget();
+  const failover = opts.zones;
+  let zone = 0;
+  failover?.writeVarsForZone(failover.zones[zone]);
+
+  for (;;) {
+    const held: string[] = [];
+    const sink = (l: TfLine) => {
+      if (l.stream === "stderr") {
+        held.push(l.text);
+        return;
+      }
+      return log(run.id, l.stream, l.text);
+    };
+    try {
+      await (action === "apply" ? tfApply(workDir, sink) : tfDestroy(workDir, sink));
+      // Exit 0, so anything on stderr was a warning, not a fault.
+      await replay(run.id, held, "stdout");
+      if (failover && zone > 0) {
+        await log(run.id, "system", `GKE cluster created in ${failover.region}-${failover.zones[zone]}.`);
+      }
+      return;
+    } catch (err) {
+      const stderr = held.join("\n");
+
+      if (failover && zone < failover.zones.length - 1 && isGkeCapacityError(stderr)) {
+        await log(
+          run.id,
+          "system",
+          `Zone ${failover.region}-${failover.zones[zone]} is out of capacity for the GKE cluster; ` +
+            `retrying in ${failover.region}-${failover.zones[zone + 1]}.`,
+        );
+        await replay(run.id, held, "stdout");
+        zone++;
+        failover.writeVarsForZone(failover.zones[zone]);
+        continue;
+      }
+
+      const outcome = applyAttemptOutcome(stderr, spent);
       if (outcome.action === "fail") {
         // Out of budget, or never retryable: this is the failure the run dies
         // on, so it is shown as one.
@@ -741,13 +909,24 @@ async function applyAwsWithRetry(run: RunRow, workDir: string): Promise<void> {
         throw err;
       }
 
-      attempts[outcome.kind]++;
+      spent[outcome.kind]++;
       await log(
         run.id,
         "system",
-        `AWS apply stopped because ${AWS_RETRY_REASONS[outcome.kind]}; ` + `retrying in ${outcome.delayMs / 1000}s.`,
+        `terraform ${action} stopped because ${RETRY_REASONS[outcome.kind]}; ` +
+          (outcome.delayMs > 0 ? `retrying in ${outcome.delayMs / 1000}s.` : "retrying now."),
       );
       await replay(run.id, held, "stdout");
+
+      if (outcome.lockId) {
+        await tfForceUnlock(workDir, outcome.lockId, tfLine(run)).catch((unlockErr: unknown) =>
+          log(run.id, "stderr", `could not release state lock ${outcome.lockId}: ${summarize(unlockErr)}`),
+        );
+      }
+      if (failover && outcome.kind === "capacity") {
+        zone = 0;
+        failover.writeVarsForZone(failover.zones[zone]);
+      }
       await wait(outcome.delayMs);
     }
   }
@@ -822,9 +1001,9 @@ function recordedClusterLocation(run: RunRow): unknown {
  * re-places the (not-yet-created) cluster with no rework.
  *
  * `writeVarsForZone(zone)` rewrites the root's tfvars for the given zone letter
- * — apply re-reads the file each time, so the new zone takes effect. Only
- * capacity failures trigger a retry; any other apply error is a real failure
- * and rethrown unchanged.
+ * — apply re-reads the file each time, so the new zone takes effect. A capacity
+ * failure moves zone; every other failure gets `applyWithRetry`'s policy, the
+ * same as any other root.
  *
  * A workshop that is only *growing* already has its cluster in some zone;
  * moving it would tear the live cluster down and rebuild it, so when the run
@@ -837,31 +1016,7 @@ async function applyGkeWithZoneFailover(run: RunRow, workDir: string, writeVarsF
   const region = gcpRegionFor(run);
   const pinned = zoneLetterFromLocation(recordedClusterLocation(run), region);
   const zones = pinned ? [pinned] : cfg.gkeZones;
-
-  for (let i = 0; i < zones.length; i++) {
-    const zone = zones[i];
-    const last = i === zones.length - 1;
-    writeVarsForZone(zone);
-
-    let captured = "";
-    try {
-      await tfApply(workDir, (l) => {
-        if (l.stream === "stderr") captured += l.text + "\n";
-        return log(run.id, l.stream, l.text);
-      });
-      if (i > 0) {
-        await log(run.id, "system", `GKE cluster created in ${region}-${zone}.`);
-      }
-      return;
-    } catch (err) {
-      if (last || !isGkeCapacityError(captured)) throw err;
-      await log(
-        run.id,
-        "system",
-        `Zone ${region}-${zone} is out of capacity for the GKE cluster; ` + `retrying in ${region}-${zones[i + 1]}.`,
-      );
-    }
-  }
+  await applyWithRetry(run, workDir, { zones: { region, zones, writeVarsForZone } });
 }
 
 /**
@@ -906,7 +1061,7 @@ async function provisionGcp(run: RunRow): Promise<Record<string, unknown>> {
   const attendees = (await accountsFor(run.id)).map((a) => a.email);
 
   await log(run.id, "system", "terraform init");
-  await tfInit(workDir, cfg.stateBucket, run.state_prefix, (l) => log(run.id, l.stream, l.text));
+  await initWithRetry(run, workDir, cfg.stateBucket, run.state_prefix);
 
   await log(
     run.id,
@@ -924,7 +1079,7 @@ async function provisionGcp(run: RunRow): Promise<Record<string, unknown>> {
     }),
   );
 
-  return tfOutput(workDir);
+  return outputWithRetry(workDir);
 }
 
 /**
@@ -959,7 +1114,7 @@ async function provisionSandbox(run: RunRow): Promise<Record<string, unknown>> {
   const attendees = (await accountsFor(run.id)).map((a) => a.email);
 
   await log(run.id, "system", "terraform init");
-  await tfInit(workDir, cfg.stateBucket, run.state_prefix, (l) => log(run.id, l.stream, l.text));
+  await initWithRetry(run, workDir, cfg.stateBucket, run.state_prefix);
 
   await log(
     run.id,
@@ -976,7 +1131,7 @@ async function provisionSandbox(run: RunRow): Promise<Record<string, unknown>> {
     }),
   );
 
-  return tfOutput(workDir);
+  return outputWithRetry(workDir);
 }
 
 /**
@@ -1017,16 +1172,16 @@ async function provisionGcpPerUser(run: RunRow): Promise<Record<string, unknown>
   writeChallengeTfvars(workDir, run.id, projects, activateApisFor(CHALLENGE_BASELINE_APIS, scenarios));
 
   await log(run.id, "system", "terraform init");
-  await tfInit(workDir, cfg.stateBucket, run.state_prefix, (l) => log(run.id, l.stream, l.text));
+  await initWithRetry(run, workDir, cfg.stateBucket, run.state_prefix);
 
   await log(
     run.id,
     "system",
     `terraform apply — creating ${count} project(s), billing, and APIs, ` + `granting each competitor owner on their own`,
   );
-  await tfApply(workDir, (l) => log(run.id, l.stream, l.text));
+  await applyWithRetry(run, workDir);
 
-  const outputs = await tfOutput(workDir);
+  const outputs = await outputWithRetry(workDir);
 
   // The cluster layer, then the scenarios that sit on it. Both read the same
   // project map this apply just built.
@@ -1091,11 +1246,11 @@ async function provisionChallengeCluster(
 
   await log(run.id, "system", `Provisioning ${count} GKE cluster(s), one per competitor, in parallel`);
 
-  await tfInit(workDir, stateBucket(), clusterStatePrefix(run.state_prefix), (l) => log(run.id, l.stream, l.text));
+  await initWithRetry(run, workDir, stateBucket(), clusterStatePrefix(run.state_prefix));
 
   await applyGkeWithZoneFailover(run, workDir, (zone) => writeChallengeClusterTfvars(workDir, run.id, projects, region, zone));
 
-  return tfOutput(workDir);
+  return outputWithRetry(workDir);
 }
 
 /**
@@ -1182,18 +1337,17 @@ async function runScenario(
 
   const source = scenarioTfSource(scenario.id);
   const bucket = stateBucket();
-  const line = (l: TfLine) => log(run.id, l.stream, l.text);
 
   if (!scenario.perCompetitor) {
     const workDir = path.join(TF_ROOT, source);
     ctx.writeRoster(workDir, scenario);
-    await tfInit(workDir, bucket, scenarioStatePrefix(run.state_prefix, scenario.id), line);
+    await initWithRetry(run, workDir, bucket, scenarioStatePrefix(run.state_prefix, scenario.id));
     if (action === "destroy") {
-      await tfDestroy(workDir, line);
+      await applyWithRetry(run, workDir, { action: "destroy" });
       return {};
     }
-    await tfApply(workDir, line);
-    return tfOutput(workDir);
+    await applyWithRetry(run, workDir);
+    return outputWithRetry(workDir);
   }
 
   // One apply per competitor, each against its own copy of the root and its own
@@ -1215,13 +1369,13 @@ async function runScenario(
     const slug = competitorSlug(email);
     return withWorkDir(source, scenarioWorkName(run.id, scenario.id, slug), async (workDir) => {
       ctx.writeOne(workDir, scenario, email);
-      await tfInit(workDir, bucket, scenarioStatePrefix(run.state_prefix, scenario.id, slug), line);
+      await initWithRetry(run, workDir, bucket, scenarioStatePrefix(run.state_prefix, scenario.id, slug));
       if (action === "destroy") {
-        await tfDestroy(workDir, line);
+        await applyWithRetry(run, workDir, { action: "destroy" });
         return {};
       }
-      await tfApply(workDir, line);
-      return tfOutput(workDir);
+      await applyWithRetry(run, workDir);
+      return outputWithRetry(workDir);
     });
   });
 
@@ -1278,6 +1432,9 @@ async function attendeePasswords(runId: string): Promise<Record<string, string>>
  * to whatever bounds the tenant's policy sets, since a request outside them is
  * simply rejected.
  */
+/** Waits between rounds of issuing the access passes that did not issue. */
+const TAP_RETRY_DELAYS_MS = [30_000, 60_000, 120_000];
+
 async function issueAzureAccessPasses(run: RunRow, emails: string[]): Promise<void> {
   const cfg = azureCfg();
   if (!cfg.tapEnabled || emails.length === 0) return;
@@ -1328,17 +1485,39 @@ async function issueAzureAccessPasses(run: RunRow, emails: string[]): Promise<vo
       `sign into the Azure portal with`,
   );
 
+  // Rounds rather than one pass. The users were created seconds ago, and Entra
+  // replicates a new user to Graph's authentication-methods endpoint on its own
+  // schedule, so the first attempts for the last few users are often a 404 that
+  // a minute fixes. Only what is still missing after the last round is reported.
   let issued = 0;
-  const failed: string[] = [];
-  for (const email of emails) {
-    try {
-      const pass = await issueAccessPass(email, { lifetimeInMinutes, oneTime });
-      await setAzureAccessPass(run.id, email, pass.code, pass.expiresAt);
-      issued++;
-    } catch (err) {
-      failed.push(email);
-      await log(run.id, "stderr", `access pass for ${email}: ${summarize(err)}`);
+  let pending = [...emails];
+  const lastError = new Map<string, string>();
+  for (let round = 0; pending.length > 0; round++) {
+    const stillFailing: string[] = [];
+    for (const email of pending) {
+      try {
+        const pass = await issueAccessPass(email, { lifetimeInMinutes, oneTime });
+        await setAzureAccessPass(run.id, email, pass.code, pass.expiresAt);
+        issued++;
+      } catch (err) {
+        stillFailing.push(email);
+        lastError.set(email, summarize(err));
+      }
     }
+    pending = stillFailing;
+    const delayMs = TAP_RETRY_DELAYS_MS[round];
+    if (pending.length === 0 || delayMs === undefined) break;
+    await log(
+      run.id,
+      "system",
+      `${pending.length} access pass(es) could not be issued yet (new Entra users take a moment to appear); ` +
+        `trying them again in ${delayMs / 1000}s.`,
+    );
+    await wait(delayMs);
+  }
+  const failed = pending;
+  for (const email of failed) {
+    await log(run.id, "stderr", `access pass for ${email}: ${lastError.get(email) ?? "not issued"}`);
   }
 
   if (failed.length > 0) {
@@ -1380,7 +1559,7 @@ async function provisionAzure(run: RunRow): Promise<Record<string, unknown>> {
   writeAzureTfvars(workDir, run.id, resourceGroup, clusterName, attendees, harnessIdentityFor(run, "azure"));
 
   await log(run.id, "system", "terraform init");
-  await tfInit(workDir, stateBucket(), cloudStatePrefix(run.state_prefix, "azure"), (l) => log(run.id, l.stream, l.text));
+  await initWithRetry(run, workDir, stateBucket(), cloudStatePrefix(run.state_prefix, "azure"));
 
   await log(
     run.id,
@@ -1389,12 +1568,12 @@ async function provisionAzure(run: RunRow): Promise<Record<string, unknown>> {
       `Entra user(s), the AKS cluster ${clusterName}, the Harness app ` +
       `registration, and Contributor grants`,
   );
-  await tfApply(workDir, (l) => log(run.id, l.stream, l.text));
+  await applyWithRetry(run, workDir);
 
   // After the apply, because a pass is issued against a user that has to exist.
   await issueAzureAccessPasses(run, Object.keys(attendees));
 
-  return tfOutput(workDir);
+  return outputWithRetry(workDir);
 }
 
 /**
@@ -1414,19 +1593,19 @@ async function provisionAzurePerUser(run: RunRow): Promise<Record<string, unknow
   writeAzureChallengeTfvars(workDir, run.id, groups, attendees);
 
   await log(run.id, "system", "terraform init");
-  await tfInit(workDir, stateBucket(), cloudStatePrefix(run.state_prefix, "azure"), (l) => log(run.id, l.stream, l.text));
+  await initWithRetry(run, workDir, stateBucket(), cloudStatePrefix(run.state_prefix, "azure"));
 
   await log(
     run.id,
     "system",
     `terraform apply — creating ${count} resource group(s) and Entra user(s), ` + `granting each competitor Owner on their own`,
   );
-  await tfApply(workDir, (l) => log(run.id, l.stream, l.text));
+  await applyWithRetry(run, workDir);
 
   // After the apply, because a pass is issued against a user that has to exist.
   await issueAzureAccessPasses(run, Object.keys(attendees));
 
-  const outputs = await tfOutput(workDir);
+  const outputs = await outputWithRetry(workDir);
 
   // The cluster layer, then the scenarios that sit on it — the same order and
   // for the same reasons as the GCP path.
@@ -1485,12 +1664,10 @@ async function provisionAzureChallengeCluster(
   await log(run.id, "system", `Provisioning ${count} AKS cluster(s), one per competitor, in parallel`);
 
   writeAzureClusterTfvars(workDir, run.id, groups);
-  await tfInit(workDir, stateBucket(), clusterStatePrefix(cloudStatePrefix(run.state_prefix, "azure")), (l) =>
-    log(run.id, l.stream, l.text),
-  );
-  await tfApply(workDir, (l) => log(run.id, l.stream, l.text));
+  await initWithRetry(run, workDir, stateBucket(), clusterStatePrefix(cloudStatePrefix(run.state_prefix, "azure")));
+  await applyWithRetry(run, workDir);
 
-  return tfOutput(workDir);
+  return outputWithRetry(workDir);
 }
 
 /**
@@ -1513,7 +1690,7 @@ async function provisionAws(run: RunRow): Promise<Record<string, unknown>> {
   writeAwsTfvars(workDir, run.id, accountName, accountEmail, clusterName, attendees, harnessIdentityFor(run, "aws"));
 
   await log(run.id, "system", "terraform init");
-  await tfInit(workDir, stateBucket(), cloudStatePrefix(run.state_prefix, "aws"), (l) => log(run.id, l.stream, l.text));
+  await initWithRetry(run, workDir, stateBucket(), cloudStatePrefix(run.state_prefix, "aws"));
 
   await log(
     run.id,
@@ -1521,9 +1698,9 @@ async function provisionAws(run: RunRow): Promise<Record<string, unknown>> {
     `terraform apply — creating account, ${attendees.length} IAM user(s), the ` +
       `EKS cluster ${clusterName}, the Harness IAM user, and PowerUser grants`,
   );
-  await applyAwsWithRetry(run, workDir);
+  await applyWithRetry(run, workDir);
 
-  return tfOutput(workDir);
+  return outputWithRetry(workDir);
 }
 
 /**
@@ -1561,10 +1738,10 @@ async function provisionAwsPerUser(run: RunRow): Promise<Record<string, unknown>
     await log(run.id, "system", `AWS account ${accountName} for ${email}`);
     writeAwsChallengeTfvars(workDir, run.id, accountName, accountEmail, email);
 
-    await tfInit(workDir, stateBucket(), prefix, (l) => log(run.id, l.stream, l.text));
-    await applyAwsWithRetry(run, workDir);
+    await initWithRetry(run, workDir, stateBucket(), prefix);
+    await applyWithRetry(run, workDir);
 
-    const out = await tfOutput(workDir);
+    const out = await outputWithRetry(workDir);
     if (typeof out.account_id === "string") accountIds[email] = out.account_id;
     if (typeof out.account_alias === "string") aliases[email] = out.account_alias;
     if (typeof out.attendee_password === "string") {
@@ -1634,7 +1811,6 @@ async function provisionAwsChallengeCluster(
   const emails = Object.keys(accountIds);
   const bucket = stateBucket();
   const base = cloudStatePrefix(run.state_prefix, "aws");
-  const line = (l: TfLine) => log(run.id, l.stream, l.text);
 
   await log(run.id, "system", `Provisioning ${emails.length} EKS cluster(s), one per competitor, ` + `${SCENARIO_CONCURRENCY} at a time`);
 
@@ -1645,8 +1821,8 @@ async function provisionAwsChallengeCluster(
     const clusterName = makeChallengeAwsAccountName(run.slug, run.id, email);
     return withWorkDir(AWS_CHALLENGE_EKS_TF_SOURCE, scenarioWorkName(run.id, "eks", slug), async (workDir) => {
       writeAwsClusterTfvars(workDir, run.id, email, accountIds[email], clusterName);
-      await tfInit(workDir, bucket, `${base}/cluster/${slug}`, line);
-      await tfApply(workDir, line);
+      await initWithRetry(run, workDir, bucket, `${base}/cluster/${slug}`);
+      await applyWithRetry(run, workDir);
       return { email, name: clusterName };
     });
   });

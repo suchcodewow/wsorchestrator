@@ -33,6 +33,10 @@ export type Expectation =
   | "retry-contention"
   /** Try a different zone: this one has no capacity. */
   | "retry-other-zone"
+  /** Wait and re-apply: something just created has not propagated to the service using it. */
+  | "retry-propagation"
+  /** Release the lock a killed attempt left, then re-apply. */
+  | "unlock-stale"
   /** Succeed: the API is refusing because the desired state already holds. */
   | "already-satisfied"
   /** Stop and report: a real misconfiguration a retry cannot fix. */
@@ -210,6 +214,28 @@ export const PRODUCTION_FAILURES: readonly ProductionFailure[] = [
       "why 'accessdenied' is deliberately absent from the warm-up signatures.",
   },
   {
+    id: "aws-assume-role-into-new-account",
+    run: "vaevent",
+    date: "2026-11-24",
+    status: 403,
+    message:
+      'Error: Cannot assume IAM Role\n  with provider["registry.opentofu.org/hashicorp/aws"].member,\n  on main.tf line 31, ' +
+      'in provider "aws":\n  31: provider "aws" {\nIAM Role (arn:aws:iam::045634045037:role/OrganizationAccountAccessRole)\n' +
+      "cannot be assumed.\nThere are a number of possible causes of this - the most common are:\n  * The credentials used " +
+      "in order to assume the role are invalid\n  * The credentials do not have appropriate permission to assume the role\n" +
+      "  * The role ARN is not valid\nError: operation error STS: AssumeRole, https response error StatusCode: 403,\n" +
+      "RequestID: cb8294ae-66d3-4db8-91e5-f9aa06ba27ba, api error AccessDenied:\nUser: arn:aws:iam::654129064688:user/" +
+      "workshop-orchestrator is not authorized\nto perform: sts:AssumeRole on resource:\n" +
+      "arn:aws:iam::045634045037:role/OrganizationAccountAccessRole",
+    expect: "retry-warmup",
+    because:
+      "Refused one second after Organizations created account 045634045037: the provider assumed the member " +
+      "account's access role before IAM had made it assumable. The run was retried by hand minutes later and " +
+      "built and went ready without a change. It says AccessDenied and 'is not authorized to perform', both of " +
+      "which are permanent on their own (see aws-iam-access-denied-orchestrator), so it is matched by the " +
+      "provider's own 'Cannot assume IAM Role' and read before the permanent list.",
+  },
+  {
     id: "aws-org-account-delete-timeout",
     run: "jdb-test-workshop",
     date: "2026-08-27",
@@ -334,12 +360,14 @@ export const PRODUCTION_FAILURES: readonly ProductionFailure[] = [
       "failed: googleapi: Error 412: At least one of the pre-conditions you " +
       "specified did not hold., conditionNotMet\nLock Info:\n  ID: " +
       "1786234898762790\n  Operation: OperationTypeApply\n  Who: root@localhost",
-    expect: "fail",
+    expect: "unlock-stale",
     because:
       "A lock left behind by a killed run — the holder is `root@localhost` in a " +
-      "container that no longer exists, so waiting achieves nothing. Wants a " +
-      "deliberate force-unlock of the run's own stale lock, not a retry; until " +
-      "then it must stay a visible failure rather than a silent loop.",
+      "container that no longer exists, so waiting achieves nothing. It wanted a " +
+      "deliberate force-unlock of the run's own stale lock, which is what it gets " +
+      "now: a build holds its run's claim (`claimBuild`) for its whole life, so a " +
+      "lock under the run's prefix that this execution did not take belongs to " +
+      "one that lost the claim, which only a dead one does.",
   },
 
   /* ---------------------------------------------------------------- *
@@ -353,11 +381,65 @@ export const PRODUCTION_FAILURES: readonly ProductionFailure[] = [
       "Error: Error creating Service: googleapi: Error 403: Cloud Run Admin " +
       "API has not been used in project ws-cloud-run-demo-797c02 before or it " +
       'is disabled. ... "reason": "SERVICE_DISABLED"',
+    expect: "retry-propagation",
+    because:
+      "An API a fresh project switched on a moment ago, not yet visible to the " +
+      "service using it. This was once kept a failure on the grounds that a blind " +
+      "retry 'sometimes papers over' a root that forgot to enable the API — but the " +
+      "propagation budget is bounded, so a root that really does not enable it " +
+      "still fails, four attempts later, with this same message naming the API, " +
+      "and one whose enable had simply not landed builds instead.",
+  },
+
+  /* ---------------------------------------------------------------- *
+   * Azure — a permission the runner's app registration does not hold
+   * ---------------------------------------------------------------- */
+  {
+    id: "azure-app-registration-denied",
+    run: "azure-cardinal-health",
+    date: "2026-08-25",
+    status: 403,
+    message:
+      'Error: Could not create application\n  10: resource "azuread_application" "this" {\nunexpected status 403 ' +
+      "(403 Forbidden) with error:\nAuthorization_RequestDenied: Insufficient privileges to complete the\noperation.\n" +
+      '  with module.harness_sp[0].azuread_application.this,\n  on ../../modules/harness-azure-sp/main.tf line 10, in resource "azuread_application" "this":',
     expect: "fail",
     because:
-      "The project needs the API enabled in its own Terraform, with a wait for " +
-      "propagation. Retrying the apply blind would sometimes paper over it and " +
-      "sometimes not, which is worse than a clear failure naming the API.",
+      "The runner's app registration lacked the Graph permission to create applications. Refused " +
+      "identically every time until an administrator granted it, so it must stop the build with the " +
+      "message rather than spend a retry budget first.",
+  },
+
+  /* ---------------------------------------------------------------- *
+   * Google Workspace — the domain out of seats
+   * ---------------------------------------------------------------- */
+  {
+    id: "workspace-domain-user-limit",
+    run: "jdb-test-workshop-aws",
+    date: "2026-09-22",
+    status: 412,
+    message: "HTTP 412: Domain user limit reached. Contact Support.",
+    expect: "fail",
+    because:
+      "Two runs in two days (`jdb-test-workshop-gcp` the next day) died creating their first attendee. " +
+      "Only freeing seats or buying more fixes it, so no retry is spent on it; the routine checks report " +
+      "the domain's user count every hour, and teardowns that leave attendees behind (see " +
+      "workspace-ou-still-has-members) are what fill it.",
+  },
+  {
+    id: "workspace-ou-still-has-members",
+    run: "aws-platform-team",
+    date: "2026-11-08",
+    status: 412,
+    message: "Cannot delete OrgUnit with following members: Users",
+    expect: "fail",
+    selfClearingDestroy: true,
+    because:
+      "Five teardowns between 2026-11-08 and 2026-11-19 (`aws-platform-team`, `azure-workshop`, " +
+      "`azure-github-test`, `globalcorp` and `se-bootcamp-workshop`) stopped for a person on " +
+      "this, each after `deleteOrgUnit` had already deleted every member it could list — most likely " +
+      "Directory not yet having stopped counting the deleted users. The OU delete now waits two minutes, and a teardown that " +
+      "still meets it is given the next reaper tick rather than flagged.",
   },
 ];
 

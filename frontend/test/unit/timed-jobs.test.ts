@@ -57,6 +57,15 @@ describe("timed jobs registry", () => {
     }
   });
 
+  test("a job on the runner's tick rides a Cloud Scheduler job, on a schedule the tab can read", () => {
+    // The runner keeps the cadence itself (`ROUTINE_CHECK_INTERVAL_MS` in
+    // runner/src/index.ts); the tick it rides must fire more often than that.
+    for (const job of TIMED_JOBS.filter((job) => job.via === "runner-tick")) {
+      assert.equal(scheduleOf(job.resource), "*/5 * * * *", job.key);
+      assert.equal(scheduleProblem(job.cron, job.timeZone), null, job.key);
+    }
+  });
+
   test("the dispatcher's tick runs every five minutes", () => {
     assert.equal(scheduleOf(TICK_RESOURCE), "*/5 * * * *");
   });

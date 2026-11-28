@@ -17,9 +17,12 @@ export type TimedJobDef = {
   summary: string;
   /**
    * `dispatcher` for the app's own jobs, whose schedule is kept in the
-   * database and can be changed; `cloud-scheduler` for one Terraform fixes.
+   * database and can be changed; `cloud-scheduler` for one Terraform fixes;
+   * `runner-tick` for one the runner runs on another job's Cloud Scheduler
+   * tick, less often than the tick fires (it keeps its own cadence by when it
+   * last started), so its schedule is fixed too.
    */
-  via: "dispatcher" | "cloud-scheduler";
+  via: "dispatcher" | "cloud-scheduler" | "runner-tick";
   /** The cron expression: scheduler.tf's exactly, or the dispatcher's default. */
   cron: string;
   /** IANA zone the cron is read in. */
@@ -57,6 +60,18 @@ export const TIMED_JOBS: readonly TimedJobDef[] = [
     via: "cloud-scheduler",
     resource: "tf-scheduler-trigger",
     offWarning: "Scheduled workshops are not started while this is off, so they are not ready on time.",
+  },
+  {
+    key: "routine-checks",
+    name: "Routine checks",
+    summary:
+      "Tests every credential, quota and leftover a workshop build depends on, read-only, and alerts val-admin-team in Slack when one stops working or recovers.",
+    cron: "0 * * * *",
+    timeZone: "UTC",
+    schedule: "Hourly, on the workshop scheduler's tick",
+    via: "runner-tick",
+    resource: "tf-scheduler-trigger",
+    offWarning: "A credential that stops working is not noticed until a workshop build fails on it.",
   },
   {
     key: "hibob-sync",

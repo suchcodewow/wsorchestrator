@@ -262,6 +262,51 @@ async function send(runId: string, kind: BuildNotice): Promise<string> {
 }
 
 /**
+ * Whether the bot's token still works, for the routine checks: `auth.test` is
+ * Slack's own "who am I". "not connected" when there is no token to try.
+ */
+export async function slackAuthTest(): Promise<{ ok: true; team: string } | { ok: false; error: string }> {
+  const token = await botToken();
+  if (!token) return { ok: false, error: "not connected" };
+  try {
+    const call = caller(token, Date.now() + DEADLINE_MS);
+    const { team } = await call<{ team?: string }>("auth.test", {});
+    return { ok: true, team: team ?? "" };
+  } catch (err) {
+    return { ok: false, error: err instanceof SlackFailure ? err.error : err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/**
+ * Post a message to the administrators' channel, tagging every administrator
+ * who is in Slack, for anything that is not one run's build: the routine
+ * checks. Says what happened in words, and whether anything was posted;
+ * throws only when Slack itself does. Not connected, or in dry run, it sends
+ * nothing and says what it would have done.
+ */
+export async function notifyAdmins(body: string): Promise<{ sent: boolean; outcome: string }> {
+  const token = await botToken();
+  if (!token) return { sent: false, outcome: "Slack is not connected" };
+  const contacts = await adminContacts();
+  if (!(await slackLive())) {
+    return { sent: false, outcome: `Slack is in dry run; would have alerted ${contacts.length} administrator(s) in ${ADMIN_CHANNEL}` };
+  }
+
+  const call = caller(token, Date.now() + DEADLINE_MS);
+  const admins: Admin[] = [];
+  for (const c of contacts) admins.push({ ...c, slackUserId: await lookupUser(call, c.email) });
+  const channel = await ensureAdminChannel(call);
+  await gather(call, channel, admins);
+  const tags = admins.flatMap((a) => (a.slackUserId ? [`<@${a.slackUserId}>`] : []));
+  await call("chat.postMessage", {
+    channel,
+    text: [`:rotating_light: ${tags.join(" ")}`.trimEnd(), body].join("\n"),
+    unfurl_links: "false",
+  });
+  return { sent: true, outcome: `alerted ${admins.length} administrator(s) in ${ADMIN_CHANNEL}` };
+}
+
+/**
  * Sends one notice about a run and records how it went on the run's log and
  * audit trail. Never throws.
  */

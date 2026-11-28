@@ -90,53 +90,318 @@ export const AWS_ORG_CONTENTION_SIGNATURES = [
  * whichever resource Terraform reached first decided whether the run waited or
  * gave up.
  *
+ * The one AccessDenied that *is* this window is assuming the access role into
+ * the account Organizations just created. The provider assumes it the moment
+ * the account resource returns, and IAM has not finished making the role
+ * assumable: run `vaevent` (2026-11-24) was refused one second after account
+ * 045634045037 was created, and the same run built cleanly when retried
+ * minutes later. It is matched by the provider's own wording for a refused
+ * provider-level assume ("Cannot assume IAM Role"), which only a member
+ * account's access role produces here.
+ *
  * Deliberately *without* a bare "accessdenied". A genuine policy mistake says
  * that too, and a closing account says it for ten minutes straight — spending
  * the whole warm-up budget before failing would bury the real cause instead of
- * fixing it. See `classify.test.ts`, which pins that exclusion.
+ * fixing it. See `classify.test.ts`, which pins that exclusion. A permanently
+ * broken assume path is caught by the routine checks (`checks.ts`), which assume
+ * into a live member account every hour, rather than by this budget running out.
  */
-export const AWS_ACCOUNT_WARMUP_SIGNATURES = ["optinrequired", "not subscribed to this service", "invalidclienttokenid"] as const;
+export const AWS_ACCOUNT_WARMUP_SIGNATURES = [
+  "optinrequired",
+  "not subscribed to this service",
+  "invalidclienttokenid",
+  "cannot assume iam role",
+  "subscriptionrequiredexception",
+  "notsignedup",
+] as const;
 
-/** Why an AWS apply is worth another attempt rather than being a real failure. */
-export type AwsRetryKind = "contention" | "warmup";
+/**
+ * Something a create just made is not visible yet to the service that has to
+ * use it. Every cloud is eventually consistent about identities: an IAM role
+ * EKS is handed seconds after it exists, an Entra service principal a role
+ * assignment names before it has replicated, an API a fresh GCP project
+ * switched on a moment ago. Each clears in a minute or two, and re-applying
+ * resumes at the resource that was refused.
+ *
+ * `gcp-service-disabled` (2026-07-27) was once kept out of this list on the
+ * grounds that a blind retry "sometimes papers over" an API the root forgot to
+ * enable. The budget below answers that: a root that really does not enable the
+ * API fails after four attempts with the same message naming it, and one whose
+ * enable simply had not propagated builds instead of failing.
+ */
+export const PROPAGATION_SIGNATURES = [
+  // AWS IAM, seen from EKS and EC2.
+  "could not be assumed because it does not exist or the trusted entity is not correct",
+  "invalid principal in policy",
+  "invalid iam instance profile",
+  // Azure: an Entra object a role assignment or AKS names before it replicated.
+  "principalnotfound",
+  "does not exist in the directory",
+  "request_resourcenotfound",
+  "serviceprincipalnotfound",
+  // GCP: an API just enabled, a service account just created.
+  "service_disabled",
+  "has not been used in project",
+  ".iam.gserviceaccount.com does not exist",
+] as const;
 
-export function awsRetryKind(text: string): AwsRetryKind | null {
+/**
+ * The provider, the network or the cloud's own control plane having a bad
+ * minute: 5xx answers, throttling, dropped connections, a provider plugin that
+ * crashed, a registry that did not answer. Nothing about the workshop is wrong,
+ * and the next attempt resumes from state.
+ */
+export const TRANSIENT_SIGNATURES = [
+  // The network between the runner and anything.
+  "connection reset by peer",
+  "connection refused",
+  "i/o timeout",
+  "tls handshake timeout",
+  "unexpected eof",
+  "no such host",
+  "temporary failure in name resolution",
+  "net/http: request canceled",
+  "client.timeout exceeded",
+  "requesterror: send request failed",
+  "context deadline exceeded",
+  // Server-side failures, in each cloud's spelling.
+  "statuscode: 500",
+  "statuscode: 502",
+  "statuscode: 503",
+  "statuscode: 504",
+  "error 500",
+  "error 502",
+  "error 503",
+  "error 504",
+  "internal server error",
+  "internalerror",
+  "internalfailure",
+  "serviceunavailable",
+  "service unavailable",
+  "bad gateway",
+  "gateway timeout",
+  "backenderror",
+  // Throttling.
+  "requestlimitexceeded",
+  "rate exceeded",
+  "ratelimitexceeded",
+  "too many requests",
+  "toomanyrequests",
+  "error 429",
+  "statuscode: 429",
+  // Something else holding the resource for a moment.
+  "anotheroperationinprogress",
+  "another operation is in progress",
+  "operationpreempted",
+  "retryableerror",
+  "resourceinuseexception",
+  // An EKS node group that did not come up is tainted, so the next apply
+  // replaces it rather than tripping over it.
+  "nodecreationfailure",
+  "asginstancelaunchfailures",
+  // OpenTofu itself, and the registry it installs providers from.
+  "plugin did not respond",
+  "the plugin encountered an error",
+  "rpc error: code = unavailable",
+  "failed to query available provider packages",
+  "could not connect to registry",
+] as const;
+
+/**
+ * No room for what was asked in this place right now. GKE's stockout and
+ * create-timeout signatures (above) come first: on a zonal cluster the
+ * runner moves to another zone. The rest — and GKE's, once every zone has been
+ * tried — wait and try again, because a stockout is usually minutes long.
+ */
+export const CAPACITY_SIGNATURES = [
+  ...GKE_CAPACITY_SIGNATURES,
+  "insufficientinstancecapacity",
+  "insufficient capacity",
+  "allocationfailed",
+  "zonalallocationfailed",
+  "skunotavailable",
+  "overconstrainedallocationrequest",
+] as const;
+
+/**
+ * Failures no amount of waiting fixes: the configuration is wrong, a quota is
+ * spent, or a credential is refused for an action it may never take. These stop
+ * the apply on the spot, with the provider's message, rather than spending
+ * minutes of a room's time on a retry budget that is certain to run out.
+ *
+ * They are checked *after* the retryable lists, so the narrow retryable cases
+ * inside a broad word — an AssumeRole refusal on a new account is also an
+ * "is not authorized to perform" — still wait.
+ */
+export const PERMANENT_SIGNATURES = [
+  // OpenTofu: the configuration itself.
+  "invalid for_each argument",
+  "invalid count argument",
+  "unsupported argument",
+  "unsupported attribute",
+  "reference to undeclared",
+  "invalid reference",
+  "invalid value for variable",
+  "inconsistent dependency lock file",
+  // Quotas and limits that only a person can raise.
+  "quotaexceeded",
+  "quota_exceeded",
+  "quota exceeded",
+  "exceeded quota",
+  // GCP Compute names the quota between the words: "Quota 'CPUS' exceeded. Limit: 24.0".
+  "' exceeded. limit:",
+  "limitexceeded",
+  "vcpulimitexceeded",
+  "constraintviolationexception",
+  "domain user limit",
+  "operationnotallowed",
+  // Credentials refused for good.
+  "accessdenied",
+  "is not authorized to perform",
+  "authorization_requestdenied",
+  "insufficient privileges",
+  "authorizationfailed",
+  "invalid_client",
+  "subscriptionnotfound",
+  // Harness refusing a request it understood.
+  "invalid_request",
+] as const;
+
+/** Why an apply is worth another attempt rather than being a real failure. */
+export type ApplyRetryKind = "contention" | "warmup" | "propagation" | "transient" | "capacity" | "stale-lock" | "unrecognised";
+
+/** How an apply failure reads: one of the retry kinds, or a failure that is final. */
+export type ApplyFailureKind = ApplyRetryKind | "permanent";
+
+/** The state lock OpenTofu could not take, with its id when the message names one. */
+const STATE_LOCK_SIGNATURE = "error acquiring the state lock";
+
+/**
+ * What an apply's stderr says about whether to try again.
+ *
+ * Order matters and is the point of the function. The retryable lists are
+ * narrow phrases, the permanent list is broad words, and a message usually
+ * carries both — "Cannot assume IAM Role … AccessDenied" is a warm-up and also
+ * contains "accessdenied". Reading the narrow ones first is what lets each list
+ * stay simple. A message matching nothing is `unrecognised`: given one attempt
+ * more, because a provider wording this file has not met yet is far likelier to
+ * be a blip than a misconfiguration, and the cost of being wrong is a minute.
+ *
+ * An empty capture is `permanent`: a crash that printed nothing gives no reason
+ * to think a second attempt would go differently, and looping on an error
+ * nobody can see is the worst outcome available.
+ */
+export function applyFailureKind(text: string): ApplyFailureKind {
+  if (text.trim().length === 0) return "permanent";
+  if (has(text, [STATE_LOCK_SIGNATURE])) return "stale-lock";
   if (has(text, AWS_ORG_CONTENTION_SIGNATURES)) return "contention";
   if (has(text, AWS_ACCOUNT_WARMUP_SIGNATURES)) return "warmup";
-  return null;
+  if (has(text, PROPAGATION_SIGNATURES)) return "propagation";
+  if (has(text, CAPACITY_SIGNATURES)) return "capacity";
+  if (has(text, TRANSIENT_SIGNATURES)) return "transient";
+  if (has(text, PERMANENT_SIGNATURES)) return "permanent";
+  return "unrecognised";
+}
+
+/** Whether a failure message is one no retry can fix, by the same rules as an apply. */
+export function isPermanentFailure(text: string): boolean {
+  return applyFailureKind(text) === "permanent";
 }
 
 /**
- * Waits between attempts, counted per reason so a run that hits both still gets
- * a full budget for each. Both are minutes rather than seconds: one waits on
- * another account creation finishing, the other on AWS finishing this one.
+ * The runner's own words for a build that cannot go any further without a
+ * person: a cloud this deployment has no credentials for, a preflight check
+ * that found a credential refused, a Workspace delegation that is not granted.
  */
-export const AWS_RETRY_DELAYS_MS: Record<AwsRetryKind, number[]> = {
-  contention: [60_000, 120_000, 240_000],
-  warmup: [60_000, 120_000, 180_000, 300_000],
-};
+export const PERMANENT_BUILD_SIGNATURES = [
+  "has no credentials for the cloud",
+  "is not configured",
+  "preflight check failed",
+  "workspace delegation to",
+  "belongs to another deployment",
+] as const;
 
 /**
- * What to do with an AWS apply that just exited non-zero, given how many
- * attempts each reason has already spent.
+ * Whether a whole build that failed should be started again on its own.
+ *
+ * Everything that is not known to be final is worth one: a build resumes from
+ * what it already made (accounts are adopted, Harness creates treat a duplicate
+ * as success, Terraform re-plans from state), so a second pass costs minutes
+ * and turns most of what is left — a provider having a bad half hour, a retry
+ * budget that ran out a minute early — into a workshop that is ready anyway.
+ */
+export function isPermanentBuildFailure(text: string): boolean {
+  return has(text, PERMANENT_BUILD_SIGNATURES) || (text.trim().length > 0 && isPermanentFailure(text));
+}
+
+/** How long a build that failed waits before it starts again on its own, by retry. */
+export const AUTO_RETRY_DELAYS_MS: readonly number[] = [120_000, 300_000];
+
+/**
+ * Waits between attempts, counted per reason so a run that hits two of them
+ * still gets a full budget for each.
+ *
+ * Contention is the longest: the management account creates one AWS account at
+ * a time for the whole organization, so five workshops starting together queue
+ * behind each other for that long. A stale lock is unlocked and retried at once.
+ */
+export const APPLY_RETRY_DELAYS_MS: Record<ApplyRetryKind, readonly number[]> = {
+  contention: [60_000, 120_000, 180_000, 240_000, 300_000, 300_000],
+  warmup: [60_000, 120_000, 180_000, 300_000],
+  propagation: [30_000, 60_000, 120_000, 180_000],
+  transient: [30_000, 60_000, 120_000, 240_000],
+  capacity: [120_000, 300_000],
+  "stale-lock": [0, 0],
+  unrecognised: [60_000],
+};
+
+/** A fresh per-reason budget, for the start of an apply. */
+export function freshRetryBudget(): Record<ApplyRetryKind, number> {
+  return { contention: 0, warmup: 0, propagation: 0, transient: 0, capacity: 0, "stale-lock": 0, unrecognised: 0 };
+}
+
+/**
+ * What to do with an apply that just exited non-zero, given how many attempts
+ * each reason has already spent.
  *
  * Separate from the applying itself because the answer decides two things, not
  * one: whether to go round again, and whether the attempt's stderr was a
  * failure. A retried attempt's diagnostics describe a condition that cleared
- * itself, and logging those in red is what makes a healthy AWS run look broken
- * — every run trips the warm-up race once. `run.ts` writes them at the
+ * itself, and logging those in red is what makes a healthy run look broken —
+ * every AWS run trips the warm-up race once. `run.ts` writes them at the
  * severity this outcome implies.
+ *
+ * A stale lock comes back with the lock's id, which the caller force-unlocks
+ * before retrying. That is only sound because a build holds its run's claim
+ * (`claimBuild` in `db.ts`) for its whole life: a lock under the run's state
+ * prefix that this execution did not take belongs to an execution that lost the
+ * claim, which only a dead one does.
  */
-export type AwsAttemptOutcome = { action: "retry"; kind: AwsRetryKind; delayMs: number } | { action: "fail" };
+export type ApplyAttemptOutcome =
+  { action: "retry"; kind: ApplyRetryKind; delayMs: number; lockId?: string } | { action: "fail"; kind: ApplyFailureKind };
 
-export function awsAttemptOutcome(stderr: string, spent: Readonly<Record<AwsRetryKind, number>>): AwsAttemptOutcome {
-  const kind = awsRetryKind(stderr);
-  if (kind === null) return { action: "fail" };
+export function applyAttemptOutcome(stderr: string, spent: Readonly<Record<ApplyRetryKind, number>>): ApplyAttemptOutcome {
+  const kind = applyFailureKind(stderr);
+  if (kind === "permanent") return { action: "fail", kind };
 
-  const delayMs = AWS_RETRY_DELAYS_MS[kind][spent[kind]];
-  if (delayMs === undefined) return { action: "fail" };
+  const delayMs = APPLY_RETRY_DELAYS_MS[kind][spent[kind]];
+  if (delayMs === undefined) return { action: "fail", kind };
+
+  if (kind === "stale-lock") {
+    const lockId = staleLockId(stderr);
+    // No id, nothing to unlock: waiting on a lock that nobody will release is
+    // the loop this refuses to enter.
+    if (!lockId) return { action: "fail", kind };
+    return { action: "retry", kind, delayMs, lockId };
+  }
 
   return { action: "retry", kind, delayMs };
+}
+
+/** The lock id out of OpenTofu's "Lock Info" block, if it printed one. */
+export function staleLockId(text: string): string | undefined {
+  const info = text.split(/lock info:/i)[1];
+  return info ? /\bID:\s*([A-Za-z0-9-]+)/.exec(info)?.[1] : undefined;
 }
 
 /**
@@ -174,7 +439,19 @@ export function awsAttemptOutcome(stderr: string, spent: Readonly<Record<AwsRetr
  * that reason — collapsing either into the common prefix would compile, read
  * fine, and quietly swap them.
  */
-export const SELF_CLEARING_DESTROY_SIGNATURES = ["timeout while waiting for resource to be gone"] as const;
+export const SELF_CLEARING_DESTROY_SIGNATURES = [
+  "timeout while waiting for resource to be gone",
+  // Google Workspace refusing to delete an org unit whose users it has just
+  // deleted: the user deletes have not propagated to the OU yet. Five production
+  // runs stopped in `destroy_failed` on it between 2026-11-08 and 2026-11-19,
+  // each after `deleteOrgUnit` had already deleted every member it could list,
+  // which reads as Directory's lag rather than anything left for a person to
+  // remove. `MAX_DESTROY_ATTEMPTS` still bounds it if that reading is wrong.
+  // Each attendee left behind holds a Workspace seat, which is how the domain
+  // reaches its user limit and a later *build* fails ("Domain user limit
+  // reached", 2026-09-22 and 2026-09-23).
+  "cannot delete orgunit with following members",
+] as const;
 
 export function isSelfClearingDestroyFailure(text: string): boolean {
   return has(text, SELF_CLEARING_DESTROY_SIGNATURES);

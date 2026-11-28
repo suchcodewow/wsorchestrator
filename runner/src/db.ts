@@ -7,6 +7,14 @@ const pool = new pg.Pool({
   max: 3,
 });
 
+// An idle client whose connection Cloud SQL drops emits `error` on the pool,
+// and an EventEmitter error with no listener ends the process — mid-apply, with
+// the state lock still held. The pool discards that client by itself; the next
+// query opens a fresh connection, so noting it is all there is to do.
+pool.on("error", (err) => {
+  console.error(`database: an idle connection failed and was discarded: ${err.message}`);
+});
+
 export type Cloud = "aws" | "azure" | "gcp";
 
 /** Mirrors the `event_mode` enum in the frontend's Drizzle schema. */
@@ -42,12 +50,14 @@ export type RunRow = {
   destroy_attempts: number;
   /** Set while an attempt owns this teardown; see `claimDestroy`. */
   destroy_started_at: Date | null;
+  /** How many times this build has been restarted on its own; see `scheduleBuildRetry`. */
+  auto_retries: number;
 };
 
 const RUN_COLUMNS = `id, user_id, name, mode, slug, user_count, clouds, scenarios,
                      status, org_unit_path, gcp_project_id, state_prefix,
                      harness_only, component_set_id, ttl_seconds, expires_at,
-                     outputs, destroy_attempts, destroy_started_at`;
+                     outputs, destroy_attempts, destroy_started_at, auto_retries`;
 
 /**
  * One run, if this deployment may act on it. A run another deployment created —
@@ -102,8 +112,23 @@ export async function reapableRuns(): Promise<RunRow[]> {
   return rows;
 }
 
+/**
+ * Append a line to a run's log.
+ *
+ * Retried once, a second later: a log write is the most frequent query a build
+ * makes, so it is the one a dropped Cloud SQL connection lands on, and losing
+ * the build over a line of output would be the wrong way round. A second
+ * failure is thrown, so a database that is really gone still stops the build.
+ */
 export async function log(runId: string, stream: "stdout" | "stderr" | "system", message: string): Promise<void> {
-  await pool.query(`insert into run_logs (run_id, stream, message) values ($1, $2, $3)`, [runId, stream, message]);
+  const insert = () => pool.query(`insert into run_logs (run_id, stream, message) values ($1, $2, $3)`, [runId, stream, message]);
+  try {
+    await insert();
+  } catch (err) {
+    console.error(`database: could not write a log line for ${runId}, retrying: ${err instanceof Error ? err.message : err}`);
+    await new Promise((r) => setTimeout(r, 1_000));
+    await insert();
+  }
 }
 
 /* ------------------------------------------------------------------ *
@@ -161,7 +186,7 @@ function errorDetail(error: string): Record<string, unknown> {
  * would otherwise sit at `ready` still showing the error it no longer has.
  */
 export async function setProvisioning(runId: string) {
-  await pool.query(`update workshop_runs set status = 'provisioning', error = null where id = $1`, [runId]);
+  await pool.query(`update workshop_runs set status = 'provisioning', error = null, retry_at = null where id = $1`, [runId]);
   await recordRunAudit(runId, "runner.provision.start", "Started provisioning the event.");
 }
 
@@ -176,7 +201,8 @@ export async function setApplying(runId: string, projectId: string | null) {
 export async function setReady(runId: string, outputs: Record<string, unknown>, expiresAt: Date) {
   await pool.query(
     `update workshop_runs
-        set status = 'ready', outputs = $2::jsonb, expires_at = $3
+        set status = 'ready', outputs = $2::jsonb, expires_at = $3,
+            auto_retries = 0, retry_at = null
       where id = $1`,
     [runId, JSON.stringify(outputs), expiresAt.toISOString()],
   );
@@ -213,6 +239,184 @@ export async function setLiveError(runId: string, error: string) {
     "failed",
     errorDetail(error),
   );
+}
+
+/* ------------------------------------------------------------------ *
+ * Owning a build, and starting it again when it does not finish
+ * ------------------------------------------------------------------ */
+
+/**
+ * How stale a build's heartbeat has to be before the build counts as dead.
+ * A live build beats every `BUILD_HEARTBEAT_MS` (in `run.ts`), so this is six
+ * missed beats — long enough that a slow query never reads as a death, short
+ * enough that a killed build is restarted within one scheduler tick or two.
+ */
+export const BUILD_STALE_AFTER = "3 minutes";
+
+/**
+ * How long a run may sit `requested` with nothing written to its log, and no
+ * heartbeat ever, before the trigger is taken to have gone nowhere. A runner
+ * writes its first line within a minute of starting, cold start included.
+ */
+const TRIGGER_LOST_AFTER = "15 minutes";
+
+/** How many times a build is restarted on its own before a person is told. */
+export const MAX_AUTO_RETRIES = 2;
+
+/**
+ * Make this execution the only one building `runId`, or report that another
+ * live one already is.
+ *
+ * A heartbeat rather than an advisory lock, for one reason: the claim has to
+ * outlive a dropped database connection. A session lock goes with its
+ * connection, so a build whose Cloud SQL socket blipped would look abandoned
+ * while its tofu was still applying, and a second execution would start on the
+ * same state. A heartbeat only goes stale when the process stops beating.
+ *
+ * The claim is what makes a stale state lock safe to break: see
+ * `applyAttemptOutcome`.
+ */
+export async function claimBuild(runId: string): Promise<boolean> {
+  const { rowCount } = await pool.query(
+    `update workshop_runs
+        set build_heartbeat_at = now()
+      where id = $1
+        and (build_heartbeat_at is null or build_heartbeat_at < now() - $2::interval)`,
+    [runId, BUILD_STALE_AFTER],
+  );
+  return (rowCount ?? 0) > 0;
+}
+
+/** Keep the claim fresh. */
+export async function beatBuild(runId: string): Promise<void> {
+  await pool.query(`update workshop_runs set build_heartbeat_at = now() where id = $1`, [runId]);
+}
+
+/** Let the claim go, on every way out of a build. */
+export async function releaseBuild(runId: string): Promise<void> {
+  await pool.query(`update workshop_runs set build_heartbeat_at = null where id = $1`, [runId]);
+}
+
+/**
+ * Put a build that failed on something a retry can fix back in the queue, to
+ * start again after `delayMs`.
+ *
+ * A first provision goes back to `requested`, which the app shows as a build
+ * still on its way; a live workshop that failed to apply a change stays `ready`,
+ * because it is — what it had is untouched. Either way the error is kept on the
+ * row, saying that a retry is coming, and the scheduler's tick starts it
+ * (`claimDueBuildRetries`). Nothing is sent to Slack: a retry that succeeds is
+ * not news, and the one that does not is told by `setFailed`.
+ */
+export async function scheduleBuildRetry(runId: string, live: boolean, error: string, delayMs: number): Promise<number> {
+  const { rows } = await pool.query<{ auto_retries: number }>(
+    `update workshop_runs
+        set status = $2::run_status,
+            error = $3,
+            retry_at = now() + ($4::int * interval '1 millisecond'),
+            auto_retries = auto_retries + 1
+      where id = $1
+      returning auto_retries`,
+    [runId, live ? "ready" : "requested", error, delayMs],
+  );
+  const attempt = rows[0]?.auto_retries ?? 0;
+  await recordRunAudit(
+    runId,
+    "runner.provision.retry",
+    `Build stopped; automatic retry ${attempt} of ${MAX_AUTO_RETRIES} scheduled.`,
+    "failed",
+    {
+      ...errorDetail(error),
+      delayMs,
+    },
+  );
+  return attempt;
+}
+
+/**
+ * Builds whose automatic retry has come due, claimed so two scheduler ticks
+ * cannot both start one. Only this deployment's runs, and none a live
+ * execution is still holding.
+ */
+export async function claimDueBuildRetries(): Promise<{ id: string }[]> {
+  const { rows } = await pool.query<{ id: string }>(
+    `update workshop_runs
+        set status = 'requested',
+            retry_at = null
+      where retry_at is not null
+        and retry_at <= now()
+        and status in ('requested', 'ready', 'failed')
+        and (build_heartbeat_at is null or build_heartbeat_at < now() - $1::interval)
+        and ${localRunClause(2)}
+      returning id`,
+    [BUILD_STALE_AFTER, deploymentEnvironment()],
+  );
+  return rows;
+}
+
+/** Try a retry trigger again on the next tick, after the trigger itself failed. */
+export async function deferBuildRetry(runId: string): Promise<void> {
+  await pool.query(`update workshop_runs set retry_at = now() + interval '5 minutes' where id = $1`, [runId]);
+}
+
+export type DeadBuild = { id: string; status: string; auto_retries: number; live: boolean; reason: string };
+
+/**
+ * Builds that stopped without saying so: the container was killed (the job's
+ * timeout, an OOM, a rolled deploy) or the trigger never started one.
+ *
+ * Two shapes. A build that claimed its run and then stopped beating is dead the
+ * moment the heartbeat goes stale. A run that never got a heartbeat at all is
+ * either still waiting for its container or was never picked up, and the only
+ * way to tell is silence: nothing in its log for `TRIGGER_LOST_AFTER`. The
+ * second shape also covers a build started by a runner from before the
+ * heartbeat existed, which logs continuously while it is alive.
+ */
+export async function deadBuilds(): Promise<DeadBuild[]> {
+  const { rows } = await pool.query<DeadBuild>(
+    `select r.id, r.status, r.auto_retries, r.expires_at is not null as live,
+            case when r.build_heartbeat_at is not null
+                 then 'the build stopped reporting (its container was stopped or ran out of time)'
+                 else 'the build never started (the request to start it went nowhere)'
+            end as reason
+       from workshop_runs r
+      where r.status in ('requested', 'provisioning', 'applying')
+        and r.retry_at is null
+        and (
+              r.build_heartbeat_at < now() - $1::interval
+           or (r.build_heartbeat_at is null
+               and coalesce((select max(l.ts) from run_logs l where l.run_id = r.id), r.created_at) < now() - $2::interval)
+            )
+        -- Only builds that stopped recently. A run left 'requested' for days
+        -- before this existed is somebody's abandoned row, and restarting it
+        -- would build real accounts nobody is waiting for.
+        and coalesce((select max(l.ts) from run_logs l where l.run_id = r.id), r.created_at) > now() - interval '1 day'
+        and ${localRunClause(3)}
+      limit 100`,
+    [BUILD_STALE_AFTER, TRIGGER_LOST_AFTER, deploymentEnvironment()],
+  );
+  return rows;
+}
+
+/** Restart a dead build now: counted like any other automatic retry. */
+export async function restartDeadBuild(runId: string): Promise<void> {
+  await pool.query(
+    `update workshop_runs
+        set retry_at = now(), auto_retries = auto_retries + 1, build_heartbeat_at = null
+      where id = $1`,
+    [runId],
+  );
+  await recordRunAudit(runId, "runner.provision.restart", "The build stopped without finishing and was restarted.", "failed");
+}
+
+/**
+ * Give up on a dead build that has had its retries. A live workshop goes back
+ * to `ready` with the error, as `setLiveError` would; a first provision fails.
+ */
+export async function failDeadBuild(runId: string, live: boolean, error: string): Promise<void> {
+  await pool.query(`update workshop_runs set build_heartbeat_at = null where id = $1`, [runId]);
+  if (live) await setLiveError(runId, error);
+  else await setFailed(runId, error);
 }
 
 /**
@@ -1160,4 +1364,113 @@ export async function saveSlackChannel(name: string, channelId: string, created:
 
 export async function forgetSlackChannel(name: string): Promise<void> {
   await pool.query("delete from slack_channels where name = $1", [name]);
+}
+
+/* ------------------------------------------------------------------ *
+ * Routine checks
+ * ------------------------------------------------------------------ */
+
+export type CheckStatus = "ok" | "warn" | "fail" | "skipped";
+
+/** What the last routine check of one thing found, as `routine_checks` keeps it. */
+export type StoredCheck = {
+  key: string;
+  status: CheckStatus;
+  detail: string;
+  changed_at: Date;
+  notified_at: Date | null;
+};
+
+/** Every check's last result. A few dozen rows at most, one per thing checked. */
+export async function loadRoutineChecks(): Promise<StoredCheck[]> {
+  const { rows } = await pool.query<StoredCheck>(
+    `select key, status, detail, changed_at, notified_at from routine_checks order by key limit 100`,
+  );
+  return rows;
+}
+
+/**
+ * Record one check's result. `changed_at` moves only when the status does, so
+ * it says how long something has been broken; `notified_at` moves only when
+ * Slack was told, which is what spaces out the reminders.
+ */
+export async function saveRoutineCheck(key: string, label: string, status: CheckStatus, detail: string, notified: boolean): Promise<void> {
+  await pool.query(
+    `insert into routine_checks (key, label, status, detail, checked_at, changed_at, notified_at)
+     values ($1, $2, $3, $4, now(), now(), case when $5 then now() else null end)
+     on conflict (key) do update set
+       label = excluded.label,
+       status = excluded.status,
+       detail = excluded.detail,
+       checked_at = now(),
+       changed_at = case when routine_checks.status is distinct from excluded.status then now() else routine_checks.changed_at end,
+       notified_at = case when $5 then now() else routine_checks.notified_at end`,
+    [key, label, status, detail, notified],
+  );
+}
+
+/** Forget checks that no longer exist, so the page does not show a stale row forever. */
+export async function pruneRoutineChecks(keep: string[]): Promise<void> {
+  await pool.query(`delete from routine_checks where not (key = any($1::text[]))`, [keep]);
+}
+
+export type UpcomingRun = { id: string; name: string; clouds: Cloud[]; scheduled_start: Date; status: string };
+
+/**
+ * Events starting within `hours` that are not ready yet, soonest first — the
+ * ones a broken credential is about to cost. Includes ones already building.
+ */
+export async function upcomingRuns(hours: number): Promise<UpcomingRun[]> {
+  const { rows } = await pool.query<UpcomingRun>(
+    `select id, name, clouds, scheduled_start, status
+       from workshop_runs
+      where status in ('scheduled', 'requested', 'provisioning', 'applying', 'failed')
+        and scheduled_start is not null
+        and scheduled_start between now() - interval '1 hour' and now() + ($1::int * interval '1 hour')
+        and ${localRunClause(2)}
+      order by scheduled_start
+      limit 100`,
+    [hours, deploymentEnvironment()],
+  );
+  return rows;
+}
+
+/**
+ * Member accounts live workshops are using, for proving the assume path into
+ * one still works. A handful is plenty: the check needs one that answers.
+ */
+export async function liveAwsAccountIds(): Promise<string[]> {
+  const { rows } = await pool.query<{ account: string }>(
+    `select outputs->>'aws_account_id' as account
+       from workshop_runs
+      where status = 'ready'
+        and outputs ? 'aws_account_id'
+        and ${localRunClause(1)}
+      order by created_at desc
+      limit 5`,
+    [deploymentEnvironment()],
+  );
+  return rows.map((r) => r.account).filter((a): a is string => typeof a === "string" && /^\d{12}$/.test(a));
+}
+
+/** Runs whose teardown stopped for a person, which still hold cloud resources and Workspace seats. */
+export async function destroyFailedRuns(): Promise<{ id: string; name: string }[]> {
+  const { rows } = await pool.query<{ id: string; name: string }>(
+    `select id, name from workshop_runs
+      where status = 'destroy_failed' and ${localRunClause(1)}
+      order by created_at desc
+      limit 100`,
+    [deploymentEnvironment()],
+  );
+  return rows;
+}
+
+/** When a timed job last started, for one that throttles itself to a slower cadence than its trigger. */
+export async function timedJobLastStarted(key: string): Promise<Date | null> {
+  try {
+    const { rows } = await pool.query<{ last_started_at: Date | null }>("select last_started_at from timed_jobs where key = $1", [key]);
+    return rows[0]?.last_started_at ?? null;
+  } catch {
+    return null;
+  }
 }

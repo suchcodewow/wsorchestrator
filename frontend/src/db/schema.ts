@@ -259,6 +259,16 @@ export const workshopRuns = pgTable(
     destroyAttempts: integer("destroy_attempts").notNull().default(0),
     /** Set while a teardown attempt owns this run; see `claimDestroy`. */
     destroyStartedAt: timestamp("destroy_started_at", { withTimezone: true }),
+    /**
+     * Refreshed every 30 seconds by the runner execution building this run, and
+     * cleared when it stops. A stale one is a build that was killed, which the
+     * scheduler restarts (`claimBuild`, `deadBuilds` in runner/src/db.ts).
+     */
+    buildHeartbeatAt: timestamp("build_heartbeat_at", { withTimezone: true }),
+    /** How many times the runner restarted this build on its own; reset when it goes ready or a person retries. */
+    autoRetries: integer("auto_retries").notNull().default(0),
+    /** When the scheduler should start this build again by itself; null when no retry is waiting. */
+    retryAt: timestamp("retry_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     destroyedAt: timestamp("destroyed_at", { withTimezone: true }),
     /**
@@ -1000,6 +1010,28 @@ export const timedJobs = pgTable("timed_jobs", {
     onDelete: "set null",
   }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * What the runner's hourly routine checks last found for each thing a workshop
+ * build depends on: a credential, a quota, a leftover. One row per check,
+ * written by `routineChecks` in runner/src/checks.ts and shown on the Timed
+ * Jobs tab; a check the runner no longer has is deleted by the next sweep.
+ */
+export const ROUTINE_CHECK_STATUSES = ["ok", "warn", "fail", "skipped"] as const;
+export type RoutineCheckStatus = (typeof ROUTINE_CHECK_STATUSES)[number];
+
+export const routineChecks = pgTable("routine_checks", {
+  key: text("key").primaryKey(),
+  label: text("label").notNull(),
+  status: text("status", { enum: ROUTINE_CHECK_STATUSES }).notNull(),
+  /** One line on what it found. */
+  detail: text("detail").notNull(),
+  checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
+  /** When the status last changed, so a failure says how long it has lasted. */
+  changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
+  /** When Slack was last told about it, which spaces out the reminders. */
+  notifiedAt: timestamp("notified_at", { withTimezone: true }),
 });
 
 export const TEST_GROUP_ARTIFACT_KINDS = ["slack_channel", "calendar_event", "zoom_meeting"] as const;

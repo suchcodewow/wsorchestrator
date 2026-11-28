@@ -34,6 +34,13 @@ const SCOPES = ["https://www.googleapis.com/auth/admin.directory.orgunit", "http
 
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 
+/**
+ * Longest one Directory call may take. googleapis sets no timeout of its own,
+ * so a request whose answer never came would hold the build forever; abandoned
+ * here, it fails as a network timeout, which `withRetry` retries.
+ */
+const GOOGLE_TIMEOUT_MS = 120_000;
+
 /** Re-mint a delegated token this long before it actually expires. */
 const REFRESH_SKEW_MS = 5 * 60 * 1000;
 
@@ -99,6 +106,7 @@ async function delegatedToken(adminEmail: string): Promise<string> {
           grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
           assertion,
         }),
+        signal: AbortSignal.timeout(60_000),
       });
       const body = (await res.json().catch(() => ({}))) as {
         access_token?: string;
@@ -175,12 +183,12 @@ async function directory(): Promise<admin_directory_v1.Admin> {
   // else (Cloud Run's metadata server) silently ignores it, so mint the
   // delegated token by hand.
   if ((await auth.getClient()) instanceof google.auth.JWT) {
-    return google.admin({ version: "directory_v1", auth });
+    return google.admin({ version: "directory_v1", auth, timeout: GOOGLE_TIMEOUT_MS });
   }
 
   const client = new google.auth.OAuth2();
   client.setCredentials({ access_token: await delegatedToken(adminEmail) });
-  return google.admin({ version: "directory_v1", auth: client });
+  return google.admin({ version: "directory_v1", auth: client, timeout: GOOGLE_TIMEOUT_MS });
 }
 
 /** HTTP status of a googleapis error, if it carries one. */
@@ -200,9 +208,12 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
  * Measured against harnessevents.io, a member deleted seconds earlier kept the
  * OU undeletable for ~30s. The first sizing here — four attempts 5s apart, so
  * 15s of patience — was inside that, which turned a teardown that only needed
- * waiting into a flagged failure. 70s is the margin now.
+ * waiting into a flagged failure. 70s was the next margin, and five production
+ * teardowns between 2026-11-08 and 2026-11-19 still ran out of it, so it is two
+ * minutes now — and if that is not enough either, the reaper's next tick tries
+ * again (`SELF_CLEARING_DESTROY_SIGNATURES`) rather than stopping for a person.
  */
-const OU_DELETE_ATTEMPTS = 8;
+const OU_DELETE_ATTEMPTS = 12;
 const OU_DELETE_BACKOFF_MS = 10_000;
 
 /**
@@ -605,4 +616,26 @@ export async function allocateEmails(
   }
 
   return allocated;
+}
+
+/**
+ * How many users the domain holds, for the routine checks. Reading it is also
+ * the proof that the delegation still works, since every page is a delegated
+ * Directory call. Capped at forty pages (20,000 users), which is far past any
+ * domain this runs against; the count is a lower bound past that.
+ */
+export async function workspaceUserCount(): Promise<number> {
+  const svc = await directory();
+  const { customerId } = workspaceCfg();
+  let count = 0;
+  let pageToken: string | undefined;
+  for (let page = 0; page < 40; page++) {
+    const res = await directoryCall("count users", undefined, () =>
+      svc.users.list({ customer: customerId, maxResults: 500, pageToken, fields: "users(id),nextPageToken" }),
+    );
+    count += res.data.users?.length ?? 0;
+    pageToken = res.data.nextPageToken ?? undefined;
+    if (!pageToken) break;
+  }
+  return count;
 }

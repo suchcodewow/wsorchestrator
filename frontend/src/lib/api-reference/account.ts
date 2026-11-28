@@ -737,13 +737,13 @@ export const ACCOUNT_GROUPS: EndpointGroup[] = [
       {
         method: "GET",
         path: "/api/settings/timed-jobs",
-        summary: "Lists the timed jobs, with their schedules, switches and last runs.",
+        summary: "Lists the timed jobs, with their schedules, switches and last runs, and what the routine checks last found.",
         access: "platform",
         token: true,
         notes:
-          'A fixed handful of jobs, all in one response. via "dispatcher" is one of the app\'s own jobs, started by POST /api/settings/timed-jobs/tick on the schedule PATCH sets; via "cloud-scheduler" is the reaper or the scheduler, whose schedule is set in Terraform. cron, timeZone and schedule are what the job runs on; defaultCron and defaultTimeZone what it runs on unless changed, and custom whether it has been. nextRunAt is null when it does not fall due in the coming year. A job that has never run has null last-run fields.',
+          'A fixed handful of jobs, all in one response. via "dispatcher" is one of the app\'s own jobs, started by POST /api/settings/timed-jobs/tick on the schedule PATCH sets; via "cloud-scheduler" is the reaper or the scheduler, whose schedule is set in Terraform; via "runner-tick" is the routine checks, which the runner runs on the scheduler\'s tick about once an hour. cron, timeZone and schedule are what the job runs on; defaultCron and defaultTimeZone what it runs on unless changed, and custom whether it has been. nextRunAt is null when it does not fall due in the coming year. A job that has never run has null last-run fields. checks is the last result of each routine check, one per credential, quota or leftover a workshop build depends on, ordered failing first; empty until the routine checks have run once. changedAt is when its status last changed.',
         returns:
-          '{ jobs: { key, name, summary, via: "dispatcher" | "cloud-scheduler", cron, timeZone, schedule, defaultCron, defaultTimeZone, custom: boolean, nextRunAt: string | null, resource, offWarning?: string, enabled: boolean, lastStartedAt: string | null, lastFinishedAt: string | null, lastStatus: "running" | "succeeded" | "failed" | "skipped" | null, lastDetail: string | null }[] }',
+          '{ jobs: { key, name, summary, via: "dispatcher" | "cloud-scheduler" | "runner-tick", cron, timeZone, schedule, defaultCron, defaultTimeZone, custom: boolean, nextRunAt: string | null, resource, offWarning?: string, enabled: boolean, lastStartedAt: string | null, lastFinishedAt: string | null, lastStatus: "running" | "succeeded" | "failed" | "skipped" | null, lastDetail: string | null }[], checks: { key: string, label: string, status: "ok" | "warn" | "fail" | "skipped", detail: string, checkedAt: string, changedAt: string }[] }',
       },
       {
         method: "PATCH",

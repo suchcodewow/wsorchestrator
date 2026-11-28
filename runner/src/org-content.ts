@@ -101,7 +101,7 @@ const DESCRIPTION = "Copied from the site's template sources.";
 /** Said on a project made to hold one project-scoped source's content. */
 const PROJECT_DESCRIPTION = "Holds the content copied from one of the site's template sources.";
 
-const MAX_ATTEMPTS = 3;
+const MAX_ATTEMPTS = 5;
 const TIMEOUT_MS = 30_000;
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));

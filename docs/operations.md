@@ -170,6 +170,60 @@ rolled, is skipped rather than run late. Each job runs the same code as its
 Sync Now button, so it is a dry run while its sync is not live and follows
 the test group while it is on.
 
+### How a build retries itself
+
+A build is retried at three levels before a person hears about it, all in
+[runner/src/run.ts](../runner/src/run.ts) and
+[runner/src/classify.ts](../runner/src/classify.ts):
+
+- **Each call.** Harness, Google, Graph and ARM requests time out after
+  60–120s and retry 5xx, 429, 408 and network faults (`withRetry`, Harness's
+  `send`). A Harness create naming an org or project made a moment earlier is
+  retried too (`isScopeNotYetVisible`).
+- **Each `tofu` step.** `init` and `output` retry three times. Every `apply`
+  and `destroy` goes through `applyWithRetry`, which reads stderr with
+  `applyFailureKind` and spends a separate budget per reason
+  (`APPLY_RETRY_DELAYS_MS`): a new AWS account warming up, another run holding
+  Organizations, IAM or API propagation, cloud capacity (GKE moves zone), a
+  transient provider fault, a stale state lock (released with
+  `force-unlock`), and one attempt for a message nobody has seen before.
+  Anything in `PERMANENT_SIGNATURES` stops at once.
+- **The whole build.** A build that still fails is set back to `requested`
+  with `retry_at` 2 and then 5 minutes ahead (`AUTO_RETRY_DELAYS_MS`), and the
+  workshop scheduler's tick starts it again. It resumes from the state the
+  earlier attempt left. Only after the second automatic retry, or on a
+  failure no retry can fix (`isPermanentBuildFailure`), is the run marked
+  failed and Slack told. The run log shows each retry; the audit log records
+  `runner.provision.retry`.
+
+A build holds a claim on its run (`build_heartbeat_at`, refreshed every 30s),
+so two executions never build one run at once, and a tick that finds the
+heartbeat more than 3 minutes old restarts the build (`deadBuilds`). That also
+catches a run left `requested` with no log line for 15 minutes, where the job
+trigger never started an execution. Pressing Retry resets the automatic-retry
+count.
+
+Before anything is built, the build runs the routine checks that apply to its
+clouds (`preflight`). Only a definite refusal stops it — a revoked key, a full
+account quota — and the run's error says which check. A check that could not
+run is logged and the build goes ahead.
+
+### Routine checks
+
+Every hour the workshop scheduler's tick runs the checks in
+[runner/src/checks.ts](../runner/src/checks.ts): every credential a build uses
+(Harness, Google Workspace, the GCP service account and billing, AWS keys and
+`AssumeRole` into live member accounts, the Azure app and its secret's expiry,
+the GitHub PAT, Slack), the state bucket and stale locks, headroom in the AWS
+account quota and the Azure vCPU quota, the Workspace user count, workshops
+due within the hour that are not ready, and runs stuck in `destroy_failed`.
+None costs anything. Results are on Admin Settings → Timed Jobs and in
+`routine_checks`. When a check changes to failing or warning, and every 6
+hours while it stays that way, the val-admin-team channel is told, the
+administrators are tagged, and the message names the next 24 hours'
+workshops on the affected clouds. A check whose credential is not configured
+reports `skipped`.
+
 ### Inside a Mindtickle frame
 
 Mindtickle shows the app by framing any of its URLs in an ordinary
@@ -528,7 +582,7 @@ Do not "fix" it by installing one automatically.
 A production import on QA pauses `tf-reaper-trigger` and
 `tf-scheduler-trigger` while it runs. It leaves them paused on purpose if it
 failed between the restore and the quarantine, or if the execution hit the
-job's 3600s timeout. Either way the database may list production's workshops
+job's timeout (10800s since 2026-11-24). Either way the database may list production's workshops
 without marking them as production's, and resuming would let QA's reaper tear
 them down. Check the `tf-runner` execution's `component: "production-import"`
 logs before resuming anything, then follow
