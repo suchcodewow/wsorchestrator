@@ -15,7 +15,7 @@ import { MIMIR_TABS } from "@/app/(app)/coach-canary/tabs";
 import { REPORTING_SETTINGS_TABS } from "@/app/(app)/reporting-settings/tabs";
 import { REPORTING_TABS } from "@/app/(app)/reporting/tabs";
 import { SCHEDULER_SETTINGS_TABS } from "@/app/(app)/scheduler-settings/tabs";
-import { SITE_SETTINGS_TABS } from "@/app/(app)/settings/tabs";
+import { WORKSHOP_SETTINGS_TABS } from "@/app/(app)/workshop-settings/tabs";
 import { navItemAt } from "@/lib/nav";
 
 const TAB_ICONS = new Map<string, LucideIcon>(
@@ -34,7 +34,7 @@ const TAB_ICONS = new Map<string, LucideIcon>(
     ...REPORTING_SETTINGS_TABS,
     ...REPORTING_TABS,
     ...SCHEDULER_SETTINGS_TABS,
-    ...SITE_SETTINGS_TABS,
+    ...WORKSHOP_SETTINGS_TABS,
   ].map((t) => [t.href, t.Icon]),
 );
 

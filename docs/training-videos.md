@@ -7,7 +7,7 @@ The videos themselves, their scripts and their captures are local, like the
 explainers (`scripts/explainer-video/.gitignore`).
 
 A persona is what someone can reach, not a job title: the roles in
-[README.md](../README.md#site-roles) (one per area: events, training, assessments),
+[README.md](../README.md#site-roles) (one per area: workshops, training, assessments),
 the platform flag, and three things that are granted without being roles: guest
 judging, being a people manager in HiBob, and being a Diagnostic Participant.
 Someone can be several personas at once, and each video assumes only its own.
@@ -24,14 +24,14 @@ to be made next; the rest are proposed.
 | **People manager** (anyone with reports in HiBob) | Reporting → Bootcamp for their org; Canary Wire | Reading your team's bootcamp results · Following up with Canary Wire |
 | **Diagnostic Participant** | Diagnostic | Taking the Diagnostic: what to expect, and finishing a subject |
 
-## Events
+## Workshops
 
 | Persona | What they reach | Videos |
 | --- | --- | --- |
-| **Event Contributor** | Harness components | Writing a Harness component |
-| **Event Operator** | Orchestrator, Event Guides | Scheduling a workshop · Watching a run, and reading why one failed · Giving attendees their accounts and the lab guide · Tearing a workshop down |
-| **Event Manager** | Also everyone's events; workshops and lab guides | Show all events, and managing someone else's · Writing a lab guide |
-| **Event Administrator** (area admin) | Event Settings, Cloud Status, event roles | Event Settings: org secrets, templates, GitHub repositories · Cloud Status: what each cloud holds, and what's left behind · Giving someone an event role |
+| **Workshop Contributor** | Harness components | Writing a Harness component |
+| **Workshop Operator** | Orchestrator, Workshop Guides | Scheduling a workshop · Watching a run, and reading why one failed · Giving attendees their accounts and the lab guide · Tearing a workshop down |
+| **Workshop Manager** | Also everyone's workshops; workshops and lab guides | Show all workshops, and managing someone else's · Writing a lab guide |
+| **Workshop Administrator** (area admin) | Workshop Settings, Cloud Status, workshop roles | Workshop Settings: org secrets, templates, GitHub repositories · Cloud Status: what each cloud holds, and what's left behind · Giving someone a workshop role |
 
 ## Training
 

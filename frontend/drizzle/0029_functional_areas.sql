@@ -25,10 +25,17 @@
 
 begin;
 
--- Outside the DO block: ALTER TYPE ... ADD VALUE may not be executed from
--- inside a plpgsql body. It is transactional on PG 12+ as long as the new value
+-- ALTER TYPE ... ADD VALUE is transactional on PG 12+ as long as the new value
 -- is not *used* in the same transaction, and nothing here uses it.
-alter type site_role add value if not exists 'none' before 'contributor';
+-- Guarded on the type's old name: 20261128204328_workshops_rename.sql renames
+-- it to `workshop_role`, which already holds every value, so a database
+-- migrated past that skips this.
+do $$
+begin
+  if to_regtype('site_role') is not null then
+    execute 'alter type site_role add value if not exists ''none'' before ''contributor''';
+  end if;
+end $$;
 
 do $$
 begin

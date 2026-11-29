@@ -9,6 +9,7 @@ import type { Access } from "@/lib/roles";
 import { isJudgingNow } from "@/lib/scheduler/judging";
 import { isManagerNow } from "@/lib/evals/managers";
 import { isParticipantNow } from "@/lib/iris/participants";
+import { eventAccessNow } from "@/lib/events/access";
 
 const TOKEN_PREFIX = "wo";
 
@@ -115,9 +116,10 @@ export async function resolveToken(presented: string): Promise<TokenBearer | nul
       tokenHash: apiTokens.tokenHash,
       expiresAt: apiTokens.expiresAt,
       revokedAt: apiTokens.revokedAt,
-      eventRole: users.eventRole,
+      workshopRole: users.workshopRole,
       trainingRole: users.trainingRole,
       assessmentsRole: users.assessmentsRole,
+      eventsRole: users.eventsRole,
       isPlatformAdmin: users.isPlatformAdmin,
       email: users.email,
     })
@@ -144,13 +146,15 @@ export async function resolveToken(presented: string): Promise<TokenBearer | nul
   return {
     id: row.userId,
     access: {
-      event: row.eventRole,
+      workshop: row.workshopRole,
       training: row.trainingRole,
       assessments: row.assessmentsRole,
+      events: row.eventsRole,
       platform: row.isPlatformAdmin,
       judging: await isJudgingNow(row.email),
       manager: await isManagerNow(row.email),
       participating: await isParticipantNow(row.email),
+      eventAccess: await eventAccessNow(row.email),
     },
     email: row.email,
   };

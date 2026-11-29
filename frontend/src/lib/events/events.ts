@@ -1,0 +1,441 @@
+/**
+ * Events: listing, reading, creating, changing and removing them, with their
+ * tracks and Access controls. Who may do which is decided by the routes from
+ * `eventLevelFor`; what an Edit level may not do here is grant or take away
+ * the Admin level, which is an Events Administrator's alone.
+ */
+
+import "server-only";
+
+import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { z } from "zod";
+import { db } from "@/db";
+import {
+  EVENT_ACCESS_LEVELS,
+  EVENT_LIMITS,
+  employees,
+  eventAccess,
+  eventRoster,
+  eventRuleGroups,
+  eventSessions,
+  eventTracks,
+  events,
+  facilities,
+  users,
+  type EventAccessLevel,
+  type EventQuestion,
+} from "@/db/schema";
+import { noteAudit } from "@/lib/audit-context";
+import { namedOn } from "@/lib/events/access";
+import { refreshRoster } from "@/lib/events/roster";
+import type { EventSort } from "@/lib/list-specs";
+import { pageWindow, toPage, type ListQuery, type Page } from "@/lib/paging";
+import { orderFor, searchAny } from "@/lib/paging-sql";
+import { isForeignKeyViolation } from "@/lib/scheduler/pg-errors";
+
+export type EventRow = {
+  id: string;
+  name: string;
+  location: string;
+  startDate: string;
+  /** Its last day: the end of its latest track. */
+  endDate: string;
+  tracks: number;
+  /** Everyone in scope, less anyone taken off or who has left. */
+  roster: number;
+  ruleGroupName: string | null;
+};
+
+const lastDay = sql<number>`coalesce((select max(t.start_day + t.days - 1) from ${eventTracks} t where t.event_id = ${events}.id), 1)`;
+/** An event's last day, from its tracks: `YYYY-MM-DD`. */
+export const endDate = sql<string>`(${events.startDate} + (${lastDay} - 1))::text`;
+const trackCount = sql<number>`(select count(*)::int from ${eventTracks} t where t.event_id = ${events}.id)`;
+const rosterCount = sql<number>`(select count(*)::int from ${eventRoster} r where r.event_id = ${events}.id and not r.excluded and not r."left")`;
+const groupName = sql<string | null>`(select g.name from ${eventRuleGroups} g where g.id = ${events}.rule_group_id)`;
+
+const SORT_COLUMNS = {
+  startDate: events.startDate,
+  name: sql`lower(${events.name})`,
+  location: sql`lower(nullif(${events.location}, ''))`,
+  roster: rosterCount,
+} as const;
+
+/**
+ * One page of events: every one for someone who sees them all, otherwise
+ * those `email` is named on. `past` keeps those that have ended.
+ */
+export async function listEvents(
+  query: ListQuery<EventSort>,
+  viewer: { all: boolean; email: string | null },
+  past: boolean,
+): Promise<Page<EventRow>> {
+  const { limit, offset } = pageWindow(query.page);
+  const rows = await db
+    .select({
+      id: events.id,
+      name: events.name,
+      location: events.location,
+      startDate: events.startDate,
+      endDate,
+      tracks: trackCount,
+      roster: rosterCount,
+      ruleGroupName: groupName,
+    })
+    .from(events)
+    .where(
+      and(
+        viewer.all ? undefined : viewer.email ? namedOn(viewer.email, sql`${events}.id`) : sql`false`,
+        past ? undefined : sql`${events.startDate} + (${lastDay} - 1) >= current_date`,
+        searchAny(query.q, [events.name, events.location]),
+      ),
+    )
+    .orderBy(...orderFor(SORT_COLUMNS[query.sort], query.dir, sql`lower(${events.name})`, events.id))
+    .limit(limit)
+    .offset(offset);
+  return toPage(rows, query.page);
+}
+
+export type TrackRow = {
+  id: string;
+  name: string;
+  startDay: number;
+  days: number;
+  hotelFrom: number | null;
+  hotelTo: number | null;
+  ruleGroupId: string | null;
+  sessions: number;
+};
+
+export type AccessRow = { email: string; level: EventAccessLevel; name: string | null };
+
+export type EventDetail = {
+  id: string;
+  name: string;
+  location: string;
+  startDate: string;
+  endDate: string;
+  facilityId: string | null;
+  facilityName: string | null;
+  ruleGroupId: string | null;
+  ruleGroupName: string | null;
+  rosterLocked: boolean;
+  rosterRefreshedAt: Date | null;
+  rsvpOpen: boolean;
+  rsvpIntroduction: string;
+  rsvpQuestions: EventQuestion[];
+  rsvpTemplateId: string | null;
+  tracks: TrackRow[];
+  access: AccessRow[];
+};
+
+export async function eventTracksOf(eventId: string): Promise<TrackRow[]> {
+  return db
+    .select({
+      id: eventTracks.id,
+      name: eventTracks.name,
+      startDay: eventTracks.startDay,
+      days: eventTracks.days,
+      hotelFrom: eventTracks.hotelFrom,
+      hotelTo: eventTracks.hotelTo,
+      ruleGroupId: eventTracks.ruleGroupId,
+      sessions: sql<number>`(select count(*)::int from ${eventSessions} s where s.track_id = ${eventTracks}.id)`,
+    })
+    .from(eventTracks)
+    .where(eq(eventTracks.eventId, eventId))
+    .orderBy(asc(eventTracks.position), eventTracks.createdAt)
+    .limit(EVENT_LIMITS.tracks);
+}
+
+/** Everyone named on an event's Access controls, with the name HiBob or their account gives them. */
+export async function accessOf(eventId: string): Promise<AccessRow[]> {
+  return db
+    .select({
+      email: eventAccess.email,
+      level: eventAccess.level,
+      name: sql<string | null>`coalesce(
+        (select e.full_name from ${employees} e where e.email = ${eventAccess.email} order by e.active desc limit 1),
+        (select nullif(u.name, '') from ${users} u where lower(u.email) = ${eventAccess.email} limit 1))`,
+    })
+    .from(eventAccess)
+    .where(eq(eventAccess.eventId, eventId))
+    .orderBy(sql`array_position(array['admin', 'edit', 'view'], ${eventAccess.level})`, eventAccess.email)
+    .limit(EVENT_LIMITS.access);
+}
+
+export async function getEvent(id: string): Promise<EventDetail | null> {
+  const [row] = await db
+    .select({
+      id: events.id,
+      name: events.name,
+      location: events.location,
+      startDate: events.startDate,
+      endDate,
+      facilityId: events.facilityId,
+      facilityName: sql<string | null>`(select f.name from ${facilities} f where f.id = ${events}.facility_id)`,
+      ruleGroupId: events.ruleGroupId,
+      ruleGroupName: groupName,
+      rosterLocked: events.rosterLocked,
+      rosterRefreshedAt: events.rosterRefreshedAt,
+      rsvpOpen: events.rsvpOpen,
+      rsvpIntroduction: events.rsvpIntroduction,
+      rsvpQuestions: events.rsvpQuestions,
+      rsvpTemplateId: events.rsvpTemplateId,
+    })
+    .from(events)
+    .where(eq(events.id, id));
+  if (!row) return null;
+  const [tracks, access] = await Promise.all([eventTracksOf(id), accessOf(id)]);
+  return { ...row, tracks, access };
+}
+
+/** The name an event goes by in audit records and dialogs. */
+export async function eventName(id: string): Promise<string | null> {
+  const [row] = await db.select({ name: events.name }).from(events).where(eq(events.id, id));
+  return row?.name ?? null;
+}
+
+// ─── Creating and changing ──────────────────────────────────────────────────
+
+const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const hotelNight = z.number().int().min(0).max(90).nullable();
+
+export const trackInputSchema = z
+  .object({
+    /** A track it has already, to keep it, its schedule and who is on it. Left out, the track is new. */
+    id: z.string().uuid().optional(),
+    name: z.string().trim().min(1).max(EVENT_LIMITS.name),
+    startDay: z.number().int().min(1).max(EVENT_LIMITS.trackStart),
+    days: z.number().int().min(1).max(EVENT_LIMITS.trackDays),
+    hotelFrom: hotelNight.default(null),
+    hotelTo: hotelNight.default(null),
+    ruleGroupId: z.string().uuid().nullable().default(null),
+    /** For a new track: another event's track whose schedule it starts with. */
+    copyFrom: z.string().uuid().optional(),
+  })
+  .refine((t) => (t.hotelFrom === null) === (t.hotelTo === null) && (t.hotelFrom === null || t.hotelFrom <= t.hotelTo!), "hotel nights");
+
+export const accessInputSchema = z.object({
+  email: z.string().trim().toLowerCase().email().max(320),
+  level: z.enum(EVENT_ACCESS_LEVELS),
+});
+
+export const eventInputSchema = z.object({
+  name: z.string().trim().min(1).max(EVENT_LIMITS.name),
+  location: z.string().trim().max(EVENT_LIMITS.location).default(""),
+  startDate: isoDay,
+  facilityId: z.string().uuid().nullable().default(null),
+  ruleGroupId: z.string().uuid().nullable().default(null),
+  rosterLocked: z.boolean().default(false),
+  tracks: z.array(trackInputSchema).min(1).max(EVENT_LIMITS.tracks),
+  access: z.array(accessInputSchema).max(EVENT_LIMITS.access).default([]),
+});
+
+export const eventPatchSchema = z
+  .object({
+    name: z.string().trim().min(1).max(EVENT_LIMITS.name),
+    location: z.string().trim().max(EVENT_LIMITS.location),
+    startDate: isoDay,
+    facilityId: z.string().uuid().nullable(),
+    ruleGroupId: z.string().uuid().nullable(),
+    rosterLocked: z.boolean(),
+    tracks: z.array(trackInputSchema).min(1).max(EVENT_LIMITS.tracks),
+    access: z.array(accessInputSchema).max(EVENT_LIMITS.access),
+  })
+  .partial();
+
+export type EventInput = z.infer<typeof eventInputSchema>;
+export type EventPatch = z.infer<typeof eventPatchSchema>;
+
+export type EventError = "not_found" | "unknown_track" | "unknown_reference" | "duplicate_access" | "admin_only";
+
+export const EVENT_STATUS_FOR: Record<EventError, number> = {
+  not_found: 404,
+  unknown_track: 400,
+  unknown_reference: 400,
+  duplicate_access: 400,
+  admin_only: 403,
+};
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Failure = { ok: false; error: EventError };
+
+class Refused extends Error {
+  constructor(readonly error: EventError) {
+    super(error);
+  }
+}
+
+/** Makes `tracks` exactly the event's tracks, in order, copying a schedule into each new one that names a source. */
+async function setTracks(tx: Tx, eventId: string, actorId: string, tracks: z.infer<typeof trackInputSchema>[]) {
+  const keep = tracks.flatMap((t) => (t.id ? [t.id] : []));
+  if (keep.length > 0) {
+    const mine = await tx
+      .select({ id: eventTracks.id })
+      .from(eventTracks)
+      .where(and(eq(eventTracks.eventId, eventId), inArray(eventTracks.id, keep)));
+    if (mine.length !== new Set(keep).size) throw new Refused("unknown_track");
+  }
+  await tx.delete(eventTracks).where(and(eq(eventTracks.eventId, eventId), keep.length > 0 ? notInArray(eventTracks.id, keep) : undefined));
+  for (const [position, t] of tracks.entries()) {
+    const values = {
+      name: t.name,
+      position,
+      startDay: t.startDay,
+      days: t.days,
+      hotelFrom: t.hotelFrom,
+      hotelTo: t.hotelTo,
+      ruleGroupId: t.ruleGroupId,
+    };
+    if (t.id) {
+      await tx.update(eventTracks).set(values).where(eq(eventTracks.id, t.id));
+      // Days a shorter track no longer has take their sessions with them.
+      await tx.delete(eventSessions).where(and(eq(eventSessions.trackId, t.id), sql`${eventSessions.day} > ${t.days}`));
+      continue;
+    }
+    const [made] = await tx
+      .insert(eventTracks)
+      .values({ ...values, eventId })
+      .returning({ id: eventTracks.id });
+    if (t.copyFrom) {
+      await tx.execute(sql`
+        insert into ${eventSessions} (event_id, track_id, day, start_minute, minutes, lane, name, description, emoji, color, presenter, created_by)
+        select ${eventId}, ${made!.id}, s.day, s.start_minute, s.minutes, s.lane, s.name, s.description, s.emoji, s.color, s.presenter, ${actorId}
+          from ${eventSessions} s
+         where s.track_id = ${t.copyFrom} and s.day <= ${t.days}`);
+    }
+  }
+}
+
+/**
+ * Makes `access` exactly the event's Access controls. Unless `grantsAdmin`,
+ * anyone at Admin stays at Admin and nobody new is made one.
+ */
+async function setAccess(tx: Tx, eventId: string, actorId: string, access: z.infer<typeof accessInputSchema>[], grantsAdmin: boolean) {
+  if (new Set(access.map((a) => a.email)).size !== access.length) throw new Refused("duplicate_access");
+  const before = await tx
+    .select({ email: eventAccess.email, level: eventAccess.level })
+    .from(eventAccess)
+    .where(eq(eventAccess.eventId, eventId))
+    .limit(EVENT_LIMITS.access);
+  if (!grantsAdmin) {
+    const admins = new Set(before.filter((a) => a.level === "admin").map((a) => a.email));
+    const after = new Set(access.filter((a) => a.level === "admin").map((a) => a.email));
+    if (admins.size !== after.size || [...admins].some((e) => !after.has(e))) throw new Refused("admin_only");
+  }
+  await tx.delete(eventAccess).where(eq(eventAccess.eventId, eventId));
+  if (access.length > 0) {
+    const was = new Map(before.map((a) => [a.email, a]));
+    await tx
+      .insert(eventAccess)
+      .values(access.map((a) => ({ eventId, email: a.email, level: a.level, addedBy: was.has(a.email) ? undefined : actorId })));
+  }
+}
+
+async function guarded<T>(work: () => Promise<T>): Promise<T | Failure> {
+  try {
+    return await work();
+  } catch (err) {
+    if (err instanceof Refused) return { ok: false, error: err.error };
+    if (isForeignKeyViolation(err)) return { ok: false, error: "unknown_reference" };
+    throw err;
+  }
+}
+
+export async function createEvent(actorId: string, input: EventInput): Promise<{ ok: true; id: string } | Failure> {
+  noteAudit({ targetLabel: input.name });
+  const result = await guarded(() =>
+    db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(events)
+        .values({
+          name: input.name,
+          location: input.location,
+          startDate: input.startDate,
+          facilityId: input.facilityId,
+          ruleGroupId: input.ruleGroupId,
+          rosterLocked: input.rosterLocked,
+          createdBy: actorId,
+        })
+        .returning({ id: events.id });
+      await setTracks(tx, row!.id, actorId, input.tracks);
+      await setAccess(tx, row!.id, actorId, input.access, true);
+      return { ok: true as const, id: row!.id };
+    }),
+  );
+  if (!result.ok) return result;
+  noteAudit({ target: result.id, detail: { tracks: input.tracks.length, access: input.access.length } });
+  await refreshAfterSave(result.id);
+  return result;
+}
+
+/**
+ * Brings the roster up to date after the event itself has saved. A failure is
+ * logged rather than answered: the event is saved, and saying it was not only
+ * invites a second copy. The roster tab's Refresh, or the next HiBob sync, tries again.
+ */
+async function refreshAfterSave(eventId: string) {
+  try {
+    await refreshRoster(eventId);
+  } catch (err) {
+    console.error(`The roster of event ${eventId} was not refreshed after saving it`, err);
+  }
+}
+
+/** Changes an event; `grantsAdmin` is whether the actor may add or remove someone at Admin. */
+export async function updateEvent(id: string, actorId: string, patch: EventPatch, grantsAdmin: boolean): Promise<{ ok: true } | Failure> {
+  const name = await eventName(id);
+  if (name === null) return { ok: false, error: "not_found" };
+  noteAudit({ target: id, targetLabel: patch.name ?? name });
+  const result = await guarded(() =>
+    db.transaction(async (tx) => {
+      const { tracks, access, ...fields } = patch;
+      if (Object.keys(fields).length > 0)
+        await tx
+          .update(events)
+          .set({ ...fields, updatedAt: new Date() })
+          .where(eq(events.id, id));
+      else await tx.update(events).set({ updatedAt: new Date() }).where(eq(events.id, id));
+      if (tracks) await setTracks(tx, id, actorId, tracks);
+      if (access) await setAccess(tx, id, actorId, access, grantsAdmin);
+      return { ok: true as const };
+    }),
+  );
+  if (!result.ok) return result;
+  noteAudit({
+    detail: {
+      ...patch,
+      ...(patch.tracks && { tracks: patch.tracks.length }),
+      ...(patch.access && { access: patch.access.map((a) => `${a.email}:${a.level}`) }),
+    },
+  });
+  if (patch.tracks || patch.ruleGroupId !== undefined || patch.rosterLocked === false) await refreshAfterSave(id);
+  return result;
+}
+
+/** Removes an event with its tracks, schedule, roster and RSVPs. */
+export async function deleteEvent(id: string): Promise<{ ok: true } | Failure> {
+  const [row] = await db.delete(events).where(eq(events.id, id)).returning({ name: events.name });
+  if (!row) return { ok: false, error: "not_found" };
+  noteAudit({ target: id, targetLabel: row.name });
+  return { ok: true };
+}
+
+export type TrackSource = { eventId: string; eventName: string; startDate: string; tracks: TrackRow[] };
+
+/** Recent events whose tracks a new or changed event can copy, latest first, among those `viewer` can open. */
+export async function trackSources(viewer: { all: boolean; email: string | null }, exceptId: string | null): Promise<TrackSource[]> {
+  const rows = await db
+    .select({ id: events.id, name: events.name, startDate: events.startDate })
+    .from(events)
+    .where(
+      and(
+        viewer.all ? undefined : viewer.email ? namedOn(viewer.email, sql`${events}.id`) : sql`false`,
+        exceptId ? sql`${events.id} <> ${exceptId}` : undefined,
+      ),
+    )
+    .orderBy(sql`${events.startDate} desc`, events.id)
+    .limit(20);
+  return Promise.all(
+    rows.map(async (e) => ({ eventId: e.id, eventName: e.name, startDate: e.startDate, tracks: await eventTracksOf(e.id) })),
+  );
+}

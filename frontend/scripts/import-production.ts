@@ -176,10 +176,11 @@ async function main() {
                   u.email,
                   u.name,
                   u.image,
-                  u.site_role::text        as "eventRole",
+                  u.workshop_role::text        as "workshopRole",
                   u.training_role::text    as "trainingRole",
                   u.evals_role::text       as "evalsRole",
                   u.iris_role::text        as "irisRole",
+                  u.events_role::text     as "eventsRole",
                   u.is_platform_admin      as "isPlatformAdmin",
                   u.calendar_scope::text   as "calendarScope",
                   coalesce(
@@ -194,10 +195,11 @@ async function main() {
              left join accounts a on a."userId" = u.id
             where u.email is not null
               and (u.is_platform_admin
-                   or u.site_role <> 'none'
+                   or u.workshop_role <> 'none'
                    or u.training_role is not null
                    or u.evals_role is not null
-                   or u.iris_role is not null)
+                   or u.iris_role is not null
+                   or u.events_role is not null)
             group by u.id
             order by u.email`,
         );

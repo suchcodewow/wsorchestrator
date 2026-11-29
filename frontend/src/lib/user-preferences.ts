@@ -9,7 +9,7 @@ import { db } from "@/db";
 import { CALENDAR_SCOPES, THEME_PREFERENCES, users, type CalendarScope, type FavoriteTab, type ThemePreference } from "@/db/schema";
 import { parseFavoriteTabs } from "@/lib/favorite-tabs";
 import { VIDEO_LANGUAGES, type VideoLanguage } from "@/lib/mimir/map/schema";
-import { canSeeAllEvents, type Access } from "@/lib/roles";
+import { canSeeAllWorkshops, type Access } from "@/lib/roles";
 
 export type UserPreferences = {
   themePreference: ThemePreference;
@@ -74,7 +74,7 @@ export async function savePreferences(
     if (!CALENDAR_SCOPES.includes(patch.calendarScope as CalendarScope)) {
       return { ok: false, error: "invalid" };
     }
-    if (!canSeeAllEvents(user.access)) return { ok: false, error: "forbidden" };
+    if (!canSeeAllWorkshops(user.access)) return { ok: false, error: "forbidden" };
     set.calendarScope = patch.calendarScope as CalendarScope;
   }
 

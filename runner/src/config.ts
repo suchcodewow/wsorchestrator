@@ -299,7 +299,7 @@ export function azureCfg() {
      * workshop has to be able to get back in, and a one-time pass leaves them
      * waiting on an organizer to issue another. A one-time pass is the more
      * conservative choice if multi-use turns out not to satisfy the mandatory
-     * MFA check in your tenant — test one account before an event and set
+     * MFA check in your tenant — test one account before a workshop and set
      * `AZURE_TAP_ONE_TIME=true` if it does not. The tenant's own TAP policy
      * wins over this either way (see `graph.ts`).
      */
@@ -421,7 +421,7 @@ export function harnessCfg() {
     orgResourceGroupName: process.env.HARNESS_ORG_RESOURCE_GROUP_NAME ?? "All Organization Level Resources",
 
     /*
-     * The event's cloud credentials in Harness — one org-scoped secret per
+     * The workshop's cloud credentials in Harness — one org-scoped secret per
      * cloud and the connector built on it — used to be configured here, as
      * twelve identifier and display-name variables. They are catalog rows now
      * (`harness_components`), because an identifier that lab content references
@@ -441,7 +441,7 @@ export function harnessCfg() {
     delegatesEnabled: (process.env.HARNESS_DELEGATES_ENABLED ?? "true") !== "false",
     /**
      * Name of the org-scoped delegate token the runner creates/reuses. One per
-     * org, shared by every cluster in the event.
+     * org, shared by every cluster in the workshop.
      */
     delegateTokenName: process.env.HARNESS_DELEGATE_TOKEN_NAME ?? "workshop-delegate",
     /**
@@ -495,10 +495,10 @@ export function makeProjectId(slug: string, runId: string): string {
 }
 
 /**
- * Derive the name of the identity the event's Harness connectors authenticate
+ * Derive the name of the identity the workshop's Harness connectors authenticate
  * as: the GCP service account id, the Azure app registration's display name,
- * and the AWS IAM user name are all this one string, so an event's three
- * credentials are recognisably the same event's.
+ * and the AWS IAM user name are all this one string, so a workshop's three
+ * credentials are recognisably the same workshop's.
  *
  * Carries the run's short suffix like the cluster name does, and for the same
  * reason: a no-cloud run's service account is created in the one shared sandbox
@@ -521,7 +521,7 @@ export function makeHarnessIdentity(slug: string, runId: string): string {
 
 /**
  * Derive the workshop's GKE cluster name: starts with `k8s-` and reflects the
- * event, with the same short run suffix the project id uses. The suffix keeps
+ * workshop, with the same short run suffix the project id uses. The suffix keeps
  * two runs from colliding — it matters most for no-cloud runs, which build
  * their clusters in the one shared sandbox project. GKE names must be
  * lowercase, start with a letter, and be at most 40 characters.

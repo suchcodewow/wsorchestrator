@@ -371,7 +371,7 @@ async function build(run: RunRow): Promise<void> {
  * install — a Harness-side blip, a new cluster still stabilising, missing
  * egress — is logged and the workshop still goes ready. One org-scoped token
  * (its scope is what makes the delegates org-level) is shared by every cluster
- * in the event; each cloud installs independently, so one failing does not stop
+ * in the workshop; each cloud installs independently, so one failing does not stop
  * the rest. Only a workshop reaches here with clusters — a challenge builds bare
  * per-competitor environments with none.
  *
@@ -457,7 +457,7 @@ async function installDelegates(run: RunRow, outputs: Record<string, unknown>): 
   // An explicit HARNESS_DELEGATE_IMAGE wins; otherwise ask Harness which
   // delegate it currently supports, because the chart's default image is only
   // as fresh as the chart and Harness expires a delegate six months after its
-  // release. Resolved once per run and shared by every cloud, so an event's
+  // release. Resolved once per run and shared by every cloud, so a workshop's
   // clusters all get the same delegate.
   let image = cfg.delegateImage;
   if (!image) {
@@ -494,7 +494,7 @@ async function installDelegates(run: RunRow, outputs: Record<string, unknown>): 
         ...target.vars,
         ...common,
         delegate_name: delegateName,
-        // Tagged with its cloud — every delegate in the event registers at the
+        // Tagged with its cloud — every delegate in the workshop registers at the
         // same org scope, so the tag is what lets a lab's pipeline select the
         // delegate running in the cluster that lab is about.
         delegate_tags: target.cloud,
@@ -525,7 +525,7 @@ async function installDelegates(run: RunRow, outputs: Record<string, unknown>): 
 
 /**
  * A delegate/Helm-release name for a cluster: DNS-1123, and suffixed with the
- * cloud so a multi-cloud event's clusters (which share a base cluster name)
+ * cloud so a multi-cloud workshop's clusters (which share a base cluster name)
  * don't collide within the one org.
  */
 function delegateNameFor(clusterName: string, cloud: Cloud): string {
@@ -656,7 +656,7 @@ async function provisionHarness(run: RunRow): Promise<HarnessProvision> {
   await createAttendeeRole(orgId);
 
   // Grant the run's creator account admin — the instructor role the reference
-  // gives an event's owner. A creator without a recorded email is skipped
+  // gives a workshop's owner. A creator without a recorded email is skipped
   // rather than failing the run.
   //
   // Never on a sandbox run. Its creator is whoever is testing components, which
@@ -978,7 +978,7 @@ function gcpRegionFor(run: RunRow): string {
  * single zone, so any entry answers for all of them.
  *
  * Both are read here because a challenge's clusters have to be pinned for the
- * same reason a workshop's are: re-applying a live event after the default
+ * same reason a workshop's are: re-applying a live workshop after the default
  * region moved must not destroy and rebuild the cluster someone is working in.
  */
 function recordedClusterLocation(run: RunRow): unknown {
@@ -1034,8 +1034,8 @@ const CREDENTIAL_OUTPUTS = ["harness_gcp_key_json", "harness_azure_client_secret
 /**
  * The name of the identity this run's connector for `cloud` authenticates as,
  * or "" when that cloud's connector is switched off — which is what makes the
- * Terraform create none. One name across all three clouds, so an event's
- * credentials are recognisably one event's.
+ * Terraform create none. One name across all three clouds, so a workshop's
+ * credentials are recognisably one workshop's.
  */
 function harnessIdentityFor(run: RunRow, cloud: Cloud): string {
   const enabled = {
@@ -1425,7 +1425,7 @@ async function attendeePasswords(runId: string): Promise<Record<string, string>>
  * credential. What it must not do is fail quietly — a run whose passes did not
  * issue is a room that cannot sign into Azure, so every failure is logged with
  * the address it belongs to, and the tally goes in the run log where the
- * organizer will see it before the event rather than during.
+ * organizer will see it before the workshop rather than during.
  *
  * The lifetime is the workshop's own, plus the provisioning lead — a pass that
  * expired before the room opened would be worse than none — and is then clamped

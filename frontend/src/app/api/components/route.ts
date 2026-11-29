@@ -4,10 +4,10 @@ import { NextResponse } from "next/server";
 import { requireCaller } from "@/lib/api-auth";
 import { listBaseline } from "@/lib/components/catalog";
 import { referenceMap } from "@/lib/components/graph";
-import { canUseEvents } from "@/lib/roles";
+import { canUseWorkshops } from "@/lib/roles";
 
 export async function GET(req: Request) {
-  const { error } = await requireCaller(req, canUseEvents);
+  const { error } = await requireCaller(req, canUseWorkshops);
   if (error) return error;
 
   const baseline = await listBaseline();

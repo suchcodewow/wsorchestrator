@@ -6,7 +6,7 @@
  * 2. `forbidden`   — only a platform administrator deletes accounts.
  * 3. `not_found`   — no such user.
  * 4. `bootstrap`   — SITE_ADMIN_EMAILS would recreate it on the next sign-in.
- * 5. `owns_events` — an event keeps its owner.
+ * 5. `owns_workshops` — an event keeps its owner.
  */
 
 import "../support/test-env";
@@ -70,10 +70,10 @@ describe("deleteUser", () => {
 
   test("a missing user is not_found to a platform administrator, forbidden to anyone else", async () => {
     const admin = await scope.createUser("nf_platform", PERSONAS.platform);
-    const eventAdmin = await scope.createUser("nf_event", PERSONAS.eventAdmin);
+    const workshopAdmin = await scope.createUser("nf_event", PERSONAS.workshopAdmin);
     const missing = "wo_test_delete_does_not_exist";
     assert.deepEqual(await deleteUser(admin, missing), { ok: false, error: "not_found" });
-    assert.deepEqual(await deleteUser(eventAdmin, missing), { ok: false, error: "forbidden" });
+    assert.deepEqual(await deleteUser(workshopAdmin, missing), { ok: false, error: "forbidden" });
   });
 
   test("a SITE_ADMIN_EMAILS address is kept", async () => {
@@ -87,7 +87,7 @@ describe("deleteUser", () => {
     const admin = await scope.createUser("ev_actor", PERSONAS.platform);
     const owner = await scope.createUser("ev_owner", PERSONAS.operator);
     const runId = await createRun(owner.id, "kept");
-    assert.deepEqual(await deleteUser(admin, owner.id), { ok: false, error: "owns_events" });
+    assert.deepEqual(await deleteUser(admin, owner.id), { ok: false, error: "owns_workshops" });
     assert.equal(await exists(owner.id), true);
     const [run] = await db.select().from(workshopRuns).where(eq(workshopRuns.id, runId));
     assert.equal(run?.userId, owner.id);

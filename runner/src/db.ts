@@ -17,14 +17,14 @@ pool.on("error", (err) => {
 
 export type Cloud = "aws" | "azure" | "gcp";
 
-/** Mirrors the `event_mode` enum in the frontend's Drizzle schema. */
-export type EventMode = "workshop" | "challenge";
+/** Mirrors the `workshop_mode` enum in the frontend's Drizzle schema. */
+export type WorkshopMode = "workshop" | "challenge";
 
 export type RunRow = {
   id: string;
   user_id: string;
   name: string;
-  mode: EventMode;
+  mode: WorkshopMode;
   slug: string;
   user_count: number;
   clouds: Cloud[];
@@ -187,7 +187,7 @@ function errorDetail(error: string): Record<string, unknown> {
  */
 export async function setProvisioning(runId: string) {
   await pool.query(`update workshop_runs set status = 'provisioning', error = null, retry_at = null where id = $1`, [runId]);
-  await recordRunAudit(runId, "runner.provision.start", "Started provisioning the event.");
+  await recordRunAudit(runId, "runner.provision.start", "Started provisioning the workshop.");
 }
 
 export async function setOrgUnitPath(runId: string, orgUnitPath: string) {
@@ -206,7 +206,7 @@ export async function setReady(runId: string, outputs: Record<string, unknown>, 
       where id = $1`,
     [runId, JSON.stringify(outputs), expiresAt.toISOString()],
   );
-  await recordRunAudit(runId, "runner.provision.ready", "Finished provisioning; the event is live.", "succeeded", {
+  await recordRunAudit(runId, "runner.provision.ready", "Finished provisioning; the workshop is live.", "succeeded", {
     expiresAt: expiresAt.toISOString(),
   });
 }
@@ -235,7 +235,7 @@ export async function setLiveError(runId: string, error: string) {
   await recordRunAudit(
     runId,
     "runner.update.failed",
-    "A change to the live event failed; the event was left as it was.",
+    "A change to the live workshop failed; the workshop was left as it was.",
     "failed",
     errorDetail(error),
   );
@@ -454,7 +454,7 @@ export async function claimDestroy(runId: string): Promise<{ outcome: "claimed";
   // compute the same stale number from it.
   if (rows.length === 0) return { outcome: "abandoned" };
   const attempt = rows[0].destroy_attempts;
-  await recordRunAudit(runId, "runner.teardown.start", "Started tearing down the event.", "succeeded", {
+  await recordRunAudit(runId, "runner.teardown.start", "Started tearing down the workshop.", "succeeded", {
     attempt,
   });
   return { outcome: "claimed", attempt };
@@ -536,7 +536,7 @@ export async function setDestroyFailed(runId: string, error: string): Promise<vo
  */
 export async function setDestroyed(runId: string) {
   // Before the delete: the row is where the audit entry gets the run's name.
-  await recordRunAudit(runId, "runner.teardown.done", "Finished tearing down the event.");
+  await recordRunAudit(runId, "runner.teardown.done", "Finished tearing down the workshop.");
   const { rowCount } = await pool.query(`delete from workshop_runs where id = $1 and delete_requested`, [runId]);
   if (rowCount && rowCount > 0) return;
 
@@ -761,7 +761,7 @@ export type RepoScope = "org" | "project";
  * `providerRepo` is the `owner/name` the importer takes; `url` is only what the
  * administrator typed, kept for the log so a failure names the address they
  * would go and check. `scope` decides how many copies get made: `"org"` means
- * one in the event's organization, `"project"` means one in every attendee's own
+ * one in the workshop's organization, `"project"` means one in every attendee's own
  * project.
  */
 export type Repo = {
@@ -862,7 +862,7 @@ export async function addAccount(runId: string, email: string, tempPassword: str
 
 /**
  * Email of the user who created a run, so they can be granted account admin —
- * the instructor role the reference script gives an event's owner.
+ * the instructor role the reference script gives a workshop's owner.
  *
  * The `users.email` column is nullable, so a creator without a recorded address
  * comes back undefined and the caller skips the grant rather than failing.
@@ -937,7 +937,7 @@ export async function claimDueScheduledRuns(): Promise<{ id: string }[]> {
     [`${PROVISION_LEAD_HOURS} hours`, deploymentEnvironment()],
   );
   for (const { id } of rows) {
-    await recordRunAudit(id, "runner.schedule.due", "A scheduled event came due and was queued to provision.");
+    await recordRunAudit(id, "runner.schedule.due", "A scheduled workshop came due and was queued to provision.");
   }
   return rows;
 }
@@ -1206,10 +1206,11 @@ export type UserSnapshot = {
   email: string;
   name: string | null;
   image: string | null;
-  eventRole: string;
+  workshopRole: string;
   trainingRole: string | null;
   evalsRole: string | null;
   irisRole: string | null;
+  eventsRole: string | null;
   isPlatformAdmin: boolean;
   calendarScope: string;
   accounts: { type: string; provider: string; providerAccountId: string }[];
@@ -1221,10 +1222,11 @@ export async function snapshotUsers(): Promise<UserSnapshot[]> {
             u.email,
             u.name,
             u.image,
-            u.site_role::text        as "eventRole",
+            u.workshop_role::text        as "workshopRole",
             u.training_role::text    as "trainingRole",
             u.evals_role::text       as "evalsRole",
             u.iris_role::text        as "irisRole",
+            u.events_role::text     as "eventsRole",
             u.is_platform_admin      as "isPlatformAdmin",
             u.calendar_scope::text   as "calendarScope",
             coalesce(
@@ -1239,10 +1241,11 @@ export async function snapshotUsers(): Promise<UserSnapshot[]> {
        left join accounts a on a."userId" = u.id
       where u.email is not null
         and (u.is_platform_admin
-             or u.site_role <> 'none'
+             or u.workshop_role <> 'none'
              or u.training_role is not null
              or u.evals_role is not null
-             or u.iris_role is not null)
+             or u.iris_role is not null
+             or u.events_role is not null)
       group by u.id
       order by u.email`,
   );
@@ -1336,14 +1339,14 @@ export async function slackLive(): Promise<boolean> {
   return rows[0]?.value === "true";
 }
 
-/** Platform administrators and event administrators, with an address and not a test account. */
+/** Platform administrators and workshop administrators, with an address and not a test account. */
 export async function adminContacts(): Promise<{ email: string; name: string | null }[]> {
   const { rows } = await pool.query<{ email: string; name: string | null }>(
     `select email, name
        from users
       where email is not null
         and not is_test_account
-        and (is_platform_admin or site_role = 'administrator')
+        and (is_platform_admin or workshop_role = 'administrator')
       order by lower(email)`,
   );
   return rows;
@@ -1417,7 +1420,7 @@ export async function pruneRoutineChecks(keep: string[]): Promise<void> {
 export type UpcomingRun = { id: string; name: string; clouds: Cloud[]; scheduled_start: Date; status: string };
 
 /**
- * Events starting within `hours` that are not ready yet, soonest first — the
+ * Workshops starting within `hours` that are not ready yet, soonest first — the
  * ones a broken credential is about to cost. Includes ones already building.
  */
 export async function upcomingRuns(hours: number): Promise<UpcomingRun[]> {

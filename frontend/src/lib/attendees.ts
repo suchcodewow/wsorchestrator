@@ -1,4 +1,4 @@
-/** Reads and writes an event's attendee page. */
+/** Reads and writes a workshop's attendee page. */
 
 import "server-only";
 

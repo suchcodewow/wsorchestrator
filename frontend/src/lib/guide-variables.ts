@@ -20,7 +20,7 @@ export const GUIDE_VARIABLES = [
   {
     name: "org",
     label: "Harness organization",
-    hint: "The identifier of the event's organization.",
+    hint: "The identifier of the workshop's organization.",
     example: "acme_summit",
   },
   {
@@ -38,7 +38,7 @@ export const GUIDE_VARIABLES = [
   {
     name: "orgUrl",
     label: "Harness organization link",
-    hint: "The full address of the event's organization.",
+    hint: "The full address of the workshop's organization.",
     example: "https://app.harness.io/ng/account/wlgELJ0TTre5aZhzEfwsfw/settings/organizations/acme_summit/details",
   },
   {
@@ -49,8 +49,8 @@ export const GUIDE_VARIABLES = [
   },
   {
     name: "workshop",
-    label: "Event name",
-    hint: "What the event you are attending is called.",
+    label: "Workshop name",
+    hint: "What the workshop you are attending is called.",
     example: "Acme Summit — Platform Day",
   },
   {
@@ -68,7 +68,7 @@ export const GUIDE_VARIABLES = [
   {
     name: "awsRegion",
     label: "AWS region",
-    hint: "The region the event's AWS resources live in.",
+    hint: "The region the workshop's AWS resources live in.",
     example: "us-east-1",
   },
 ] as const;
@@ -144,7 +144,7 @@ export const exampleGuideValues = (): GuideValues => Object.fromEntries(GUIDE_VA
 
 export const GUIDE_CONTEXT_COOKIE = "guide-context";
 
-/** Whose values to fill a guide with: an event account, hand-typed, or both. */
+/** Whose values to fill a guide with: a workshop account, hand-typed, or both. */
 export type GuideContext = {
   runId: string | null;
   accountId: number | null;
@@ -197,7 +197,7 @@ const YEAR_SECONDS = 31_536_000;
 /**
  * Written from the browser, the way the theme and sidebar cookies are: the
  * server only ever reads it, and it holds nothing an attendee cannot already
- * see on their own event page.
+ * see on their own workshop page.
  */
 export function writeGuideContextCookie(context: GuideContext): void {
   const value = encodeURIComponent(

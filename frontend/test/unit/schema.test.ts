@@ -5,7 +5,7 @@
  *
  * `editabilityOf` is what stops an organizer editing a run the runner is in the
  * middle of applying — a user count changed mid-apply means accounts that
- * Terraform created and nothing records. `EVENT_LIMITS` is the only thing
+ * Terraform created and nothing records. `WORKSHOP_LIMITS` is the only thing
  * between a challenge and the per-competitor cloud footprint it would take to
  * run it at workshop size. Both are pinned here as a written-out table rather
  * than derived, so moving a status or raising a limit has to be done on
@@ -23,8 +23,8 @@ import {
   COMPONENT_SET_STATUSES,
   DAY_SECONDS,
   DEFAULT_TTL_DAYS,
-  EVENT_LIMITS,
-  EVENT_MODES,
+  WORKSHOP_LIMITS,
+  WORKSHOP_MODES,
   EXTENSION_SECONDS,
   LAB_IMAGE_LIMITS,
   LAB_IMAGE_MIME_TYPES,
@@ -66,10 +66,10 @@ describe("editabilityOf", () => {
   }
 });
 
-describe("EVENT_LIMITS / limitsFor", () => {
+describe("WORKSHOP_LIMITS / limitsFor", () => {
   test("covers every event mode", () => {
-    assert.deepEqual(Object.keys(EVENT_LIMITS).sort(), [...EVENT_MODES].sort());
-    for (const mode of EVENT_MODES) assert.equal(limitsFor(mode), EVENT_LIMITS[mode]);
+    assert.deepEqual(Object.keys(WORKSHOP_LIMITS).sort(), [...WORKSHOP_MODES].sort());
+    for (const mode of WORKSHOP_MODES) assert.equal(limitsFor(mode), WORKSHOP_LIMITS[mode]);
   });
 
   test("a workshop seats up to MAX_USERS on any number of clouds, including none", () => {
@@ -87,7 +87,7 @@ describe("EVENT_LIMITS / limitsFor", () => {
   });
 
   test("every mode's limits are internally consistent", () => {
-    for (const mode of EVENT_MODES) {
+    for (const mode of WORKSHOP_MODES) {
       const l = limitsFor(mode);
       assert.ok(l.defaultUsers >= 1 && l.defaultUsers <= l.maxUsers, mode);
       assert.ok(l.maxUsers <= MAX_USERS, mode);
@@ -116,7 +116,7 @@ describe("enumerations", () => {
   test("have no duplicates", () => {
     for (const [name, list] of Object.entries({
       CLOUDS,
-      EVENT_MODES,
+      WORKSHOP_MODES,
       THEME_PREFERENCES,
       COMPONENT_KINDS,
       COMPONENT_SCOPES,

@@ -1,0 +1,574 @@
+/**
+ * Who is in scope to attend an event: everyone its rule group matches on the
+ * HiBob employee list, as of the last refresh, and anyone added by hand,
+ * employee or outside guest. Refreshing adds whoever the rules now match and
+ * drops whoever they no longer do, except anyone added by hand; someone taken
+ * off by hand stays off. A locked roster is not refreshed, though anyone who
+ * has left the company is still marked so.
+ *
+ * Each person attends some of the event's tracks: those whose own rule group
+ * they match, or every track without one, unless their tracks were picked by
+ * hand.
+ */
+
+import "server-only";
+
+import { and, eq, sql, type SQL } from "drizzle-orm";
+import { db } from "@/db";
+import {
+  EVENT_LIMITS,
+  employees,
+  eventRoster,
+  eventRosterTracks,
+  eventRsvpResponses,
+  eventRuleGroups,
+  eventTracks,
+  events,
+  type RosterSource,
+} from "@/db/schema";
+import { noteAudit } from "@/lib/audit-context";
+import { ruleGroupCondition, type MatchedEmployee } from "@/lib/events/rules";
+import type { EventRosterSort } from "@/lib/list-specs";
+import { PAGE_SIZE, pageWindow, toPage, type ListQuery, type Page } from "@/lib/paging";
+import { containsPattern, orderFor } from "@/lib/paging-sql";
+
+export const ROSTER_FILTERS = ["in", "excluded", "left", "all"] as const;
+export type RosterFilter = (typeof ROSTER_FILTERS)[number];
+
+export type RosterRow = {
+  id: string;
+  /** Null for an outside guest given none. */
+  email: string | null;
+  external: boolean;
+  /** An employee's name from HiBob, or a guest's as given. */
+  name: string;
+  firstName: string;
+  lastName: string;
+  /** An employee's title, or a guest's role. */
+  role: string;
+  department: string;
+  site: string;
+  source: RosterSource;
+  excluded: boolean;
+  left: boolean;
+  tracks: string[];
+  tracksPinned: boolean;
+  notes: string;
+  /** Their latest RSVP: true for attending, false for not, null for none yet. */
+  rsvp: boolean | null;
+  addedAt: Date;
+};
+
+const SORT: Record<EventRosterSort, SQL> = {
+  name: sql`lower(x.name)`,
+  email: sql`x.email`,
+  role: sql`lower(nullif(x.role, ''))`,
+  source: sql`x.source`,
+  rsvp: sql`x.rsvp`,
+  addedAt: sql`x.added_at`,
+};
+
+/** One roster as rows with their HiBob details, latest RSVP and tracks; filtered and ordered by the caller. */
+function rosterSelect(eventId: string): SQL {
+  return sql`
+    select r.id, r.email, r.external, r.first_name, r.last_name, r.source, r.excluded, r."left", r.tracks_pinned, r.notes, r.added_at,
+           coalesce(nullif(e.full_name, ''), trim(r.first_name || ' ' || r.last_name), r.email, '') as name,
+           case when r.external then r.role else coalesce(e.title, '') end as role,
+           coalesce(e.department, '') as department,
+           coalesce(e.site, '') as site,
+           (select v.attending from ${eventRsvpResponses} v
+             where v.event_id = r.event_id and v.email = r.email order by v.submitted_at desc limit 1) as rsvp,
+           coalesce((select array_agg(rt.track_id::text order by rt.track_id) from ${eventRosterTracks} rt where rt.roster_id = r.id),
+                    '{}') as tracks
+      from ${eventRoster} r
+      left join lateral (
+        select full_name, title, department, site from ${employees} em
+         where em.email = r.email order by em.active desc, em.imported_at desc limit 1
+      ) e on not r.external
+     where r.event_id = ${eventId}`;
+}
+
+const FILTER_SQL: Record<RosterFilter, SQL> = {
+  in: sql`not x.excluded and not x."left"`,
+  excluded: sql`x.excluded`,
+  left: sql`x."left" and not x.excluded`,
+  all: sql`true`,
+};
+
+type RawRow = {
+  id: string;
+  email: string | null;
+  external: boolean;
+  first_name: string;
+  last_name: string;
+  source: RosterSource;
+  excluded: boolean;
+  left: boolean;
+  tracks_pinned: boolean;
+  notes: string;
+  added_at: Date | string;
+  name: string;
+  role: string;
+  department: string;
+  site: string;
+  rsvp: boolean | null;
+  tracks: string[];
+};
+
+const toRow = (r: RawRow): RosterRow => ({
+  id: r.id,
+  email: r.email,
+  external: r.external,
+  name: r.name,
+  firstName: r.first_name,
+  lastName: r.last_name,
+  role: r.role,
+  department: r.department,
+  site: r.site,
+  source: r.source,
+  excluded: r.excluded,
+  left: r.left,
+  tracks: r.tracks,
+  tracksPinned: r.tracks_pinned,
+  notes: r.notes,
+  rsvp: r.rsvp,
+  addedAt: new Date(r.added_at),
+});
+
+/** One page of a roster. The search matches the name, email, role, department and site; `track` narrows to one track. */
+export async function listRoster(
+  eventId: string,
+  query: ListQuery<EventRosterSort>,
+  filter: RosterFilter = "in",
+  track: string | null = null,
+): Promise<Page<RosterRow>> {
+  const { limit, offset } = pageWindow(query.page);
+  const pattern = query.q ? containsPattern(query.q) : null;
+  const { rows } = await db.execute<RawRow>(sql`
+    select * from (${rosterSelect(eventId)}) x
+     where ${FILTER_SQL[filter]}
+       ${pattern ? sql`and (x.name ilike ${pattern} or x.email ilike ${pattern} or x.role ilike ${pattern} or x.department ilike ${pattern} or x.site ilike ${pattern})` : sql``}
+       ${track ? sql`and ${track} = any(x.tracks)` : sql``}
+     order by ${sql.join(orderFor(SORT[query.sort], query.dir, sql`lower(x.name)`, sql`x.id`), sql`, `)}
+     limit ${limit} offset ${offset}`);
+  return toPage(rows.map(toRow), query.page);
+}
+
+export async function getRosterEntry(eventId: string, id: string): Promise<RosterRow | null> {
+  const { rows } = await db.execute<RawRow>(sql`select * from (${rosterSelect(eventId)}) x where x.id = ${id}`);
+  return rows[0] ? toRow(rows[0]) : null;
+}
+
+export type RosterCounts = {
+  in: number;
+  excluded: number;
+  left: number;
+  attending: number;
+  declined: number;
+  /** People on each track, by track id, of those in. */
+  tracks: Record<string, number>;
+};
+
+export async function rosterCounts(eventId: string): Promise<RosterCounts> {
+  const [{ rows: totals }, { rows: perTrack }] = await Promise.all([
+    db.execute<Omit<RosterCounts, "tracks">>(sql`
+      select count(*) filter (where not x.excluded and not x."left")::int as "in",
+             count(*) filter (where x.excluded)::int as excluded,
+             count(*) filter (where x."left" and not x.excluded)::int as "left",
+             count(*) filter (where not x.excluded and not x."left" and x.rsvp)::int as attending,
+             count(*) filter (where not x.excluded and not x."left" and x.rsvp = false)::int as declined
+        from (${rosterSelect(eventId)}) x`),
+    db.execute<{ track_id: string; n: number }>(sql`
+      select rt.track_id, count(*)::int as n
+        from ${eventRosterTracks} rt join ${eventRoster} r on r.id = rt.roster_id
+       where r.event_id = ${eventId} and not r.excluded and not r."left"
+       group by rt.track_id
+       limit ${EVENT_LIMITS.tracks}`),
+  ]);
+  return { ...totals[0]!, tracks: Object.fromEntries(perTrack.map((t) => [t.track_id, t.n])) };
+}
+
+export type HotelNight = {
+  /** The day of the event whose night it is; 0 is the night before day 1. */
+  night: number;
+  /** Everyone in on a track with a hotel that night, less anyone who has said they are not coming. */
+  rooms: number;
+  /** Of those, who has said they are coming. */
+  confirmed: number;
+};
+
+/** Rooms each night, from the tracks' hotel nights, nights nobody is on yet included. Someone on two tracks that night needs one room. */
+export async function hotelNights(eventId: string): Promise<HotelNight[]> {
+  const { rows } = await db.execute<HotelNight>(sql`
+    select n.night, count(distinct r.id) filter (where rsvp.attending is distinct from false)::int as rooms,
+           count(distinct r.id) filter (where rsvp.attending)::int as confirmed
+      from ${eventTracks} t
+      cross join lateral generate_series(t.hotel_from, t.hotel_to) as n(night)
+      left join ${eventRosterTracks} rt on rt.track_id = t.id
+      left join ${eventRoster} r on r.id = rt.roster_id and not r.excluded and not r."left"
+      left join lateral (select v.attending from ${eventRsvpResponses} v
+                          where v.event_id = r.event_id and v.email = r.email order by v.submitted_at desc limit 1) rsvp on true
+     where t.event_id = ${eventId} and t.hotel_from is not null
+     group by n.night
+     order by n.night
+     limit ${PAGE_SIZE}`);
+  return rows;
+}
+
+// ─── Adding and changing people by hand ─────────────────────────────────────
+
+export type RosterError = "not_employee" | "exists" | "full" | "not_found" | "from_rules" | "unknown_track" | "invalid";
+
+export const ROSTER_STATUS_FOR: Record<RosterError, number> = {
+  not_employee: 404,
+  exists: 409,
+  full: 409,
+  not_found: 404,
+  from_rules: 409,
+  unknown_track: 400,
+  invalid: 400,
+};
+
+async function rosterSize(eventId: string): Promise<number> {
+  const [{ n }] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(eventRoster)
+    .where(eq(eventRoster.eventId, eventId));
+  return n;
+}
+
+async function tracksOf(eventId: string): Promise<Set<string>> {
+  const rows = await db.select({ id: eventTracks.id }).from(eventTracks).where(eq(eventTracks.eventId, eventId)).limit(EVENT_LIMITS.tracks);
+  return new Set(rows.map((r) => r.id));
+}
+
+/** Gives one person exactly `trackIds`, and keeps them through refreshes. */
+async function pinTracks(rosterId: string, trackIds: string[]) {
+  await db.transaction(async (tx) => {
+    await tx.delete(eventRosterTracks).where(eq(eventRosterTracks.rosterId, rosterId));
+    if (trackIds.length > 0) await tx.insert(eventRosterTracks).values(trackIds.map((trackId) => ({ rosterId, trackId })));
+    await tx.update(eventRoster).set({ tracksPinned: true }).where(eq(eventRoster.id, rosterId));
+  });
+}
+
+/** Puts someone added by hand on the tracks a refresh would: those with no rule group of their own. */
+async function defaultTracks(eventId: string, rosterId: string) {
+  await db.execute(sql`
+    insert into ${eventRosterTracks} (roster_id, track_id)
+    select ${rosterId}, t.id from ${eventTracks} t where t.event_id = ${eventId} and t.rule_group_id is null
+    on conflict do nothing`);
+}
+
+/** Adds an employee by email. Someone already on it but taken off is put back, as added by hand. */
+export async function addEmployee(
+  eventId: string,
+  actorId: string,
+  email: string,
+  trackIds?: string[],
+): Promise<{ ok: true; id: string } | { ok: false; error: RosterError }> {
+  const address = email.trim().toLowerCase();
+  noteAudit({ targetLabel: address });
+  const [employee] = await db
+    .select({ email: employees.email })
+    .from(employees)
+    .where(and(eq(employees.email, address), eq(employees.active, true)))
+    .limit(1);
+  if (!employee) return { ok: false, error: "not_employee" };
+  const known = await tracksOf(eventId);
+  if (trackIds?.some((t) => !known.has(t))) return { ok: false, error: "unknown_track" };
+
+  const [existing] = await db
+    .select({ id: eventRoster.id, excluded: eventRoster.excluded })
+    .from(eventRoster)
+    .where(and(eq(eventRoster.eventId, eventId), eq(eventRoster.email, address)));
+  if (existing && !existing.excluded) return { ok: false, error: "exists" };
+  if (!existing && (await rosterSize(eventId)) >= EVENT_LIMITS.roster) return { ok: false, error: "full" };
+
+  const [row] = existing
+    ? await db
+        .update(eventRoster)
+        .set({ excluded: false, source: "added", addedBy: actorId })
+        .where(eq(eventRoster.id, existing.id))
+        .returning({ id: eventRoster.id })
+    : await db.insert(eventRoster).values({ eventId, email: address, source: "added", addedBy: actorId }).returning({ id: eventRoster.id });
+  if (trackIds) await pinTracks(row!.id, trackIds);
+  else if (!existing) await defaultTracks(eventId, row!.id);
+  noteAudit({ target: row!.id });
+  return { ok: true, id: row!.id };
+}
+
+export type GuestInput = { firstName: string; lastName: string; role: string; email?: string | null; notes?: string };
+
+/** Adds someone from outside the company: a first name, last name and role at least. */
+export async function addGuest(
+  eventId: string,
+  actorId: string,
+  guest: GuestInput,
+  trackIds?: string[],
+): Promise<{ ok: true; id: string } | { ok: false; error: RosterError }> {
+  const email = guest.email?.trim().toLowerCase() || null;
+  noteAudit({ targetLabel: email ?? `${guest.firstName} ${guest.lastName}` });
+  const known = await tracksOf(eventId);
+  if (trackIds?.some((t) => !known.has(t))) return { ok: false, error: "unknown_track" };
+  if ((await rosterSize(eventId)) >= EVENT_LIMITS.roster) return { ok: false, error: "full" };
+  if (email) {
+    const [taken] = await db
+      .select({ id: eventRoster.id })
+      .from(eventRoster)
+      .where(and(eq(eventRoster.eventId, eventId), eq(eventRoster.email, email)));
+    if (taken) return { ok: false, error: "exists" };
+  }
+  const [row] = await db
+    .insert(eventRoster)
+    .values({
+      eventId,
+      email,
+      external: true,
+      firstName: guest.firstName,
+      lastName: guest.lastName,
+      role: guest.role,
+      notes: guest.notes ?? "",
+      source: "added",
+      addedBy: actorId,
+    })
+    .returning({ id: eventRoster.id });
+  if (trackIds) await pinTracks(row!.id, trackIds);
+  else await defaultTracks(eventId, row!.id);
+  noteAudit({ target: row!.id });
+  return { ok: true, id: row!.id };
+}
+
+export type RosterPatch = {
+  excluded?: boolean;
+  /** Picks their tracks by hand; null goes back to what the rules give them. */
+  tracks?: string[] | null;
+  notes?: string;
+  firstName?: string;
+  lastName?: string;
+  role?: string;
+  email?: string | null;
+};
+
+export async function updateRosterEntry(
+  eventId: string,
+  id: string,
+  patch: RosterPatch,
+): Promise<{ ok: true } | { ok: false; error: RosterError }> {
+  const [row] = await db
+    .select({ id: eventRoster.id, external: eventRoster.external, email: eventRoster.email })
+    .from(eventRoster)
+    .where(and(eq(eventRoster.eventId, eventId), eq(eventRoster.id, id)));
+  if (!row) return { ok: false, error: "not_found" };
+  noteAudit({ target: id, targetLabel: row.email ?? undefined });
+  const guestFields =
+    patch.firstName !== undefined || patch.lastName !== undefined || patch.role !== undefined || patch.email !== undefined;
+  if (guestFields && !row.external) return { ok: false, error: "invalid" };
+  if (patch.tracks) {
+    const known = await tracksOf(eventId);
+    if (patch.tracks.some((t) => !known.has(t))) return { ok: false, error: "unknown_track" };
+  }
+  const email = patch.email === undefined ? undefined : patch.email?.trim().toLowerCase() || null;
+  if (email && email !== row.email) {
+    const [taken] = await db
+      .select({ id: eventRoster.id })
+      .from(eventRoster)
+      .where(and(eq(eventRoster.eventId, eventId), eq(eventRoster.email, email)));
+    if (taken) return { ok: false, error: "exists" };
+  }
+
+  const set = {
+    ...(patch.excluded !== undefined && { excluded: patch.excluded }),
+    ...(patch.notes !== undefined && { notes: patch.notes }),
+    ...(patch.firstName !== undefined && { firstName: patch.firstName }),
+    ...(patch.lastName !== undefined && { lastName: patch.lastName }),
+    ...(patch.role !== undefined && { role: patch.role }),
+    ...(email !== undefined && { email }),
+  };
+  if (Object.keys(set).length > 0) await db.update(eventRoster).set(set).where(eq(eventRoster.id, id));
+  if (patch.tracks) await pinTracks(id, patch.tracks);
+  if (patch.tracks === null) {
+    await db.update(eventRoster).set({ tracksPinned: false }).where(eq(eventRoster.id, id));
+    await assignTracks(eventId, id);
+  }
+  noteAudit({ detail: { ...patch } });
+  return { ok: true };
+}
+
+/** Takes off someone added by hand. Someone the rules put on is excluded instead, so the next refresh leaves them off. */
+export async function removeRosterEntry(eventId: string, id: string): Promise<{ ok: true } | { ok: false; error: RosterError }> {
+  const [row] = await db
+    .select({ source: eventRoster.source, email: eventRoster.email })
+    .from(eventRoster)
+    .where(and(eq(eventRoster.eventId, eventId), eq(eventRoster.id, id)));
+  if (!row) return { ok: false, error: "not_found" };
+  noteAudit({ target: id, targetLabel: row.email ?? undefined });
+  if (row.source === "rule") return { ok: false, error: "from_rules" };
+  await db.delete(eventRoster).where(eq(eventRoster.id, id));
+  return { ok: true };
+}
+
+// ─── Following the rules ────────────────────────────────────────────────────
+
+type RuleSource = { match: "all" | "any"; rules: { id: string; field: string; operator: string; values: string[] }[] };
+
+async function groupOf(id: string | null): Promise<RuleSource | null> {
+  if (!id) return null;
+  const [g] = await db
+    .select({ match: eventRuleGroups.match, rules: eventRuleGroups.rules })
+    .from(eventRuleGroups)
+    .where(eq(eventRuleGroups.id, id));
+  return g ?? null;
+}
+
+/** Emails a group matches now, as a subquery. */
+const matchedEmails = (group: RuleSource) => sql`(select ${employees.email} from ${employees} where ${ruleGroupCondition(group)})`;
+
+/**
+ * Puts everyone whose tracks were not picked by hand (or just `rosterId`) on
+ * the tracks they belong on: each track whose rule group they match, and each
+ * track with none.
+ */
+async function assignTracks(eventId: string, rosterId?: string) {
+  const tracks = await db
+    .select({ id: eventTracks.id, ruleGroupId: eventTracks.ruleGroupId })
+    .from(eventTracks)
+    .where(eq(eventTracks.eventId, eventId))
+    .limit(EVENT_LIMITS.tracks);
+  const who = rosterId ? sql`r.id = ${rosterId}` : sql`not r.tracks_pinned`;
+  await db.execute(sql`
+    delete from ${eventRosterTracks} rt using ${eventRoster} r
+     where rt.roster_id = r.id and r.event_id = ${eventId} and ${who}`);
+  for (const t of tracks) {
+    const group = await groupOf(t.ruleGroupId);
+    if (t.ruleGroupId && !group) continue;
+    await db.execute(sql`
+      insert into ${eventRosterTracks} (roster_id, track_id)
+      select r.id, ${t.id}::uuid from ${eventRoster} r
+       where r.event_id = ${eventId} and ${who}
+         ${group ? sql`and r.email in ${matchedEmails(group)}` : sql``}
+      on conflict do nothing`);
+  }
+}
+
+/** Marks who has left the company, on every roster, and who has come back. Runs even on a locked roster. */
+export async function markLeavers(eventId?: string): Promise<void> {
+  await db.execute(sql`
+    update ${eventRoster} r
+       set "left" = not exists (select 1 from ${employees} e where e.email = r.email and e.active)
+     where not r.external and r.email is not null
+       ${eventId ? sql`and r.event_id = ${eventId}` : sql``}
+       and r."left" = exists (select 1 from ${employees} e where e.email = r.email and e.active)`);
+}
+
+export type RosterChanges = {
+  /** Whom the rules match now who is not on the roster. */
+  joining: { total: number; people: MatchedEmployee[] };
+  /** Who the rules put on and no longer match. */
+  leaving: { total: number; people: { email: string; name: string }[] };
+};
+
+/** What a refresh would change, without changing it: for a locked roster, or before following a new rule group. */
+export async function previewRosterChanges(eventId: string, ruleGroupId?: string | null): Promise<RosterChanges | null> {
+  const [event] = await db.select({ ruleGroupId: events.ruleGroupId }).from(events).where(eq(events.id, eventId));
+  if (!event) return null;
+  const group = await groupOf(ruleGroupId === undefined ? event.ruleGroupId : ruleGroupId);
+  if (!group) return { joining: { total: 0, people: [] }, leaving: { total: 0, people: [] } };
+  const on = sql`(select r.email from ${eventRoster} r where r.event_id = ${eventId} and r.email is not null)`;
+  const joiningWhere = and(ruleGroupCondition(group), sql`${employees.email} not in ${on}`);
+  const leavingWhere = sql`r.event_id = ${eventId} and r.source = 'rule' and not r.excluded and r.email not in ${matchedEmails(group)}`;
+  const [[joinTotal], joining, { rows: leaveTotal }, { rows: leaving }] = await Promise.all([
+    db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(employees)
+      .where(joiningWhere),
+    db
+      .select({
+        email: employees.email,
+        fullName: employees.fullName,
+        title: employees.title,
+        department: employees.department,
+        site: employees.site,
+      })
+      .from(employees)
+      .where(joiningWhere)
+      .orderBy(sql`lower(${employees.fullName})`)
+      .limit(PAGE_SIZE),
+    db.execute<{ n: number }>(sql`select count(*)::int as n from ${eventRoster} r where ${leavingWhere}`),
+    db.execute<{ email: string; name: string }>(sql`
+      select r.email, coalesce((select e.full_name from ${employees} e where e.email = r.email order by e.active desc limit 1), r.email) as name
+        from ${eventRoster} r where ${leavingWhere} order by 2 limit ${PAGE_SIZE}`),
+  ]);
+  return {
+    joining: { total: joinTotal!.n, people: joining },
+    leaving: { total: leaveTotal[0]!.n, people: leaving },
+  };
+}
+
+/**
+ * Brings one roster up to date with its rules: whom they match now is on it,
+ * whom they put on and no longer match is off, and everyone's tracks follow
+ * their tracks' rules. Anyone added or taken off by hand stays as they are.
+ * A locked roster only has its leavers marked, unless `force`.
+ */
+export async function refreshRoster(
+  eventId: string,
+  force = false,
+): Promise<{ ok: true; joined: number; dropped: number } | { ok: false; error: "not_found" }> {
+  const [event] = await db
+    .select({ ruleGroupId: events.ruleGroupId, locked: events.rosterLocked })
+    .from(events)
+    .where(eq(events.id, eventId));
+  if (!event) return { ok: false, error: "not_found" };
+  await markLeavers(eventId);
+  if (event.locked && !force) return { ok: true, joined: 0, dropped: 0 };
+
+  const group = await groupOf(event.ruleGroupId);
+  let joined = 0;
+  let dropped = 0;
+  if (group) {
+    const added = await db.execute(sql`
+      insert into ${eventRoster} (event_id, email, source)
+      select ${eventId}, m.email, 'rule' from (select distinct ${employees.email} as email from ${employees} where ${ruleGroupCondition(group)}) m
+       where (select count(*) from ${eventRoster} where event_id = ${eventId}) < ${EVENT_LIMITS.roster}
+      on conflict (event_id, email) where email is not null do nothing`);
+    joined = added.rowCount ?? 0;
+    const removed = await db.execute(sql`
+      delete from ${eventRoster} r
+       where r.event_id = ${eventId} and r.source = 'rule' and not r.excluded and r.email not in ${matchedEmails(group)}`);
+    dropped = removed.rowCount ?? 0;
+  }
+  await assignTracks(eventId);
+  await db.update(events).set({ rosterRefreshedAt: new Date() }).where(eq(events.id, eventId));
+  return { ok: true, joined, dropped };
+}
+
+/** Refreshes every unlocked roster that follows `ruleGroupId`, itself or on a track; how many it refreshed. */
+export async function refreshRostersUsing(ruleGroupId: string): Promise<number> {
+  const rows = await db.execute<{ id: string }>(sql`
+    select e.id from ${events} e
+     where not e.roster_locked
+       and (e.rule_group_id = ${ruleGroupId} or exists (select 1 from ${eventTracks} t where t.event_id = e.id and t.rule_group_id = ${ruleGroupId}))
+     order by e.start_date desc
+     limit ${PAGE_SIZE}`);
+  for (const r of rows.rows) await refreshRoster(r.id);
+  return rows.rows.length;
+}
+
+/**
+ * After a HiBob sync: everyone who has left is marked on every roster, and
+ * every unlocked roster of an event not long past follows its rules again.
+ * A failure is logged rather than failing the sync, which has already saved.
+ */
+export async function refreshRostersAfterSync(): Promise<void> {
+  try {
+    await markLeavers();
+    const { rows } = await db.execute<{ id: string }>(sql`
+      select id from ${events}
+       where not roster_locked and start_date >= current_date - 30
+       order by start_date
+       limit ${PAGE_SIZE}`);
+    for (const r of rows) await refreshRoster(r.id);
+  } catch (err) {
+    console.error("Event rosters were not refreshed after the HiBob sync", err);
+  }
+}

@@ -35,7 +35,7 @@ const patchSchema = z.object({
   clouds: z.array(z.enum(CLOUDS)).max(CLOUDS.length),
   // Optional, so a caller that predates scenarios leaves them as they are
   // rather than silently clearing them. `updateRunConfig` drops any that do not
-  // belong to a cloud the event runs on.
+  // belong to a cloud the workshop runs on.
   scenarios: z.array(z.enum(SCENARIO_IDS)).max(SCENARIOS.length).optional(),
 });
 

@@ -1,6 +1,6 @@
 /** The shapes every cloud audit returns. */
 
-import { CLOUDS, type Cloud, type EventMode, type RunStatus } from "@/db/schema";
+import { CLOUDS, type Cloud, type WorkshopMode, type RunStatus } from "@/db/schema";
 
 export type AuditTarget = Cloud | "harness";
 
@@ -10,7 +10,7 @@ export type ResourceOwner = {
   runId: string;
   name: string;
   status: RunStatus;
-  mode: EventMode;
+  mode: WorkshopMode;
   attendee?: string;
 };
 

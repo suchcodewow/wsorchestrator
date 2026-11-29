@@ -33,13 +33,15 @@ export const POST = audited(async function POST(req: Request) {
 
   const access: Access = result.applied
     ? {
-        event: result.grant.eventRole ?? "none",
+        workshop: result.grant.workshopRole ?? "none",
         training: result.grant.trainingRole,
         assessments: result.grant.assessmentsRole,
+        events: result.grant.eventsRole,
         platform: false,
         judging: session.user.access.judging,
         manager: session.user.access.manager,
         participating: session.user.access.participating,
+        eventAccess: session.user.access.eventAccess,
       }
     : session.user.access;
   return NextResponse.json({ applied: result.applied, home: homePath(access) });

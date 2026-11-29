@@ -1,38 +1,38 @@
-/** The events calendar page. */
+/** Events: every event someone can open, a page at a time. */
 
-import { redirect } from "next/navigation";
+import type { Metadata } from "next";
+import { notFound, redirect } from "next/navigation";
 import { auth, signInPath } from "@/auth";
-import { canSeeAllEvents, canUseEvents, homePath } from "@/lib/roles";
-import { listCalendarRuns } from "@/lib/runs";
-import { getUserPreferences } from "@/lib/user-preferences";
-import { EventCalendar } from "./event-calendar";
+import { listEvents } from "@/lib/events/events";
+import { ruleGroupPicks } from "@/lib/events/rule-groups";
+import { EVENT_LIST } from "@/lib/list-specs";
+import { parseListQuery } from "@/lib/paging";
+import { canManageEvents, canSeeAllEvents, canUseEvents } from "@/lib/roles";
+import { facilityPicks } from "@/lib/scheduler/facilities";
+import { EventsView } from "./events-view";
 
-export default async function EventsPage() {
+export const metadata: Metadata = { title: "Events" };
+
+export default async function EventsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const session = await auth();
   if (!session?.user) redirect(await signInPath());
-
   const access = session.user.access;
-  // Where sign-in and the front page land everyone, so it is also what sends
-  // someone without event access on to the area they do have.
-  if (!canUseEvents(access)) redirect(homePath(access));
+  if (!canUseEvents(access)) notFound();
 
-  const { calendarScope } = await getUserPreferences();
-  const scope = canSeeAllEvents(access) ? calendarScope : "own";
+  const params = await searchParams;
+  const query = parseListQuery(params, EVENT_LIST);
+  const showPast = params.past === "1";
+  const canManage = canManageEvents(access);
+  const [page, facilities, ruleGroups] = await Promise.all([
+    listEvents(query, { all: canSeeAllEvents(access), email: session.user.email ?? null }, showPast),
+    canManage ? facilityPicks() : [],
+    canManage ? ruleGroupPicks() : [],
+  ]);
 
-  const runs = await listCalendarRuns({ id: session.user.id, access }, scope);
-
-  const events = runs.map((r) => ({
-    id: r.id,
-    name: r.name,
-    mode: r.mode,
-    status: r.status,
-    scheduledStart: r.scheduledStart ? r.scheduledStart.toISOString() : null,
-    ttlSeconds: r.ttlSeconds,
-    expiresAt: r.expiresAt ? r.expiresAt.toISOString() : null,
-    userCount: r.userCount,
-    clouds: r.clouds,
-    owner: r.ownerId === session.user.id ? null : (r.ownerName ?? r.ownerEmail ?? "Unknown"),
-  }));
-
-  return <EventCalendar events={events} canSeeAllEvents={canSeeAllEvents(access)} initialScope={scope} />;
+  return (
+    <div className="space-y-8">
+      <h1 className="text-3xl font-medium tracking-tight">Events</h1>
+      <EventsView query={query} showPast={showPast} page={page} canManage={canManage} facilities={facilities} ruleGroups={ruleGroups} />
+    </div>
+  );
 }

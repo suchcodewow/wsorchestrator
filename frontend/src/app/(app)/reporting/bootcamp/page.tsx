@@ -35,7 +35,7 @@ export default async function BootcampPage({ searchParams }: { searchParams: Pro
   const filters = liveSessionsFilters(context, (name) => params[name]);
   const [records, counts, classCounts] = await Promise.all([
     listLiveSessions(reader, context, filters, query),
-    bootcampRecordCounts(reader),
+    bootcampRecordCounts(reader, { context, filters }),
     context.class ? cohortCounts(reader, context.class.bootcamp) : null,
   ]);
 

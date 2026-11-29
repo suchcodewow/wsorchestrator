@@ -11,7 +11,7 @@ function labels(runId: string) {
 }
 
 /**
- * Settings every GCP root config takes, regardless of event mode.
+ * Settings every GCP root config takes, regardless of workshop mode.
  *
  * `region` defaults to the configured one but is overridable, because a run
  * that is already built is pinned to the region it was built in — see
@@ -122,7 +122,7 @@ export function writeTfvars(
     /** The region a built run is pinned to, when it is not the configured one. */
     region?: string;
     /**
-     * The service account the event's Harness Google Cloud connector
+     * The service account the workshop's Harness Google Cloud connector
      * authenticates as. Deterministic in (slug, runId), so provision and
      * teardown name the same account. Omitted — or empty, when the connector
      * is switched off — creates none, which is also what every run built
@@ -144,7 +144,7 @@ export function writeTfvars(
 
 /**
  * Write terraform.tfvars.json for a challenge, whose root config creates one
- * project per competitor instead of one for the whole event.
+ * project per competitor instead of one for the whole workshop.
  *
  * `attendeeProjects` maps each address to the project id it owns. As with a
  * workshop, the whole roster is passed every time so that growing a challenge
@@ -355,7 +355,7 @@ export function writeAzureTfvars(
   clusterName: string,
   attendees: Record<string, string>,
   /**
-   * App registration the event's Harness Azure connector authenticates as.
+   * App registration the workshop's Harness Azure connector authenticates as.
    * Deterministic in (slug, runId), so provision and teardown name the same
    * one; empty — when the connector is switched off — registers none.
    */
@@ -405,7 +405,7 @@ export function writeAwsTfvars(
   clusterName: string,
   attendeeEmails: string[],
   /**
-   * IAM user in the member account that the event's Harness AWS connector
+   * IAM user in the member account that the workshop's Harness AWS connector
    * authenticates as. Deterministic in (slug, runId), so provision and teardown
    * name the same one; empty — when the connector is switched off — creates
    * none.

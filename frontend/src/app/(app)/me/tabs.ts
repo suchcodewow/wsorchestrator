@@ -1,7 +1,7 @@
 /** The tabs across the top of My settings. */
 
 import { FileCode2, KeyRound, KeySquare, MonitorCheck, SlidersHorizontal, Terminal, type LucideIcon } from "lucide-react";
-import { canUseEvents, type Access } from "@/lib/roles";
+import { canUseWorkshops, type Access } from "@/lib/roles";
 
 export type SettingsTab = {
   href: string;
@@ -12,14 +12,14 @@ export type SettingsTab = {
 };
 
 /**
- * Preferences is first, for everyone. The Harness tokens, org secrets and templates are what this account's events
- * deploy with, so only someone in the event area sees them.
+ * Preferences is first, for everyone. The Harness tokens, org secrets and templates are what this account's workshops
+ * deploy with, so only someone in the workshop area sees them.
  */
 export const MY_SETTINGS_TABS: SettingsTab[] = [
   { href: "/me/preferences", label: "Preferences", Icon: SlidersHorizontal },
-  { href: "/me/tokens", label: "My Harness tokens", Icon: KeyRound, visible: canUseEvents },
-  { href: "/me/org-secrets", label: "My org secrets", Icon: KeySquare, visible: canUseEvents },
-  { href: "/me/templates", label: "My templates", Icon: FileCode2, visible: canUseEvents },
+  { href: "/me/tokens", label: "My Harness tokens", Icon: KeyRound, visible: canUseWorkshops },
+  { href: "/me/org-secrets", label: "My org secrets", Icon: KeySquare, visible: canUseWorkshops },
+  { href: "/me/templates", label: "My templates", Icon: FileCode2, visible: canUseWorkshops },
   { href: "/me/check-pc", label: "Check PC", Icon: MonitorCheck },
   { href: "/me/api-tokens", label: "My API tokens", Icon: Terminal },
 ];

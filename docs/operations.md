@@ -278,8 +278,8 @@ per domain and only Support raises it.
 
 What it means for a workshop:
 
-- The limit counts every user in the domain, not just one event's. Attendee
-  accounts from live OUs (`/event-*`) all count against it, so a large event
+- The limit counts every user in the domain, not just one workshop's. Attendee
+  accounts from live OUs (`/event-*`) all count against it, so a large workshop
   has less room than 1,317 while others are running.
 - Creating accounts was never throttled: 1.5 to 3 a second, with no 429s.
   Only the total cap stopped it.
@@ -588,7 +588,7 @@ them down. Check the `tf-runner` execution's `component: "production-import"`
 logs before resuming anything, then follow
 [When it goes wrong](environments.md#when-it-goes-wrong).
 
-Imported events on QA show "Imported from production" and refuse every
+Imported workshops on QA show "Imported from production" and refuse every
 change. That is the quarantine working, not a bug.
 
 ### About 64 template failures on every content deploy (left alone)

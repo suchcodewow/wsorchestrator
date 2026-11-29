@@ -38,7 +38,7 @@ const SELECT = cn(
 );
 
 /** What an "Other" answer is held under until it is sent. */
-const OTHER = "\u0000other";
+export const OTHER = "\u0000other";
 
 const ERRORS: Record<string, string> = {
   not_in_cohort: "This form is no longer yours to fill in: you are not in the current cohort.",
@@ -53,7 +53,7 @@ const ERRORS: Record<string, string> = {
 const DEFERRED_BODY = "Be on the lookout for a message about the next session.";
 
 /** `text` with whatever is wrapped in `**` shown in bold; the form's dates line is. */
-function Rich({ text }: { text: string }) {
+export function Rich({ text }: { text: string }) {
   return (
     <>
       {splitBold(text).map((part, i) =>
@@ -493,7 +493,7 @@ function DietaryChecklist({
 }
 
 /** One question's input, by its kind. */
-function Answer({
+export function Answer({
   question: q,
   value,
   other,
