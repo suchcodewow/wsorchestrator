@@ -5,7 +5,7 @@ export const WORKSHOP_GROUPS: EndpointGroup[] = [
     id: "workshops",
     title: "Workshops",
     intro:
-      "A workshop is a `Run` row: { id, userId, name, mode, slug, userCount, clouds, scenarios, status, scheduledStart, orgUnitPath, gcpProjectId, statePrefix, harnessOnly, componentSetId, outputs, error, ttlSeconds, deleteRequested, expiresAt, destroyAttempts, destroyStartedAt, createdAt, destroyedAt, environment }. " +
+      "A workshop is a `Run` row: { id, userId, name, mode, slug, userCount, clouds, scenarios, status, scheduledStart, orgUnitPath, gcpProjectId, statePrefix, harnessOnly, componentSetId, featureFlagGroupIds, outputs, error, ttlSeconds, deleteRequested, expiresAt, destroyAttempts, destroyStartedAt, createdAt, destroyedAt, environment }. " +
       "`status` is one of scheduled, requested, provisioning, applying, ready, destroying, destroy_failed, destroyed, failed; `mode` is workshop or challenge; `clouds` holds aws, azure, gcp. " +
       "On the /api/runs/{id} routes a workshop you may not act on is a 404, never a 403.",
     endpoints: [
@@ -52,6 +52,11 @@ export const WORKSHOP_GROUPS: EndpointGroup[] = [
               note: "default []; ids gcp-cluster, gcp-connectivity-egress, gcp-connectivity-binauthz, gcp-delegate-blocked-manager, aws-cluster, aws-connectivity-egress, azure-cluster, azure-connectivity-egress; each must belong to a cloud in `clouds`",
             },
             {
+              name: "featureFlagGroupIds[]",
+              type: "string[]",
+              note: "default []; UUIDs from GET /api/runs/flag-groups, the site's groups or your own; each group's flags are turned on in the Harness account when the workshop is built",
+            },
+            {
               name: "scheduledStart",
               type: "ISO 8601 string",
               note: "UTC with a Z suffix; required unless `startNow` is true, and ignored when it is",
@@ -67,7 +72,17 @@ export const WORKSHOP_GROUPS: EndpointGroup[] = [
             error: "invalid_body",
             when: "the body fails validation, breaks the mode's limits, has a scenario for a missing cloud, or has neither `startNow` nor `scheduledStart`",
           },
+          { status: 400, error: "unknown_flag_group", when: "a feature flag group id is neither the site's nor yours" },
         ],
+      },
+      {
+        method: "GET",
+        path: "/api/runs/flag-groups",
+        summary: "Lists the feature flag groups you can tick when booking a workshop.",
+        access: "operator",
+        token: true,
+        notes: "The site's groups, then your own, each A to Z and at most 100 of each.",
+        returns: "{ groups: { id, name, description, flags: string[], mine: boolean }[] }",
       },
       {
         method: "GET",

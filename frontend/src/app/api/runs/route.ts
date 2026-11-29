@@ -19,6 +19,7 @@ import { withClusterScenario } from "@/lib/scenario-catalog";
 import { createScheduledRun, listRunsForUser } from "@/lib/runs";
 import { startRunNow } from "@/lib/trigger";
 import { audited } from "@/lib/audit";
+import { usableFlagGroupIds } from "@/lib/feature-flag-groups";
 
 export async function GET(req: Request) {
   const caller = await sessionOrToken(req);
@@ -45,6 +46,7 @@ const createSchema = z
       .array(z.enum(SCENARIOS.map((s) => s.id) as [ScenarioId, ...ScenarioId[]]))
       .max(SCENARIOS.length)
       .default([]),
+    featureFlagGroupIds: z.array(z.string().uuid()).max(200).default([]),
     scheduledStart: z.string().datetime().optional(),
     startNow: z.boolean().optional(),
   })
@@ -107,6 +109,14 @@ export const POST = audited(async function POST(req: Request) {
     return NextResponse.json({ error: "invalid_body" }, { status: 400 });
   }
 
+  // Only the site's groups and the caller's own; naming anyone else's is refused
+  // rather than quietly dropped, so a script learns its id was wrong.
+  const requested = [...new Set(parsed.data.featureFlagGroupIds)];
+  const featureFlagGroupIds = await usableFlagGroupIds(caller.id, requested);
+  if (featureFlagGroupIds.length !== requested.length) {
+    return NextResponse.json({ error: "unknown_flag_group" }, { status: 400 });
+  }
+
   const result = await createScheduledRun({
     name: parsed.data.name,
     mode: parsed.data.mode,
@@ -116,6 +126,7 @@ export const POST = audited(async function POST(req: Request) {
     // Normalised, so booking something that needs a cluster books the cluster
     // too even when the caller is not the dialog.
     scenarios: withClusterScenario([...new Set(parsed.data.scenarios)] as ScenarioId[], parsed.data.clouds),
+    featureFlagGroupIds,
     userId: caller.id,
     scheduledStart: startNow ? new Date() : new Date(scheduledStart!),
     startNow,

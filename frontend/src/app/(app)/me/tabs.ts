@@ -1,6 +1,6 @@
 /** The tabs across the top of My settings. */
 
-import { FileCode2, KeyRound, KeySquare, MonitorCheck, SlidersHorizontal, Terminal, type LucideIcon } from "lucide-react";
+import { FileCode2, Flag, KeyRound, KeySquare, MonitorCheck, SlidersHorizontal, Terminal, type LucideIcon } from "lucide-react";
 import { canUseWorkshops, type Access } from "@/lib/roles";
 
 export type SettingsTab = {
@@ -12,7 +12,7 @@ export type SettingsTab = {
 };
 
 /**
- * Preferences is first, for everyone. The Harness tokens, org secrets and templates are what this account's workshops
+ * Preferences is first, for everyone. The Harness tokens, org secrets, templates and flags are what this account's workshops
  * deploy with, so only someone in the workshop area sees them.
  */
 export const MY_SETTINGS_TABS: SettingsTab[] = [
@@ -20,6 +20,7 @@ export const MY_SETTINGS_TABS: SettingsTab[] = [
   { href: "/me/tokens", label: "My Harness tokens", Icon: KeyRound, visible: canUseWorkshops },
   { href: "/me/org-secrets", label: "My org secrets", Icon: KeySquare, visible: canUseWorkshops },
   { href: "/me/templates", label: "My templates", Icon: FileCode2, visible: canUseWorkshops },
+  { href: "/me/flags", label: "Flags", Icon: Flag, visible: canUseWorkshops },
   { href: "/me/check-pc", label: "Check PC", Icon: MonitorCheck },
   { href: "/me/api-tokens", label: "My API tokens", Icon: Terminal },
 ];

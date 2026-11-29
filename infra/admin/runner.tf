@@ -70,6 +70,9 @@ locals {
       GITHUB_PAT      = "github-pat"
     },
     var.azure_subscription_id != "" ? { ARM_CLIENT_SECRET = "azure-client-secret" } : {},
+    # Turns on the feature flag groups a workshop was booked with; see
+    # runner/src/feature-flags.ts. Without it the build skips them.
+    nonsensitive(var.harness_ff_token != "") ? { HARNESS_FF_TOKEN = "harness-ff-token" } : {},
     var.aws_access_key_id != "" ? {
       AWS_ACCESS_KEY_ID     = "aws-access-key-id"
       AWS_SECRET_ACCESS_KEY = "aws-secret-access-key"

@@ -176,6 +176,14 @@ identifiers default to `_project_admin` / `_all_project_level_resources` and
 `HARNESS_ORG_VIEWER_ROLE`, and `HARNESS_ORG_VIEWER_RESOURCE_GROUP` if the
 account uses different ones.
 
+`HARNESS_FF_TOKEN` is optional: the token for Harness's internal feature flag
+service on harness0, which turns on the feature flag groups a workshop was
+booked with (`src/feature-flags.ts`). Without it those flags are skipped with a
+line in the run log. The FF environment is read from the account's cluster;
+`HARNESS_FF_ENVIRONMENT` overrides it, and `HARNESS_FF_BASE_URL`,
+`HARNESS_FF_ACCOUNT_ID`, `HARNESS_FF_ORG` and `HARNESS_FF_PROJECT` override the
+FFOperations target the `harnessevents.ps1` reference uses.
+
 Azure adds `AZURE_SUBSCRIPTION_ID`, `AZURE_TENANT_ID`, `AZURE_LOCATION`, and
 optionally `AZURE_USER_DOMAIN` (the verified domain attendee UPNs use, defaulting
 to the Workspace domain so the Azure sign-in string matches the Google one). The

@@ -34,6 +34,8 @@ locals {
     nonsensitive(var.anthropic_api_key != "") ? ["anthropic-api-key"] : [],
     # Likewise ElevenLabs', for Mimir Studio's narration.
     nonsensitive(var.eleven_labs_token != "") ? ["eleven-labs-token"] : [],
+    # Likewise the feature flag service's token, for the runner.
+    nonsensitive(var.harness_ff_token != "") ? ["harness-ff-token"] : [],
     # Likewise the Slack bot token.
     nonsensitive(var.slack_bot_token != "") ? ["slack-bot-token"] : [],
     # Likewise the Slack app's signing secret, for slash commands.
@@ -56,6 +58,7 @@ locals {
     "google-oauth-client-secret" = var.google_oauth_client_secret
     "harness-api-key"            = var.harness_api_key
     "github-pat"                 = var.github_pat
+    "harness-ff-token"           = var.harness_ff_token
     "azure-client-secret"        = var.azure_client_secret
     "aws-access-key-id"          = var.aws_access_key_id
     "aws-secret-access-key"      = var.aws_secret_access_key
@@ -82,6 +85,7 @@ locals {
   # the runner — nothing there authenticates anybody.
   runner_secrets = concat(
     ["database-url", "auth-secret", "harness-api-key", "github-pat"],
+    nonsensitive(var.harness_ff_token != "") ? ["harness-ff-token"] : [],
     var.azure_subscription_id != "" ? ["azure-client-secret"] : [],
     var.aws_access_key_id != "" ? ["aws-access-key-id", "aws-secret-access-key"] : [],
   )

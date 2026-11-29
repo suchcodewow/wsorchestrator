@@ -52,12 +52,15 @@ export type RunRow = {
   destroy_started_at: Date | null;
   /** How many times this build has been restarted on its own; see `scheduleBuildRetry`. */
   auto_retries: number;
+  /** The feature flag groups ticked when it was booked; see `feature-flags.ts`. */
+  feature_flag_group_ids: string[];
 };
 
 const RUN_COLUMNS = `id, user_id, name, mode, slug, user_count, clouds, scenarios,
                      status, org_unit_path, gcp_project_id, state_prefix,
                      harness_only, component_set_id, ttl_seconds, expires_at,
-                     outputs, destroy_attempts, destroy_started_at, auto_retries`;
+                     outputs, destroy_attempts, destroy_started_at, auto_retries,
+                     feature_flag_group_ids`;
 
 /**
  * One run, if this deployment may act on it. A run another deployment created —
@@ -129,6 +132,26 @@ export async function log(runId: string, stream: "stdout" | "stderr" | "system",
     await new Promise((r) => setTimeout(r, 1_000));
     await insert();
   }
+}
+
+export type FeatureFlagGroupFlags = { name: string; flags: string[] };
+
+/**
+ * The flags of the groups a run was booked with, the site's and its creator's
+ * own. A group deleted since is simply missing, and so is one that belongs to
+ * someone else, which the app never lets a run name in the first place.
+ */
+export async function loadFeatureFlagGroups(run: RunRow): Promise<FeatureFlagGroupFlags[]> {
+  if (run.feature_flag_group_ids.length === 0) return [];
+  const { rows } = await pool.query<FeatureFlagGroupFlags>(
+    `select name, flags
+       from feature_flag_groups
+      where id = any($1::uuid[])
+        and (user_id is null or user_id = $2)
+      order by lower(name)`,
+    [run.feature_flag_group_ids, run.user_id],
+  );
+  return rows;
 }
 
 /* ------------------------------------------------------------------ *
