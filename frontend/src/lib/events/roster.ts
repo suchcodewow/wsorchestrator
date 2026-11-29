@@ -528,7 +528,7 @@ export async function refreshRoster(
   if (group) {
     const added = await db.execute(sql`
       insert into ${eventRoster} (event_id, email, source)
-      select ${eventId}, m.email from (select distinct ${employees.email} as email from ${employees} where ${ruleGroupCondition(group)}) m
+      select ${eventId}, m.email, 'rule' from (select distinct ${employees.email} as email from ${employees} where ${ruleGroupCondition(group)}) m
        where (select count(*) from ${eventRoster} where event_id = ${eventId}) < ${EVENT_LIMITS.roster}
       on conflict (event_id, email) where email is not null do nothing`);
     joined = added.rowCount ?? 0;

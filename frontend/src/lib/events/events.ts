@@ -364,8 +364,21 @@ export async function createEvent(actorId: string, input: EventInput): Promise<{
   );
   if (!result.ok) return result;
   noteAudit({ target: result.id, detail: { tracks: input.tracks.length, access: input.access.length } });
-  await refreshRoster(result.id);
+  await refreshAfterSave(result.id);
   return result;
+}
+
+/**
+ * Brings the roster up to date after the event itself has saved. A failure is
+ * logged rather than answered: the event is saved, and saying it was not only
+ * invites a second copy. The roster tab's Refresh, or the next HiBob sync, tries again.
+ */
+async function refreshAfterSave(eventId: string) {
+  try {
+    await refreshRoster(eventId);
+  } catch (err) {
+    console.error(`The roster of event ${eventId} was not refreshed after saving it`, err);
+  }
 }
 
 /** Changes an event; `grantsAdmin` is whether the actor may add or remove someone at Admin. */
@@ -395,7 +408,7 @@ export async function updateEvent(id: string, actorId: string, patch: EventPatch
       ...(patch.access && { access: patch.access.map((a) => `${a.email}:${a.level}`) }),
     },
   });
-  if (patch.tracks || patch.ruleGroupId !== undefined || patch.rosterLocked === false) await refreshRoster(id);
+  if (patch.tracks || patch.ruleGroupId !== undefined || patch.rosterLocked === false) await refreshAfterSave(id);
   return result;
 }
 

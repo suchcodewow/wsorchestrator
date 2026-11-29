@@ -492,7 +492,9 @@ function EventForm({
             </motion.section>
 
             <motion.section variants={riseChild} className="grid gap-2">
-              <h3 className="text-sm font-medium">Access controls</h3>
+              <h3 className="text-sm font-medium">
+                Access controls <span className="font-normal text-muted-foreground">(optional)</span>
+              </h3>
               <EmployeePicker
                 id="ev-access"
                 label="Add someone"
