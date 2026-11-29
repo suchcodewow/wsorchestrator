@@ -358,6 +358,31 @@ export function workspaceCfg() {
 }
 
 /**
+ * Harness's internal feature flag service, where an account's feature flags are
+ * set: each account is a target in the FFOperations project, and turning a flag
+ * on for it adds that target to the flag's `true` variation. The same calls the
+ * `harnessevents.ps1` reference makes (`Get-FeatureFlagStatus`,
+ * `Update-FeatureFlag`).
+ *
+ * The token is optional. Without it a workshop that ticked a flag group says so
+ * in its log and builds without them, rather than failing a room over a flag.
+ */
+export function featureFlagCfg() {
+  return {
+    token: process.env.HARNESS_FF_TOKEN ?? "",
+    baseUrl: (process.env.HARNESS_FF_BASE_URL ?? "https://harness0.harness.io").replace(/\/+$/, ""),
+    accountId: process.env.HARNESS_FF_ACCOUNT_ID ?? "l7B_kbSEQD2wjrM7PShm5w",
+    orgId: process.env.HARNESS_FF_ORG ?? "PROD",
+    projectId: process.env.HARNESS_FF_PROJECT ?? "FFOperations",
+    /**
+     * The FF environment the workshop account lives in (`Prod1`, `Prod2`, …).
+     * Empty means read it from the account's cluster, as the reference does.
+     */
+    environment: process.env.HARNESS_FF_ENVIRONMENT ?? "",
+  };
+}
+
+/**
  * Harness config. Every workshop gets an organization and one project per
  * attendee, so this is read for all runs rather than gated on a cloud.
  *

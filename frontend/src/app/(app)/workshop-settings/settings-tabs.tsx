@@ -1,11 +1,11 @@
 "use client";
 
-/** The tab row for workshop settings. */
+/** The tab row for Orchestrator Settings. */
 
 import { TabNav } from "@/components/tab-nav";
 import type { Access } from "@/lib/roles";
 import { visibleWorkshopSettingsTabs } from "./tabs";
 
 export function WorkshopSettingsTabs({ access }: { access: Access }) {
-  return <TabNav tabs={visibleWorkshopSettingsTabs(access)} label="Workshop settings" />;
+  return <TabNav tabs={visibleWorkshopSettingsTabs(access)} label="Orchestrator settings" />;
 }

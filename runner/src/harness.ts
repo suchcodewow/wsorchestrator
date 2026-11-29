@@ -1023,6 +1023,29 @@ export async function harnessPing(): Promise<{ status: number; text: string }> {
   return rawRequest("GET", "/ng/api/organizations", { pageSize: "1" });
 }
 
+/**
+ * The Harness cluster the account lives on, in the spelling the feature flag
+ * service names its environments with: the account API says `prod-1`, the FF
+ * service calls the same place `Prod1`. Null when the account could not be read.
+ */
+export async function accountFlagEnvironment(): Promise<string | null> {
+  const cfg = harnessCfg();
+  const { status, text } = await rawRequest("GET", `/ng/api/accounts/${cfg.accountId}`, {});
+  if (status < 200 || status >= 300) return null;
+  try {
+    const cluster = (JSON.parse(text) as { data?: { cluster?: string } }).data?.cluster;
+    return cluster ? flagEnvironmentOf(cluster) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** `prod-1` → `Prod1`, as the reference's `Test-Connectivity` spells it. */
+export function flagEnvironmentOf(cluster: string): string {
+  const joined = cluster.replace(/-/g, "");
+  return joined.charAt(0).toUpperCase() + joined.slice(1);
+}
+
 export async function latestDelegateImage(): Promise<string> {
   let res: { status: number; text: string };
   try {

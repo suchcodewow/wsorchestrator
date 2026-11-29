@@ -1,4 +1,4 @@
-import { MY_CHECKLIST_LIST, MY_MENTION_LIST, ORG_SECRET_LIST, REPO_LIST } from "@/lib/list-specs";
+import { FLAG_GROUP_LIST, MY_CHECKLIST_LIST, MY_MENTION_LIST, ORG_SECRET_LIST, REPO_LIST } from "@/lib/list-specs";
 import { PAGE_FIELDS, listQuery } from "./paging";
 import type { EndpointGroup } from "./types";
 
@@ -21,6 +21,77 @@ const HARNESS_TOKEN_SUMMARY =
 
 const SCRUB_RUN =
   '{ scrubbed: number, skipped: number, failed: number, problems: { secretIdentifier, status: "skipped" | "failed", note: string | null }[] }';
+
+const FLAG_GROUP_SEARCH = "the name, the description, a flag or who last saved it";
+
+const FLAG_GROUP_ROW = "{ id, name, description, flags: string[], updatedAt, updatedBy: string | null }";
+
+const FLAG_GROUP_BODY = [
+  { name: "name", type: "string", required: true, note: "trimmed, 1–120 characters; unique, ignoring case, among the same owner's groups" },
+  { name: "description", type: "string", note: "trimmed; cut at 1000 characters" },
+  {
+    name: "flags[]",
+    type: "string[]",
+    required: true,
+    note: "Harness feature flag identifiers (letters, digits, _ . $ -, 200 characters at most), each turned on for the account; blanks and repeats are dropped; 200 at most",
+  },
+];
+
+const FLAG_GROUP_ERRORS = [
+  { status: 400, error: "malformed", when: "the body is not JSON, or name or flags is missing or the wrong type" },
+  { status: 400, error: "invalid_name", when: "name is blank or over 120 characters" },
+  { status: 400, error: "invalid_flag", when: "a flag is not a Harness feature flag identifier" },
+  { status: 400, error: "too_many", when: "more than 200 flags" },
+  { status: 409, error: "duplicate", when: "another group of the same owner already has that name" },
+];
+
+/** The four routes of one owner's feature flag groups, the site's or the caller's. */
+function flagGroupEndpoints(base: string, access: "signedIn" | "workshopAdmin", whose: string) {
+  return [
+    {
+      method: "GET" as const,
+      path: base,
+      summary: `Lists ${whose} feature flag groups a page at a time.`,
+      access,
+      token: true,
+      query: listQuery(FLAG_GROUP_LIST.sorts, FLAG_GROUP_SEARCH),
+      returns: `{ groups: ${FLAG_GROUP_ROW}[], ${PAGE_FIELDS} }`,
+    },
+    {
+      method: "POST" as const,
+      path: base,
+      summary: `Adds one of ${whose} feature flag groups, for workshops to tick when they are booked.`,
+      access,
+      token: true,
+      body: { kind: "json" as const, fields: FLAG_GROUP_BODY },
+      returns: `201 { group: ${FLAG_GROUP_ROW} }`,
+      errors: FLAG_GROUP_ERRORS,
+    },
+    {
+      method: "PATCH" as const,
+      path: `${base}/{id}`,
+      summary: `Replaces one of ${whose} feature flag groups.`,
+      access,
+      token: true,
+      notes: "A full replace: send the name, description and every flag again. Workshops already built keep the flags they turned on.",
+      params: ID_PARAM("feature flag group"),
+      body: { kind: "json" as const, fields: FLAG_GROUP_BODY },
+      returns: `{ group: ${FLAG_GROUP_ROW} }`,
+      errors: [...FLAG_GROUP_ERRORS, { status: 404, error: "not_found", when: "no such group" }],
+    },
+    {
+      method: "DELETE" as const,
+      path: `${base}/{id}`,
+      summary: `Removes one of ${whose} feature flag groups.`,
+      access,
+      token: true,
+      notes: "Flags it already turned on stay on in Harness. A booked workshop that named it builds without it.",
+      params: ID_PARAM("feature flag group"),
+      returns: '{ id, status: "removed" }',
+      errors: [{ status: 404, error: "not_found", when: "no such group" }],
+    },
+  ];
+}
 
 const ID_PARAM = (what: string) => [{ name: "id", type: "string", required: true, note: `UUID of the ${what}` }];
 
@@ -502,10 +573,11 @@ export const ACCOUNT_GROUPS: EndpointGroup[] = [
   },
   {
     id: "my-org-secrets-templates",
-    title: "Your org secrets and templates",
+    title: "Your org secrets, templates and feature flags",
     intro:
-      "Your own content for deploys made with your Harness tokens. Secret values and template-source tokens are write-only: no endpoint returns them.",
+      "Your own content for deploys made with your Harness tokens, and the feature flag groups you can tick on a workshop you book. Secret values and template-source tokens are write-only: no endpoint returns them.",
     endpoints: [
+      ...flagGroupEndpoints("/api/me/flag-groups", "signedIn", "your own"),
       {
         method: "GET",
         path: "/api/me/org-secrets",
@@ -600,10 +672,11 @@ export const ACCOUNT_GROUPS: EndpointGroup[] = [
   },
   {
     id: "workshop-settings",
-    title: "Workshop settings",
+    title: "Orchestrator settings",
     intro:
-      "The site's own org secrets, template sources and repositories, which every workshop and every deploy with official ticked uses.",
+      "The site's own org secrets, template sources and repositories, which every workshop and every deploy with official ticked uses, and the feature flag groups anyone booking a workshop can tick.",
     endpoints: [
+      ...flagGroupEndpoints("/api/workshop-settings/flag-groups", "workshopAdmin", "the site's"),
       {
         method: "GET",
         path: "/api/workshop-settings/org-secrets",

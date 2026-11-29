@@ -19,6 +19,7 @@ import {
   ExternalLink,
   FileCode,
   FolderKanban,
+  Flag,
   Github,
   KeyRound,
   Layers,
@@ -241,8 +242,8 @@ export function RunView({
         <motion.div variants={riseChild}>
           <Card className="border-amber-500/40 bg-amber-500/5">
             <CardContent className="py-4 text-sm">
-              Imported from production. This is a read-only copy of the production workshop, so it cannot be changed, started or deleted here,
-              and this deployment&apos;s runner never acts on it. Its attendee passwords were removed during the import.
+              Imported from production. This is a read-only copy of the production workshop, so it cannot be changed, started or deleted
+              here, and this deployment&apos;s runner never acts on it. Its attendee passwords were removed during the import.
             </CardContent>
           </Card>
         </motion.div>
@@ -419,6 +420,7 @@ const RESOURCE_ICONS: Record<string, LucideIcon> = {
   harness_content: Library,
   harness_org_secrets: KeyRound,
   harness_repos: Github,
+  harness_feature_flags: Flag,
 };
 
 type Group = "workspace" | "harness" | "cloud";

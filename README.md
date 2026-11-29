@@ -485,7 +485,7 @@ role does everything the one before it does.
 | **Workshop Contributor**   | Writes Harness components but cannot run workshops.                |
 | **Workshop Operator**      | Schedules and runs their own workshops.                            |
 | **Workshop Manager**    | A **Show all workshops** switch that flips the calendar to every user's workshops, and can open and delete any of them. Also writes the [workshops and lab guides](#workshops-and-lab-guides). |
-| **Workshop Administrator** | Sets everyone's workshop role on **Manage users**; **Workshop Settings** (org secrets, templates, GitHub repos); and **Cloud Status**. |
+| **Workshop Administrator** | Sets everyone's workshop role on **Manage users**; **Orchestrator Settings** (org secrets, templates, GitHub repos, feature flags); and **Cloud Status**. |
 
 **Scheduler** — a placeholder for now.
 

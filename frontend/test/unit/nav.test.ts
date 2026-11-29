@@ -29,7 +29,7 @@ const HOME = ["[Home]", "Welcome"];
 
 const WORKSHOPS_USER = ["[Workshops]", "Workshop Guides", "Orchestrator"];
 const WORKSHOPS_MANAGER = [...WORKSHOPS_USER];
-const WORKSHOPS_ADMIN = [...WORKSHOPS_MANAGER, "Cloud Status", "Workshop Settings"];
+const WORKSHOPS_ADMIN = [...WORKSHOPS_MANAGER, "Cloud Status", "Orchestrator Settings"];
 const ACCOUNT = ["[Account]", "My inbox", "My settings"];
 const EVENTS_USER = ["[Events]", "Events"];
 const EVENTS_ADMIN = [...EVENTS_USER, "Event Settings"];
@@ -228,12 +228,12 @@ describe("isNavItemActive", () => {
   });
 });
 
-describe("workshop settings tabs", () => {
+describe("Orchestrator Settings tabs", () => {
   const labels = (a: Access) => visibleWorkshopSettingsTabs(a).map((t) => t.label);
 
   test("every workshop administrator gets every tab, platform administrators included", () => {
     for (const a of [PERSONAS.workshopAdmin, PERSONAS.platform]) {
-      assert.deepEqual(labels(a), ["Org Secrets", "Templates", "GitHub Repos"], describeAccess(a));
+      assert.deepEqual(labels(a), ["Org Secrets", "Templates", "GitHub Repos", "Flags"], describeAccess(a));
     }
   });
 
@@ -249,7 +249,7 @@ describe("workshop settings tabs", () => {
 
 describe("My settings tabs", () => {
   const labels = (a: Access) => visibleMySettingsTabs(a).map((t) => t.label);
-  const WORKSHOP_TABS = ["My Harness tokens", "My org secrets", "My templates"];
+  const WORKSHOP_TABS = ["My Harness tokens", "My org secrets", "My templates", "Flags"];
   const EVERYONE = ["Check PC", "My API tokens"];
   const FIRST = "Preferences";
 

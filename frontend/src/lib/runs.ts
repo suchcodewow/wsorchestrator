@@ -66,6 +66,8 @@ export async function createScheduledRun(input: {
   userCount: number;
   clouds: Cloud[];
   scenarios?: ScenarioId[];
+  /** Feature flag groups to turn on in the Harness account, already checked as the user's to use. */
+  featureFlagGroupIds?: string[];
   userId: string;
   scheduledStart: Date;
   ttlSeconds: number;
@@ -86,6 +88,7 @@ export async function createScheduledRun(input: {
       userCount: input.userCount,
       clouds: input.clouds,
       scenarios: input.scenarios ?? [],
+      featureFlagGroupIds: input.featureFlagGroupIds ?? [],
       status: "scheduled",
       scheduledStart: input.scheduledStart,
       ttlSeconds: input.ttlSeconds,

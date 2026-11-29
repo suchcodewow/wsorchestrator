@@ -1,4 +1,4 @@
-/** The layout for workshop settings, the configuration workshops run with. */
+/** The layout for Orchestrator Settings, the configuration workshops run with. */
 
 import { notFound, redirect } from "next/navigation";
 import { auth, signInPath } from "@/auth";
@@ -12,7 +12,7 @@ export default async function WorkshopSettingsLayout({ children }: { children: R
 
   return (
     <div className="space-y-8">
-      <h1 className="text-3xl font-medium tracking-tight">Workshop Settings</h1>
+      <h1 className="text-3xl font-medium tracking-tight">Orchestrator Settings</h1>
 
       <WorkshopSettingsTabs access={session.user.access} />
 

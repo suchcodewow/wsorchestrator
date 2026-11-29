@@ -1,6 +1,6 @@
-/** The tabs across the top of workshop settings. */
+/** The tabs across the top of Orchestrator Settings. */
 
-import { FileCode2, Github, KeySquare, type LucideIcon } from "lucide-react";
+import { FileCode2, Flag, Github, KeySquare, type LucideIcon } from "lucide-react";
 import type { Access } from "@/lib/roles";
 
 export type WorkshopSettingsTab = {
@@ -15,6 +15,7 @@ export const WORKSHOP_SETTINGS_TABS: WorkshopSettingsTab[] = [
   { href: "/workshop-settings/org-secrets", label: "Org Secrets", Icon: KeySquare },
   { href: "/workshop-settings/templates", label: "Templates", Icon: FileCode2 },
   { href: "/workshop-settings/repos", label: "GitHub Repos", Icon: Github },
+  { href: "/workshop-settings/flags", label: "Flags", Icon: Flag },
 ];
 
 export function visibleWorkshopSettingsTabs(access: Access): WorkshopSettingsTab[] {

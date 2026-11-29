@@ -81,6 +81,13 @@ variable "harness_api_key" {
   sensitive   = true
 }
 
+variable "harness_ff_token" {
+  description = "Token for Harness's internal feature flag service on harness0 (the FFOperations project), which turns on the feature flag groups a workshop was booked with in harness_account_id. Stored in Secret Manager as harness-ff-token and read by the runner alone. Empty leaves those flags unset: the build logs that it skipped them."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
 variable "github_pat" {
   description = "github_pat"
   type        = string
