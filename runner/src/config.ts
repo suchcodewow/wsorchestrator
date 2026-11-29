@@ -347,6 +347,14 @@ export function workspaceCfg() {
     /** OU the per-workshop org units are created under. */
     parentOrgUnitPath: process.env.GOOGLE_WORKSPACE_PARENT_OU ?? "/",
     /**
+     * OU an attendee is moved into just before they are deleted. Google keeps a
+     * deleted user for 20 days and keeps counting them as a member of the OU
+     * they were deleted from, so deleting them where they stand leaves the
+     * workshop's OU undeletable for that long. Deleted from here instead, they
+     * hold this OU, which is never deleted. See `deleteAccount`.
+     */
+    deletedOrgUnitName: process.env.GOOGLE_WORKSPACE_DELETED_OU_NAME?.trim() || "deleted-attendees",
+    /**
      * Service account whose Google-managed key signs the delegation assertion
      * (see `directory.ts`). On Cloud Run this is inferred from the job's own
      * identity; set it only when ADC is a human — `gcloud auth

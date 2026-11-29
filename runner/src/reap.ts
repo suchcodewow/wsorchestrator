@@ -204,7 +204,15 @@ async function destroyRun(run: RunRow): Promise<void> {
       // gateway 502 left behind when a create failed after Google made the
       // account. It must run before dropping the roster below.
       await log(run.id, "system", `Deleting org unit ${run.org_unit_path}`);
-      await deleteOrgUnit(run.org_unit_path);
+      const outcome = await deleteOrgUnit(run.org_unit_path);
+      if (outcome === "held") {
+        await log(
+          run.id,
+          "stdout",
+          `Org unit ${run.org_unit_path} has no accounts left but cannot be deleted yet: Google still counts attendees deleted from it ` +
+            `before they were moved out, for up to 20 days. It grants nothing and is left for Google to release.`,
+        );
+      }
     }
 
     // Only now that the accounts and their OU are gone is it safe to forget the

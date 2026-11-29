@@ -284,9 +284,13 @@ What it means for a workshop:
 - Creating accounts was never throttled: 1.5 to 3 a second, with no 429s.
   Only the total cap stopped it.
 - **Deleted users keep counting for up to 20 days**, while Google holds them
-  for recovery. Tearing a workshop down does not free its seats at once. The
-  OU of a torn-down run also cannot be deleted while it holds those users, which
-  is the same 412 `deleteOrgUnit` waits out.
+  for recovery. Tearing a workshop down does not free its seats at once. A
+  deleted user also stays a member of the OU they were deleted from, and Google
+  refuses to delete an OU with members (412 "Cannot delete OrgUnit with
+  following members: Users"). So teardown moves each attendee into
+  `/deleted-attendees` (`GOOGLE_WORKSPACE_DELETED_OU_NAME`, under the parent OU)
+  before deleting them, and that OU is never deleted. An OU still held by users
+  deleted in place before that change is left standing; it holds no account.
 - Nothing in the runner checks the headroom first, and this was not tested
   against `runner/src/directory.ts`'s error handling. Treat a 412 "Domain user
   limit reached" in a run log as this cap, not as a transient Google error.

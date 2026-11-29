@@ -442,11 +442,12 @@ export function staleLockId(text: string): string | undefined {
 export const SELF_CLEARING_DESTROY_SIGNATURES = [
   "timeout while waiting for resource to be gone",
   // Google Workspace refusing to delete an org unit whose users it has just
-  // deleted: the user deletes have not propagated to the OU yet. Five production
-  // runs stopped in `destroy_failed` on it between 2026-11-08 and 2026-11-19,
-  // each after `deleteOrgUnit` had already deleted every member it could list,
-  // which reads as Directory's lag rather than anything left for a person to
-  // remove. `MAX_DESTROY_ATTEMPTS` still bounds it if that reading is wrong.
+  // deleted. Read at first as Directory's lag; the real cause (2026-11-29) is
+  // that a deleted user stays a member of its OU for 20 days. `retireUser` now
+  // moves attendees out first and `deleteOrgUnit` treats an OU held only by
+  // users deleted earlier as finished, so this should no longer reach here; it
+  // stays for a move that has not become visible yet. `MAX_DESTROY_ATTEMPTS`
+  // still bounds it.
   // Each attendee left behind holds a Workspace seat, which is how the domain
   // reaches its user limit and a later *build* fails ("Domain user limit
   // reached", 2026-09-22 and 2026-09-23).
