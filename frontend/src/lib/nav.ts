@@ -111,6 +111,7 @@ export const NAV_SECTIONS: NavSection[] = [
       },
       {
         href: "/workshops",
+        settings: "/workshop-settings",
         label: "Orchestrator",
         Icon: CalendarDays,
         description: "Schedule a workshop and build its accounts, Harness org and cloud.",
@@ -127,9 +128,9 @@ export const NAV_SECTIONS: NavSection[] = [
       {
         href: "/workshop-settings",
         hasTabs: true,
-        label: "Workshop Settings",
+        label: "Orchestrator Settings",
         Icon: SlidersHorizontal,
-        description: "Org secrets, templates and repositories for every workshop.",
+        description: "Org secrets, templates, repositories and feature flags for every workshop.",
         visible: canManageWorkshopSettings,
       },
     ],

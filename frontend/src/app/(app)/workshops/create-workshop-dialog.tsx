@@ -5,7 +5,16 @@
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { CLOUDS, CLOUD_LABELS, DEFAULT_TTL_DAYS, MAX_TTL_DAYS, limitsFor, type Cloud, type WorkshopMode, type ScenarioId } from "@/db/schema";
+import {
+  CLOUDS,
+  CLOUD_LABELS,
+  DEFAULT_TTL_DAYS,
+  MAX_TTL_DAYS,
+  limitsFor,
+  type Cloud,
+  type WorkshopMode,
+  type ScenarioId,
+} from "@/db/schema";
 import { ScenarioPicker } from "@/components/scenario-picker";
 import { withClusterScenario } from "@/lib/scenario-catalog";
 import { SPRING_SNAPPY, riseChild, staggerParent } from "@/lib/motion";
@@ -13,7 +22,9 @@ import { cn } from "@/lib/utils";
 import { motion } from "framer-motion";
 import { Check, Loader2, Zap } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+
+type FlagGroupChoice = { id: string; name: string; description: string; flags: string[]; mine: boolean };
 
 function defaultStart(initialDate: Date | null): Date {
   const base = initialDate ? new Date(initialDate) : new Date();
@@ -64,6 +75,8 @@ export function CreateWorkshopDialog({
   const [ttlDays, setTtlDays] = useState(String(DEFAULT_TTL_DAYS));
   const [clouds, setClouds] = useState<Cloud[]>([]);
   const [scenarios, setScenarios] = useState<ScenarioId[]>([]);
+  const [flagGroups, setFlagGroups] = useState<FlagGroupChoice[] | null>(null);
+  const [flagGroupIds, setFlagGroupIds] = useState<string[]>([]);
   const noCloudSelected = clouds.length === 0;
   const [start, setStart] = useState("");
   const [pending, setPending] = useState<"now" | "schedule" | null>(null);
@@ -79,8 +92,27 @@ export function CreateWorkshopDialog({
       setTtlDays(String(DEFAULT_TTL_DAYS));
       setClouds([]);
       setScenarios([]);
+      setFlagGroupIds([]);
       setError(null);
     }
+  }
+
+  // The groups are read each time the dialog opens, so one added in settings a
+  // moment ago is there to tick.
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    fetch("/api/runs/flag-groups")
+      .then((res) => (res.ok ? res.json() : { groups: [] }))
+      .then((body: { groups: FlagGroupChoice[] }) => live && setFlagGroups(body.groups))
+      .catch(() => live && setFlagGroups([]));
+    return () => {
+      live = false;
+    };
+  }, [open]);
+
+  function toggleFlagGroup(id: string) {
+    setFlagGroupIds((prev) => (prev.includes(id) ? prev.filter((g) => g !== id) : [...prev, id]));
   }
 
   function toggleCloud(cloud: Cloud) {
@@ -137,6 +169,7 @@ export function CreateWorkshopDialog({
           ttlDays: days,
           clouds,
           scenarios,
+          featureFlagGroupIds: flagGroupIds,
           ...(startNow ? { startNow: true } : { scheduledStart: new Date(start).toISOString() }),
         }),
       });
@@ -294,6 +327,58 @@ export function CreateWorkshopDialog({
                   hint="Each competitor gets their own Kubernetes cluster, built alongside their environment, with these problems already in it. You can turn them on and off once the challenge is running."
                 />
               </motion.div>
+            )}
+
+            {flagGroups && flagGroups.length > 0 && (
+              <motion.fieldset variants={riseChild} className="grid gap-2">
+                <legend className="mb-2 text-sm font-medium">(Optional) Feature flags to turn on in the Harness account</legend>
+                {(["site", "mine"] as const).map((owner) => {
+                  const choices = flagGroups.filter((g) => g.mine === (owner === "mine"));
+                  if (choices.length === 0) return null;
+                  return (
+                    <div key={owner} className="grid gap-2">
+                      <p className="text-xs font-medium text-muted-foreground">{owner === "mine" ? "Mine" : "Orchestrator"}</p>
+                      {choices.map((group) => {
+                        const selected = flagGroupIds.includes(group.id);
+                        return (
+                          <motion.button
+                            key={group.id}
+                            type="button"
+                            role="checkbox"
+                            aria-checked={selected}
+                            onClick={() => toggleFlagGroup(group.id)}
+                            whileTap={{ scale: 0.99 }}
+                            transition={SPRING_SNAPPY}
+                            className={cn(
+                              "flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-left text-sm transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                              selected ? "border-brand-border bg-brand/8" : "hover:border-brand-border/60 hover:bg-accent/40",
+                            )}
+                          >
+                            <span
+                              className={cn(
+                                "mt-0.5 flex size-4.5 shrink-0 items-center justify-center rounded-[5px] border transition-colors",
+                                selected ? "border-brand bg-brand text-brand-foreground" : "border-input",
+                              )}
+                            >
+                              {selected && (
+                                <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={SPRING_SNAPPY}>
+                                  <Check className="size-3" strokeWidth={3} />
+                                </motion.span>
+                              )}
+                            </span>
+                            <span className="grid min-w-0 gap-0.5">
+                              <span className="font-medium">
+                                {group.name} <span className="text-xs font-normal text-muted-foreground tnum">({group.flags.length})</span>
+                              </span>
+                              {group.description && <span className="text-xs text-muted-foreground">{group.description}</span>}
+                            </span>
+                          </motion.button>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </motion.fieldset>
             )}
 
             <motion.div variants={riseChild} className="grid gap-1.5">

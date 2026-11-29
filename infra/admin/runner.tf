@@ -70,6 +70,9 @@ locals {
       GITHUB_PAT      = "github-pat"
     },
     var.azure_subscription_id != "" ? { ARM_CLIENT_SECRET = "azure-client-secret" } : {},
+    # Turns on the feature flag groups a workshop was booked with; see
+    # runner/src/feature-flags.ts. Without it the build skips them.
+    nonsensitive(var.harness_ff_token != "") ? { HARNESS_FF_TOKEN = "harness-ff-token" } : {},
     var.aws_access_key_id != "" ? {
       AWS_ACCESS_KEY_ID     = "aws-access-key-id"
       AWS_SECRET_ACCESS_KEY = "aws-secret-access-key"
@@ -201,8 +204,12 @@ resource "google_cloud_run_v2_job" "reaper" {
   template {
     template {
       service_account = google_service_account.runner.email
-      timeout         = "1800s"
-      max_retries     = 0
+      # As long as tf-runner's. 1800s killed teardowns still deleting an AKS
+      # resource group or closing an AWS account (two on 2026-11-28), and a
+      # killed teardown is flagged for a person. Overlapping executions are
+      # safe: each run is torn down under its own advisory lock.
+      timeout     = "10800s"
+      max_retries = 0
 
       volumes {
         name = "cloudsql"

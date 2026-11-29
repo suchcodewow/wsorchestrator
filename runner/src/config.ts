@@ -347,6 +347,14 @@ export function workspaceCfg() {
     /** OU the per-workshop org units are created under. */
     parentOrgUnitPath: process.env.GOOGLE_WORKSPACE_PARENT_OU ?? "/",
     /**
+     * OU an attendee is moved into just before they are deleted. Google keeps a
+     * deleted user for 20 days and keeps counting them as a member of the OU
+     * they were deleted from, so deleting them where they stand leaves the
+     * workshop's OU undeletable for that long. Deleted from here instead, they
+     * hold this OU, which is never deleted. See `deleteAccount`.
+     */
+    deletedOrgUnitName: process.env.GOOGLE_WORKSPACE_DELETED_OU_NAME?.trim() || "deleted-attendees",
+    /**
      * Service account whose Google-managed key signs the delegation assertion
      * (see `directory.ts`). On Cloud Run this is inferred from the job's own
      * identity; set it only when ADC is a human — `gcloud auth
@@ -354,6 +362,26 @@ export function workspaceCfg() {
      * user then needs serviceAccountTokenCreator on the address given here.
      */
     delegateServiceAccount: process.env.GOOGLE_WORKSPACE_DELEGATE_SA,
+  };
+}
+
+/**
+ * Harness's internal feature flag service, where an account's feature flags are
+ * set: each account is a target in the FFOperations project, and turning a flag
+ * on for it adds that target to the flag's `true` variation. The same calls the
+ * `harnessevents.ps1` reference makes (`Get-FeatureFlagStatus`,
+ * `Update-FeatureFlag`).
+ *
+ * The token is optional. Without it a workshop that ticked a flag group says so
+ * in its log and builds without them, rather than failing a room over a flag.
+ */
+export function featureFlagCfg() {
+  return {
+    token: process.env.HARNESS_FF_TOKEN ?? "",
+    baseUrl: (process.env.HARNESS_FF_BASE_URL ?? "https://harness0.harness.io").replace(/\/+$/, ""),
+    accountId: process.env.HARNESS_FF_ACCOUNT_ID ?? "l7B_kbSEQD2wjrM7PShm5w",
+    orgId: process.env.HARNESS_FF_ORG ?? "PROD",
+    projectId: process.env.HARNESS_FF_PROJECT ?? "FFOperations",
   };
 }
 

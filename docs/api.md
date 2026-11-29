@@ -121,9 +121,10 @@ add it to the table above.
 | Stranded workshops | `GET /api/runs/stranded` |
 | (no page) Components and contributed sets | `GET /api/components`, `GET /api/component-sets`, `GET /api/component-sets/[id]` |
 | Cloud status | `GET /api/cloud-status` |
-| Workshop Settings → org secrets / templates / repos | `GET /api/workshop-settings/org-secrets`, `GET /api/workshop-settings/templates[?status=1]`, `GET /api/workshop-settings/repos` |
+| Orchestrator Settings → org secrets / templates / repos / flags | `GET /api/workshop-settings/org-secrets`, `GET /api/workshop-settings/templates[?status=1]`, `GET /api/workshop-settings/repos`, `GET /api/workshop-settings/flag-groups` |
 | My Harness tokens | `GET /api/me/harness-tokens` |
-| My org secrets / templates | `GET /api/me/org-secrets`, `GET /api/me/templates[?status=1]` |
+| My org secrets / templates / flags | `GET /api/me/org-secrets`, `GET /api/me/templates[?status=1]`, `GET /api/me/flag-groups` |
+| Create workshop → feature flags | `GET /api/runs/flag-groups` |
 | My settings (theme, calendar scope) | `GET`/`PATCH /api/me` |
 | Account menu → View as an employee | `GET /api/me/impersonation`; the search is `GET /api/evals/employees?match=person` |
 | Users | `GET /api/users` |

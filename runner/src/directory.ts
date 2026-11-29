@@ -199,19 +199,19 @@ function statusOf(err: unknown): number | undefined {
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /**
- * Deleting an OU's users is eventually consistent: for a short while after the
- * last user is deleted, the OU can still report members and refuse to delete
- * (HTTP 412, "Cannot delete OrgUnit with following members: Users"). So
- * sweep-and-delete is tried a few times with a pause between, converging within
- * one reaper tick rather than waiting for the next one.
+ * How long a delete of the workshop's OU waits for the users just moved out of
+ * it to stop counting as members (HTTP 412, "Cannot delete OrgUnit with
+ * following members: Users").
  *
- * Measured against harnessevents.io, a member deleted seconds earlier kept the
- * OU undeletable for ~30s. The first sizing here — four attempts 5s apart, so
- * 15s of patience — was inside that, which turned a teardown that only needed
- * waiting into a flagged failure. 70s was the next margin, and five production
- * teardowns between 2026-11-08 and 2026-11-19 still ran out of it, so it is two
- * minutes now — and if that is not enough either, the reaper's next tick tries
- * again (`SELF_CLEARING_DESTROY_SIGNATURES`) rather than stopping for a person.
+ * This was first read as propagation lag, and the window grew from 15s to 70s
+ * to two minutes without curing it. The real cause, found on 2026-11-29: Google
+ * keeps a deleted user for 20 days and counts them as a member of the OU they
+ * were deleted from for all of that time. Six production OUs with no active
+ * user still answered 412; restoring their deleted users into another OU and
+ * deleting them again let each OU go at once. Every attendee is now moved out
+ * of the OU before being deleted (see `retireUser`), so the OU holds no one
+ * when its delete is asked for, and this wait only covers the move itself
+ * becoming visible.
  */
 const OU_DELETE_ATTEMPTS = 12;
 const OU_DELETE_BACKOFF_MS = 10_000;
@@ -254,6 +254,40 @@ function joinOrgUnitPath(parent: string, name: string): string {
  * not fail. Returns the full org unit path.
  */
 export async function createOrgUnit(name: string, notify?: RetryNotify): Promise<string> {
+  const path = joinOrgUnitPath(workspaceCfg().parentOrgUnitPath, name);
+  // Adopting the holding OU as a workshop's would put live attendees in with
+  // the deleted ones, and the workshop's teardown would then try to delete it.
+  if (sameOrgUnit(path, deletedOrgUnitPath())) {
+    throw new Error(`"${name}" is the name of the org unit deleted attendees are kept in; rename the workshop`);
+  }
+  return ensureOrgUnit(name, notify);
+}
+
+/** Where attendees are moved just before they are deleted (see `retireUser`). */
+export function deletedOrgUnitPath(): string {
+  const { parentOrgUnitPath, deletedOrgUnitName } = workspaceCfg();
+  return joinOrgUnitPath(parentOrgUnitPath, deletedOrgUnitName);
+}
+
+/** OU paths compare without regard to case, as Google compares OU names. */
+function sameOrgUnit(a: string, b: string): boolean {
+  return a.toLowerCase() === b.toLowerCase();
+}
+
+/** The holding OU, created the first time a teardown needs it in this process. */
+let holdingOrgUnit: Promise<string> | undefined;
+
+function ensureDeletedOrgUnit(): Promise<string> {
+  holdingOrgUnit ??= ensureOrgUnit(workspaceCfg().deletedOrgUnitName).catch((err) => {
+    // Not cached on failure, so the next teardown asks again.
+    holdingOrgUnit = undefined;
+    throw err;
+  });
+  return holdingOrgUnit;
+}
+
+/** Create an OU under the configured parent, or adopt one already there. */
+async function ensureOrgUnit(name: string, notify?: RetryNotify): Promise<string> {
   const svc = await directory();
   const { customerId, parentOrgUnitPath } = workspaceCfg();
   const path = joinOrgUnitPath(parentOrgUnitPath, name);
@@ -340,6 +374,57 @@ export async function deleteUserOnceCreated(
   }
 }
 
+/**
+ * Move a user into the holding OU, then delete them.
+ *
+ * Google counts a deleted user as a member of the OU they were deleted from for
+ * the 20 days it keeps them, and will not delete an OU with members. Deleted
+ * where they stand, a workshop's attendees keep its OU standing for 20 days and
+ * its teardown in `destroy_failed` for all of them. Moved first, they hold only
+ * the holding OU, which is never deleted.
+ *
+ * Both steps tolerate the account being gone (404) or too new (412); see
+ * `deleteUserOnceCreated`. A user already gone answers 404 to the move as well,
+ * and the delete after it is then a 404 too.
+ */
+export async function retireUser(
+  ops: { move: () => Promise<unknown>; del: () => Promise<unknown> },
+  email: string,
+  /** Injectable so the wait loop can be tested without real delays. */
+  pause: (ms: number) => Promise<void> = sleep,
+): Promise<void> {
+  await deleteUserOnceCreated(ops.move, email, pause);
+  await deleteUserOnceCreated(ops.del, email, pause);
+}
+
+/** `retireUser` against the Directory API. */
+async function retireDirectoryUser(svc: admin_directory_v1.Admin, email: string): Promise<void> {
+  const holding = await ensureDeletedOrgUnit();
+  await retireUser(
+    {
+      move: () => directoryCall("move user", undefined, () => svc.users.update({ userKey: email, requestBody: { orgUnitPath: holding } })),
+      del: () => directoryCall("delete user", undefined, () => svc.users.delete({ userKey: email })),
+    },
+    email,
+  );
+}
+
+/**
+ * Whether a refused OU delete is Google counting users deleted from it before
+ * they were moved out, rather than anyone who can still be removed.
+ *
+ * Teardowns before `retireUser` deleted attendees in place, and those users hold
+ * their OU for 20 days. Nothing the runner can do frees it sooner: a deleted
+ * user cannot be moved. An OU in that state holds no active account, grants
+ * nothing and costs nothing, so its teardown is finished — the OU is left for
+ * Google to release.
+ */
+export function heldOnlyByDeletedUsers(err: unknown, activeMembers: number): boolean {
+  if (activeMembers > 0) return false;
+  const message = err instanceof Error ? err.message : String(err);
+  return statusOf(err) === 412 && /following members:\s*users\s*$/i.test(message.trim());
+}
+
 /** Every OU path in the customer, at any depth. */
 async function listOrgUnitPaths(svc: admin_directory_v1.Admin): Promise<string[]> {
   const res = await directoryCall("list OUs", undefined, () => svc.orgunits.list({ customerId: workspaceCfg().customerId, type: "all" }));
@@ -382,8 +467,15 @@ export async function orgUnitAbsent(err: unknown, orgUnitPath: string, listPaths
  * what lets teardown clear that orphan; the run's own roster never knew about
  * it. Idempotent: an OU that is already gone is success, however Google
  * reports it (see `orgUnitAbsent`).
+ *
+ * Returns "deleted", or "held" when the OU is empty of active users but Google
+ * still counts users deleted from it before they were moved out (see
+ * `heldOnlyByDeletedUsers`). The holding OU itself is refused outright.
  */
-export async function deleteOrgUnit(orgUnitPath: string): Promise<void> {
+export async function deleteOrgUnit(orgUnitPath: string): Promise<"deleted" | "held"> {
+  if (sameOrgUnit(orgUnitPath, deletedOrgUnitPath())) {
+    throw new Error(`refusing to delete ${orgUnitPath}: it is where deleted attendees are kept`);
+  }
   const svc = await directory();
   const key = orgUnitPath.replace(/^\//, "");
   const listPaths = () => listOrgUnitPaths(svc);
@@ -393,34 +485,42 @@ export async function deleteOrgUnit(orgUnitPath: string): Promise<void> {
     try {
       users = await listOrgUnitUsers(svc, orgUnitPath);
     } catch (err) {
-      if (await orgUnitAbsent(err, orgUnitPath, listPaths)) return;
+      if (await orgUnitAbsent(err, orgUnitPath, listPaths)) return "deleted";
       throw err;
     }
     for (const email of users) {
-      await deleteUserOnceCreated(() => directoryCall("delete OU user", undefined, () => svc.users.delete({ userKey: email })), email);
+      await retireDirectoryUser(svc, email);
     }
 
     try {
       await directoryCall("delete OU", undefined, () => svc.orgunits.delete({ customerId: workspaceCfg().customerId, orgUnitPath: key }));
-      return;
+      return "deleted";
     } catch (err) {
-      // Only the "still has members" case is worth another sweep — the just-
-      // deleted users may not have propagated yet. The status (412) and the
+      // Only the "still has members" case is worth another sweep — the users
+      // just moved out may not be visible as moved yet. The status (412) and the
       // message are both checked because Google states the condition in prose,
       // and prose is the half that can be reworded.
       const message = err instanceof Error ? err.message : String(err);
       const stillPopulated = statusOf(err) === 412 || /member/i.test(message);
       if (stillPopulated) {
-        if (attempt >= OU_DELETE_ATTEMPTS) throw err;
+        if (attempt >= OU_DELETE_ATTEMPTS) {
+          // Re-read rather than trust the sweep above: a user created in the
+          // OU since then is a real member and must fail the teardown.
+          const active = await listOrgUnitUsers(svc, orgUnitPath);
+          if (heldOnlyByDeletedUsers(err, active.length)) return "held";
+          throw err;
+        }
         await sleep(OU_DELETE_BACKOFF_MS);
         continue;
       }
       // Anything else is a real failure for the reaper to flag, unless the OU
       // turns out to be gone already.
-      if (await orgUnitAbsent(err, orgUnitPath, listPaths)) return;
+      if (await orgUnitAbsent(err, orgUnitPath, listPaths)) return "deleted";
       throw err;
     }
   }
+  // Unreachable: the last attempt returns or throws.
+  throw new Error(`could not delete org unit ${orgUnitPath}`);
 }
 
 /**
@@ -536,9 +636,10 @@ export async function createAccount(
   return { email: input.email, tempPassword };
 }
 
+/** Delete one attendee account, moving it out of the workshop's OU first (see `retireUser`). */
 export async function deleteAccount(email: string): Promise<void> {
   const svc = await directory();
-  await deleteUserOnceCreated(() => directoryCall("delete user", undefined, () => svc.users.delete({ userKey: email })), email);
+  await retireDirectoryUser(svc, email);
 }
 
 function localPartOf(email: string): string {

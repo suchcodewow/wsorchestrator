@@ -254,6 +254,13 @@ export const workshopRuns = pgTable(
     statePrefix: text("state_prefix").notNull(),
     harnessOnly: boolean("harness_only").notNull().default(false),
     componentSetId: uuid("component_set_id").references((): AnyPgColumn => harnessComponentSets.id, { onDelete: "set null" }),
+    /**
+     * The feature flag groups ticked when it was booked: the site's own and the
+     * organizer's. Ids rather than a join table, like `scenarios`: the runner
+     * reads each group's flags when it provisions, and one deleted since is
+     * skipped rather than failing the build.
+     */
+    featureFlagGroupIds: uuid("feature_flag_group_ids").array().$type<string[]>().notNull().default([]),
     outputs: jsonb("outputs"),
     error: text("error"),
     ttlSeconds: integer("ttl_seconds")
@@ -685,6 +692,49 @@ export const ORG_SECRET_LIMITS = {
 } as const;
 
 export type HarnessOrgSecret = typeof harnessOrgSecrets.$inferSelect;
+
+/**
+ * A named set of Harness feature flags a workshop can turn on in the account it
+ * deploys into: the site's own (Orchestrator Settings → Flags) or one user's
+ * (My settings → Flags).
+ */
+export const featureFlagGroups = pgTable(
+  "feature_flag_groups",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Whose group it is, or null for the site's own. */
+    userId: text("user_id").references(() => users.id, {
+      onDelete: "cascade",
+    }),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    /** Harness feature flag identifiers, each turned on (variation `true`) for the account. */
+    flags: text("flags").array().$type<string[]>().notNull().default([]),
+    updatedBy: text("updated_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // One name per owner, split in two for the reason harness_org_secrets is.
+    uniqueIndex("feature_flag_groups_name_idx")
+      .on(sql`lower(${t.name})`)
+      .where(sql`${t.userId} is null`),
+    uniqueIndex("feature_flag_groups_user_name_idx")
+      .on(t.userId, sql`lower(${t.name})`)
+      .where(sql`${t.userId} is not null`),
+  ],
+);
+
+export const FEATURE_FLAG_LIMITS = {
+  name: 120,
+  description: 1000,
+  flag: 200,
+  flags: 200,
+} as const;
+
+export type FeatureFlagGroup = typeof featureFlagGroups.$inferSelect;
 
 export const harnessTemplateSources = pgTable(
   "harness_template_sources",

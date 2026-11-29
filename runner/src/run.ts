@@ -69,6 +69,7 @@ import { displayName } from "./usernames.js";
 import { applyCatalog } from "./components.js";
 import { copyOrgContent } from "./org-content.js";
 import { applyOrgSecrets } from "./org-secrets.js";
+import { applyFeatureFlags } from "./feature-flags.js";
 import { importOrgRepos, projectRepoImporter } from "./repos.js";
 import {
   createAttendeeRole,
@@ -620,6 +621,10 @@ type HarnessProvision = {
  */
 async function provisionHarness(run: RunRow): Promise<HarnessProvision> {
   const orgId = orgIdentifier(run.name, run.id);
+
+  // The account's feature flags first, before anything that might sit behind
+  // one: a template or connector for a feature that is off is refused.
+  await applyFeatureFlags(run);
 
   await log(run.id, "system", `Creating Harness organization ${orgId}`);
   const existed = await createOrg(orgId, run.name);

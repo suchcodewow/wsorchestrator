@@ -66,6 +66,8 @@ export async function createScheduledRun(input: {
   userCount: number;
   clouds: Cloud[];
   scenarios?: ScenarioId[];
+  /** Feature flag groups to turn on in the Harness account, already checked as the user's to use. */
+  featureFlagGroupIds?: string[];
   userId: string;
   scheduledStart: Date;
   ttlSeconds: number;
@@ -86,6 +88,7 @@ export async function createScheduledRun(input: {
       userCount: input.userCount,
       clouds: input.clouds,
       scenarios: input.scenarios ?? [],
+      featureFlagGroupIds: input.featureFlagGroupIds ?? [],
       status: "scheduled",
       scheduledStart: input.scheduledStart,
       ttlSeconds: input.ttlSeconds,
@@ -362,6 +365,10 @@ const DESTROY_RESET = {
   // make the next tick mistake this retry for an attempt that died.
   destroyStartedAt: null,
   error: null,
+  // A person retrying has dealt with the cause, so the runner's automatic
+  // retries (runner/src/destroy-policy.ts) start over. Left as it was, a run
+  // retried by hand had already spent them and flagged on the first hiccup.
+  destroyAttempts: 0,
 };
 
 export async function deleteRun(

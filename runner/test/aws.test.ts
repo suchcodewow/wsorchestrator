@@ -8,7 +8,7 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 
-import { awsErrorOf, envCredentials, signRequest } from "../src/aws.js";
+import { awsErrorOf, envCredentials, planAccountClose, signRequest, type OrgAccount } from "../src/aws.js";
 
 /** The credentials every AWS signing example uses. */
 const EXAMPLE = { accessKeyId: "AKIDEXAMPLE", secretAccessKey: "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY" };
@@ -84,5 +84,52 @@ describe("awsErrorOf", () => {
       "AccessDeniedException: no",
     );
     assert.match(awsErrorOf({ status: 502, body: "<html>" }), /^HTTP 502/);
+  });
+});
+
+/**
+ * Closing a run's member account is the whole AWS teardown, and closing the
+ * wrong account cannot be taken back, so what gets closed is decided here and
+ * pinned.
+ */
+describe("planAccountClose", () => {
+  const NAME = "ws-november-2026-int-57687d";
+  const accounts: OrgAccount[] = [
+    { id: "654129064688", name: "management", status: "ACTIVE" },
+    { id: "164980860285", name: NAME, status: "ACTIVE" },
+    { id: "577331852365", name: "ws-aws-cardinal-8cfff1", status: "SUSPENDED" },
+    { id: "111111111111", name: "ws-pending-aaaaaa", status: "PENDING_CLOSURE" },
+  ];
+
+  test("closes the run's active account, found by name", () => {
+    assert.deepEqual(planAccountClose(accounts, { name: NAME }), { action: "close", id: "164980860285" });
+  });
+
+  test("closes it by recorded id when the name matches", () => {
+    assert.deepEqual(planAccountClose(accounts, { name: NAME, id: "164980860285" }), { action: "close", id: "164980860285" });
+  });
+
+  test("an account already suspended or closing is done", () => {
+    // The two runs whose accounts were suspended failed every destroy on a 403:
+    // a closed account cannot be assumed into. There is nothing left to do.
+    assert.deepEqual(planAccountClose(accounts, { name: "ws-aws-cardinal-8cfff1" }), {
+      action: "closed",
+      id: "577331852365",
+      status: "SUSPENDED",
+    });
+    assert.equal(planAccountClose(accounts, { name: "ws-pending-aaaaaa" }).action, "closed");
+  });
+
+  test("an account that does not exist is nothing to close", () => {
+    assert.deepEqual(planAccountClose(accounts, { name: "ws-never-built-bbbbbb" }), { action: "absent" });
+  });
+
+  test("refuses a recorded id that names another account", () => {
+    assert.throws(() => planAccountClose(accounts, { name: NAME, id: "577331852365" }), /not this run's/);
+  });
+
+  test("refuses the orchestrator's own account", () => {
+    const mine: OrgAccount[] = [{ id: "654129064688", name: NAME, status: "ACTIVE" }];
+    assert.throws(() => planAccountClose(mine, { name: NAME, callerAccountId: "654129064688" }), /orchestrator signs in to/);
   });
 });

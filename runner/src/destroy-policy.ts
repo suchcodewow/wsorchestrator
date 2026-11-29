@@ -22,14 +22,15 @@
  * whole module:
  *
  *   1. **A failure flags.** No budget, no backoff, no second attempt.
- *   2. **A death flags too.** This is the part the old budget could not see. The
- *      attempt counter only advanced from the reaper's catch block, so a destroy
- *      that never *returned* — `tofu destroy` killed by the job's 1800s timeout,
- *      an OOM, a rolled deploy — left the counter untouched and was picked up
- *      again on the next tick, forever, with a full budget each time. Detection is
- *      `claimDestroy` in `db.ts`: the claim is written before the work starts, so
- *      finding a claim already set while holding the run's advisory lock proves
- *      the previous holder is gone.
+ *   2. **A death flags too, after one retry.** This is the part the old budget
+ *      could not see. The attempt counter only advanced from the reaper's catch
+ *      block, so a destroy that never *returned* — `tofu destroy` killed by the
+ *      job's timeout, an OOM, a rolled deploy — left the counter untouched and was
+ *      picked up again on the next tick, forever, with a full budget each time.
+ *      Detection is `claimDestroy` in `db.ts`: the claim is written before the
+ *      work starts, so finding a claim already set while holding the run's
+ *      advisory lock proves the previous holder is gone. Since the claim also
+ *      counts the attempt, a death is bounded too (`MAX_DIED_ATTEMPTS`).
  *   3. **A named self-clearing failure gets one more tick.** The third rule is
  *      the correction to the first two, and it is deliberately the narrowest of
  *      the three: it applies only to a message in
@@ -70,6 +71,20 @@ import { isSelfClearingDestroyFailure } from "./classify.js";
  */
 export const MAX_DESTROY_ATTEMPTS = 3;
 
+/**
+ * Attempts a teardown that was killed mid-flight may spend: the one that died
+ * and one more.
+ *
+ * A death used to flag at once (rule 2), on the reasoning that an attempt dying
+ * the same way every tick would loop forever. It cannot: `claimDestroy` counts
+ * every claim, dead ones included, so a cap holds. And flagging at once cost
+ * two production teardowns (2026-11-28) that the job's then 1800s limit killed
+ * while AWS and Azure were still deleting; destroy is idempotent, and the next
+ * attempt starts where the dead one stopped. One retry, and a second death
+ * flags as before.
+ */
+export const MAX_DIED_ATTEMPTS = 2;
+
 /** Why a teardown stopped. Both flag; they differ only in what to tell someone. */
 export type DestroyFailureKind =
   /** The destroy ran and returned an error. */
@@ -89,16 +104,29 @@ export type DestroyDecision =
  * already had (`attempts` counts the one that just failed — `claimDestroy`
  * increments before the work starts).
  *
- * A `died` never retries however it is classified. The signature is read from the
- * error text, and a death has no error text by construction, so an attempt killed
- * mid-close would otherwise be waved through as self-clearing on the strength of
- * a message it never got to print.
+ * A `died` is never read for a signature — a death has no error text by
+ * construction, so an attempt killed mid-close would otherwise be waved through
+ * on the strength of a message it never got to print. It gets its own budget,
+ * `MAX_DIED_ATTEMPTS`, instead.
  */
 export function decideDestroyFailure(kind: DestroyFailureKind, message: string, attempts: number): DestroyDecision {
-  if (kind === "failed" && isSelfClearingDestroyFailure(message) && attempts < MAX_DESTROY_ATTEMPTS) {
+  if (kind === "died") {
+    if (attempts < MAX_DIED_ATTEMPTS) return { action: "retry", note: describeDiedRetry(attempts) };
+    return { action: "flag", reason: describeDestroyFailure(kind, message) };
+  }
+  if (isSelfClearingDestroyFailure(message) && attempts < MAX_DESTROY_ATTEMPTS) {
     return { action: "retry", note: describeDestroyRetry(message, attempts) };
   }
   return { action: "flag", reason: describeDestroyFailure(kind, message) };
+}
+
+/** What a run says while it waits to retry an attempt that was killed. */
+export function describeDiedRetry(attempts: number): string {
+  return (
+    `Teardown attempt ${attempts} was stopped before it finished, usually by the reaper job's time limit while a cloud was ` +
+    `still deleting. Destroy is safe to repeat, so the reaper will try again within a few minutes (attempt ${attempts + 1} of ` +
+    `${MAX_DIED_ATTEMPTS}), picking up where it stopped.`
+  );
 }
 
 /**
@@ -134,13 +162,13 @@ export function describeDestroyRetry(message: string, attempts: number): string 
 export function describeDestroyFailure(kind: DestroyFailureKind, message: string): string {
   const head =
     kind === "died"
-      ? "Teardown stopped: the previous attempt was killed before it could " +
+      ? "Teardown stopped: the last attempts were killed before they could " +
         "finish or report anything.\n\nThe usual cause is time — a destroy that " +
-        "runs past the reaper job's 1800s limit is terminated mid-flight. It is " +
-        "not retried automatically, because an attempt that dies the same way " +
-        "each time would loop forever without ever recording why. Some resources " +
-        "may already be gone: destroy is idempotent, so retrying is safe and " +
-        "picks up where this left off."
+        "runs past the reaper job's time limit is terminated mid-flight. It was " +
+        `retried once and died again, so it is not retried further: an attempt that ` +
+        "dies the same way each time would loop without ever recording why. Some " +
+        "resources may already be gone: destroy is idempotent, so retrying is safe " +
+        "and picks up where this left off."
       : "Teardown failed and will not be retried automatically: " +
         // A destroy that exits non-zero having printed nothing to stderr is rare
         // but not impossible, and "failed automatically: " ending in a colon reads

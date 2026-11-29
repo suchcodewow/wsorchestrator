@@ -31,7 +31,7 @@ to be made next; the rest are proposed.
 | **Workshop Contributor** | Harness components | Writing a Harness component |
 | **Workshop Operator** | Orchestrator, Workshop Guides | Scheduling a workshop · Watching a run, and reading why one failed · Giving attendees their accounts and the lab guide · Tearing a workshop down |
 | **Workshop Manager** | Also everyone's workshops; workshops and lab guides | Show all workshops, and managing someone else's · Writing a lab guide |
-| **Workshop Administrator** (area admin) | Workshop Settings, Cloud Status, workshop roles | Workshop Settings: org secrets, templates, GitHub repositories · Cloud Status: what each cloud holds, and what's left behind · Giving someone a workshop role |
+| **Workshop Administrator** (area admin) | Orchestrator Settings, Cloud Status, workshop roles | Orchestrator Settings: org secrets, templates, GitHub repositories, feature flags · Cloud Status: what each cloud holds, and what's left behind · Giving someone a workshop role |
 
 ## Training
 

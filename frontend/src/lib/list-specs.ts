@@ -292,6 +292,10 @@ export type RepoSort = (typeof REPO_LIST.sorts)[number];
 export const ORG_SECRET_LIST = spec(["identifier", "kind", "updatedAt", "updatedBy"]);
 export type OrgSecretSort = (typeof ORG_SECRET_LIST.sorts)[number];
 
+/** Feature flag groups, on Orchestrator Settings and My settings → Flags. */
+export const FLAG_GROUP_LIST = spec(["name", "flags", "updatedAt", "updatedBy"]);
+export type FlagGroupSort = (typeof FLAG_GROUP_LIST.sorts)[number];
+
 /** Survey Results: each daily survey with a response, newest bootcamp first. */
 export const SURVEY_RESULT_LIST = spec(["date", "average", "responses"], "desc");
 export type SurveyResultSort = (typeof SURVEY_RESULT_LIST.sorts)[number];

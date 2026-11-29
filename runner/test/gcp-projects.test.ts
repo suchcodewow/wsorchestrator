@@ -13,7 +13,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { gcpStateObjects, projectDeleteRefusal, runLabel, type GcpProject } from "../src/gcp-projects.js";
+import { awsStateObjects, gcpStateObjects, projectDeleteRefusal, runLabel, type GcpProject } from "../src/gcp-projects.js";
 
 const RUN = "3c6e6a7c-9b9d-4276-b4a5-b4b1866dbb4f";
 const FOLDER = "522401695842";
@@ -129,6 +129,37 @@ describe("gcpStateObjects", () => {
   test("treats a GCP scenario this build no longer ships as GCP's", () => {
     assert.deepEqual(gcpStateObjects(base, [`${base}/scenarios/gcp-retired-thing/default.tfstate`]), [
       `${base}/scenarios/gcp-retired-thing/default.tfstate`,
+    ]);
+  });
+});
+
+describe("awsStateObjects", () => {
+  const base = `workshops/${RUN}`;
+  const all = [
+    `${base}/default.tfstate`,
+    `${base}/cluster/default.tfstate`,
+    `${base}/delegate/gcp/default.tfstate`,
+    `${base}/scenarios/gcp-connectivity-egress/default.tfstate`,
+    `${base}/aws/default.tfstate`,
+    `${base}/aws/default.tflock`,
+    `${base}/aws/acct-1/default.tfstate`,
+    `${base}/delegate/aws/default.tfstate`,
+    `${base}/scenarios/aws-connectivity-egress/default.tfstate`,
+    `${base}/azure/default.tfstate`,
+    `${base}/scenarios/azure-connectivity-egress/x/default.tfstate`,
+    `${base}0/aws/default.tfstate`,
+    `workshops/other-run/aws/default.tfstate`,
+  ];
+
+  test("selects only this run's AWS layers", () => {
+    // Once the member account is closed these describe nothing; GCP's and
+    // Azure's still describe live things and must be left alone.
+    assert.deepEqual(awsStateObjects(base, all), [
+      `${base}/aws/default.tfstate`,
+      `${base}/aws/default.tflock`,
+      `${base}/aws/acct-1/default.tfstate`,
+      `${base}/delegate/aws/default.tfstate`,
+      `${base}/scenarios/aws-connectivity-egress/default.tfstate`,
     ]);
   });
 });

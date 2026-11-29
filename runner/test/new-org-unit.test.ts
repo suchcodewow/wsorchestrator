@@ -21,7 +21,7 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 
-import { deleteUserOnceCreated, insertIntoNewOrgUnit, orgUnitAbsent } from "../src/directory.js";
+import { deleteUserOnceCreated, heldOnlyByDeletedUsers, insertIntoNewOrgUnit, orgUnitAbsent, retireUser } from "../src/directory.js";
 
 /** The shape gaxios hands back; `directory.ts` reads the status off `code`. */
 const gaxiosError = (status: number, message = "request failed") => Object.assign(new Error(message), { code: status, status });
@@ -199,6 +199,111 @@ describe("deleteUserOnceCreated", () => {
     );
     assert.equal(calls, 6);
     assert.equal(delays.length, 5);
+  });
+});
+
+/**
+ * Google counts a deleted user as a member of the OU they were deleted from for
+ * 20 days. Six production teardowns sat in `destroy_failed` on it until
+ * 2026-11-29: each OU had no active user and still answered 412. So an attendee
+ * is moved out of the workshop's OU before being deleted.
+ */
+describe("retireUser", () => {
+  test("moves the user out of the OU before deleting them", async () => {
+    const calls: string[] = [];
+    await retireUser(
+      {
+        move: async () => calls.push("move"),
+        del: async () => calls.push("delete"),
+      },
+      CTX.email,
+      async () => assert.fail("nothing to wait for"),
+    );
+    // The other order is the bug: a user deleted in place holds the OU.
+    assert.deepEqual(calls, ["move", "delete"]);
+  });
+
+  test("an account already gone is done, whichever step finds out", async () => {
+    let deletes = 0;
+    await retireUser(
+      {
+        move: async () => {
+          throw gaxiosError(404, "Resource Not Found: userKey");
+        },
+        del: async () => {
+          deletes++;
+          throw gaxiosError(404, "Resource Not Found: userKey");
+        },
+      },
+      CTX.email,
+      async () => assert.fail("a 404 must not be waited on"),
+    );
+    assert.equal(deletes, 1);
+  });
+
+  test("waits out a just-created account at the move", async () => {
+    let moves = 0;
+    const { delays, pause } = recordingPause();
+    await retireUser(
+      {
+        move: async () => {
+          moves++;
+          if (moves === 1) throw gaxiosError(412, "User creation is not complete.");
+        },
+        del: async () => {},
+      },
+      CTX.email,
+      pause,
+    );
+    assert.equal(moves, 2);
+    assert.deepEqual(delays, [5000]);
+  });
+
+  test("a move that is refused stops before the delete", async () => {
+    // Deleting anyway would leave the user holding the OU, which is the
+    // failure this exists to prevent; the teardown has to say so instead.
+    const thrown = gaxiosError(403, "Not Authorized to access this resource/api");
+    let deletes = 0;
+    await assert.rejects(
+      () =>
+        retireUser(
+          {
+            move: async () => {
+              throw thrown;
+            },
+            del: async () => {
+              deletes++;
+            },
+          },
+          CTX.email,
+          async () => {},
+        ),
+      (err) => err === thrown,
+    );
+    assert.equal(deletes, 0);
+  });
+});
+
+describe("heldOnlyByDeletedUsers", () => {
+  // Verbatim from the reaper, e.g. run 073a255c (SE Bootcamp Workshop), 2026-11-28.
+  const held = () => gaxiosError(412, "Cannot delete OrgUnit with following members: Users");
+
+  test("an OU with no active user that Google still refuses is held by deleted users", () => {
+    assert.equal(heldOnlyByDeletedUsers(held(), 0), true);
+  });
+
+  test("an OU that still has an active user is a real failure", () => {
+    assert.equal(heldOnlyByDeletedUsers(held(), 1), false);
+  });
+
+  test("members other than users are a real failure", () => {
+    const devices = gaxiosError(412, "Cannot delete OrgUnit with following members: Users, Chrome devices");
+    assert.equal(heldOnlyByDeletedUsers(devices, 0), false);
+  });
+
+  test("any other refusal is a real failure", () => {
+    assert.equal(heldOnlyByDeletedUsers(gaxiosError(403, "Not Authorized to access this resource/api"), 0), false);
+    assert.equal(heldOnlyByDeletedUsers(gaxiosError(400, "Invalid Input: INVALID_OU_ID"), 0), false);
   });
 });
 
