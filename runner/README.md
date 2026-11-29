@@ -179,8 +179,9 @@ account uses different ones.
 `HARNESS_FF_TOKEN` is optional: the token for Harness's internal feature flag
 service on harness0, which turns on the feature flag groups a workshop was
 booked with (`src/feature-flags.ts`). Without it those flags are skipped with a
-line in the run log. The FF environment is read from the account's cluster;
-`HARNESS_FF_ENVIRONMENT` overrides it, and `HARNESS_FF_BASE_URL`,
+line in the run log. The FF environment (`Prod1`, `Prod2`, …) is always read
+from the account's own cluster, and flags are set only if the account is
+already a target there; there is deliberately no override. `HARNESS_FF_BASE_URL`,
 `HARNESS_FF_ACCOUNT_ID`, `HARNESS_FF_ORG` and `HARNESS_FF_PROJECT` override the
 FFOperations target the `harnessevents.ps1` reference uses.
 

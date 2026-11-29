@@ -47,16 +47,20 @@ export async function applyFeatureFlags(run: RunRow): Promise<void> {
     return;
   }
 
-  const environment = cfg.environment || (await accountFlagEnvironment());
-  if (!environment) {
-    await log(run.id, "stderr", `${wanted.length} feature flag(s) skipped — could not read which Harness cluster the account is on`);
+  const target = harnessCfg().accountId;
+  const guard = await flagEnvironmentFor(target).catch((err): EnvironmentGuard => ({
+    ok: false,
+    reason: `could not check the account's environment (${err instanceof Error ? err.message : String(err)})`,
+  }));
+  if (!guard.ok) {
+    await log(run.id, "stderr", `${wanted.length} feature flag(s) skipped — ${guard.reason}`);
     return;
   }
+  const environment = guard.environment;
 
   await log(run.id, "system", `Turning on ${wanted.length} feature flag(s) from ${groups.map((g) => g.name).join(", ")} (${environment})`);
 
   try {
-    const target = harnessCfg().accountId;
     const before = await flagVariations(environment, target);
     const missing: string[] = [];
     const set: string[] = [];
@@ -105,11 +109,70 @@ export async function applyFeatureFlags(run: RunRow): Promise<void> {
   }
 }
 
+export type EnvironmentGuard = { ok: true; environment: string } | { ok: false; reason: string };
+
+/**
+ * The FF environment an account's flags live in, or why none can be trusted.
+ *
+ * The environment is not a setting: it is wherever the account's own Harness
+ * cluster is, read from the account with its own token (`prod-1` → `Prod1`),
+ * the way the reference's `Test-Connectivity` does.
+ *
+ * And the account must already be a target there. The FF service does not
+ * refuse a write naming an environment the account is not in: it creates the
+ * target and reports success, so the flags land where the account never reads
+ * them and read back as on. That is not hypothetical — on 2026-11-29 the
+ * HarnessEvents account (cluster prod-1, a Prod1 target since 2025 carrying its
+ * SDK's attributes) also had an empty Prod2 target created on 2026-05-03,
+ * holding no flags. A target the account's platform evaluates against exists
+ * before anybody sets a flag, so requiring one means a wrong environment is
+ * refused rather than written to.
+ */
+export async function flagEnvironmentFor(target: string): Promise<EnvironmentGuard> {
+  const environment = await accountFlagEnvironment();
+  if (!environment) return { ok: false, reason: "could not read which Harness cluster the account is on" };
+
+  const found = await flagTargetExists(environment, target);
+  if (found === "no_environment") {
+    return { ok: false, reason: `the account's cluster maps to ${environment}, which the feature flag service has no environment for` };
+  }
+  if (found === "no_target") {
+    return {
+      ok: false,
+      reason: `the account is not a target in ${environment}, its cluster's environment — refusing to create one, which would set flags the account never reads`,
+    };
+  }
+  return { ok: true, environment };
+}
+
+/** Whether `target` is a target in `environment`, read without creating anything. */
+export async function flagTargetExists(environment: string, target: string): Promise<"found" | "no_target" | "no_environment"> {
+  try {
+    await ffRequest("GET", `/cf/admin/targets/${encodeURIComponent(target)}`, { environmentIdentifier: environment });
+    return "found";
+  } catch (err) {
+    return targetLookupOutcome(err instanceof Error ? err.message : String(err));
+  }
+}
+
+/**
+ * What a failed target lookup means, from the FF service's own messages (both
+ * seen on 2026-11-29): `No Matching Environment [Prod0] For Project …` and
+ * `No Matching Target`. Anything else — an expired token, an outage — is not an
+ * answer about the environment, so it is thrown on.
+ */
+export function targetLookupOutcome(message: string): "no_target" | "no_environment" {
+  if (/no matching environment/i.test(message)) return "no_environment";
+  if (/no matching target/i.test(message)) return "no_target";
+  throw new Error(message);
+}
+
 /** What the FF service answers a flag it does not have with, as the reference matches it. */
 export const isMissingFlag = (message: string) => /failed to find feature activation/i.test(message);
 
 /** How long to wait for flags just set to read back as on. */
-const WAIT_MS = 60_000;
+// Seen taking ~22s on 2026-11-29 (PL_UNIFIED_OPT_IN_ENABLED, Prod1).
+const WAIT_MS = 90_000;
 const POLL_MS = 2_000;
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));

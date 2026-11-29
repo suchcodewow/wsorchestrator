@@ -374,11 +374,6 @@ export function featureFlagCfg() {
     accountId: process.env.HARNESS_FF_ACCOUNT_ID ?? "l7B_kbSEQD2wjrM7PShm5w",
     orgId: process.env.HARNESS_FF_ORG ?? "PROD",
     projectId: process.env.HARNESS_FF_PROJECT ?? "FFOperations",
-    /**
-     * The FF environment the workshop account lives in (`Prod1`, `Prod2`, …).
-     * Empty means read it from the account's cluster, as the reference does.
-     */
-    environment: process.env.HARNESS_FF_ENVIRONMENT ?? "",
   };
 }
 
