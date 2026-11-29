@@ -1,8 +1,6 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import {
-  awsAccountEmail,
-  awsCfg,
   cloudStatePrefix,
   gcpCfg,
   stateBucket,
@@ -19,10 +17,6 @@ import {
   SCENARIO_CONCURRENCY,
 } from "./config.js";
 import {
-  writeAwsChallengeTfvars,
-  writeAwsClusterTfvars,
-  writeAwsCompetitorScenarioTfvars,
-  writeAwsTfvars,
   writeAzureChallengeTfvars,
   writeAzureClusterTfvars,
   writeAzureScenarioTfvars,
@@ -71,8 +65,10 @@ import {
   type Component,
   type RunRow,
 } from "./db.js";
-import { decideDestroyFailure, describeDestroyFailure } from "./destroy-policy.js";
+import { decideDestroyFailure } from "./destroy-policy.js";
+import { awsErrorOf, callerIdentity, closeAccount, envCredentials, listOrganizationAccounts, planAccountClose } from "./aws.js";
 import {
+  awsStateObjects,
   deleteProject as deleteGcpProject,
   deleteStateObject,
   gcpStateObjects,
@@ -93,15 +89,6 @@ const AZURE_CHALLENGE_TF_SOURCE = "challenges/azure-per-user";
 
 /** Root config that creates one AKS cluster per challenge competitor. */
 const AZURE_CHALLENGE_AKS_TF_SOURCE = "challenges/azure-per-user-aks";
-
-/** Root config that creates the workshop's single AWS member account. */
-const AWS_TF_SOURCE = "workshops/aws-base";
-
-/** Single-account root, destroyed once per AWS challenge competitor. */
-const AWS_CHALLENGE_TF_SOURCE = "challenges/aws-per-user";
-
-/** Single-cluster root, destroyed once per AWS challenge competitor. */
-const AWS_CHALLENGE_EKS_TF_SOURCE = "challenges/aws-per-user-eks";
 
 /**
  * Destroy every run that is due: past its end time, or explicitly deleted in
@@ -145,10 +132,16 @@ async function destroyRun(run: RunRow): Promise<void> {
   // one shape a retry budget cannot see, because nothing ever increments it.
   const claim = await claimDestroy(run.id);
   if (claim.outcome === "abandoned") {
-    const explanation = describeDestroyFailure("died", "");
-    await log(run.id, "stderr", explanation);
-    await setDestroyFailed(run.id, explanation);
-    console.error(`reaper: ${run.id} teardown died mid-attempt, flagged`);
+    const decision = decideDestroyFailure("died", "", claim.attempts);
+    if (decision.action === "retry") {
+      await log(run.id, "stderr", decision.note);
+      await setDestroyRetry(run.id, decision.note);
+      console.error(`reaper: ${run.id} teardown died mid-attempt, retrying next tick`);
+      return;
+    }
+    await log(run.id, "stderr", decision.reason);
+    await setDestroyFailed(run.id, decision.reason);
+    console.error(`reaper: ${run.id} teardown died mid-attempt again, flagged`);
     return;
   }
 
@@ -697,107 +690,87 @@ async function destroyAzureChallengeCluster(run: RunRow, groups: Record<string, 
 }
 
 /**
- * Destroy a workshop's AWS environment. `terraform destroy` deletes the EKS
- * cluster and IAM users, then closes the member account
- * (close_on_deletion = true). The account then sits suspended ~90 days before
- * AWS frees it — the reaper's part is done once destroy returns.
+ * Tear down a workshop's AWS environment by closing its member account, then
+ * removing its AWS state — the AWS counterpart of deleting a GCP project.
+ *
+ * Everything the workshop built is inside the member account (the EKS cluster,
+ * its VPC, the attendees' and Harness's IAM users, the delegate, any scenario
+ * layer), so closing the account stops all of it and its bill. It used to be
+ * `tofu destroy` resource by resource and then a close, and that failed four
+ * ways in production, none of which a close has: a load balancer Kubernetes
+ * made for an attendee's service, which Terraform never knew about, blocked
+ * the subnet; an account already suspended could not be assumed into, so the
+ * provider fell back to the management account and was refused; the close
+ * outran the provider's ten-minute wait; and the whole sequence outran the
+ * reaper's job timeout. A close is one call and is not waited on.
  */
 async function destroyAws(run: RunRow): Promise<void> {
-  const cfg = awsCfg();
-  const workDir = path.join(TF_ROOT, AWS_TF_SOURCE);
-  const accountName = makeAwsAccountName(run.slug, run.id);
-  const accountEmail = awsAccountEmail(accountName, cfg.accountEmailDomain);
-
-  await log(run.id, "system", `Destroying AWS account ${accountName} (closes the account)`);
-  const attendees = (await accountsFor(run.id)).map((a) => a.email);
-  writeAwsTfvars(
-    workDir,
-    run.id,
-    accountName,
-    accountEmail,
-    makeClusterName(run.slug, run.id),
-    attendees,
-    // The IAM user provisioning created, named the same way. Closing the
-    // account would take it regardless; naming it keeps the config being
-    // destroyed a description of what was built.
-    makeHarnessIdentity(run.slug, run.id),
-  );
-  await tfInit(workDir, stateBucket(), cloudStatePrefix(run.state_prefix, "aws"), (l) => log(run.id, l.stream, l.text));
-  await tfDestroy(workDir, (l) => log(run.id, l.stream, l.text));
+  const id = typeof run.outputs?.aws_account_id === "string" ? run.outputs.aws_account_id : undefined;
+  await closeRunAwsAccounts(run, [{ name: makeAwsAccountName(run.slug, run.id), id }]);
 }
 
-/**
- * Tear down a challenge's per-competitor AWS accounts — one destroy per
- * competitor, mirroring how `provisionAwsPerUser` applied them, each against
- * its own account-name-keyed state prefix. Closing each account starts its
- * ~90-day suspension; the reaper's part is done when destroy returns.
- */
+/** A challenge's per-competitor AWS accounts, closed the same way as a workshop's. */
 async function destroyAwsPerUser(run: RunRow): Promise<void> {
-  const cfg = awsCfg();
-  const workDir = path.join(TF_ROOT, AWS_CHALLENGE_TF_SOURCE);
   const emails = (await accountsFor(run.id)).map((a) => a.email);
-
-  // The account ids the provisioner recorded. Scenario and cluster layers need
-  // them to assume back in, and once the account is closed they are useless —
-  // which is why both run before the loop below rather than after it.
   const accountIds = mapOutput(run.outputs?.aws_accounts);
-
-  await destroyScenarioLayers(run, "aws", {
-    emails: emails.filter((e) => accountIds[e]),
-    writeRoster: (dir, id) => writeAwsCompetitorScenarioTfvars(dir, run.id, id, "", "", ""),
-    writeOne: (dir, id, email) =>
-      writeAwsCompetitorScenarioTfvars(
-        dir,
-        run.id,
-        id,
-        email,
-        accountIds[email] ?? "",
-        makeChallengeAwsAccountName(run.slug, run.id, email),
-      ),
-  });
-  await destroyAwsChallengeCluster(run, accountIds);
-
-  await log(run.id, "system", `Destroying ${emails.length} competitor AWS account(s)`);
-
-  for (const email of emails) {
-    const accountName = makeChallengeAwsAccountName(run.slug, run.id, email);
-    const accountEmail = awsAccountEmail(accountName, cfg.accountEmailDomain);
-    const prefix = `${cloudStatePrefix(run.state_prefix, "aws")}/${accountName}`;
-
-    await log(run.id, "system", `Closing AWS account ${accountName} (${email})`);
-    writeAwsChallengeTfvars(workDir, run.id, accountName, accountEmail, email);
-    await tfInit(workDir, stateBucket(), prefix, (l) => log(run.id, l.stream, l.text));
-    await tfDestroy(workDir, (l) => log(run.id, l.stream, l.text));
-  }
+  await closeRunAwsAccounts(
+    run,
+    emails.map((email) => ({ name: makeChallengeAwsAccountName(run.slug, run.id, email), id: accountIds[email] })),
+  );
 }
 
 /**
- * Destroy a challenge's per-competitor EKS clusters, if a scenario built them.
+ * Close each of a run's member accounts, then remove the run's AWS state.
  *
- * Concurrently, like they were built. Closing the account below would take the
- * cluster with it either way, but an account with a live EKS cluster in it is
- * slower to close and leaves a bill running in the meantime, so this is worth
- * doing properly rather than leaving to the account closure.
+ * Each account is matched by name as well as by any recorded id, and the
+ * orchestrator's own account is refused (see `planAccountClose`). A close AWS
+ * refuses — the organization's closure quota is the one that matters — fails
+ * the teardown with AWS's words, since nothing the runner can do lifts it.
  */
-async function destroyAwsChallengeCluster(run: RunRow, accountIds: Record<string, string>): Promise<void> {
-  if (!run.outputs?.eks_clusters) return;
+async function closeRunAwsAccounts(run: RunRow, wanted: { name: string; id?: string }[]): Promise<void> {
+  const credentials = envCredentials();
+  if (!credentials) throw new Error("AWS credentials are not configured, so this run's member account cannot be closed");
 
-  const emails = Object.keys(accountIds);
+  const caller = await callerIdentity(credentials);
+  if (!caller.ok) throw new Error(`AWS refused the orchestrator's credentials: ${awsErrorOf(caller.reply)}`);
+  const callerAccountId = caller.arn.split(":")[4];
+
+  const listed = await listOrganizationAccounts(credentials);
+  if (!listed.ok) throw new Error(`could not list the AWS organization's accounts: ${awsErrorOf(listed.reply)}`);
+
+  for (const want of wanted) {
+    const plan = planAccountClose(listed.accounts, { ...want, callerAccountId });
+    if (plan.action === "absent") {
+      await log(run.id, "stdout", `AWS account ${want.name} does not exist — nothing to close`);
+      continue;
+    }
+    if (plan.action === "closed") {
+      await log(run.id, "stdout", `AWS account ${want.name} (${plan.id}) is already ${plan.status}`);
+      continue;
+    }
+    await log(run.id, "system", `Closing AWS account ${want.name} (${plan.id}), which stops everything in it`);
+    const closed = await closeAccount(credentials, plan.id);
+    if (!closed.ok) throw new Error(`AWS would not close account ${want.name} (${plan.id}): ${awsErrorOf(closed.reply)}`);
+    await log(run.id, "stdout", `closed AWS account ${want.name} (${plan.id}); AWS suspends it within minutes`);
+  }
+
+  await deleteAwsState(run);
+}
+
+/** Remove the run's AWS state, best-effort, as `deleteGcpState` does for GCP. */
+async function deleteAwsState(run: RunRow): Promise<void> {
   const bucket = stateBucket();
-  const base = cloudStatePrefix(run.state_prefix, "aws");
-  const line = (l: { stream: "stdout" | "stderr"; text: string }) => log(run.id, l.stream, l.text);
-
-  await log(run.id, "system", `Destroying ${emails.length} competitor EKS cluster(s)`);
-
-  await warmProviderCache(AWS_CHALLENGE_EKS_TF_SOURCE, bucket, `${base}/cluster`);
-  await mapConcurrent(emails, SCENARIO_CONCURRENCY, async (email) => {
-    const slug = competitorSlug(email);
-    await withWorkDir(AWS_CHALLENGE_EKS_TF_SOURCE, scenarioWorkName(run.id, "eks", slug), async (workDir) => {
-      writeAwsClusterTfvars(workDir, run.id, email, accountIds[email], makeChallengeAwsAccountName(run.slug, run.id, email));
-      await tfInit(workDir, bucket, `${base}/cluster/${slug}`, line);
-      await tfDestroy(workDir, line);
-    });
-  });
+  try {
+    const names = awsStateObjects(run.state_prefix, await listStateObjects(bucket, `${run.state_prefix}/`));
+    for (const name of names) await deleteStateObject(bucket, name);
+    await log(run.id, "stdout", `deleted ${names.length} AWS state file(s)`);
+  } catch (err) {
+    await log(
+      run.id,
+      "stderr",
+      `Could not delete this run's AWS state under gs://${bucket}/${run.state_prefix}/ (${summarize(err)}). The account is closed, so it describes nothing.`,
+    );
+  }
 }
 
 /** A run output that should be an address -> string map, or an empty one. */

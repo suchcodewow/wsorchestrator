@@ -182,7 +182,21 @@ export async function assumeRole(credentials: AwsCredentials, roleArn: string): 
 export async function organizationAccounts(
   credentials: AwsCredentials,
 ): Promise<{ ok: true; byStatus: Record<string, number> } | { ok: false; reply: AwsReply }> {
+  const listed = await listOrganizationAccounts(credentials);
+  if (!listed.ok) return listed;
   const byStatus: Record<string, number> = {};
+  for (const a of listed.accounts) byStatus[a.status] = (byStatus[a.status] ?? 0) + 1;
+  return { ok: true, byStatus };
+}
+
+/** One account in the organization, as `ListAccounts` describes it. */
+export type OrgAccount = { id: string; name: string; status: string };
+
+/** Every account in the organization, or AWS's refusal. */
+export async function listOrganizationAccounts(
+  credentials: AwsCredentials,
+): Promise<{ ok: true; accounts: OrgAccount[] } | { ok: false; reply: AwsReply }> {
+  const accounts: OrgAccount[] = [];
   let token: string | undefined;
   for (let page = 0; page < 50; page++) {
     const reply = await jsonService(
@@ -193,12 +207,60 @@ export async function organizationAccounts(
       token ? { NextToken: token } : {},
     );
     if (reply.status !== 200) return { ok: false, reply };
-    const json = JSON.parse(reply.body) as { Accounts?: { Status?: string }[]; NextToken?: string };
-    for (const a of json.Accounts ?? []) byStatus[a.Status ?? "UNKNOWN"] = (byStatus[a.Status ?? "UNKNOWN"] ?? 0) + 1;
+    const json = JSON.parse(reply.body) as { Accounts?: { Id?: string; Name?: string; Status?: string }[]; NextToken?: string };
+    for (const a of json.Accounts ?? []) accounts.push({ id: a.Id ?? "", name: a.Name ?? "", status: a.Status ?? "UNKNOWN" });
     token = json.NextToken;
     if (!token) break;
   }
-  return { ok: true, byStatus };
+  return { ok: true, accounts };
+}
+
+/**
+ * Ask Organizations to close a member account. Closing is asynchronous: the
+ * account goes to PENDING_CLOSURE and then SUSPENDED, and everything in it
+ * stops and stops billing. An account already closed counts as closed.
+ */
+export async function closeAccount(credentials: AwsCredentials, accountId: string): Promise<{ ok: true } | { ok: false; reply: AwsReply }> {
+  const reply = await jsonService(
+    credentials,
+    "organizations",
+    "organizations.us-east-1.amazonaws.com",
+    "AWSOrganizationsV20161128.CloseAccount",
+    { AccountId: accountId },
+  );
+  if (reply.status === 200 || /AccountAlreadyClosedException/.test(reply.body)) return { ok: true };
+  return { ok: false, reply };
+}
+
+/** What closing a run's member account takes, given the organization's accounts. */
+export type AccountClosePlan =
+  /** No account by that name or id: it was never created, or is long gone. */
+  | { action: "absent" }
+  /** Already closing or closed, which is all a teardown asks of it. */
+  | { action: "closed"; id: string; status: string }
+  /** Active, and to be closed. */
+  | { action: "close"; id: string };
+
+/**
+ * Decide what to do about a run's member account.
+ *
+ * Found by the id the build recorded when there is one, else by the name the
+ * run computes. Either way the account's name has to be the run's: a recorded
+ * id that now names some other account is refused rather than closed, and so
+ * is the account the orchestrator's own credentials belong to. Closing the
+ * wrong account cannot be undone in any way that matters to the people in it.
+ */
+export function planAccountClose(accounts: OrgAccount[], want: { name: string; id?: string; callerAccountId?: string }): AccountClosePlan {
+  const found = want.id ? accounts.find((a) => a.id === want.id) : accounts.find((a) => a.name === want.name);
+  if (!found) return { action: "absent" };
+  if (found.name !== want.name) {
+    throw new Error(`refusing to close AWS account ${found.id}: it is named "${found.name}", not this run's "${want.name}"`);
+  }
+  if (want.callerAccountId && found.id === want.callerAccountId) {
+    throw new Error(`refusing to close AWS account ${found.id}: it is the account the orchestrator signs in to`);
+  }
+  if (found.status === "SUSPENDED" || found.status === "PENDING_CLOSURE") return { action: "closed", id: found.id, status: found.status };
+  return { action: "close", id: found.id };
 }
 
 /** The organization's account quota (`L-29A0C5DF`), or AWS's refusal. */

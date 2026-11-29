@@ -362,6 +362,10 @@ const DESTROY_RESET = {
   // make the next tick mistake this retry for an attempt that died.
   destroyStartedAt: null,
   error: null,
+  // A person retrying has dealt with the cause, so the runner's automatic
+  // retries (runner/src/destroy-policy.ts) start over. Left as it was, a run
+  // retried by hand had already spent them and flagged on the first hiccup.
+  destroyAttempts: 0,
 };
 
 export async function deleteRun(

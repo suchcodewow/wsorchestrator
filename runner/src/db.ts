@@ -425,7 +425,7 @@ export async function failDeadBuild(runId: string, live: boolean, error: string)
  * The claim is written *before* any destroy work starts, and cleared on every way
  * out of it — success, or a caught failure. So a claim that is still set means the
  * previous attempt neither finished nor recorded a failure, which for a process is
- * only possible if it was killed: the 1800s job timeout, an OOM, a rolled deploy.
+ * only possible if it was killed: the job timeout, an OOM, a rolled deploy.
  *
  * That inference needs one thing to be sound, and it is the caller's job: this must
  * be called while holding the run's advisory lock. `withRunLock` takes a
@@ -437,7 +437,9 @@ export async function failDeadBuild(runId: string, live: boolean, error: string)
  * The update is a single statement rather than a read then a write, so two reapers
  * racing the same run cannot both come away thinking they claimed it.
  */
-export async function claimDestroy(runId: string): Promise<{ outcome: "claimed"; attempt: number } | { outcome: "abandoned" }> {
+export async function claimDestroy(
+  runId: string,
+): Promise<{ outcome: "claimed"; attempt: number } | { outcome: "abandoned"; attempts: number }> {
   const { rows } = await pool.query<{ destroy_attempts: number }>(
     `update workshop_runs
         set status = 'destroying',
@@ -452,7 +454,11 @@ export async function claimDestroy(runId: string): Promise<{ outcome: "claimed";
   // `returning` rather than from the RunRow the reaper already holds: that was
   // selected before the claim, and two reapers racing the same run would both
   // compute the same stale number from it.
-  if (rows.length === 0) return { outcome: "abandoned" };
+  if (rows.length === 0) {
+    // How many attempts the dead one made it, for `MAX_DIED_ATTEMPTS`.
+    const prior = await pool.query<{ destroy_attempts: number }>(`select destroy_attempts from workshop_runs where id = $1`, [runId]);
+    return { outcome: "abandoned", attempts: prior.rows[0]?.destroy_attempts ?? 1 };
+  }
   const attempt = rows[0].destroy_attempts;
   await recordRunAudit(runId, "runner.teardown.start", "Started tearing down the workshop.", "succeeded", {
     attempt,
@@ -507,8 +513,8 @@ export async function setDestroyRetry(runId: string, note: string): Promise<void
  * there is left to remove. `retryTeardown` in the frontend is what clears this.
  *
  * The claim is released, so a person's retry starts clean. `destroy_attempts` is
- * not reset — it counts how many times this teardown has been attempted in total,
- * which is the number worth seeing next to a run that has failed twice.
+ * left for that retry to reset: it is the budget `destroy-policy.ts` spends, and
+ * a person who has dealt with the cause has earned the teardown a fresh one.
  */
 export async function setDestroyFailed(runId: string, error: string): Promise<void> {
   await pool.query(

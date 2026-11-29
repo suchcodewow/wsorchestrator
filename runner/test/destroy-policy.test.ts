@@ -16,7 +16,13 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 
-import { decideDestroyFailure, describeDestroyFailure, MAX_DESTROY_ATTEMPTS, type DestroyFailureKind } from "../src/destroy-policy.js";
+import {
+  decideDestroyFailure,
+  describeDestroyFailure,
+  MAX_DESTROY_ATTEMPTS,
+  MAX_DIED_ATTEMPTS,
+  type DestroyFailureKind,
+} from "../src/destroy-policy.js";
 import { failure } from "./fixtures/production-failures.js";
 
 /** A destroy failure that is final: a stale lock wants a person, not a tick. */
@@ -62,7 +68,7 @@ describe("describeDestroyFailure", () => {
     // its own and name the likely cause.
     const text = describeDestroyFailure("died", "");
     assert.match(text, /killed/);
-    assert.match(text, /1800s/);
+    assert.match(text, /time limit/);
     assert.match(text, /idempotent/, "must say a retry is safe");
     assert.ok(text.length > 200, "a death with no error text still needs a why");
   });
@@ -118,15 +124,23 @@ describe("decideDestroyFailure", () => {
     assert.equal(before.action, "retry");
   });
 
-  test("never retries a death, whatever the message says", () => {
-    // A killed attempt has no error text by construction, so it cannot match a
-    // signature — but the guard is explicit rather than incidental, because the
-    // death path is precisely the one that looped forever before `claimDestroy`:
-    // an attempt that dies the same way every tick never advances a counter, so
-    // a cap would not save it.
+  test("retries a death once, then flags, whatever the message says", () => {
+    // Two production teardowns were killed by the reaper's old 1800s limit while
+    // AWS and Azure were still deleting, and flagged; the next attempt would have
+    // finished them. `claimDestroy` counts every claim, dead ones included, so
+    // the budget holds where it once could not.
     for (const message of [SELF_CLEARING, FINAL, ""]) {
-      assert.equal(decideDestroyFailure("died", message, 1).action, "flag");
+      assert.equal(decideDestroyFailure("died", message, 1).action, "retry", "the first death gets another attempt");
+      assert.equal(decideDestroyFailure("died", message, MAX_DIED_ATTEMPTS).action, "flag", "a second death waits for a person");
     }
+  });
+
+  test("a death's retry note says it is temporary, and bounds itself", () => {
+    const decision = decideDestroyFailure("died", "", 1);
+    assert.equal(decision.action, "retry");
+    if (decision.action !== "retry") return;
+    assert.match(decision.note, /attempt 2 of 2/);
+    assert.match(decision.note, /safe to repeat/);
   });
 
   test("a retry note says it is temporary, and bounds itself", () => {

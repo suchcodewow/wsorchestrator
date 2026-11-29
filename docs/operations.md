@@ -549,11 +549,14 @@ created `ACTIVE` but never had services switched on: EC2 `OptInRequired`, S3
 AWS run failed. It cleared on its own, with no code change and no AWS Support
 case.
 
-**Still open, and separate:** `sts:AssumeRole` into a `SUSPENDED` account fails
-and the AWS provider silently falls back to management credentials. That is the
-source of `role_arn is required, but no definition was found` and
-`AccessDenied … user/workshop-orchestrator` in reaper teardowns; runs
-`1dc3ab1d` and `8cfff126` sat in `destroy_failed` on it.
+**Separate, and no longer reached by teardown:** `sts:AssumeRole` into a
+`SUSPENDED` account fails and the AWS provider silently falls back to
+management credentials. That was the source of `role_arn is required, but no
+definition was found` and `AccessDenied … user/workshop-orchestrator` in reaper
+teardowns; runs `1dc3ab1d` and `8cfff126` sat in `destroy_failed` on it. Since
+2026-11-29 an AWS teardown closes the member account through Organizations
+instead of running `tofu destroy` inside it (`destroyAws` in
+`runner/src/reap.ts`), and an account already `SUSPENDED` counts as done.
 
 ### Challenge mode has never run for real
 

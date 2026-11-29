@@ -169,9 +169,9 @@ teardown** button on its page. Four details carry the weight:
   `delete_requested`, which is what started the teardown, so a terminal status alone
   would not have stopped the loop — the run would still have been handed back every
   tick. A terminal state you can still be selected out of is not terminal.
-- **A teardown that never returns is flagged too**, and this is the shape the budget
+- **A teardown that never returns is retried once, then flagged**, and this is the shape the budget
   could not see: the counter only advanced from the reaper's catch block, so a
-  `tofu destroy` killed by the job's `timeout = "1800s"` — or an OOM, or a rolled
+  `tofu destroy` killed by the job's `timeout` — or an OOM, or a rolled
   deploy — left the counter untouched and got a full budget again next tick. Same
   infinite loop, invisible to the thing built to stop it. `claimDestroy` closes it:
   the claim is written before any work and cleared on every way out, and because the

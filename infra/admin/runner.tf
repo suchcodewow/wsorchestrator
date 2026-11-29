@@ -201,8 +201,12 @@ resource "google_cloud_run_v2_job" "reaper" {
   template {
     template {
       service_account = google_service_account.runner.email
-      timeout         = "1800s"
-      max_retries     = 0
+      # As long as tf-runner's. 1800s killed teardowns still deleting an AKS
+      # resource group or closing an AWS account (two on 2026-11-28), and a
+      # killed teardown is flagged for a person. Overlapping executions are
+      # safe: each run is torn down under its own advisory lock.
+      timeout     = "10800s"
+      max_retries = 0
 
       volumes {
         name = "cloudsql"

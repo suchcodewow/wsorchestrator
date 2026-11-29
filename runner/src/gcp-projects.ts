@@ -100,6 +100,28 @@ export function gcpStateObjects(base: string, names: string[]): string[] {
   });
 }
 
+/**
+ * Which of the objects under a run's state prefix belong to its AWS layers: the
+ * base root (`<base>/aws/…`, the challenge's per-competitor roots included),
+ * the EKS delegate (`<base>/delegate/aws/`) and AWS scenario layers
+ * (`<base>/scenarios/aws-…/`). Everything they describe was inside the member
+ * account, so once the account is closed they describe nothing.
+ */
+export function awsStateObjects(base: string, names: string[]): string[] {
+  const root = `${base}/`;
+  return names.filter((name) => {
+    if (!name.startsWith(root)) return false;
+    const rest = name.slice(root.length);
+    if (rest.startsWith("aws/") || rest.startsWith("delegate/aws/")) return true;
+    if (rest.startsWith("scenarios/")) {
+      const id = rest.split("/")[1] ?? "";
+      const scenario = scenarioById(id);
+      return scenario ? scenario.cloud === "aws" : id.startsWith("aws-");
+    }
+    return false;
+  });
+}
+
 const auth = new GoogleAuth({
   scopes: ["https://www.googleapis.com/auth/cloud-platform"],
 });
