@@ -27,10 +27,10 @@ import { messageFor as tokenMessageFor } from "@/lib/harness-token-errors";
 import type { HarnessTokenSummary } from "@/lib/harness-tokens";
 import type { TemplateSourceRow } from "@/lib/harness-templates";
 import { withClusterScenario } from "@/lib/scenario-catalog";
-import { SPRING_SNAPPY, riseChild, staggerParent } from "@/lib/motion";
+import { riseChild, staggerParent } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { motion } from "framer-motion";
-import { Check, Eye, EyeOff, Loader2, Plus, Zap } from "lucide-react";
+import { ChevronDown, Eye, EyeOff, Loader2, Plus, Zap } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
@@ -311,47 +311,21 @@ export function CreateWorkshopDialog({
                   />
                 </motion.div>
 
-                <motion.fieldset variants={riseChild} className="grid gap-2">
-                  <legend className="mb-2 text-sm font-medium">
-                    {singleCloud ? "Cloud" : "(Optional) Cloud(s) to provision for attendee access"}
-                  </legend>
-                  <div className="grid gap-2">
-                    {CLOUDS.map((cloud) => {
-                      const selected = clouds.includes(cloud);
-                      return (
-                        <motion.button
-                          key={cloud}
-                          type="button"
-                          role={singleCloud ? "radio" : "checkbox"}
-                          aria-checked={selected}
-                          onClick={() => toggleCloud(cloud)}
-                          whileTap={{ scale: 0.99 }}
-                          transition={SPRING_SNAPPY}
-                          className={cn(
-                            "flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-left text-sm transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                            selected ? "border-brand-border bg-brand/8" : "hover:border-brand-border/60 hover:bg-accent/40",
-                          )}
-                        >
-                          <span
-                            className={cn(
-                              "flex size-4.5 shrink-0 items-center justify-center border transition-colors",
-                              singleCloud ? "rounded-full" : "rounded-[5px]",
-                              selected ? "border-brand bg-brand text-brand-foreground" : "border-input",
-                            )}
-                          >
-                            {selected && (
-                              <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={SPRING_SNAPPY}>
-                                <Check className="size-3" strokeWidth={3} />
-                              </motion.span>
-                            )}
-                          </span>
-                          <span className="font-medium">{CLOUD_LABELS[cloud]}</span>
-                        </motion.button>
-                      );
-                    })}
+                <motion.div variants={riseChild} className="grid gap-2">
+                  <div className="divide-y rounded-2xl border" role={singleCloud ? "radiogroup" : "group"} aria-label="Clouds">
+                    <Section title={singleCloud ? "Cloud" : "Clouds (optional)"} />
+                    {CLOUDS.map((cloud) => (
+                      <Tick
+                        key={cloud}
+                        type={singleCloud ? "radio" : "checkbox"}
+                        label={CLOUD_LABELS[cloud]}
+                        checked={clouds.includes(cloud)}
+                        onChange={() => toggleCloud(cloud)}
+                      />
+                    ))}
                   </div>
                   {singleCloud && <p className="text-xs text-muted-foreground">A challenge runs on a single cloud.</p>}
-                </motion.fieldset>
+                </motion.div>
 
                 {mode === "challenge" && (
                   <motion.div variants={riseChild}>
@@ -448,25 +422,17 @@ export function CreateWorkshopDialog({
                       ))}
                     </>
                   )}
-                  <div className="px-5 py-2.5">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      className="w-full"
-                      disabled={pending !== null}
-                      onClick={() => createRun(true)}
-                    >
-                      {pending === "now" ? <Loader2 className="animate-spin" /> : <Zap />}
-                      {pending === "now" ? "Starting…" : "Start now"}
-                    </Button>
-                  </div>
                 </div>
               </motion.div>
             </div>
 
             {/* When it runs. */}
-            <motion.div variants={riseChild} className="flex items-end gap-3 border-t pt-5">
-              <div className="min-w-0 flex-1">
+            <motion.div variants={riseChild} className="grid items-end gap-3 border-t pt-5 sm:grid-cols-[13rem_1fr_13rem]">
+              <Button type="button" variant="secondary" className="h-14 w-full" disabled={pending !== null} onClick={() => createRun(true)}>
+                {pending === "now" ? <Loader2 className="animate-spin" /> : <Zap />}
+                {pending === "now" ? "Starting…" : "Start now"}
+              </Button>
+              <div className="min-w-0">
                 <FloatingField
                   id="ws-start"
                   label="Start date & time"
@@ -477,7 +443,7 @@ export function CreateWorkshopDialog({
                   required
                 />
               </div>
-              <Button type="submit" variant="brand" className="h-14 px-6" disabled={pending !== null}>
+              <Button type="submit" variant="brand" className="h-14 w-full" disabled={pending !== null}>
                 {pending === "schedule" && <Loader2 className="animate-spin" />}
                 {pending === "schedule" ? "Scheduling…" : "Schedule"}
               </Button>
@@ -547,89 +513,58 @@ function AccountPicker({
   }
 
   return (
-    <fieldset className="grid gap-2">
-      <legend className="mb-2 text-sm font-medium">Harness account</legend>
-      <div className="divide-y rounded-2xl border" role="radiogroup">
-        <AccountOption label="HarnessEvents" checked={selected === SITE_ACCOUNT} onSelect={() => onSelect(SITE_ACCOUNT)} />
-        {tokens.map((t) => {
-          const blocked = tokenBlocked(t);
-          return (
-            <AccountOption
-              key={t.id}
-              label={t.accountName ?? t.accountId}
-              detail={blocked ?? <span className="font-mono">…{t.tail}</span>}
-              checked={selected === t.id}
-              disabled={blocked !== null}
-              onSelect={() => onSelect(t.id)}
-            />
-          );
-        })}
-        <div className="flex items-center gap-2 px-5 py-2.5">
-          <div className="relative min-w-0 flex-1">
-            <Input
-              type={reveal ? "text" : "password"}
-              value={token}
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="Paste an account admin token"
-              aria-label="Harness account admin token"
-              disabled={!canSave || saving}
-              className="pr-9 font-mono"
-              onChange={(e) => setToken(e.target.value)}
-              onKeyDown={(e) => {
-                // Enter here saves the token rather than booking the workshop.
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  void save();
-                }
-              }}
-            />
-            <button
-              type="button"
-              onClick={() => setReveal((r) => !r)}
-              aria-label={reveal ? "Hide token" : "Show token"}
-              className="absolute right-0 top-0 flex h-9 w-9 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
-            >
-              {reveal ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-            </button>
-          </div>
-          <Button type="button" variant="secondary" disabled={!canSave || saving || trimmed.length === 0} onClick={() => void save()}>
-            {saving ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
-            Save
-          </Button>
+    <div className="grid gap-2">
+      <div className="float-field">
+        <select id="ws-account" value={selected} onChange={(e) => onSelect(e.target.value)}>
+          <option value={SITE_ACCOUNT}>HarnessEvents</option>
+          {tokens.map((t) => {
+            const blocked = tokenBlocked(t);
+            return (
+              <option key={t.id} value={t.id} disabled={blocked !== null}>
+                {t.accountName ?? t.accountId} {blocked ? `(${blocked})` : `· …${t.tail}`}
+              </option>
+            );
+          })}
+        </select>
+        <label htmlFor="ws-account">Harness account</label>
+        <ChevronDown className="pointer-events-none absolute right-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+      </div>
+      <div className="flex items-center gap-2">
+        <div className="relative min-w-0 flex-1">
+          <Input
+            type={reveal ? "text" : "password"}
+            value={token}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="Add PAT here to deploy into a different account"
+            aria-label="Harness account admin token"
+            disabled={!canSave || saving}
+            className="pr-9 font-mono placeholder:font-sans"
+            onChange={(e) => setToken(e.target.value)}
+            onKeyDown={(e) => {
+              // Enter here saves the token rather than booking the workshop.
+              if (e.key === "Enter") {
+                e.preventDefault();
+                void save();
+              }
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => setReveal((r) => !r)}
+            aria-label={reveal ? "Hide token" : "Show token"}
+            className="absolute right-0 top-0 flex h-9 w-9 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
+          >
+            {reveal ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+          </button>
         </div>
+        <Button type="button" variant="secondary" disabled={!canSave || saving || trimmed.length === 0} onClick={() => void save()}>
+          {saving ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
+          Save
+        </Button>
       </div>
       {error && <p className="text-xs text-destructive">{error}</p>}
-    </fieldset>
-  );
-}
-
-function AccountOption({
-  label,
-  detail,
-  checked,
-  disabled = false,
-  onSelect,
-}: {
-  label: string;
-  detail?: ReactNode;
-  checked: boolean;
-  disabled?: boolean;
-  onSelect: () => void;
-}) {
-  return (
-    <label className={cn("flex items-center gap-3 px-5 py-2.5 text-sm", disabled ? "opacity-60" : "cursor-pointer hover:bg-accent/40")}>
-      <input
-        type="radio"
-        name="ws-harness-account"
-        checked={checked}
-        disabled={disabled}
-        onChange={onSelect}
-        className="size-3.5 shrink-0 accent-brand"
-      />
-      <span className="min-w-0 flex-1 truncate font-medium">{label}</span>
-      {detail && <span className="shrink-0 text-xs text-muted-foreground">{detail}</span>}
-    </label>
+    </div>
   );
 }
 
@@ -652,6 +587,7 @@ function Empty({ children }: { children: ReactNode }) {
 
 /** One checkbox row: its name and whose it is on one line, with a count where there is one. */
 function Tick({
+  type = "checkbox",
   label,
   owner,
   count,
@@ -660,8 +596,9 @@ function Tick({
   disabled = false,
   onChange,
 }: {
+  type?: "checkbox" | "radio";
   label: string;
-  owner: "Orchestrator" | "Mine";
+  owner?: "Orchestrator" | "Mine";
   count?: number;
   hint?: string;
   checked: boolean;
@@ -671,7 +608,7 @@ function Tick({
   return (
     <label className={cn("flex items-start gap-3 px-5 py-2.5 text-sm", disabled ? "opacity-60" : "cursor-pointer hover:bg-accent/40")}>
       <input
-        type="checkbox"
+        type={type}
         checked={checked}
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
@@ -681,7 +618,7 @@ function Tick({
         <span className="flex items-baseline gap-2">
           <span className="min-w-0 truncate font-medium">{label}</span>
           {count !== undefined && <span className="text-xs text-muted-foreground tnum">({count})</span>}
-          <span className="ml-auto shrink-0 text-xs text-muted-foreground">{owner}</span>
+          {owner && <span className="ml-auto shrink-0 text-xs text-muted-foreground">{owner}</span>}
         </span>
         {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
       </span>
