@@ -8,6 +8,7 @@
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { FloatingField } from "@/components/ui/floating-field";
 import { Input } from "@/components/ui/input";
 import {
   CLOUDS,
@@ -273,25 +274,20 @@ export function CreateWorkshopDialog({
               {/* What it is, and where it goes. */}
               <div className="grid content-start gap-5">
                 <motion.div variants={riseChild} className="grid gap-1.5">
-                  <label htmlFor="ws-name" className="text-sm font-medium">
-                    {mode === "challenge" ? "Challenge name" : "Workshop name"}
-                  </label>
-                  <Input
+                  <FloatingField
                     id="ws-name"
+                    label={mode === "challenge" ? "Challenge name" : "Workshop name"}
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="platform team workshop"
                     required
                     autoFocus
                   />
                 </motion.div>
 
                 <motion.div variants={riseChild} className="grid gap-1.5">
-                  <label htmlFor="ws-users" className="text-sm font-medium">
-                    How many {copy.who}s?
-                  </label>
-                  <Input
+                  <FloatingField
                     id="ws-users"
+                    label={`How many ${copy.who}s?`}
                     type="number"
                     inputMode="numeric"
                     min={1}
@@ -487,11 +483,9 @@ export function CreateWorkshopDialog({
             {/* When it runs. */}
             <motion.div variants={riseChild} className="grid gap-4 border-t pt-5 sm:grid-cols-[10rem_1fr]">
               <div className="grid gap-1.5">
-                <label htmlFor="ws-days" className="text-sm font-medium">
-                  Days to run
-                </label>
-                <Input
+                <FloatingField
                   id="ws-days"
+                  label="Days to run"
                   type="number"
                   inputMode="numeric"
                   min={1}
@@ -505,13 +499,11 @@ export function CreateWorkshopDialog({
                 <p className="text-xs text-muted-foreground">1–{MAX_TTL_DAYS}, then torn down</p>
               </div>
               <div className="grid content-start gap-1.5">
-                <label htmlFor="ws-start" className="text-sm font-medium">
-                  Start date &amp; time
-                </label>
-                <Input
+                <FloatingField
                   id="ws-start"
+                  label="Start date & time"
                   type="datetime-local"
-                  className="datetime-field border-0 shadow-none pr-1"
+                  className="datetime-field"
                   value={start}
                   onChange={(e) => setStart(e.target.value)}
                   required
