@@ -8,6 +8,13 @@
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { FloatingField } from "@/components/ui/floating-field";
 import { Input } from "@/components/ui/input";
 import {
@@ -38,6 +45,9 @@ type FlagGroupChoice = { id: string; name: string; description: string; flags: s
 
 /** What GET /api/me/harness-tokens answers, as far as this form reads it. */
 type TokenChoices = { tokens: HarnessTokenSummary[]; choices: DeployChoices; configured: boolean };
+
+/** Every picker card in the form: one radius, clipped so a section header's fill follows the corners. */
+const CARD = "divide-y overflow-hidden rounded-2xl border";
 
 /** This deployment's own Harness account, which a workshop deploys into unless a saved token is picked. */
 const SITE_ACCOUNT = "site";
@@ -312,7 +322,7 @@ export function CreateWorkshopDialog({
                 </motion.div>
 
                 <motion.div variants={riseChild} className="grid gap-2">
-                  <div className="divide-y rounded-2xl border" role={singleCloud ? "radiogroup" : "group"} aria-label="Clouds">
+                  <div className={CARD} role={singleCloud ? "radiogroup" : "group"} aria-label="Clouds">
                     <Section title={singleCloud ? "Cloud" : "Clouds (optional)"} />
                     {CLOUDS.map((cloud) => (
                       <Tick
@@ -352,7 +362,7 @@ export function CreateWorkshopDialog({
 
               {/* What goes into its Harness organization. */}
               <motion.div variants={riseChild} className="grid content-start">
-                <div className="divide-y rounded-2xl border">
+                <div className={CARD}>
                   <Section title="Feature flags" />
                   {flagGroups === null ? (
                     <Loading />
@@ -484,6 +494,7 @@ function AccountPicker({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const trimmed = token.trim();
+  const current = tokens.find((t) => t.id === selected) ?? null;
 
   async function save() {
     if (trimmed.length === 0 || saving) return;
@@ -514,21 +525,33 @@ function AccountPicker({
 
   return (
     <div className="grid gap-2">
-      <div className="float-field">
-        <select id="ws-account" value={selected} onChange={(e) => onSelect(e.target.value)}>
-          <option value={SITE_ACCOUNT}>HarnessEvents</option>
-          {tokens.map((t) => {
-            const blocked = tokenBlocked(t);
-            return (
-              <option key={t.id} value={t.id} disabled={blocked !== null}>
-                {t.accountName ?? t.accountId} {blocked ? `(${blocked})` : `· …${t.tail}`}
-              </option>
-            );
-          })}
-        </select>
-        <label htmlFor="ws-account">Harness account</label>
-        <ChevronDown className="pointer-events-none absolute right-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-      </div>
+      <DropdownMenu>
+        <div className="float-field">
+          <DropdownMenuTrigger asChild>
+            <button id="ws-account" type="button" data-float-trigger>
+              <span className="block truncate">{current ? (current.accountName ?? current.accountId) : "HarnessEvents"}</span>
+            </button>
+          </DropdownMenuTrigger>
+          <label htmlFor="ws-account">Harness account</label>
+          <ChevronDown className="pointer-events-none absolute right-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+        </div>
+        <DropdownMenuContent align="start" className="w-(--radix-dropdown-menu-trigger-width) rounded-2xl p-1.5">
+          <DropdownMenuRadioGroup value={selected} onValueChange={onSelect}>
+            <DropdownMenuRadioItem value={SITE_ACCOUNT} className="px-3 py-2">
+              HarnessEvents
+            </DropdownMenuRadioItem>
+            {tokens.map((t) => {
+              const blocked = tokenBlocked(t);
+              return (
+                <DropdownMenuRadioItem key={t.id} value={t.id} disabled={blocked !== null} className="px-3 py-2">
+                  <span className="min-w-0 flex-1 truncate">{t.accountName ?? t.accountId}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">{blocked ?? <span className="font-mono">…{t.tail}</span>}</span>
+                </DropdownMenuRadioItem>
+              );
+            })}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
       <div className="flex items-center gap-2">
         <div className="relative min-w-0 flex-1">
           <Input
@@ -606,13 +629,13 @@ function Tick({
   onChange: (on: boolean) => void;
 }) {
   return (
-    <label className={cn("flex items-start gap-3 px-5 py-2.5 text-sm", disabled ? "opacity-60" : "cursor-pointer hover:bg-accent/40")}>
+    <label className={cn("flex items-start gap-3 px-5 py-2.5 text-sm", !disabled && "cursor-pointer hover:bg-accent/40")}>
       <input
         type={type}
         checked={checked}
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
-        className="mt-1 size-3.5 shrink-0 accent-brand"
+        className="mt-1 size-3.5 shrink-0 accent-brand disabled:opacity-50"
       />
       <span className="grid min-w-0 flex-1 gap-0.5">
         <span className="flex items-baseline gap-2">
