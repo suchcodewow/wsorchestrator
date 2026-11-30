@@ -104,7 +104,6 @@ export function CreateWorkshopDialog({
   const copy = COPY[mode];
   const limits = limitsFor(mode);
   const singleCloud = limits.maxClouds === 1;
-  const fallbackAllowed = limits.minClouds === 0;
 
   const router = useRouter();
   const [name, setName] = useState("");
@@ -120,7 +119,6 @@ export function CreateWorkshopDialog({
   const [myOrgSecrets, setMyOrgSecrets] = useState(false);
   const [siteTemplates, setSiteTemplates] = useState(true);
   const [templateSourceIds, setTemplateSourceIds] = useState<string[]>([]);
-  const noCloudSelected = clouds.length === 0;
   const [start, setStart] = useState("");
   const [pending, setPending] = useState<"now" | "schedule" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -287,7 +285,7 @@ export function CreateWorkshopDialog({
                 <motion.div variants={riseChild} className="grid gap-1.5">
                   <FloatingField
                     id="ws-users"
-                    label={`How many ${copy.who}s?`}
+                    label={`How many ${copy.who}s? (1–${limits.maxUsers})`}
                     type="number"
                     inputMode="numeric"
                     min={1}
@@ -298,9 +296,6 @@ export function CreateWorkshopDialog({
                     required
                     className="tnum"
                   />
-                  <p className="text-xs leading-relaxed text-muted-foreground">
-                    1–{limits.maxUsers} accounts are created in an organizational unit named after the {copy.noun}.
-                  </p>
                 </motion.div>
 
                 <motion.fieldset variants={riseChild} className="grid gap-2">
@@ -341,44 +336,8 @@ export function CreateWorkshopDialog({
                         </motion.button>
                       );
                     })}
-
-                    {fallbackAllowed && (
-                      <div
-                        role="checkbox"
-                        aria-checked={noCloudSelected}
-                        aria-disabled="true"
-                        className={cn(
-                          "flex items-center gap-3 rounded-lg border p-3 text-left text-sm opacity-60",
-                          noCloudSelected ? "border-brand-border bg-brand/8" : "border-dashed",
-                        )}
-                      >
-                        <span
-                          className={cn(
-                            "flex size-4.5 shrink-0 items-center justify-center rounded-[5px] border transition-colors",
-                            noCloudSelected ? "border-brand bg-brand text-brand-foreground" : "border-input",
-                          )}
-                        >
-                          {noCloudSelected && (
-                            <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={SPRING_SNAPPY}>
-                              <Check className="size-3" strokeWidth={3} />
-                            </motion.span>
-                          )}
-                        </span>
-                        <span className="font-medium">Internal Google project</span>
-                      </div>
-                    )}
                   </div>
-                  {singleCloud ? (
-                    <p className="text-xs text-muted-foreground">A challenge runs on a single cloud.</p>
-                  ) : (
-                    fallbackAllowed && (
-                      <p className="text-xs leading-relaxed text-muted-foreground">
-                        {noCloudSelected
-                          ? "With no cloud selected, attendees share the long-lived testing project."
-                          : "Leave all unselected to use the shared testing project instead."}
-                      </p>
-                    )
-                  )}
+                  {singleCloud && <p className="text-xs text-muted-foreground">A challenge runs on a single cloud.</p>}
                 </motion.fieldset>
 
                 {mode === "challenge" && (
