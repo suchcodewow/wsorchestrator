@@ -333,7 +333,7 @@ export function CreateWorkshopDialog({
 
                 <motion.div variants={riseChild} className="grid gap-2">
                   <div className={CARD} role={singleCloud ? "radiogroup" : "group"} aria-label="Clouds">
-                    <Section title={singleCloud ? "Cloud" : "Clouds (optional)"} />
+                    <Section title={singleCloud ? "Cloud" : "Cloud(s) to provision attendee access (optional)"} />
                     {CLOUDS.map((cloud) => (
                       <Tick
                         key={cloud}
