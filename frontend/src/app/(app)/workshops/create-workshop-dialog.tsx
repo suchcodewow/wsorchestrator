@@ -321,6 +321,16 @@ export function CreateWorkshopDialog({
                   />
                 </motion.div>
 
+                <motion.div variants={riseChild}>
+                  <AccountPicker
+                    tokens={tokenChoices?.tokens ?? []}
+                    canSave={tokenChoices?.configured ?? false}
+                    selected={account}
+                    onSelect={setAccount}
+                    onSaved={tokenSaved}
+                  />
+                </motion.div>
+
                 <motion.div variants={riseChild} className="grid gap-2">
                   <div className={CARD} role={singleCloud ? "radiogroup" : "group"} aria-label="Clouds">
                     <Section title={singleCloud ? "Cloud" : "Clouds (optional)"} />
@@ -348,16 +358,6 @@ export function CreateWorkshopDialog({
                     />
                   </motion.div>
                 )}
-
-                <motion.div variants={riseChild}>
-                  <AccountPicker
-                    tokens={tokenChoices?.tokens ?? []}
-                    canSave={tokenChoices?.configured ?? false}
-                    selected={account}
-                    onSelect={setAccount}
-                    onSaved={tokenSaved}
-                  />
-                </motion.div>
               </div>
 
               {/* What goes into its Harness organization. */}
