@@ -7,7 +7,7 @@
  */
 
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { FloatingField } from "@/components/ui/floating-field";
 import { Input } from "@/components/ui/input";
 import {
@@ -282,7 +282,7 @@ export function CreateWorkshopDialog({
                   />
                 </motion.div>
 
-                <motion.div variants={riseChild} className="grid gap-1.5">
+                <motion.div variants={riseChild} className="grid grid-cols-2 gap-3">
                   <FloatingField
                     id="ws-users"
                     label={`How many ${copy.who}s? (1–${limits.maxUsers})`}
@@ -293,6 +293,19 @@ export function CreateWorkshopDialog({
                     step={1}
                     value={userCount}
                     onChange={(e) => setUserCount(e.target.value)}
+                    required
+                    className="tnum"
+                  />
+                  <FloatingField
+                    id="ws-days"
+                    label={`Days to run (1–${MAX_TTL_DAYS})`}
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={MAX_TTL_DAYS}
+                    step={1}
+                    value={ttlDays}
+                    onChange={(e) => setTtlDays(e.target.value)}
                     required
                     className="tnum"
                   />
@@ -435,29 +448,25 @@ export function CreateWorkshopDialog({
                       ))}
                     </>
                   )}
+                  <div className="px-5 py-2.5">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="w-full"
+                      disabled={pending !== null}
+                      onClick={() => createRun(true)}
+                    >
+                      {pending === "now" ? <Loader2 className="animate-spin" /> : <Zap />}
+                      {pending === "now" ? "Starting…" : "Start now"}
+                    </Button>
+                  </div>
                 </div>
               </motion.div>
             </div>
 
             {/* When it runs. */}
-            <motion.div variants={riseChild} className="grid gap-4 border-t pt-5 sm:grid-cols-[10rem_1fr]">
-              <div className="grid gap-1.5">
-                <FloatingField
-                  id="ws-days"
-                  label="Days to run"
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
-                  max={MAX_TTL_DAYS}
-                  step={1}
-                  value={ttlDays}
-                  onChange={(e) => setTtlDays(e.target.value)}
-                  required
-                  className="tnum"
-                />
-                <p className="text-xs text-muted-foreground">1–{MAX_TTL_DAYS}, then torn down</p>
-              </div>
-              <div className="grid content-start gap-1.5">
+            <motion.div variants={riseChild} className="flex items-end gap-3 border-t pt-5">
+              <div className="min-w-0 flex-1">
                 <FloatingField
                   id="ws-start"
                   label="Start date & time"
@@ -468,6 +477,10 @@ export function CreateWorkshopDialog({
                   required
                 />
               </div>
+              <Button type="submit" variant="brand" className="h-14 px-6" disabled={pending !== null}>
+                {pending === "schedule" && <Loader2 className="animate-spin" />}
+                {pending === "schedule" ? "Scheduling…" : "Schedule"}
+              </Button>
             </motion.div>
           </DialogBody>
 
@@ -476,20 +489,6 @@ export function CreateWorkshopDialog({
               {error}
             </motion.p>
           )}
-
-          <DialogFooter>
-            <Button type="button" variant="ghost" disabled={pending !== null} onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
-            <Button type="button" variant="secondary" disabled={pending !== null} onClick={() => createRun(true)}>
-              {pending === "now" ? <Loader2 className="animate-spin" /> : <Zap />}
-              {pending === "now" ? "Starting…" : "Start now"}
-            </Button>
-            <Button type="submit" variant="brand" disabled={pending !== null}>
-              {pending === "schedule" && <Loader2 className="animate-spin" />}
-              {pending === "schedule" ? "Scheduling…" : "Schedule"}
-            </Button>
-          </DialogFooter>
         </motion.form>
       </DialogContent>
     </Dialog>
