@@ -532,7 +532,7 @@ function AccountPicker({
               <span className="block truncate">{current ? (current.accountName ?? current.accountId) : "HarnessEvents"}</span>
             </button>
           </DropdownMenuTrigger>
-          <label htmlFor="ws-account">Harness account</label>
+          <label htmlFor="ws-account">Harness account for workshop</label>
           <ChevronDown className="pointer-events-none absolute right-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         </div>
         <DropdownMenuContent align="start" className="w-(--radix-dropdown-menu-trigger-width) rounded-2xl p-1.5">
