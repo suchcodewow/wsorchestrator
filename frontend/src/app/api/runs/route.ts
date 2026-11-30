@@ -20,6 +20,8 @@ import { createScheduledRun, listRunsForUser } from "@/lib/runs";
 import { startRunNow } from "@/lib/trigger";
 import { audited } from "@/lib/audit";
 import { usableFlagGroupIds } from "@/lib/feature-flag-groups";
+import { workshopHarnessAccount } from "@/lib/harness-tokens";
+import { ownTemplateSourceIds } from "@/lib/harness-templates";
 
 export async function GET(req: Request) {
   const caller = await sessionOrToken(req);
@@ -47,6 +49,11 @@ const createSchema = z
       .max(SCENARIOS.length)
       .default([]),
     featureFlagGroupIds: z.array(z.string().uuid()).max(200).default([]),
+    harnessTokenId: z.string().uuid().nullable().default(null),
+    siteOrgSecrets: z.boolean().default(true),
+    myOrgSecrets: z.boolean().default(false),
+    siteTemplates: z.boolean().default(true),
+    templateSourceIds: z.array(z.string().uuid()).max(100).default([]),
     scheduledStart: z.string().datetime().optional(),
     startNow: z.boolean().optional(),
   })
@@ -117,6 +124,21 @@ export const POST = audited(async function POST(req: Request) {
     return NextResponse.json({ error: "unknown_flag_group" }, { status: 400 });
   }
 
+  // The caller's own template sources only, refused rather than dropped like the groups.
+  const requestedSources = [...new Set(parsed.data.templateSourceIds)];
+  const templateSourceIds = await ownTemplateSourceIds(caller.id, requestedSources);
+  if (templateSourceIds.length !== requestedSources.length) {
+    return NextResponse.json({ error: "unknown_template_source" }, { status: 400 });
+  }
+
+  // Null deploys into this deployment's own Harness account.
+  let harness: { tokenId: string; accountId: string; accountName: string | null } | null = null;
+  if (parsed.data.harnessTokenId) {
+    const account = await workshopHarnessAccount(caller.id, parsed.data.harnessTokenId);
+    if (!account.ok) return NextResponse.json({ error: account.error }, { status: 400 });
+    harness = { tokenId: parsed.data.harnessTokenId, accountId: account.accountId, accountName: account.accountName };
+  }
+
   const result = await createScheduledRun({
     name: parsed.data.name,
     mode: parsed.data.mode,
@@ -127,6 +149,13 @@ export const POST = audited(async function POST(req: Request) {
     // too even when the caller is not the dialog.
     scenarios: withClusterScenario([...new Set(parsed.data.scenarios)] as ScenarioId[], parsed.data.clouds),
     featureFlagGroupIds,
+    harness,
+    content: {
+      siteOrgSecrets: parsed.data.siteOrgSecrets,
+      myOrgSecrets: parsed.data.myOrgSecrets,
+      siteTemplates: parsed.data.siteTemplates,
+      templateSourceIds,
+    },
     userId: caller.id,
     scheduledStart: startNow ? new Date() : new Date(scheduledStart!),
     startNow,

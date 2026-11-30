@@ -519,7 +519,14 @@ export const ACCOUNT_GROUPS: EndpointGroup[] = [
           "Before deleting, it runs the same scrub as POST …/scrub against the real Harness account, if the token can still be decrypted. A failed scrub does not stop the delete (scrub is then null). Any secret it could not scrub keeps its real value in Harness; remove it by hand.",
         params: ID_PARAM("saved Harness token"),
         returns: `{ id, status: "removed", scrub: ${SCRUB_RUN} | null }`,
-        errors: [{ status: 404, error: "not_found", when: "no such token of yours" }],
+        errors: [
+          { status: 404, error: "not_found", when: "no such token of yours" },
+          {
+            status: 409,
+            error: "in_use",
+            when: "a workshop booked with the token has not been torn down yet; `detail` is its name, quoted",
+          },
+        ],
       },
       {
         method: "POST",

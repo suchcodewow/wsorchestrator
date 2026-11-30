@@ -217,7 +217,7 @@ import type { ScenarioId } from "@/lib/scenario-catalog";
 export const DAY_SECONDS = 24 * 60 * 60;
 
 export const DEFAULT_TTL_DAYS = 1;
-export const MAX_TTL_DAYS = 3;
+export const MAX_TTL_DAYS = 7;
 
 export const EXTENSION_SECONDS = DAY_SECONDS;
 
@@ -261,6 +261,20 @@ export const workshopRuns = pgTable(
      * skipped rather than failing the build.
      */
     featureFlagGroupIds: uuid("feature_flag_group_ids").array().$type<string[]>().notNull().default([]),
+    /**
+     * The organizer's saved Harness token this run deploys into, or null for
+     * this deployment's own account (HarnessEvents). `harnessAccountId` is the
+     * token's account, kept so a run whose token has gone can still say where
+     * it was built rather than being mistaken for one in the site's account.
+     */
+    harnessTokenId: uuid("harness_token_id").references((): AnyPgColumn => harnessTokens.id, { onDelete: "set null" }),
+    harnessAccountId: text("harness_account_id"),
+    /** Which org secrets go into the org: the site's (Orchestrator Settings) and the organizer's (My settings). */
+    siteOrgSecrets: boolean("site_org_secrets").notNull().default(true),
+    myOrgSecrets: boolean("my_org_secrets").notNull().default(false),
+    /** Whether the site's template sources are copied in, and which of the organizer's own. */
+    siteTemplates: boolean("site_templates").notNull().default(true),
+    templateSourceIds: uuid("template_source_ids").array().$type<string[]>().notNull().default([]),
     outputs: jsonb("outputs"),
     error: text("error"),
     ttlSeconds: integer("ttl_seconds")

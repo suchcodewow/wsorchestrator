@@ -237,3 +237,15 @@ export async function templateSourceToken(id: string): Promise<string | null> {
     .where(eq(harnessTemplateSources.id, id));
   return row ? openSecret(row.secret) : null;
 }
+
+/** The ids, of those given, that are `userId`'s own sources. Repeats collapse. */
+export async function ownTemplateSourceIds(userId: string, ids: string[]): Promise<string[]> {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return [];
+  const rows = await db
+    .select({ id: harnessTemplateSources.id })
+    .from(harnessTemplateSources)
+    .where(and(inArray(harnessTemplateSources.id, unique), eq(harnessTemplateSources.userId, userId)));
+  const own = new Set(rows.map((r) => r.id));
+  return unique.filter((id) => own.has(id));
+}

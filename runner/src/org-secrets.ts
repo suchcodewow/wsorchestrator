@@ -25,7 +25,7 @@ import { openSecret, secretsConfigured } from "./secret-box.js";
  * contents, and these secrets exist nowhere else in a run.
  */
 export async function applyOrgSecrets(run: RunRow, orgId: string): Promise<void> {
-  const secrets = await loadOrgSecrets();
+  const secrets = await loadOrgSecrets(run);
   if (secrets.length === 0) return;
 
   // Said once, up front, rather than as N identical failures below. Without a
@@ -41,7 +41,7 @@ export async function applyOrgSecrets(run: RunRow, orgId: string): Promise<void>
     return;
   }
 
-  await log(run.id, "system", `Applying ${secrets.length} organization secret(s) from site settings`);
+  await log(run.id, "system", `Applying ${secrets.length} organization secret(s) from settings`);
 
   let applied = 0;
   for (const secret of secrets) {
@@ -54,7 +54,7 @@ export async function applyOrgSecrets(run: RunRow, orgId: string): Promise<void>
         run.id,
         "stderr",
         `org secret ${secret.identifier} skipped — it cannot be decrypted with ` +
-          `this deployment's key; re-enter it in Settings → Org Secrets`,
+          `this deployment's key; re-enter it in Settings → Org Secrets or My settings → My org secrets`,
       );
       continue;
     }

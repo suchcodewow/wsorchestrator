@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
+import { resolveRunAccount } from "./run-account.js";
 import {
   cloudStatePrefix,
   gcpCfg,
@@ -15,6 +16,7 @@ import {
   makeHarnessIdentity,
   regionFromLocation,
   SCENARIO_CONCURRENCY,
+  withHarnessAccount,
 } from "./config.js";
 import {
   writeAzureChallengeTfvars,
@@ -117,14 +119,20 @@ export async function reap(): Promise<void> {
   console.log(`reaper: destroying ${runs.length} run(s)`);
 
   for (const run of runs) {
-    const ran = await withRunLock(run.id, () => destroyRun(run));
+    // Every Harness call in the teardown goes to the account the run was built
+    // in — see `withHarnessAccount`. One that cannot be reached any more still
+    // has its clouds and attendees torn down; only the Harness half is left.
+    const ran = await withRunLock(run.id, async () => {
+      const account = await resolveRunAccount(run);
+      await withHarnessAccount(account.ok ? account.account : null, () => destroyRun(run, account.ok ? null : account.reason));
+    });
     if (!ran) {
       console.log(`reaper: ${run.id} already being destroyed elsewhere, skipping`);
     }
   }
 }
 
-async function destroyRun(run: RunRow): Promise<void> {
+async function destroyRun(run: RunRow, harnessUnreachable: string | null): Promise<void> {
   // Claimed before any work starts, and released on every way out below. We hold
   // this run's advisory lock, so finding the claim already taken means the
   // attempt that took it is gone — killed before it could finish or report. That
@@ -170,7 +178,15 @@ async function destroyRun(run: RunRow): Promise<void> {
       }
     }
 
-    await destroyHarness(run);
+    if (harnessUnreachable) {
+      await log(
+        run.id,
+        "stderr",
+        `Harness organization ${orgIdentifier(run.name, run.id)} and its users left in place — ${harnessUnreachable}`,
+      );
+    } else {
+      await destroyHarness(run);
+    }
 
     const accounts = await accountsFor(run.id);
 
@@ -178,10 +194,12 @@ async function destroyRun(run: RunRow): Promise<void> {
     // worked in — see `deleteAccountUser`. Runs before the roster is dropped
     // below, for the same reason the Google deletes do: it is the only record of
     // who has to be removed.
-    await removeHarnessUsers(
-      run,
-      accounts.map((a) => a.email),
-    );
+    if (!harnessUnreachable) {
+      await removeHarnessUsers(
+        run,
+        accounts.map((a) => a.email),
+      );
+    }
 
     if (accounts.length > 0) {
       await log(run.id, "system", `Deleting ${accounts.length} attendee account(s)`);
@@ -276,7 +294,7 @@ async function destroyHarness(run: RunRow): Promise<void> {
     await log(run.id, "stdout", `could not list org projects (${message}); falling back to the roster`);
     projectIds = [
       ...(await accountsFor(run.id)).map((a) => projectIdentifier(a.email)),
-      ...(await loadTemplateSources()).map((s) => s.projectIdentifier).filter((id): id is string => id !== null),
+      ...(await loadTemplateSources(run)).map((s) => s.projectIdentifier).filter((id): id is string => id !== null),
     ];
   }
   for (const projectId of projectIds) {

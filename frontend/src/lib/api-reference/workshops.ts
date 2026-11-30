@@ -5,7 +5,7 @@ export const WORKSHOP_GROUPS: EndpointGroup[] = [
     id: "workshops",
     title: "Workshops",
     intro:
-      "A workshop is a `Run` row: { id, userId, name, mode, slug, userCount, clouds, scenarios, status, scheduledStart, orgUnitPath, gcpProjectId, statePrefix, harnessOnly, componentSetId, featureFlagGroupIds, outputs, error, ttlSeconds, deleteRequested, expiresAt, destroyAttempts, destroyStartedAt, createdAt, destroyedAt, environment }. " +
+      "A workshop is a `Run` row: { id, userId, name, mode, slug, userCount, clouds, scenarios, status, scheduledStart, orgUnitPath, gcpProjectId, statePrefix, harnessOnly, componentSetId, featureFlagGroupIds, harnessTokenId, harnessAccountId, siteOrgSecrets, myOrgSecrets, siteTemplates, templateSourceIds, outputs, error, ttlSeconds, deleteRequested, expiresAt, destroyAttempts, destroyStartedAt, createdAt, destroyedAt, environment }. " +
       "`status` is one of scheduled, requested, provisioning, applying, ready, destroying, destroy_failed, destroyed, failed; `mode` is workshop or challenge; `clouds` holds aws, azure, gcp. " +
       "On the /api/runs/{id} routes a workshop you may not act on is a 404, never a 403.",
     endpoints: [
@@ -39,7 +39,7 @@ export const WORKSHOP_GROUPS: EndpointGroup[] = [
               required: true,
               note: "integer; 1–50 for a workshop, 1–8 for a challenge",
             },
-            { name: "ttlDays", type: "number", note: "integer 1–3, default 1; how long it runs before teardown" },
+            { name: "ttlDays", type: "number", note: "integer 1–7, default 1; how long it runs before teardown" },
             {
               name: "clouds[]",
               type: `("aws" | "azure" | "gcp")[]`,
@@ -55,6 +55,23 @@ export const WORKSHOP_GROUPS: EndpointGroup[] = [
               name: "featureFlagGroupIds[]",
               type: "string[]",
               note: "default []; UUIDs from GET /api/runs/flag-groups, the site's groups or your own; each group's flags are turned on in the Harness account when the workshop is built",
+            },
+            {
+              name: "harnessTokenId",
+              type: "string | null",
+              note: "default null, this deployment's own Harness account; otherwise the id of one of your saved tokens from GET /api/me/harness-tokens, whose account the workshop is built in and torn down from. The token must administer its account",
+            },
+            { name: "siteOrgSecrets", type: "boolean", note: "default true; apply the site's org secrets to the workshop's organization" },
+            {
+              name: "myOrgSecrets",
+              type: "boolean",
+              note: "default false; apply your own org secrets too, applied after the site's so one with the same identifier wins",
+            },
+            { name: "siteTemplates", type: "boolean", note: "default true; copy the content of every site template source" },
+            {
+              name: "templateSourceIds[]",
+              type: "string[]",
+              note: "default []; UUIDs of your own template sources (GET /api/me/templates) to copy as well",
             },
             {
               name: "scheduledStart",
@@ -73,6 +90,10 @@ export const WORKSHOP_GROUPS: EndpointGroup[] = [
             when: "the body fails validation, breaks the mode's limits, has a scenario for a missing cloud, or has neither `startNow` nor `scheduledStart`",
           },
           { status: 400, error: "unknown_flag_group", when: "a feature flag group id is neither the site's nor yours" },
+          { status: 400, error: "unknown_template_source", when: "a template source id is not one of yours" },
+          { status: 400, error: "unknown_harness_token", when: "`harnessTokenId` is not one of your saved tokens" },
+          { status: 400, error: "harness_token_unreadable", when: "the saved token can no longer be decrypted; save it again" },
+          { status: 400, error: "harness_token_not_admin", when: "the saved token does not administer its Harness account" },
         ],
       },
       {

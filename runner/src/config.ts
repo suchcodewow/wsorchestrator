@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -394,10 +395,30 @@ export function featureFlagCfg() {
  * Harness's docs — if an account uses different ones, that is a config change
  * rather than a code change.
  */
+/**
+ * The Harness account one run deploys into, when it is not this deployment's
+ * own: an organizer's saved token from My Harness tokens. Set for the length of
+ * a build or a teardown by `withHarnessAccount`, and read by `harnessCfg`, so
+ * every Harness call made on that run's behalf — the org, its content, the
+ * users, the flags, the delegates — goes to that account without each one
+ * having to be handed it.
+ */
+export type HarnessAccount = { accountId: string; apiKey: string };
+
+const runAccount = new AsyncLocalStorage<HarnessAccount>();
+
+export function withHarnessAccount<T>(account: HarnessAccount | null, work: () => Promise<T>): Promise<T> {
+  return account ? runAccount.run(account, work) : work();
+}
+
+/** Whether the code running now is acting on an organizer's own account rather than this deployment's. */
+export const inOrganizerAccount = (): boolean => runAccount.getStore() !== undefined;
+
 export function harnessCfg() {
+  const account = runAccount.getStore();
   return {
-    accountId: required("HARNESS_ACCOUNT_ID"),
-    apiKey: required("HARNESS_API_KEY"),
+    accountId: account?.accountId ?? required("HARNESS_ACCOUNT_ID"),
+    apiKey: account?.apiKey ?? required("HARNESS_API_KEY"),
     baseUrl: (process.env.HARNESS_BASE_URL ?? "https://app.harness.io").replace(/\/+$/, ""),
     /*
      * Role and resource-group bindings for the three grants a workshop hands
