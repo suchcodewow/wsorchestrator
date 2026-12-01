@@ -54,13 +54,22 @@ export type RunRow = {
   auto_retries: number;
   /** The feature flag groups ticked when it was booked; see `feature-flags.ts`. */
   feature_flag_group_ids: string[];
+  /** The organizer's saved Harness token this run deploys into; null with a null account is the site's own. */
+  harness_token_id: string | null;
+  harness_account_id: string | null;
+  /** Which org secrets and template sources go into the org; see `loadOrgSecrets` and `loadTemplateSources`. */
+  site_org_secrets: boolean;
+  my_org_secrets: boolean;
+  site_templates: boolean;
+  template_source_ids: string[];
 };
 
 const RUN_COLUMNS = `id, user_id, name, mode, slug, user_count, clouds, scenarios,
                      status, org_unit_path, gcp_project_id, state_prefix,
                      harness_only, component_set_id, ttl_seconds, expires_at,
                      outputs, destroy_attempts, destroy_started_at, auto_retries,
-                     feature_flag_group_ids`;
+                     feature_flag_group_ids, harness_token_id, harness_account_id,
+                     site_org_secrets, my_org_secrets, site_templates, template_source_ids`;
 
 /**
  * One run, if this deployment may act on it. A run another deployment created —
@@ -694,7 +703,10 @@ export type OrgSecret = {
  * workshop's organization, which is the point of them living in settings rather
  * than on a run.
  */
-export async function loadOrgSecrets(): Promise<OrgSecret[]> {
+export async function loadOrgSecrets(run: RunRow): Promise<OrgSecret[]> {
+  // The site's when the run took them, the organizer's own when it took those —
+  // never anybody else's. The organizer's come last, so one named the same as a
+  // site secret is the value that ends up in the org, as on the tokens page.
   const { rows } = await pool.query<{
     identifier: string;
     kind: OrgSecretKind;
@@ -703,7 +715,10 @@ export async function loadOrgSecrets(): Promise<OrgSecret[]> {
   }>(
     `select identifier, kind, file_name, secret
        from harness_org_secrets
-      order by identifier`,
+      where (user_id is null and $1::boolean)
+         or (user_id = $2 and $3::boolean)
+      order by user_id is not null, identifier`,
+    [run.site_org_secrets, run.user_id, run.my_org_secrets],
   );
 
   return rows.map((r) => ({
@@ -747,7 +762,7 @@ export type TemplateSource = {
  * deploy into their own Harness account from the tokens page. A workshop is the
  * site's, so it gets the site's, exactly as with the org secrets above.
  */
-export async function loadTemplateSources(): Promise<TemplateSource[]> {
+export async function loadTemplateSources(run: RunRow): Promise<TemplateSource[]> {
   const { rows } = await pool.query<{
     id: string;
     account_id: string;
@@ -760,8 +775,10 @@ export async function loadTemplateSources(): Promise<TemplateSource[]> {
     `select id, account_id, org_identifier, org_name,
             project_identifier, project_name, secret
        from harness_template_sources
-      where user_id is null
-      order by org_identifier, project_identifier`,
+      where (user_id is null and $1::boolean)
+         or (user_id = $2 and id = any($3::uuid[]))
+      order by user_id is not null, org_identifier, project_identifier`,
+    [run.site_templates, run.user_id, run.template_source_ids],
   );
 
   return rows.map((r) => ({
@@ -1505,4 +1522,23 @@ export async function timedJobLastStarted(key: string): Promise<Date | null> {
   } catch {
     return null;
   }
+}
+
+/* ------------------------------------------------------------------ *
+ * The organizer's own Harness account
+ * ------------------------------------------------------------------ */
+
+/**
+ * The saved token a run deploys with, sealed, and the account it belongs to —
+ * or null when the token is gone. Only ever the organizer's own: the join on
+ * `user_id` is what stops a run from naming somebody else's token.
+ */
+export async function runHarnessToken(run: RunRow): Promise<{ accountId: string; secret: Buffer } | null> {
+  if (!run.harness_token_id) return null;
+  const { rows } = await pool.query<{ account_id: string; secret: Buffer }>(
+    `select account_id, secret from harness_tokens where id = $1 and user_id = $2`,
+    [run.harness_token_id, run.user_id],
+  );
+  const row = rows[0];
+  return row ? { accountId: row.account_id, secret: row.secret } : null;
 }

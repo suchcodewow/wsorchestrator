@@ -1210,7 +1210,7 @@ const nothing = (): ContentResult => ({
  */
 export async function copyOrgContent(run: RunRow, orgId: string, pass: "first" | "again" = "first"): Promise<ContentResult> {
   const tally: Tally = { created: 0, existed: 0, failed: 0, waiting: 0 };
-  const sources = await loadTemplateSources();
+  const sources = await loadTemplateSources(run);
   if (sources.length === 0) return nothing();
 
   // Said once, up front, the way `applyOrgSecrets` does: with no key every
@@ -1242,7 +1242,7 @@ export async function copyOrgContent(run: RunRow, orgId: string, pass: "first" |
   // the next provision, when a secret added to settings in between goes to
   // overwrite it.
   const ownedHere = new Map<string, SecretType>([
-    ...(await loadOrgSecrets()).map((s): [string, SecretType] => [s.identifier, s.kind === "file" ? "SecretFile" : "SecretText"]),
+    ...(await loadOrgSecrets(run)).map((s): [string, SecretType] => [s.identifier, s.kind === "file" ? "SecretFile" : "SecretText"]),
     ...(await loadCatalog(run.component_set_id ?? undefined))
       .filter((c) => c.kind === "secret_text" || c.kind === "secret_file")
       .map((c): [string, SecretType] => [c.identifier, c.kind === "secret_file" ? "SecretFile" : "SecretText"]),

@@ -19,6 +19,7 @@ const EXPECTED_STATUS: Record<HarnessTokenError, number> = {
   duplicate: 409,
   too_many: 409,
   unreadable: 409,
+  in_use: 409,
   not_found: 404,
   harness_error: 502,
   unreachable: 504,
@@ -57,6 +58,12 @@ describe("MESSAGES", () => {
 });
 
 describe("messageFor", () => {
+  test("names the workshop that keeps a token in use, not Harness", () => {
+    const text = messageFor("in_use", 409, '"platform day"');
+    assert.match(text, /"platform day" still deploys with this token/);
+    assert.doesNotMatch(text, /Harness said/);
+  });
+
   test("returns the sentence for a known code", () => {
     for (const code of Object.keys(MESSAGES) as HarnessTokenError[]) {
       assert.equal(messageFor(code, STATUS_FOR[code]), MESSAGES[code]);

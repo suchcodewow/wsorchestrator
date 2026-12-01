@@ -390,6 +390,73 @@
 
 @layer components {
   /*
+   * A filled field with its label inside (`FloatingField`). The label floats up
+   * on focus or once the input holds a value, and a brand underline grows from
+   * the centre while it has focus.
+   */
+  .float-field {
+    position: relative;
+    background: var(--field);
+    border-radius: 6px 6px 0 0;
+    box-shadow: inset 0 -1px 0 var(--muted-foreground);
+  }
+  .float-field :is(input, select, [data-float-trigger]) {
+    display: block;
+    width: 100%;
+    height: 3.5rem;
+    padding: 1.5rem 1rem 0.5rem;
+    background: transparent;
+    font-size: 1rem;
+    outline: none;
+  }
+  .float-field label {
+    position: absolute;
+    left: 1rem;
+    right: 1rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    top: 1.125rem;
+    color: var(--muted-foreground);
+    font-size: 1rem;
+    line-height: 1.25rem;
+    pointer-events: none;
+    transform-origin: left;
+    transition:
+      translate 0.2s,
+      font-size 0.2s,
+      color 0.2s;
+  }
+  .float-field :is(select, [data-float-trigger]) {
+    appearance: none;
+    text-align: left;
+    padding-right: 2.5rem;
+    cursor: pointer;
+  }
+  .float-field:focus-within label,
+  .float-field:has(select, [data-float-trigger]) label,
+  .float-field:has(input:not(:placeholder-shown)) label {
+    translate: 0 -0.625rem;
+    font-size: 0.75rem;
+  }
+  .float-field:focus-within label {
+    color: var(--brand);
+  }
+  .float-field::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: 2px;
+    background: var(--brand);
+    scale: 0 1;
+    transform-origin: center;
+    transition: scale 0.25s;
+  }
+  .float-field:focus-within::after {
+    scale: 1;
+  }
+
+  /*
    * The page backdrop: three soft radial blooms over the base colour.
    *
    * Pure gradient, all in one `background-image`, and still. It used to drift

@@ -1,9 +1,10 @@
 /** A user's saved Harness tokens: checking, storing and removing them. */
 
 import "server-only";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, ne } from "drizzle-orm";
 import { db } from "@/db";
-import { harnessTokens, MAX_HARNESS_TOKENS_PER_USER, type HarnessPermissionCheck, type HarnessToken } from "@/db/schema";
+import { harnessTokens, MAX_HARNESS_TOKENS_PER_USER, workshopRuns, type HarnessPermissionCheck, type HarnessToken } from "@/db/schema";
+import { administersAccount } from "@/lib/harness-permissions";
 import type { DeployedContent } from "@/lib/harness-deploy-selection";
 import { checkHarnessToken, fingerprint, harnessOrgUrl, type CheckError } from "@/lib/harness-platform";
 import { EMPTY_SCRUB, scrubSummaries, scrubWithToken, type ScrubRun, type ScrubSummary } from "@/lib/harness-scrub";
@@ -156,6 +157,8 @@ export async function recheckHarnessToken(userId: string, id: string): Promise<R
 export type DeleteResult = {
   deleted: boolean;
   scrub: ScrubRun | null;
+  /** The name of a workshop that still deploys into the token's account, which keeps the token. */
+  inUseBy?: string;
 };
 
 export async function deleteHarnessToken(userId: string, id: string): Promise<DeleteResult> {
@@ -164,6 +167,15 @@ export async function deleteHarnessToken(userId: string, id: string): Promise<De
     .from(harnessTokens)
     .where(and(eq(harnessTokens.id, id), eq(harnessTokens.userId, userId)));
   if (!row) return { deleted: false, scrub: null };
+
+  // A workshop built with the token tears down with it too, so the token stays
+  // until every workshop deployed with it is gone.
+  const [user] = await db
+    .select({ name: workshopRuns.name })
+    .from(workshopRuns)
+    .where(and(eq(workshopRuns.harnessTokenId, id), ne(workshopRuns.status, "destroyed")))
+    .limit(1);
+  if (user) return { deleted: false, scrub: null, inUseBy: user.name };
 
   const raw = openSecret(row.secret);
   let scrub: ScrubRun | null = null;
@@ -201,4 +213,25 @@ export async function harnessTokenSecret(userId: string, id: string): Promise<st
     .from(harnessTokens)
     .where(and(eq(harnessTokens.id, id), eq(harnessTokens.userId, userId)));
   return row ? openSecret(row.secret) : null;
+}
+
+export type WorkshopAccountError = "unknown_harness_token" | "harness_token_unreadable" | "harness_token_not_admin";
+
+/**
+ * The account a workshop booked with saved token `id` deploys into. Only the
+ * caller's own token, one that still opens, and one that administers its
+ * account: a workshop creates users, roles and an organization there.
+ */
+export async function workshopHarnessAccount(
+  userId: string,
+  id: string,
+): Promise<{ ok: true; accountId: string; accountName: string | null } | { ok: false; error: WorkshopAccountError }> {
+  const [row] = await db
+    .select()
+    .from(harnessTokens)
+    .where(and(eq(harnessTokens.id, id), eq(harnessTokens.userId, userId)));
+  if (!row) return { ok: false, error: "unknown_harness_token" };
+  if (openSecret(row.secret) === null) return { ok: false, error: "harness_token_unreadable" };
+  if (!administersAccount(row.permissions)) return { ok: false, error: "harness_token_not_admin" };
+  return { ok: true, accountId: row.accountId, accountName: row.accountName };
 }

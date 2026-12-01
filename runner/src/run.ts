@@ -1,4 +1,5 @@
 import path from "node:path";
+import { resolveRunAccount } from "./run-account.js";
 import {
   assertCloudsConfigured,
   awsAccountEmail,
@@ -7,7 +8,9 @@ import {
   cloudStatePrefix,
   gcpCfg,
   harnessCfg,
+  inOrganizerAccount,
   stateBucket,
+  withHarnessAccount,
   TF_ROOT,
   challengeProjectMap,
   challengeResourceGroupMap,
@@ -188,17 +191,23 @@ export async function runWorkshop(runId: string): Promise<void> {
     beatBuild(runId).catch((err: unknown) => console.error(`run ${runId}: heartbeat failed: ${err instanceof Error ? err.message : err}`));
   }, BUILD_HEARTBEAT_MS);
   try {
-    await build(run);
+    // Every Harness call in the build goes to the account the run was booked
+    // into — see `withHarnessAccount`. One that cannot be reached fails the
+    // build inside `build`, where a failure is recorded.
+    const account = await resolveRunAccount(run);
+    await withHarnessAccount(account.ok ? account.account : null, () => build(run, account.ok ? null : account.reason));
   } finally {
     clearInterval(heartbeat);
     await releaseBuild(runId).catch((err: unknown) => console.error(`run ${runId}: could not release the build claim: ${err}`));
   }
 }
 
-async function build(run: RunRow): Promise<void> {
+async function build(run: RunRow, unreachable: string | null): Promise<void> {
   const runId = run.id;
   try {
     await setProvisioning(runId);
+    if (unreachable) throw new Error(`Cannot build: ${unreachable}`);
+    if (run.harness_account_id) await log(runId, "system", `Deploying into Harness account ${run.harness_account_id}`);
     // Only a first build, and only its first attempt: a grow, a retry of a live
     // workshop, or an automatic retry is not "setup" starting.
     if (!run.expires_at && run.auto_retries === 0) await notifyBuild(runId, "started");
@@ -671,7 +680,12 @@ async function provisionHarness(run: RunRow): Promise<HarnessProvision> {
   // gets a project inside their sandbox org and nothing above it, which is all
   // that exercising a component needs.
   const creator = await runCreatorEmail(run.id);
-  if (run.harness_only) {
+  if (inOrganizerAccount()) {
+    // The organizer's own account, reached with their own token: they already
+    // hold whatever they hold there, and handing out account admin in an
+    // account this deployment does not own is not this workshop's call.
+    await log(run.id, "system", "deploying into the organizer's own account — no account admin grant");
+  } else if (run.harness_only) {
     await log(run.id, "system", "sandbox run — the creator gets a project in this org, not account admin");
   } else if (creator) {
     await grantAccountAdmin(creator);
@@ -1432,13 +1446,14 @@ async function attendeePasswords(runId: string): Promise<Record<string, string>>
  * the address it belongs to, and the tally goes in the run log where the
  * organizer will see it before the workshop rather than during.
  *
- * The lifetime is the workshop's own, plus the provisioning lead — a pass that
- * expired before the room opened would be worse than none — and is then clamped
- * to whatever bounds the tenant's policy sets, since a request outside them is
- * simply rejected.
+ * The lifetime is the longest Entra allows (30 days), clamped to whatever bounds
+ * the tenant's policy sets, since a request outside them is simply rejected.
  */
 /** Waits between rounds of issuing the access passes that did not issue. */
 const TAP_RETRY_DELAYS_MS = [30_000, 60_000, 120_000];
+
+/** Entra's maximum Temporary Access Pass lifetime: 30 days. */
+const TAP_MAX_LIFETIME_MINUTES = 30 * 24 * 60;
 
 async function issueAzureAccessPasses(run: RunRow, emails: string[]): Promise<void> {
   const cfg = azureCfg();
@@ -1475,10 +1490,12 @@ async function issueAzureAccessPasses(run: RunRow, emails: string[]): Promise<vo
     return;
   }
 
-  // The workshop's life, plus the lead time it was built ahead of the start,
-  // held inside the tenant's bounds.
+  // Always the longest a pass can live (Entra's own ceiling is 30 days), held
+  // inside the tenant's bounds. Not sized from the workshop's TTL: extending a
+  // live workshop does not reissue passes, so a pass sized to the original TTL
+  // would expire under it.
   const wanted = Math.ceil(run.ttl_seconds / 60) + Math.ceil(PROVISION_LEAD_HOURS * 60);
-  const lifetimeInMinutes = Math.min(policy.maximumLifetimeInMinutes, Math.max(policy.minimumLifetimeInMinutes, wanted));
+  const lifetimeInMinutes = Math.max(policy.minimumLifetimeInMinutes, Math.min(policy.maximumLifetimeInMinutes, TAP_MAX_LIFETIME_MINUTES));
   // A tenant that mandates single-use passes wins over the runner's preference.
   const oneTime = cfg.tapOneTime || policy.isUsableOnce;
 

@@ -27,7 +27,10 @@ export const DELETE = audited(async function DELETE(req: Request, { params }: { 
   }
 
   const { id } = await params;
-  const { deleted, scrub } = await deleteHarnessToken(caller.id, id);
+  const { deleted, scrub, inUseBy } = await deleteHarnessToken(caller.id, id);
+  if (inUseBy !== undefined) {
+    return NextResponse.json({ error: "in_use", detail: `"${inUseBy}"` }, { status: STATUS_FOR.in_use });
+  }
   if (!deleted) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }

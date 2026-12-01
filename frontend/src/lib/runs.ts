@@ -68,6 +68,10 @@ export async function createScheduledRun(input: {
   scenarios?: ScenarioId[];
   /** Feature flag groups to turn on in the Harness account, already checked as the user's to use. */
   featureFlagGroupIds?: string[];
+  /** One of the organizer's saved tokens, already checked as theirs; null or absent is this deployment's own account. */
+  harness?: { tokenId: string; accountId: string; accountName: string | null } | null;
+  /** Which org secrets and template sources go in; absent is the site's, as before these could be chosen. */
+  content?: { siteOrgSecrets: boolean; myOrgSecrets: boolean; siteTemplates: boolean; templateSourceIds: string[] };
   userId: string;
   scheduledStart: Date;
   ttlSeconds: number;
@@ -89,6 +93,9 @@ export async function createScheduledRun(input: {
       clouds: input.clouds,
       scenarios: input.scenarios ?? [],
       featureFlagGroupIds: input.featureFlagGroupIds ?? [],
+      harnessTokenId: input.harness?.tokenId ?? null,
+      harnessAccountId: input.harness?.accountId ?? null,
+      ...(input.content ?? {}),
       status: "scheduled",
       scheduledStart: input.scheduledStart,
       ttlSeconds: input.ttlSeconds,
@@ -112,7 +119,10 @@ export async function createScheduledRun(input: {
   await db.insert(runLogs).values({
     runId,
     stream: "system",
-    message: `Scheduled ${input.mode} "${input.name}" ${when} — ` + `${input.userCount} user(s), ${clouds}, ${lifetime}.`,
+    message:
+      `Scheduled ${input.mode} "${input.name}" ${when} — ` +
+      `${input.userCount} user(s), ${clouds}, ${lifetime}` +
+      (input.harness ? `, into Harness account ${input.harness.accountName ?? input.harness.accountId}.` : "."),
   });
 
   return { run };

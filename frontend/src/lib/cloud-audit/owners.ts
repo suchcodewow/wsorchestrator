@@ -43,6 +43,7 @@ export async function resourceOwners(): Promise<OwnerMaps> {
       status: true,
       mode: true,
       gcpProjectId: true,
+      harnessAccountId: true,
       outputs: true,
     },
   });
@@ -75,7 +76,8 @@ export async function resourceOwners(): Promise<OwnerMaps> {
     set("gcp", r.gcpProjectId, base);
     set("azure", str(out.azure_resource_group), base);
     set("aws", str(out.aws_account_id), base);
-    set("harness", str(out.harness_org), base);
+    // An org built in an organizer's own account is not in the one audited here.
+    if (!r.harnessAccountId) set("harness", str(out.harness_org), base);
 
     const perUser: Array<[AuditTarget, unknown]> = [
       ["gcp", out.gcp_projects],
