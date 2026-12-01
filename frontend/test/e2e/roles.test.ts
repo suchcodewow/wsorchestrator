@@ -313,6 +313,11 @@ const PAGES: Record<string, PageCase> = {
     path: () => "/cohort-settings/employees",
     expect: gated(canManageTrainingSettings),
   },
+  "/cohort-settings/workday": { path: () => "/cohort-settings/workday", expect: gated(canManageTrainingSettings) },
+  "/cohort-settings/workday-employees": {
+    path: () => "/cohort-settings/workday-employees",
+    expect: gated(canManageTrainingSettings),
+  },
   "/cohort-settings/automation": {
     path: () => "/cohort-settings/automation",
     expect: gated(canManageTrainingSettings),
@@ -965,7 +970,10 @@ const ROUTES: RouteCase[] = [
   { method: "GET", path: "/api/evals/organization", allowed: canManageEvalsSettings },
   { method: "GET", path: "/api/evals/slack-contacts", allowed: canManageEvalsSettings },
   { method: "GET", path: "/api/evals/titles", allowed: canManageEvalsSettings },
+  { method: "GET", path: "/api/evals/workday/employees", allowed: canManageEvalsSettings },
+  { method: "GET", path: "/api/evals/workday/sync", allowed: canManageEvalsSettings },
   { method: "POST", path: "/api/evals/hibob/sync", allowed: canManageEvalsSettings, denyOnly: true },
+  { method: "POST", path: "/api/evals/workday/sync", allowed: canManageEvalsSettings, denyOnly: true },
   { method: "POST", path: "/api/evals/slack-contacts", allowed: canManageEvalsSettings, body: () => ({}) },
   { method: "POST", path: "/api/evals/titles", allowed: canManageEvalsSettings, body: () => ({}) },
   { method: "PUT", path: "/api/evals/candidate-cutoffs", allowed: canManageEvalsSettings, body: () => ({}) },

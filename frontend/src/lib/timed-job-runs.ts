@@ -17,6 +17,7 @@ import { NextResponse } from "next/server";
 import { scheduledStep } from "@/lib/canary-wire/pull";
 import { runSlackSync } from "@/lib/cohorts/slack-sync";
 import { STATUS_FOR, syncHibobEmployees } from "@/lib/evals/hibob";
+import { syncWorkdayEmployees } from "@/lib/evals/workday";
 import { runMeetingSync, SYNC_STATUS_FOR } from "@/lib/evals/meeting-sync";
 import { REMINDER_STATUS_FOR, runDiagnosticReminders } from "@/lib/iris/reminders";
 
@@ -35,7 +36,9 @@ export type TimedJobRun = {
 
 export const TIMED_JOB_RUNS: Record<string, TimedJobRun> = {
   /**
-   * The HiBob sync, then the cohort Slack sync: the channels, which skip
+   * The HiBob sync, with the Workday sync beside it (read only, and its
+   * failure is logged on Cohort Settings → Workday without failing the job),
+   * then the cohort Slack sync: the channels, which skip
    * themselves when no bootcamp is active, then the day's intake form
    * reminders, which skip themselves while the daily reminder is off. The
    * Slack sync's failure is logged on Cohort Settings → Slack and does not
@@ -44,6 +47,8 @@ export const TIMED_JOB_RUNS: Record<string, TimedJobRun> = {
   "hibob-sync": {
     async run({ appUrl, deadline }) {
       const result = await syncHibobEmployees("schedule", null);
+      // Workday is not yet read by anything, so it neither waits on HiBob nor fails the job; its log says how it went.
+      await syncWorkdayEmployees("schedule", null).catch(() => null);
       if (!result.ok) {
         return NextResponse.json({ error: result.error, detail: result.detail }, { status: STATUS_FOR[result.error] });
       }
