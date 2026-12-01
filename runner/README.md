@@ -270,10 +270,10 @@ Three things this depends on, all outside the code:
 - **The Temporary Access Pass method enabled** in the tenant (Entra admin
   center → Protection → Authentication methods). If it is off, the run logs
   that and issues nothing.
-- **A maximum lifetime longer than the workshop.** The runner asks for the
-  workshop's TTL plus the provisioning lead, then clamps to the tenant's
-  configured bounds — a request outside them is simply rejected — and logs when
-  the cap cut it short.
+- **A maximum lifetime longer than the workshop.** The runner always asks for
+  30 days, Entra's ceiling, then clamps to the tenant's configured bounds — a
+  request outside them is simply rejected — and logs when the cap is shorter than
+  the workshop. Raise the tenant's maximum to 30 days or passes stop early.
 
 Issuance is best-effort: a pass that fails to issue is logged against the
 address it belongs to and the run still goes ready, because the attendee still

@@ -1446,13 +1446,14 @@ async function attendeePasswords(runId: string): Promise<Record<string, string>>
  * the address it belongs to, and the tally goes in the run log where the
  * organizer will see it before the workshop rather than during.
  *
- * The lifetime is the workshop's own, plus the provisioning lead — a pass that
- * expired before the room opened would be worse than none — and is then clamped
- * to whatever bounds the tenant's policy sets, since a request outside them is
- * simply rejected.
+ * The lifetime is the longest Entra allows (30 days), clamped to whatever bounds
+ * the tenant's policy sets, since a request outside them is simply rejected.
  */
 /** Waits between rounds of issuing the access passes that did not issue. */
 const TAP_RETRY_DELAYS_MS = [30_000, 60_000, 120_000];
+
+/** Entra's maximum Temporary Access Pass lifetime: 30 days. */
+const TAP_MAX_LIFETIME_MINUTES = 30 * 24 * 60;
 
 async function issueAzureAccessPasses(run: RunRow, emails: string[]): Promise<void> {
   const cfg = azureCfg();
@@ -1489,10 +1490,12 @@ async function issueAzureAccessPasses(run: RunRow, emails: string[]): Promise<vo
     return;
   }
 
-  // The workshop's life, plus the lead time it was built ahead of the start,
-  // held inside the tenant's bounds.
+  // Always the longest a pass can live (Entra's own ceiling is 30 days), held
+  // inside the tenant's bounds. Not sized from the workshop's TTL: extending a
+  // live workshop does not reissue passes, so a pass sized to the original TTL
+  // would expire under it.
   const wanted = Math.ceil(run.ttl_seconds / 60) + Math.ceil(PROVISION_LEAD_HOURS * 60);
-  const lifetimeInMinutes = Math.min(policy.maximumLifetimeInMinutes, Math.max(policy.minimumLifetimeInMinutes, wanted));
+  const lifetimeInMinutes = Math.max(policy.minimumLifetimeInMinutes, Math.min(policy.maximumLifetimeInMinutes, TAP_MAX_LIFETIME_MINUTES));
   // A tenant that mandates single-use passes wins over the runner's preference.
   const oneTime = cfg.tapOneTime || policy.isUsableOnce;
 
