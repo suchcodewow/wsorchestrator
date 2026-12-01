@@ -138,7 +138,7 @@ add it to the table above.
 | eVals settings → Participation | `GET /api/evals/participation/settings` |
 | The participation popup | `GET /api/evals/participation/[employeeId]`, `GET /api/evals/scoring/[assessmentId]/[employeeId]/group` |
 | Reporting Settings → Feedback Management: the Generate and Release buttons, and the release message log | `GET /api/reporting/bootcamp/participation`, `GET /api/reporting/release-notices`, `GET /api/reporting/release-notices/[id]` |
-| Cohort Settings | `GET /api/evals/employees`, `GET /api/evals/organization`, `GET /api/evals/hibob/sync`, `GET /api/evals/titles?list=` |
+| Cohort Settings | `GET /api/evals/employees`, `GET /api/evals/organization`, `GET /api/evals/hibob/sync`, `GET /api/evals/workday/sync`, `GET /api/evals/workday/employees`, `GET /api/evals/titles?list=` |
 | Reporting → Live Sessions, and the active cohort above it | `GET /api/reporting/bootcamp`, `GET /api/reporting/bootcamp/cohort` |
 | A person's page under Reporting → Live Sessions | `GET /api/reporting/bootcamp/people/[key]` |
 | Reporting → Canary Wire, and the six-month dots beside each rep | `GET /api/evals/canary-wire?month=…[&format=csv]`, `GET /api/evals/canary-wire/history[?format=csv]`, `GET /api/evals/canary-wire/pull` |

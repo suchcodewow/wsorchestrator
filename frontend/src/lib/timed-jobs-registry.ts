@@ -76,7 +76,8 @@ export const TIMED_JOBS: readonly TimedJobDef[] = [
   {
     key: "hibob-sync",
     name: "HiBob sync",
-    summary: "Syncs employees from HiBob, then the cohort Slack channels, then sends the day's intake form reminders.",
+    summary:
+      "Syncs employees from HiBob and, beside it, Workday, then the cohort Slack channels, then sends the day's intake form reminders.",
     cron: "0 3 * * *",
     timeZone: "America/New_York",
     schedule: "Daily at 3:00 AM Eastern",

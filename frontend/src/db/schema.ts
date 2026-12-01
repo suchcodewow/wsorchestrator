@@ -1028,6 +1028,70 @@ export const hibobSyncRuns = pgTable(
 export type HibobSyncRun = typeof hibobSyncRuns.$inferSelect;
 
 /**
+ * Everyone Workday's Sales Bootcamp report lists, as the last Workday sync
+ * stored them. Read only for now: nothing else in the app reads it while
+ * HiBob is the source of truth (`lib/evals/workday.ts`). Keyed by email.
+ */
+export const workdayEmployees = pgTable(
+  "workday_employees",
+  {
+    /** Lowercased work email. */
+    email: text("email").primaryKey(),
+    fullName: text("full_name").notNull().default(""),
+    title: text("title").notNull().default(""),
+    department: text("department").notNull().default(""),
+    location: text("location").notNull().default(""),
+    /** Lowercased; empty for someone who reports to nobody. */
+    managerEmail: text("manager_email").notNull().default(""),
+    startDate: date("start_date", { mode: "string" }),
+    /** When their current position took effect. */
+    activeEffectiveDate: date("active_effective_date", { mode: "string" }),
+    workerType: text("worker_type").notNull().default(""),
+    employeeType: text("employee_type").notNull().default(""),
+    /** Names, not emails, from level 2 down to the person's manager, joined with `;`. */
+    managementChain: text("management_chain").notNull().default(""),
+    /** The report row as Workday sent it, every column. */
+    raw: jsonb("raw").notNull(),
+    importedAt: timestamp("imported_at", { withTimezone: true }).notNull().defaultNow(),
+    /** False once the report no longer lists them. */
+    active: boolean("active").notNull().default(true),
+  },
+  (t) => [index("workday_employees_manager_idx").on(t.managerEmail)],
+);
+
+export type WorkdayEmployee = typeof workdayEmployees.$inferSelect;
+
+/** One Workday sync, scheduled or manual, and how it ended. */
+export const workdaySyncRuns = pgTable(
+  "workday_sync_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    trigger: text("trigger").$type<HibobSyncTrigger>().notNull(),
+    /** Who pressed the button; null for a scheduled run. */
+    triggeredBy: text("triggered_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    /** `running` until it ends; one that never ends was cut off mid-sync. */
+    status: text("status").$type<HibobSyncStatus>().notNull().default("running"),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    /** Workers stored, on success. */
+    employeeCount: integer("employee_count"),
+    /** Report rows with no work email, or a repeated one. */
+    skipped: integer("skipped"),
+    error: text("error"),
+  },
+  (t) => [
+    index("workday_sync_runs_started_at_idx").on(t.startedAt),
+    uniqueIndex("workday_sync_runs_one_running_idx")
+      .on(t.status)
+      .where(sql`${t.status} = 'running'`),
+  ],
+);
+
+export type WorkdaySyncRun = typeof workdaySyncRuns.$inferSelect;
+
+/**
  * The title lists that sort attendees: a title on the Sales or Engineer list
  * gives that role, and one on the Ignored list keeps its holder off the
  * rosters. A title sits on one list at most, compared case-insensitively.

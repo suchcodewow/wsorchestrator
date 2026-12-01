@@ -278,6 +278,22 @@ export type AssessmentAttendeeSort = (typeof ASSESSMENT_ATTENDEE_LIST.sorts)[num
 export const HIBOB_SYNC_LIST = spec(["startedAt", "triggeredBy", "status"], "desc");
 export type HibobSyncSort = (typeof HIBOB_SYNC_LIST.sorts)[number];
 
+export const WORKDAY_SYNC_LIST = spec(["startedAt", "triggeredBy", "status"], "desc");
+export type WorkdaySyncSort = (typeof WORKDAY_SYNC_LIST.sorts)[number];
+
+export const WORKDAY_EMPLOYEE_LIST = spec([
+  "fullName",
+  "email",
+  "title",
+  "department",
+  "location",
+  "managerEmail",
+  "workerType",
+  "startDate",
+  "activeEffectiveDate",
+]);
+export type WorkdayEmployeeSort = (typeof WORKDAY_EMPLOYEE_LIST.sorts)[number];
+
 export const DOMAIN_LIST = spec(["domain", "note", "addedBy"]);
 export type DomainSort = (typeof DOMAIN_LIST.sorts)[number];
 
