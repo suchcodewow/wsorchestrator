@@ -8,10 +8,11 @@
  */
 
 import { useState, type ReactNode } from "react";
-import { ChevronRight, Infinity as InfinityIcon, Laptop, Presentation, ShieldAlert, Timer, type LucideIcon } from "lucide-react";
+import { Building2, ChevronRight, Infinity as InfinityIcon, Laptop, Presentation, ShieldAlert, Timer, type LucideIcon } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { CodeLabView } from "./code-lab-view";
+import { EnterpriseDevView } from "./enterprise-dev-view";
 import { SecurityTeamView } from "./security-team-view";
 import { SlideReviewView } from "./slide-review-view";
 
@@ -38,6 +39,15 @@ const EXPERIENCES: Experience[] = [
     minutes: "5–7 minutes",
     Icon: Laptop,
     render: (author) => <CodeLabView author={author} />,
+  },
+  {
+    id: "enterprise-developer",
+    name: "Day in the Life: Enterprise Developer",
+    summary:
+      "Try the Developer experience first. Then make one small change at Globalcorp and get it to production, through a failed build, the wiki, ServiceNow, Jira and a sprint that runs out.",
+    minutes: "10–12 minutes",
+    Icon: Building2,
+    render: (author) => <EnterpriseDevView author={author} />,
   },
   {
     id: "security",

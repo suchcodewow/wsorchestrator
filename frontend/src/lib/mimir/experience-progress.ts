@@ -23,7 +23,7 @@ import { RECENT_SLIDES, type ExperienceRun } from "@/lib/mimir/experiences";
 import { PAGE_SIZE, pageWindow, toPage, type ListQuery, type Page } from "@/lib/paging";
 import { orderFor, searchAny } from "@/lib/paging-sql";
 
-type WholeRun = Extract<ExperienceRun, { experience: "developer" | "security" }>;
+type WholeRun = Extract<ExperienceRun, { experience: "developer" | "enterprise-developer" | "security" }>;
 type SlideRun = Extract<ExperienceRun, { experience: "slide-review" }>;
 
 /** One more finished run of an experience kept whole: an attempt added, the best score kept, the first completion left as it was. */
@@ -90,6 +90,8 @@ export type ExperienceReportRow = {
   /** Concepts the coach, in chat, has marked them as knowing. */
   mastered: number;
   developerCompletedAt: string | null;
+  /** When they first finished the Enterprise Developer experience. */
+  enterpriseDeveloperCompletedAt: string | null;
   securityAttempts: number;
   securityBest: number | null;
   /** How many slides of the slide review they have finished. */
@@ -108,6 +110,7 @@ const REPORT_SORT_COLUMNS: Record<ExperienceReportSort, ReturnType<typeof sql>> 
   videos: sql`r.videos`,
   mastered: sql`r.mastered`,
   developer: sql`r."developerCompletedAt"`,
+  enterpriseDeveloper: sql`r."enterpriseDeveloperCompletedAt"`,
   security: sql`r."securityBest"`,
   slides: sql`r."slidesDone"`,
 };
@@ -130,6 +133,7 @@ export async function listExperienceReport(query: ListQuery<ExperienceReportSort
     ), runs as (
       select ${ep.userId} as user_id,
              min(${ep.firstCompletedAt}) filter (where ${ep.experience} = 'developer') as developer_completed_at,
+             min(${ep.firstCompletedAt}) filter (where ${ep.experience} = 'enterprise-developer') as enterprise_developer_completed_at,
              coalesce(sum(${ep.attempts}) filter (where ${ep.experience} = 'security'), 0)::int as security_attempts,
              max(${ep.bestScore}) filter (where ${ep.experience} = 'security') as security_best
         from ${ep}
@@ -146,6 +150,7 @@ export async function listExperienceReport(query: ListQuery<ExperienceReportSort
       select u.id as "userId", u.name, u.email,
              coalesce(c.videos, 0) as videos, coalesce(c.mastered, 0) as mastered,
              e.developer_completed_at as "developerCompletedAt",
+             e.enterprise_developer_completed_at as "enterpriseDeveloperCompletedAt",
              coalesce(e.security_attempts, 0) as "securityAttempts", e.security_best as "securityBest",
              coalesce(s.done, 0) as "slidesDone", coalesce(s.score, 0) as "slidesScore",
              coalesce(s.found, 0) as "slidesFound", coalesce(s.total, 0) as "slidesTotal"
@@ -170,6 +175,7 @@ export async function listExperienceReport(query: ListQuery<ExperienceReportSort
     rows.map((r) => ({
       ...r,
       developerCompletedAt: r.developerCompletedAt ? new Date(r.developerCompletedAt).toISOString() : null,
+      enterpriseDeveloperCompletedAt: r.enterpriseDeveloperCompletedAt ? new Date(r.enterpriseDeveloperCompletedAt).toISOString() : null,
     })),
     query.page,
   );

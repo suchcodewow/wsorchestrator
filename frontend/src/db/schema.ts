@@ -3473,7 +3473,7 @@ export const mimirExperienceProgress = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.userId, t.experience] }),
-    check("mimir_experience_progress_experience_check", sql`${t.experience} in ('developer', 'security')`),
+    check("mimir_experience_progress_experience_check", sql`${t.experience} in ('developer', 'enterprise-developer', 'security')`),
   ],
 );
 
