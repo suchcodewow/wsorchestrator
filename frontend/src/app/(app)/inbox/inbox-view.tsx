@@ -43,7 +43,9 @@ function mentionContext(m: MyMentionRow): string {
       : m.kind === "checklist"
         ? ["Checklist", day]
         : [m.assessmentName, m.criterionName, m.attendeeName];
-  return [...where.filter(Boolean), m.bootcampStartDate && `bootcamp starting ${formatDate(m.bootcampStartDate)}`].filter(Boolean).join(" · ");
+  return [...where.filter(Boolean), m.bootcampStartDate && `bootcamp starting ${formatDate(m.bootcampStartDate)}`]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 /** Shows only `status`, from the checklist's first page. */

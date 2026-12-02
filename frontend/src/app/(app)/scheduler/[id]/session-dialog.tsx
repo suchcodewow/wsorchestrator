@@ -695,7 +695,11 @@ export function SessionDialog({
 
 type PoolPerson = { email: string; fullName: string; role: Instructor["role"] | "former" };
 
-const ROLE_LABELS: Record<PoolPerson["role"], string> = { administrator: "Admin", judge: "Additional Staff", former: "No longer an instructor" };
+const ROLE_LABELS: Record<PoolPerson["role"], string> = {
+  administrator: "Admin",
+  judge: "Additional Staff",
+  former: "No longer an instructor",
+};
 
 /** A dropdown's button, drawn as an input, as `SessionLookFields` draws its own. */
 const TRIGGER =

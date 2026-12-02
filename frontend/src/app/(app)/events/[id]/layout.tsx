@@ -35,13 +35,15 @@ export default async function EventLayout({ children, params }: { children: Reac
               .join(" · ")}
           </p>
         </div>
-        {canEdit && <EditEventButton
+        {canEdit && (
+          <EditEventButton
             id={id}
             grantsAdmin={canManageEvents(user.access)}
             managesStaff={atLeast(level, "admin")}
             facilities={facilities}
             ruleGroups={ruleGroups}
-          />}
+          />
+        )}
       </div>
 
       <EventTabs id={id} />

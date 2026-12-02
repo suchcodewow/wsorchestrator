@@ -77,7 +77,9 @@ describe("an event's Additional Staff", () => {
       { email: other, level: "edit" as const },
     ];
     assert.deepEqual(await updateEvent(eventId, admin.id, { access }, false, true), { ok: true });
-    assert.deepEqual(await updateEvent(eventId, admin.id, { access: [{ email: staffer, level: "edit" as const }] }, false, true), { ok: true });
+    assert.deepEqual(await updateEvent(eventId, admin.id, { access: [{ email: staffer, level: "edit" as const }] }, false, true), {
+      ok: true,
+    });
     const now = await db.select().from(eventAccess).where(eq(eventAccess.eventId, eventId));
     assert.deepEqual(
       now.map((a) => [a.email, a.level]),
@@ -89,7 +91,9 @@ describe("an event's Additional Staff", () => {
     const admins = [{ email: staffer, level: "admin" as const }];
     assert.deepEqual(await updateEvent(eventId, admin.id, { access: admins }, false, true), { ok: false, error: "admin_only" });
     assert.deepEqual(await updateEvent(eventId, admin.id, { access: admins }, true, true), { ok: true });
-    assert.deepEqual(await updateEvent(eventId, admin.id, { access: [{ email: staffer, level: "edit" as const }] }, true, true), { ok: true });
+    assert.deepEqual(await updateEvent(eventId, admin.id, { access: [{ email: staffer, level: "edit" as const }] }, true, true), {
+      ok: true,
+    });
   });
 
   test("everyone on it can run a session and be tagged", async () => {
@@ -141,7 +145,16 @@ describe("comments on an event's sessions", () => {
     const [mention] = (await myMentions(staffer)).filter((m) => m.eventId === eventId);
     assert.ok(mention, "the mention is in their inbox");
     assert.deepEqual(
-      [mention.kind, mention.sessionId, mention.sessionName, mention.eventName, mention.eventTrackName, mention.day, mention.track, mention.bootcampId],
+      [
+        mention.kind,
+        mention.sessionId,
+        mention.sessionName,
+        mention.eventName,
+        mention.eventTrackName,
+        mention.day,
+        mention.track,
+        mention.bootcampId,
+      ],
       ["comment", sessionId, "Keynote", "Staffed event, renamed", "Main", 2, null, null],
     );
   });

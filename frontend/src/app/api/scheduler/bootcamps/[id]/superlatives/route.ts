@@ -35,8 +35,7 @@ export const POST = audited(async function POST(req: Request, { params }: Params
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: SEND_STATUS_FOR[result.error] });
 
   // Only the press that first sends it announces it, so sending to latecomers does not ping the channel again.
-  const slack =
-    result.value.created && result.value.sent > 0 ? await announceSuperlatives(parsed.data.id, `${appBase(req)}/intake`) : null;
+  const slack = result.value.created && result.value.sent > 0 ? await announceSuperlatives(parsed.data.id, `${appBase(req)}/intake`) : null;
   if (slack) noteAudit({ detail: { slack } });
   return NextResponse.json({ survey: result.value, slack, status: await superlativeStatus(parsed.data.id) });
 });

@@ -44,7 +44,13 @@ export const POST = audited(async function POST(req: Request, { params }: Params
   if (!parsed.success) return NextResponse.json({ error: "invalid" }, { status: 400 });
 
   const eventId = gate.eventId;
-  const result = await addOwnedComment(gate.user.id, { kind: "event", id: eventId }, () => eventInstructorPool(eventId), session, parsed.data);
+  const result = await addOwnedComment(
+    gate.user.id,
+    { kind: "event", id: eventId },
+    () => eventInstructorPool(eventId),
+    session,
+    parsed.data,
+  );
   if (!result.ok) return NextResponse.json({ error: result.error, email: result.email }, { status: 400 });
   return NextResponse.json(result.comment, { status: 201 });
 });

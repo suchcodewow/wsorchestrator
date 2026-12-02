@@ -1,6 +1,13 @@
 import { EVENT_LIMITS, INTAKE_LIMITS, SCHEDULE_LIMITS } from "@/db/schema";
 import { EVENT_FIELDS, OPERATORS } from "@/lib/events/fields";
-import { EVENT_LIST, EVENT_ROSTER_LIST, EVENT_RSVP_LIST, EVENT_RULE_GROUP_LIST, EVENT_TEMPLATE_LIST, SESSION_COMMENT_LIST } from "@/lib/list-specs";
+import {
+  EVENT_LIST,
+  EVENT_ROSTER_LIST,
+  EVENT_RSVP_LIST,
+  EVENT_RULE_GROUP_LIST,
+  EVENT_TEMPLATE_LIST,
+  SESSION_COMMENT_LIST,
+} from "@/lib/list-specs";
 import { PAGE_FIELDS, listQuery } from "./paging";
 import type { EndpointGroup, Field } from "./types";
 
@@ -287,7 +294,8 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         access: "eventEditor",
         token: true,
         params: [EVENT_ID, { name: "sessionId", type: "string", required: true }],
-        notes: "Only the fields given change. Someone already on its staff stays even if they have since left the event's Additional Staff.",
+        notes:
+          "Only the fields given change. Someone already on its staff stays even if they have since left the event's Additional Staff.",
         body: {
           kind: "json",
           fields: [
@@ -361,7 +369,11 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         returns: `201 ${COMMENT_SHAPE}`,
         errors: [
           { status: 400, error: "invalid", when: `body is empty or too long, or more than ${SCHEDULE_LIMITS.mentions} mentions` },
-          { status: 400, error: "not_instructor", when: "a mention is not an Events Administrator or on the event's Additional Staff; email names it" },
+          {
+            status: 400,
+            error: "not_instructor",
+            when: "a mention is not an Events Administrator or on the event's Additional Staff; email names it",
+          },
           { status: 404, error: "not_found", when: "no such event or session on it" },
         ],
       },
