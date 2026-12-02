@@ -75,6 +75,8 @@ export async function deleteTestRows(query: (sql: string, params: unknown[]) => 
   // An event outlives its creator, so it goes while they are still there to name it; its tracks,
   // roster, sessions and RSVPs go with it. Rule groups and templates are named by their creator too.
   await query("delete from events where created_by like $1", [like]);
+  // After the bootcamps and events that hold sessions in their rooms; the rooms go with them.
+  await query("delete from facilities where created_by like $1", [like]);
   await query("delete from event_access where email like $1", [`${scope}%@${TEST_EMAIL_DOMAIN}`]);
   await query("delete from event_rule_groups where created_by like $1", [like]);
   await query("delete from event_rsvp_templates where created_by like $1", [like]);
