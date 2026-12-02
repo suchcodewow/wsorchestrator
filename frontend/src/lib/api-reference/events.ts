@@ -11,8 +11,11 @@ const TRACK_SHAPE =
 const ACCESS_SHAPE = '{ email, level: "view" | "edit" | "admin", name: string | null }';
 const QUESTION_SHAPE =
   '{ id, kind: "short" | "paragraph" | "choice" | "checkboxes" | "dropdown", title, description, required: boolean, options: string[], other: boolean, sensitive: boolean }';
+/** A session as the Training scheduler holds it; on an event, `track` is the event track's id and there are no breakouts. */
 const SESSION_SHAPE =
-  "{ id, trackId, day: number, start: number, minutes: number, lane: number, name, description, emoji, color, roomId: string | null, presenter, updatedAt }";
+  '{ id, track: string, day: number, start: number, minutes: number, lane: number, kind: "main" | "unstructured", audience: "both" | "general", typeId: string | null, name, description, emoji, color, roomId: string | null, assessmentId: null, staff: { email, fullName, leader: boolean, roomId: null }[], comments: number, largestGroup: number, assigned: string[], updatedAt }';
+const CLASH_SHAPE =
+  '{ sessionId, name, track: string, day: number, start: number, end: number, what: { kind: "person", email, fullName } | { kind: "room", roomId } | { kind: "audience", group } }';
 const ROSTER_SHAPE =
   '{ id, email: string | null, external: boolean, name, firstName, lastName, role, department, site, source: "rule" | "added", excluded: boolean, left: boolean, tracks: string[], tracksPinned: boolean, notes, rsvp: boolean | null, addedAt }';
 const RULE_SHAPE = "{ id, field, operator, values: string[] }";
@@ -153,11 +156,14 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
       {
         method: "GET",
         path: "/api/events/{id}/schedule",
-        summary: "Reads the event's schedule: each track's days and their sessions, and the rooms of its facility.",
+        summary: "Reads the event's schedule: each track's days and their sessions, the rooms of its facility, and who can run a session.",
         access: "eventReader",
         token: true,
         params: [EVENT_ID],
-        returns: `{ startDate, rooms: { id, name, capacity }[], tracks: { id, name, startDay, days, sessions: ${SESSION_SHAPE}[][] }[] }`,
+        notes:
+          "Who can run a session is every Events Administrator and everyone on the event's Access controls, at any level. " +
+          "`day` in `days[trackId][d]` is d + 1 of that track; the track's `startDay` is the day of the event its day 1 falls on.",
+        returns: `{ event: { id, name, startDate, facilityId: string | null, facilityName: string | null, tracks: { id, name, startDay, days }[] }, rooms: { id, name, capacity }[], instructors: { email, fullName, role: "administrator" | "judge" }[], days: Record<trackId, ${SESSION_SHAPE}[][]> }`,
         errors: [{ status: 404, error: "not_found", when: "no such event, or one you cannot open" }],
       },
       {
@@ -172,7 +178,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           fields: [
             {
               name: "days",
-              type: "{ trackId, day, sessions: { id, start, minutes, lane? }[] }[]",
+              type: "{ track, day, sessions: { id, start, minutes, lane? }[] }[]",
               required: true,
               note: `each track-day that changed, with every session it now holds, up to ${SCHEDULE_LIMITS.sessionsPerDay}`,
             },
@@ -181,62 +187,126 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         returns: "{ ok: true }",
         errors: [
           { status: 400, error: "invalid", when: "a day or a session is named twice" },
-          { status: 400, error: "no_day", when: "a day is past its track's last" },
+          { status: 400, error: "no_day", when: "a day is past its track's last, or the track is not this event's" },
           { status: 400, error: "overlap", when: "two sessions of one lane overlap, or one runs past midnight" },
           { status: 409, error: "stale", when: "a day named no longer holds exactly those sessions" },
         ],
       },
       {
+        method: "GET",
+        path: "/api/events/{id}/availability",
+        summary:
+          "Who and which rooms are busy during a stretch of one track-day, on every track of the event running that day, and with what.",
+        access: "eventReader",
+        token: true,
+        params: [EVENT_ID],
+        query: [
+          { name: "track", type: "string", required: true, note: "the event track's id" },
+          { name: "day", type: "number", required: true, note: "1-based within the track" },
+          { name: "start", type: "number", required: true, note: "minutes after midnight" },
+          { name: "minutes", type: "number", required: true, note: `${SCHEDULE_LIMITS.slot} to ${SCHEDULE_LIMITS.maxMinutes}` },
+          { name: "exclude", type: "string", note: "a session to leave out: the one being edited" },
+        ],
+        returns: `{ day, start, end, people: Record<email, ${CLASH_SHAPE}[]>, rooms: Record<roomId, ${CLASH_SHAPE}[]> }`,
+        errors: [
+          { status: 400, error: "invalid", when: "a field is missing or out of range" },
+          { status: 404, error: "not_found", when: "no such event, or no such track on it" },
+        ],
+      },
+      {
         method: "POST",
         path: "/api/events/{id}/sessions",
-        summary: "Adds a session to one day of one track.",
+        summary: "Adds a session to one day of one track, as the Training scheduler does.",
         access: "eventEditor",
         token: true,
         params: [EVENT_ID],
+        notes:
+          "It must fit in the time free there: a new session never pushes another later. Someone busy elsewhere then can be added and is shown as a clash; a room busy then is refused as `clash`.",
         body: {
           kind: "json",
           fields: [
-            { name: "trackId", type: "string", required: true },
+            { name: "track", type: "string", required: true, note: "the event track's id" },
             { name: "day", type: "number", required: true, note: "1-based within the track" },
             { name: "start", type: "number", note: "minutes after midnight; left out, after the day's last session" },
             { name: "lane", type: "number", note: "0 for the main line, 1 or 2 beside it" },
+            { name: "kind", type: '"main" | "unstructured"', required: true, note: "an unstructured session has no staff and no room" },
+            {
+              name: "audience",
+              type: '"both" | "general"',
+              note: "default both, shown as All; general is the roster's general group, for now everyone",
+            },
             { name: "name", type: "string", required: true },
             { name: "minutes", type: "number", required: true, note: "15 to 600, on the quarter hour" },
             { name: "description", type: "string" },
             { name: "emoji", type: "string" },
             { name: "color", type: "string" },
-            { name: "roomId", type: "string | null", note: "one of the event's facility's rooms" },
-            { name: "presenter", type: "string", note: `up to ${EVENT_LIMITS.presenter} characters` },
+            { name: "typeId", type: "string | null", note: "the session type it was started from" },
+            { name: "roomId", type: "string | null", note: "a main session's room, one of the event's facility's" },
+            {
+              name: "staff",
+              type: "{ email, leader: boolean }[]",
+              note: `up to ${SCHEDULE_LIMITS.staff}, exactly one leader when there are any; each an Events Administrator or on the event's Access controls`,
+            },
           ],
         },
-        returns: `201 { session: ${SESSION_SHAPE} }`,
+        returns: `201 ${SESSION_SHAPE}`,
         errors: [
-          { status: 400, error: "no_day", when: "the day is past the track's last" },
+          { status: 400, error: "invalid", when: "the body fails validation" },
+          { status: 400, error: "no_day", when: "the day is past the track's last, or the track is not this event's" },
+          { status: 400, error: "no_leader", when: "staff is given without exactly one leader" },
+          { status: 400, error: "not_instructor", when: "someone on the staff cannot run a session here; `email` names them" },
           { status: 400, error: "unknown_room", when: "the room is not one of the event's facility's" },
-          { status: 404, error: "not_found", when: "no such track on this event" },
+          { status: 400, error: "unknown_type", when: "no such session type" },
+          { status: 404, error: "not_found", when: "no such event" },
+          { status: 409, error: "clash", when: "a room is busy then; `clashes` says with what" },
           { status: 409, error: "day_full", when: `the day already has ${SCHEDULE_LIMITS.sessionsPerDay} sessions` },
           { status: 409, error: "no_room", when: "it would push another session later" },
           { status: 409, error: "past_midnight", when: "it would run past midnight" },
         ],
       },
       {
+        method: "GET",
+        path: "/api/events/{id}/sessions/{sessionId}",
+        summary: "Reads one session, with what it clashes with on every track running that day.",
+        access: "eventReader",
+        token: true,
+        params: [EVENT_ID, { name: "sessionId", type: "string", required: true }],
+        returns: `${SESSION_SHAPE.slice(0, -2)}, clashes: ${CLASH_SHAPE}[] }`,
+        errors: [{ status: 404, error: "not_found", when: "no such session on this event" }],
+      },
+      {
         method: "PATCH",
         path: "/api/events/{id}/sessions/{sessionId}",
-        summary: "Changes a session's name, look, length, room or presenter.",
+        summary: "Changes a session's kind, audience, name, look, length, room or staff; moving it is the layout's job.",
         access: "eventEditor",
         token: true,
         params: [EVENT_ID, { name: "sessionId", type: "string", required: true }],
+        notes: "Only the fields given change. Someone already on its staff stays even if they have since left the event's Access controls.",
         body: {
           kind: "json",
-          fields: ["name", "emoji", "color", "minutes", "description", "roomId", "presenter"].map((name) => ({
-            name,
-            type: name === "minutes" ? "number" : "string",
-          })),
+          fields: [
+            { name: "kind", type: '"main" | "unstructured"' },
+            { name: "audience", type: '"both" | "general"' },
+            { name: "name", type: "string" },
+            { name: "emoji", type: "string" },
+            { name: "color", type: "string" },
+            { name: "minutes", type: "number" },
+            { name: "description", type: "string" },
+            { name: "typeId", type: "string | null" },
+            { name: "roomId", type: "string | null" },
+            { name: "staff", type: "{ email, leader: boolean }[]" },
+          ],
         },
-        returns: `{ session: ${SESSION_SHAPE} }`,
+        returns: SESSION_SHAPE,
         errors: [
+          { status: 400, error: "invalid", when: "the body fails validation" },
+          { status: 400, error: "no_leader", when: "staff is given without exactly one leader" },
+          { status: 400, error: "not_instructor", when: "someone added to the staff cannot run a session here; `email` names them" },
+          { status: 400, error: "unknown_room", when: "the room is not one of the event's facility's" },
           { status: 404, error: "not_found", when: "no such session on this event" },
+          { status: 409, error: "clash", when: "a room added is busy then; `clashes` says with what" },
           { status: 409, error: "no_room", when: "made longer, it would push another session later" },
+          { status: 409, error: "past_midnight", when: "made longer, it would run past midnight" },
         ],
       },
       {

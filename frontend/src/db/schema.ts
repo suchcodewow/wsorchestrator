@@ -4443,8 +4443,10 @@ export const eventRosterTracks = pgTable(
 );
 
 /**
- * One session on one day of one event track, laid out as a bootcamp's are
- * (`scheduleSessions`): lane 0 the main line, 1 and 2 beside it.
+ * No longer read or written. An event's sessions are in `scheduleSessions` now,
+ * where `20261202154818_schedule_sessions_for_events.sql` copied these; the
+ * table stays until that copy has been checked in production, and is kept
+ * here so a local `db:push` does not drop it first.
  */
 export const eventSessions = pgTable(
   "event_sessions",

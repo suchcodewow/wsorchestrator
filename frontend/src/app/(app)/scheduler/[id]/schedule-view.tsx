@@ -10,7 +10,7 @@
  * one, a track-day at a time; what clashes is worked out here as things move.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useRouter, useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
@@ -46,7 +46,9 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { SCHEDULE_LIMITS, SCHEDULE_TRACKS, type ScheduleTrack } from "@/db/schema";
+import { SCHEDULE_LIMITS, type ScheduleTrack } from "@/db/schema";
+import type { EventSchedule } from "@/lib/events/schedule";
+import type { ClassLists } from "@/lib/scheduler/attendees";
 import { riseChild, staggerParent } from "@/lib/motion";
 import type { ChecklistDayCount, ChecklistMark } from "@/lib/scheduler/checklist";
 import { findIssues, tally } from "@/lib/scheduler/issues";
@@ -54,7 +56,7 @@ import type { CopySource, Schedule, SessionRow } from "@/lib/scheduler/schedule"
 import type { SessionTypeRow } from "@/lib/scheduler/session-types";
 import type { SuperlativeStatus } from "@/lib/surveys/superlative-values";
 import type { SurveyDayStatus } from "@/lib/surveys/survey-values";
-import { TRACK_LABELS, attendeeCount, dayDate, describeClash, findClashes, place, snapStart, trackDays } from "@/lib/scheduler/timeline";
+import { attendeeCount, dayDate, findClashes, place, snapStart } from "@/lib/scheduler/timeline";
 import { type ScheduleViewMode, writeScheduleCondensedCookie, writeScheduleViewCookie } from "@/lib/scheduler/schedule-prefs";
 import { cn } from "@/lib/utils";
 import { PillSwitch } from "@/components/pill-switch";
@@ -66,6 +68,7 @@ import { useSurveyButtons } from "./surveys";
 import { dayOf, everyDay, keyOf, locate, moveTo, resize, type Days } from "./days";
 import { CopyDialog } from "./copy-dialog";
 import { HoursDialog } from "./hours-dialog";
+import { bootcampHost, dateOf, describeOn, eventHost, scheduleDay, trackLabel, trackOf } from "./host";
 import { SessionDialog, type SessionTarget } from "./session-dialog";
 
 type View = ScheduleViewMode;
@@ -116,54 +119,229 @@ export function ScheduleView({
   initialView: View;
   initialCondensed: boolean;
 }) {
-  const router = useRouter();
-  const { bootcamp } = initial;
-  const [schedule, setSchedule] = useState(initial);
-  const [days, setDays] = useState<Days>(initial.days);
-  const [view, setView] = useState<View>(initialView);
-  const [condensed, setCondensed] = useState(initialCondensed);
-  // ?session={id}, as eVals settings links a breakout, opens on that session.
-  const searchParams = useSearchParams();
-  const [linked] = useState(() => {
-    const at = locate(initial.days, searchParams.get("session") ?? "");
-    return at ? dayOf(initial.days, at.key)[at.index] : undefined;
-  });
-  const [picked, setDay] = useState<number | null>(linked?.day ?? null);
-  const [track, setTrack] = useState<ScheduleTrack>(linked?.track ?? "btc");
-  const [target, setTarget] = useState<SessionTarget | null>(linked ? { mode: "edit", session: linked } : null);
+  const input = { sources, facilities, checklist, checklistMarks, surveys, superlatives };
+  return (
+    <ScheduleBoard
+      initial={initial}
+      types={types}
+      canManage={canManage}
+      viewerId={viewerId}
+      viewerEmail={viewerEmail}
+      initialView={initialView}
+      initialCondensed={initialCondensed}
+      useExtras={useBootcampExtras}
+      extrasInput={input}
+    />
+  );
+}
+
+/** A schedule as the board loads it: a bootcamp's, or an event's. */
+export type LoadedSchedule = Schedule | EventSchedule;
+
+/** What the board shares with the extras a kind of schedule adds to it. */
+export type ExtrasContext = {
+  schedule: LoadedSchedule;
+  days: Days;
+  canManage: boolean;
+  viewerEmail: string;
+  sessionCount: number;
+  setNotice: (notice: string | null) => void;
+  flush: () => Promise<boolean>;
+  reload: () => Promise<void>;
+};
+
+/** What a kind of schedule adds to the board: buttons on its columns and toolbar, and dialogs of its own. */
+export type Extras = {
+  headerAction?: (column: BoardColumn) => ReactNode;
+  corner?: ReactNode;
+  marks?: (column: BoardColumn, top: (minute: number) => number) => ReactNode;
+  footerAction?: (column: BoardColumn) => ReactNode;
+  /** Among the view controls, after Me. */
+  toolbar?: ReactNode;
+  /** At the right of the toolbar, before the save state. */
+  toolbarEnd?: ReactNode;
+  /** After the save state. */
+  toolbarLast?: ReactNode;
+  /** Above the board, under any notice. */
+  banner?: ReactNode;
+  /** Under the board. */
+  below?: ReactNode;
+  /** Dialogs, at the end. */
+  dialogs?: ReactNode;
+};
+
+const NO_EXTRAS = (): Extras => ({});
+
+/** What a bootcamp's extras are made from, beyond what the board shares. */
+type BootcampExtrasInput = {
+  sources: CopySource[];
+  facilities: { id: string; name: string }[];
+  checklist: ChecklistDayCount[];
+  checklistMarks: ChecklistMark[];
+  surveys: SurveyDayStatus[];
+  superlatives: { status: SuperlativeStatus | null; listed: number };
+};
+
+/** No classes: an event's sessions are taught to its roster, and have no breakouts to check against a class. */
+const NO_CLASSES: ClassLists = { bootcamp: { sales: [], engineer: [] }, intermediate: { sales: [], engineer: [] } };
+
+/**
+ * A bootcamp's checklists, surveys, superlatives, copying and editing. Called
+ * by the board on every render, as `useExtras`, so its hooks keep their order.
+ */
+function useBootcampExtras(ctx: ExtrasContext, input: unknown): Extras {
+  const schedule = ctx.schedule as Schedule;
+  const { bootcamp } = schedule;
+  const { canManage, flush, reload, setNotice, sessionCount } = ctx;
+  const { sources, facilities, superlatives, checklist, checklistMarks, surveys } = input as BootcampExtrasInput;
   const [filling, setFilling] = useState(false);
-  const [showHours, setShowHours] = useState(false);
   const [editingBootcamp, setEditingBootcamp] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [save, setSave] = useState<SaveState>({ state: "idle" });
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const [resizingId, setResizingId] = useState<string | null>(null);
-  const [showIssues, setShowIssues] = useState(false);
-  const [mine, setMine] = useState(false);
   const checklistButtons = useChecklistButtons({
     bootcampId: bootcamp.id,
     bootcamp,
     counts: checklist,
     marks: checklistMarks,
     canManage,
-    viewerEmail,
+    viewerEmail: ctx.viewerEmail,
     instructors: schedule.instructors,
   });
   const surveyButtons = useSurveyButtons({
     bootcampId: bootcamp.id,
     days: surveys,
-    sessions: everyDay(days).flat(),
+    sessions: everyDay(ctx.days).flat(),
     canManage,
     onNotice: setNotice,
   });
+  return {
+    headerAction: checklistButtons.dayButton,
+    corner: checklistButtons.prepDayButton,
+    marks: checklistButtons.marks,
+    footerAction: surveyButtons.dayButton,
+    toolbar: canManage && (
+      <Button variant="outline" size="sm" className="rounded-full" onClick={() => void flush().then(() => setEditingBootcamp(true))}>
+        <Pencil />
+        Edit
+      </Button>
+    ),
+    toolbarEnd: (
+      <SuperlativesButton
+        bootcampId={bootcamp.id}
+        initial={superlatives.status}
+        listed={superlatives.listed}
+        canManage={canManage}
+        onNotice={setNotice}
+      />
+    ),
+    toolbarLast: canManage && sources.length > 0 && (
+      <Button variant="outline" size="sm" onClick={() => setFilling(true)}>
+        <Copy />
+        Copy a schedule
+      </Button>
+    ),
+    banner: sessionCount === 0 && canManage && sources.length > 0 && (
+      <motion.div
+        variants={riseChild}
+        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed px-5 py-4"
+      >
+        <p className="text-sm text-muted-foreground">
+          {`${sources.length} earlier bootcamp${sources.length === 1 ? " has a schedule" : "s have schedules"} to start from.`}
+        </p>
+        <Button variant="brand" onClick={() => setFilling(true)}>
+          <Copy />
+          Copy a schedule
+        </Button>
+      </motion.div>
+    ),
+    below: surveyButtons.preview,
+    dialogs: (
+      <>
+        {checklistButtons.board}
+        {canManage && (
+          <CopyDialog
+            open={filling}
+            onClose={() => setFilling(false)}
+            bootcampId={bootcamp.id}
+            sessionCount={sessionCount}
+            sources={sources}
+            flush={flush}
+            onDone={reload}
+          />
+        )}
+        {canManage && (
+          <BootcampDialog
+            open={editingBootcamp}
+            onOpenChange={setEditingBootcamp}
+            editing={bootcamp}
+            facilities={facilities}
+            sources={sources}
+            onSaved={() => void reload()}
+          />
+        )}
+      </>
+    ),
+  };
+}
 
-  const tracks = SCHEDULE_TRACKS.filter((t) => (trackDays(t, bootcamp) ?? 0) > 0);
-  const dayCount = Math.max(bootcamp.btcDays, bootcamp.intDays ?? 0);
+/**
+ * The schedule drawn as a board, for a bootcamp or an event: its views,
+ * dragging and resizing, saving, what clashes, the session dialog and the
+ * hours. `useExtras` adds whatever that kind of schedule has besides; it is
+ * called on every render, so it must be the same kind of hook throughout.
+ */
+export function ScheduleBoard({
+  initial,
+  types,
+  canManage,
+  viewerId,
+  viewerEmail,
+  initialView,
+  initialCondensed,
+  useExtras = NO_EXTRAS,
+  extrasInput,
+}: {
+  initial: LoadedSchedule;
+  types: SessionTypeRow[];
+  canManage: boolean;
+  viewerId: string;
+  viewerEmail: string;
+  initialView: View;
+  initialCondensed: boolean;
+  useExtras?: (ctx: ExtrasContext, input: unknown) => Extras;
+  /** What `useExtras` is made from. */
+  extrasInput?: unknown;
+}) {
+  const router = useRouter();
+  const [schedule, setSchedule] = useState<LoadedSchedule>(initial);
+  const host = useMemo(() => ("bootcamp" in schedule ? bootcampHost(schedule.bootcamp) : eventHost(schedule.event)), [schedule]);
+  const classes = "classes" in schedule ? schedule.classes : NO_CLASSES;
+  const assessments = "assessments" in schedule ? schedule.assessments : [];
+  const [days, setDays] = useState<Days>(initial.days as Days);
+  const [view, setView] = useState<View>(initialView);
+  const [condensed, setCondensed] = useState(initialCondensed);
+  // ?session={id}, as eVals settings links a breakout, opens on that session.
+  const searchParams = useSearchParams();
+  const [linked] = useState(() => {
+    const at = locate(initial.days as Days, searchParams.get("session") ?? "");
+    return at ? dayOf(initial.days as Days, at.key)[at.index] : undefined;
+  });
+  const [picked, setDay] = useState<number | null>(linked ? scheduleDay(host, linked.track, linked.day) : null);
+  const [track, setTrack] = useState<ScheduleTrack>(linked?.track ?? host.tracks[0]?.key ?? "btc");
+  const [target, setTarget] = useState<SessionTarget | null>(linked ? { mode: "edit", session: linked } : null);
+  const [showHours, setShowHours] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [save, setSave] = useState<SaveState>({ state: "idle" });
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [resizingId, setResizingId] = useState<string | null>(null);
+  const [showIssues, setShowIssues] = useState(false);
+  const [mine, setMine] = useState(false);
 
-  // While the bootcamp is running, open on today's day until one is picked.
+  const tracks = host.tracks.map((t) => t.key);
+  const dayCount = host.dayCount;
+
+  // While the schedule is running, open on today's day until one is picked.
   const clock = useClock();
   let todayDay: number | null = null;
-  for (let d = 1; clock && !linked && d <= dayCount; d++) if (dayDate(bootcamp.startDate, d) === clock.date) todayDay = d;
+  for (let d = 1; clock && !linked && d <= dayCount; d++) if (dayDate(host.startDate, d) === clock.date) todayDay = d;
   const day = picked ?? todayDay ?? 1;
 
   // ── Saving ──────────────────────────────────────────────────────────────
@@ -176,13 +354,13 @@ export function ScheduleView({
   const inflight = useRef<Promise<void> | null>(null);
 
   const reload = useCallback(async () => {
-    const res = await fetch(`/api/scheduler/bootcamps/${bootcamp.id}/schedule`, { cache: "no-store" }).catch(() => null);
+    const res = await fetch(`${host.api}/schedule`, { cache: "no-store" }).catch(() => null);
     if (!res?.ok) return setNotice("Could not reload the schedule — refresh the page.");
-    const next = (await res.json()) as Schedule;
+    const next = (await res.json()) as LoadedSchedule;
     setSchedule(next);
-    setDays(next.days);
+    setDays(next.days as Days);
     router.refresh();
-  }, [bootcamp.id, router]);
+  }, [host.api, router]);
 
   /** Saves every track-day changed so far, after any save already under way. True when nothing is left unsaved. */
   const flush = useCallback(async (): Promise<boolean> => {
@@ -207,7 +385,7 @@ export function ScheduleView({
     let ok = false;
     const run = (async () => {
       try {
-        const res = await fetch(`/api/scheduler/bootcamps/${bootcamp.id}/schedule/layout`, {
+        const res = await fetch(`${host.api}/schedule/layout`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
@@ -236,7 +414,7 @@ export function ScheduleView({
     await run;
     inflight.current = null;
     return ok && dirty.current.size === 0;
-  }, [bootcamp.id, reload]);
+  }, [host.api, reload]);
 
   const touch = useCallback(
     (keys: string[]) => {
@@ -256,14 +434,25 @@ export function ScheduleView({
   }, [save.state]);
 
   // ── What clashes ────────────────────────────────────────────────────────
-  const placed = useMemo(() => place(everyDay(days)), [days]);
+  // Each session at the schedule's day, so an event's tracks are compared by when they really run; on a bootcamp it is the same day.
+  const placed = useMemo(
+    () =>
+      place(
+        host.kind === "bootcamp"
+          ? everyDay(days)
+          : everyDay(days).map((d) => d.map((s) => ({ ...s, day: scheduleDay(host, s.track, s.day) }))),
+      ),
+    [days, host],
+  );
   const clashes = useMemo(() => findClashes(placed), [placed]);
   const roomNames = useMemo(() => new Map(schedule.rooms.map((r) => [r.id, r.name])), [schedule.rooms]);
   const sessionCount = placed.length;
   const { issues, flagged } = useMemo(
-    () => findIssues(placed, clashes, roomNames, schedule.classes, schedule.rooms.length > 0, schedule.instructors),
-    [placed, clashes, roomNames, schedule.classes, schedule.rooms.length, schedule.instructors],
+    () => findIssues(placed, clashes, roomNames, classes, schedule.rooms.length > 0, schedule.instructors),
+    [placed, clashes, roomNames, classes, schedule.rooms.length, schedule.instructors],
   );
+  // eslint-disable-next-line react-hooks/refs -- the extras call flush and reload only from click handlers and dialogs, never while rendering
+  const extras = useExtras({ schedule, days, canManage, viewerEmail, sessionCount, setNotice, flush, reload }, extrasInput);
 
   // With Me on, every session the viewer neither leads nor instructs in is dimmed.
   const notMine = useMemo(() => {
@@ -274,30 +463,35 @@ export function ScheduleView({
 
   // ── The columns on show ─────────────────────────────────────────────────
   const shownTrack = tracks.includes(track) ? track : tracks[0]!;
+  const shown = trackOf(host, shownTrack);
+  const attendeesOf = (t: ScheduleTrack) => (host.kind === "bootcamp" ? attendeeCount(classes, t) : undefined);
   const columns: BoardColumn[] =
     view === "week"
-      ? Array.from({ length: trackDays(shownTrack, bootcamp) ?? 0 }, (_, i) => ({
+      ? Array.from({ length: shown?.days ?? 0 }, (_, i) => ({
           key: keyOf(shownTrack, i + 1),
           track: shownTrack,
           day: i + 1,
-          date: dayDate(bootcamp.startDate, i + 1),
+          date: dateOf(host, shownTrack, i + 1),
           title: `Day ${i + 1}`,
-          subtitle: dateLabel(dayDate(bootcamp.startDate, i + 1)),
-          attendees: attendeeCount(schedule.classes, shownTrack),
-          sessions: days[shownTrack][i] ?? [],
+          subtitle: dateLabel(dateOf(host, shownTrack, i + 1)),
+          attendees: attendeesOf(shownTrack),
+          sessions: days[shownTrack]?.[i] ?? [],
         }))
-      : tracks
-          .filter((t) => (trackDays(t, bootcamp) ?? 0) >= day)
-          .map((t) => ({
-            key: keyOf(t, day),
-            track: t,
-            day,
-            date: dayDate(bootcamp.startDate, day),
-            title: `Day ${day}`,
-            subtitle: TRACK_LABELS[t],
-            attendees: attendeeCount(schedule.classes, t),
-            sessions: days[t][day - 1] ?? [],
-          }));
+      : host.tracks
+          .filter((t) => day >= t.firstDay && day < t.firstDay + t.days)
+          .map((t) => {
+            const trackDay = day - t.firstDay + 1;
+            return {
+              key: keyOf(t.key, trackDay),
+              track: t.key,
+              day: trackDay,
+              date: dayDate(host.startDate, day),
+              title: `Day ${day}`,
+              subtitle: t.label,
+              attendees: attendeesOf(t.key),
+              sessions: days[t.key]?.[trackDay - 1] ?? [],
+            };
+          });
   const boardDensity: Density = condensed ? "condensed" : "detailed";
 
   // ── Dragging ────────────────────────────────────────────────────────────
@@ -465,7 +659,7 @@ export function ScheduleView({
     // Opened now, while the click still counts, so a popup blocker lets it through.
     const tab = window.open("", "_blank");
     await flush();
-    const url = `/scheduler/${bootcamp.id}/print?${query}`;
+    const url = `/scheduler/${host.id}/print?${query}`;
     if (tab) tab.location.href = url;
     else window.open(url, "_blank");
   };
@@ -517,7 +711,7 @@ export function ScheduleView({
                     shownTrack === t ? "border-brand-border bg-brand/8 font-medium" : "text-muted-foreground hover:bg-accent",
                   )}
                 >
-                  {TRACK_LABELS[t]}
+                  {trackLabel(host, t)}
                 </button>
               ))}
             </div>
@@ -535,7 +729,7 @@ export function ScheduleView({
               </Button>
               <div className="min-w-36 text-center text-sm">
                 <span className="font-medium">Day {day}</span>
-                <span className="text-muted-foreground"> · {dateLabel(dayDate(bootcamp.startDate, day))}</span>
+                <span className="text-muted-foreground"> · {dateLabel(dayDate(host.startDate, day))}</span>
               </div>
               <Button
                 variant="ghost"
@@ -552,12 +746,7 @@ export function ScheduleView({
 
           <PillSwitch label="Me" title="Dim every session you are not leading or instructing in" on={mine} onChange={setMine} />
 
-          {canManage && (
-            <Button variant="outline" size="sm" className="rounded-full" onClick={() => void flush().then(() => setEditingBootcamp(true))}>
-              <Pencil />
-              Edit
-            </Button>
-          )}
+          {extras.toolbar}
           <Button
             variant="outline"
             size="sm"
@@ -572,16 +761,18 @@ export function ScheduleView({
             </span>
             hours
           </Button>
-          <Button
-            variant="outline"
-            size="icon"
-            className="size-8 rounded-full"
-            aria-label={view === "week" ? `Print ${TRACK_LABELS[shownTrack]}, every day` : `Print Day ${day}, every track`}
-            title={view === "week" ? `Print ${TRACK_LABELS[shownTrack]}, every day` : `Print Day ${day}, every track`}
-            onClick={() => void printView(view === "week" ? `track=${shownTrack}` : `day=${day}`)}
-          >
-            <Printer />
-          </Button>
+          {host.kind === "bootcamp" && (
+            <Button
+              variant="outline"
+              size="icon"
+              className="size-8 rounded-full"
+              aria-label={view === "week" ? `Print ${trackLabel(host, shownTrack)}, every day` : `Print Day ${day}, every track`}
+              title={view === "week" ? `Print ${trackLabel(host, shownTrack)}, every day` : `Print Day ${day}, every track`}
+              onClick={() => void printView(view === "week" ? `track=${shownTrack}` : `day=${day}`)}
+            >
+              <Printer />
+            </Button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-3 text-sm">
@@ -604,7 +795,7 @@ export function ScheduleView({
                   <ul className="space-y-1">
                     {issues.slice(0, ISSUES_IN_TOOLTIP).map((i) => (
                       <li key={i.key}>
-                        <span className="font-medium">{i.lead}</span> {i.spots.map(describeClash).join(" and ")}
+                        <span className="font-medium">{i.lead}</span> {i.spots.map((spot) => describeOn(host, spot)).join(" and ")}
                       </li>
                     ))}
                   </ul>
@@ -615,20 +806,9 @@ export function ScheduleView({
               </Tooltip>
             </TooltipProvider>
           )}
-          <SuperlativesButton
-            bootcampId={bootcamp.id}
-            initial={superlatives.status}
-            listed={superlatives.listed}
-            canManage={canManage}
-            onNotice={setNotice}
-          />
+          {extras.toolbarEnd}
           {canManage && <SaveBadge save={save} onRetry={() => void flush()} />}
-          {canManage && sources.length > 0 && (
-            <Button variant="outline" size="sm" onClick={() => setFilling(true)}>
-              <Copy />
-              Copy a schedule
-            </Button>
-          )}
+          {extras.toolbarLast}
         </div>
       </motion.div>
 
@@ -645,27 +825,14 @@ export function ScheduleView({
         </motion.div>
       )}
 
-      {sessionCount === 0 && canManage && sources.length > 0 && (
-        <motion.div
-          variants={riseChild}
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed px-5 py-4"
-        >
-          <p className="text-sm text-muted-foreground">
-            {`${sources.length} earlier bootcamp${sources.length === 1 ? " has a schedule" : "s have schedules"} to start from.`}
-          </p>
-          <Button variant="brand" onClick={() => setFilling(true)}>
-            <Copy />
-            Copy a schedule
-          </Button>
-        </motion.div>
-      )}
+      {extras.banner}
 
       <motion.div variants={riseChild}>
         {columns.length === 0 ? (
           <p className="rounded-xl border px-5 py-8 text-center text-sm text-muted-foreground">No track runs on day {day}.</p>
         ) : (
           <DndContext
-            id={`schedule-${bootcamp.id}`}
+            id={`schedule-${host.id}`}
             sensors={sensors}
             collisionDetection={collide}
             measuring={MEASURING}
@@ -686,10 +853,10 @@ export function ScheduleView({
               onAdd={(c, start, beside) => setTarget({ mode: "new", track: c.track, day: c.day, start, ...beside })}
               onResize={onResize}
               onResizeEnd={onResizeEnd}
-              headerAction={checklistButtons.dayButton}
-              corner={checklistButtons.prepDayButton}
-              marks={checklistButtons.marks}
-              footerAction={surveyButtons.dayButton}
+              headerAction={extras.headerAction}
+              corner={extras.corner}
+              marks={extras.marks}
+              footerAction={extras.footerAction}
             />
             {overlayHost &&
               createPortal(
@@ -719,19 +886,18 @@ export function ScheduleView({
         )}
       </motion.div>
 
-      {surveyButtons.preview}
+      {extras.below}
 
       <SessionDialog
         target={target}
         onClose={() => setTarget(null)}
-        bootcampId={bootcamp.id}
-        startDate={bootcamp.startDate}
+        host={host}
         days={days}
         placed={placed}
         rooms={schedule.rooms}
-        hasFacility={Boolean(bootcamp.facilityId)}
+        hasFacility={Boolean("bootcamp" in schedule ? schedule.bootcamp.facilityId : schedule.event.facilityId)}
         instructors={schedule.instructors}
-        assessments={schedule.assessments}
+        assessments={assessments}
         types={types}
         canManage={canManage}
         viewerId={viewerId}
@@ -739,29 +905,8 @@ export function ScheduleView({
         flush={flush}
         onChanged={afterChange}
       />
-      {checklistButtons.board}
       <HoursDialog open={showHours} onOpenChange={setShowHours} sessions={everyDay(days).flat()} />
-      {canManage && (
-        <CopyDialog
-          open={filling}
-          onClose={() => setFilling(false)}
-          bootcampId={bootcamp.id}
-          sessionCount={sessionCount}
-          sources={sources}
-          flush={flush}
-          onDone={afterChange}
-        />
-      )}
-      {canManage && (
-        <BootcampDialog
-          open={editingBootcamp}
-          onOpenChange={setEditingBootcamp}
-          editing={schedule.bootcamp}
-          facilities={facilities}
-          sources={sources}
-          onSaved={() => void reload()}
-        />
-      )}
+      {extras.dialogs}
     </motion.div>
   );
 }

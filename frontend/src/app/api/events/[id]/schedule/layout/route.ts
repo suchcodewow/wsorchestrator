@@ -2,7 +2,8 @@
 
 import { NextResponse } from "next/server";
 import { audited } from "@/lib/audit";
-import { EVENT_LAYOUT_STATUS_FOR, eventLayoutSchema, saveEventLayout } from "@/lib/events/schedule";
+import { eventLayoutSchema, saveEventLayout } from "@/lib/events/schedule";
+import { LAYOUT_STATUS_FOR } from "@/lib/scheduler/schedule";
 import { requireEventLevel, type IdParams } from "@/lib/events/route-gate";
 
 export const PUT = audited(async function PUT(req: Request, { params }: IdParams) {
@@ -13,6 +14,6 @@ export const PUT = audited(async function PUT(req: Request, { params }: IdParams
   if (!parsed.success) return NextResponse.json({ error: "invalid" }, { status: 400 });
 
   const result = await saveEventLayout(gate.eventId, parsed.data);
-  if (!result.ok) return NextResponse.json({ error: result.error }, { status: EVENT_LAYOUT_STATUS_FOR[result.error] });
+  if (!result.ok) return NextResponse.json({ error: result.error }, { status: LAYOUT_STATUS_FOR[result.error] });
   return NextResponse.json({ ok: true });
 });

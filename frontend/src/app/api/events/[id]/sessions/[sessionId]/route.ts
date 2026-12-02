@@ -1,14 +1,24 @@
-/** One session of an event: changing or removing it. */
+/** One session of an event: reading it with what it clashes with, changing it, or removing it. */
 
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { audited } from "@/lib/audit";
-import { EVENT_SESSION_STATUS_FOR, deleteEventSession, eventSessionPatchSchema, updateEventSession } from "@/lib/events/schedule";
+import { deleteEventSession, eventSessionPatchSchema, eventSessionWithClashes, updateEventSession } from "@/lib/events/schedule";
 import { requireEventLevel } from "@/lib/events/route-gate";
+import { SESSION_STATUS_FOR } from "@/lib/scheduler/schedule";
 
 type Params = { params: Promise<{ id: string; sessionId: string }> };
 
 const idSchema = z.string().uuid();
+
+export async function GET(req: Request, { params }: Params) {
+  const { id, sessionId } = await params;
+  const gate = await requireEventLevel(req, id, "view");
+  if (gate.error) return gate.error;
+  const session = idSchema.safeParse(sessionId).success ? await eventSessionWithClashes(gate.eventId, sessionId) : null;
+  if (!session) return NextResponse.json({ error: "not_found" }, { status: 404 });
+  return NextResponse.json(session);
+}
 
 export const PATCH = audited(async function PATCH(req: Request, { params }: Params) {
   const { id, sessionId } = await params;
@@ -20,8 +30,11 @@ export const PATCH = audited(async function PATCH(req: Request, { params }: Para
   if (!parsed.success) return NextResponse.json({ error: "invalid" }, { status: 400 });
 
   const result = await updateEventSession(gate.eventId, sessionId, parsed.data);
-  if (!result.ok) return NextResponse.json({ error: result.error }, { status: EVENT_SESSION_STATUS_FOR[result.error] });
-  return NextResponse.json({ session: result.session });
+  if (!result.ok) {
+    const { error, email, clashes } = result;
+    return NextResponse.json({ error, email, clashes }, { status: SESSION_STATUS_FOR[error] });
+  }
+  return NextResponse.json(result.session);
 });
 
 export const DELETE = audited(async function DELETE(req: Request, { params }: Params) {

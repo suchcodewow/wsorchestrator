@@ -26,7 +26,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { SCHEDULE_LIMITS, SESSION_AUDIENCES, type ScheduleTrack, type SessionAudience } from "@/db/schema";
+import { SCHEDULE_LIMITS, type ScheduleTrack, type SessionAudience } from "@/db/schema";
 import type { RoomRow } from "@/lib/scheduler/facilities";
 import type { GroupRow } from "@/lib/scheduler/groups";
 import type { BreakoutAssessment, Instructor, SessionRow, StaffRow } from "@/lib/scheduler/schedule";
@@ -36,12 +36,9 @@ import {
   AUDIENCE_LABELS,
   GROUP_NAMES,
   KIND_LABELS,
-  TRACK_LABELS,
   audienceClashes,
   busyDuring,
-  dayDate,
   defaultAudience,
-  describeClash,
   formatClock,
   formatLength,
   nextStart,
@@ -54,6 +51,7 @@ import { formatDate } from "../../cohort-settings/format";
 import { BreakoutGroups, keptGroups } from "./breakout-groups";
 import { Comments } from "./comments";
 import { dayOf, locate, type Days } from "./days";
+import { dateOf, describeOn, scheduleDay, trackLabel, type ScheduleHost } from "./host";
 import { confirmDialog, noticeDialog } from "@/components/ui/confirm";
 
 export type SessionTarget =
@@ -109,8 +107,7 @@ const lookOf = (s: SessionLook): SessionLook => ({
 export function SessionDialog({
   target,
   onClose,
-  bootcampId,
-  startDate,
+  host,
   days,
   placed,
   rooms,
@@ -126,8 +123,8 @@ export function SessionDialog({
 }: {
   target: SessionTarget | null;
   onClose: () => void;
-  bootcampId: string;
-  startDate: string;
+  /** The schedule it is on; see `host.ts`. */
+  host: ScheduleHost;
   days: Days;
   placed: Placed<SessionRow>[];
   rooms: RoomRow[];
@@ -146,6 +143,7 @@ export function SessionDialog({
   const existing = target?.mode === "edit" ? target.session : null;
   const [look, setLook] = useState<SessionLook>(BLANK);
   const [typeId, setTypeId] = useState<string | null>(null);
+  const bootcampId = host.id;
   const [audience, setAudience] = useState<SessionAudience>("both");
   const [staff, setStaff] = useState<StaffRow[]>([]);
   const [roomId, setRoomId] = useState<string | null>(null);
@@ -170,7 +168,9 @@ export function SessionDialog({
       const s = target.mode === "edit" ? target.session : null;
       setLook(s ? lookOf(s) : target.mode === "new" && target.minutes ? { ...BLANK, minutes: target.minutes } : BLANK);
       setTypeId(s?.typeId ?? null);
-      setAudience(s?.audience ?? defaultAudience(target.mode === "new" ? target.track : target.session.track));
+      setAudience(
+        s?.audience ?? (host.kind === "event" ? "both" : defaultAudience(target.mode === "new" ? target.track : target.session.track)),
+      );
       setStaff(s?.staff ?? []);
       setRoomId(s?.roomId ?? null);
       setAssessmentId(s?.assessmentId ?? null);
@@ -204,9 +204,14 @@ export function SessionDialog({
   const busy = useMemo(
     () =>
       where
-        ? busyDuring(placed, { day: where.day, start: where.start, end: where.start + minutes, excludeId: existing?.id })
+        ? busyDuring(placed, {
+            day: scheduleDay(host, where.track, where.day),
+            start: where.start,
+            end: where.start + minutes,
+            excludeId: existing?.id,
+          })
         : { people: new Map<string, Clash[]>(), rooms: new Map<string, Clash[]>() },
-    [placed, where, minutes, existing?.id],
+    [placed, where, minutes, existing?.id, host],
   );
 
   const taughtBeside = useMemo(
@@ -215,10 +220,10 @@ export function SessionDialog({
         ? audienceClashes(
             placed,
             { track: where.track, kind: look.kind, audience },
-            { day: where.day, start: where.start, end: where.start + minutes, excludeId: existing?.id },
+            { day: scheduleDay(host, where.track, where.day), start: where.start, end: where.start + minutes, excludeId: existing?.id },
           )
         : [],
-    [placed, where, look.kind, minutes, audience, existing?.id],
+    [placed, where, look.kind, minutes, audience, existing?.id, host],
   );
 
   const before = useMemo(() => {
@@ -258,7 +263,11 @@ export function SessionDialog({
   const roomName = (id: string) => rooms.find((r) => r.id === id)?.name ?? "A removed room";
   const end = where.start + minutes;
 
-  const tabs: Tab[] = ["session", ...(existing ? (["comments"] as const) : []), ...(look.kind === "breakout" ? (["groups"] as const) : [])];
+  const tabs: Tab[] = [
+    "session",
+    ...(existing && host.comments ? (["comments"] as const) : []),
+    ...(look.kind === "breakout" ? (["groups"] as const) : []),
+  ];
   const shown: Tab = tabs.includes(tab) ? tab : "session";
   const onTabKey = (e: KeyboardEvent) => {
     const by = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
@@ -295,32 +304,28 @@ export function SessionDialog({
             ? []
             : staff.map((s) => ({ email: s.email, leader: s.leader, roomId: look.kind === "breakout" ? s.roomId : null })),
       };
-      const res = await fetch(
-        existing ? `/api/scheduler/bootcamps/${bootcampId}/sessions/${existing.id}` : `/api/scheduler/bootcamps/${bootcampId}/sessions`,
-        {
-          method: existing ? "PATCH" : "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(
-            existing
-              ? fields
-              : {
-                  track: where!.track,
-                  day: where!.day,
-                  start: where!.start,
-                  lane: target?.mode === "new" ? target.lane : undefined,
-                  ...fields,
-                },
-          ),
-        },
-      );
+      const res = await fetch(existing ? `${host.api}/sessions/${existing.id}` : `${host.api}/sessions`, {
+        method: existing ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          existing
+            ? fields
+            : {
+                track: where!.track,
+                day: where!.day,
+                start: where!.start,
+                lane: target?.mode === "new" ? target.lane : undefined,
+                ...fields,
+              },
+        ),
+      });
       const out = await res.json().catch(() => null);
       if (!res.ok) {
         if (out?.error === "clash") {
           setClashes(out.clashes ?? []);
           return setError("Someone or a room you added is busy then.");
         }
-        if (out?.error === "not_instructor")
-          return setError(`${out.email} is not a Training administrator or a guest judge of this bootcamp.`);
+        if (out?.error === "not_instructor") return setError(`${out.email} is not ${host.poolNoun}.`);
         return setError(ERRORS[out?.error ?? ""] ?? `Could not save (${res.status}).`);
       }
       const grouped = look.kind === "breakout" && groups ? await saveGroups(out.id, groups) : null;
@@ -391,7 +396,7 @@ export function SessionDialog({
     setError(null);
     try {
       await flush();
-      const res = await fetch(`/api/scheduler/bootcamps/${bootcampId}/sessions/${existing.id}`, { method: "DELETE" });
+      const res = await fetch(`${host.api}/sessions/${existing.id}`, { method: "DELETE" });
       if (!res.ok && res.status !== 404) return setError(`Could not remove it (${res.status}).`);
       await onChanged();
       onClose();
@@ -408,7 +413,7 @@ export function SessionDialog({
     onClose();
   };
 
-  const placeLine = `${TRACK_LABELS[where.track]} · Day ${where.day}, ${formatDate(dayDate(startDate, where.day))} · ${formatClock(where.start)}–${formatClock(end)}`;
+  const placeLine = `${trackLabel(host, where.track)} · Day ${where.day}, ${formatDate(dateOf(host, where.track, where.day))} · ${formatClock(where.start)}–${formatClock(end)}`;
 
   return (
     <Dialog open onOpenChange={(next) => !next && close()}>
@@ -476,30 +481,32 @@ export function SessionDialog({
               }}
               className="grid gap-6"
             >
-              {!existing && types.length > 0 && (
+              {!existing && types.some((t) => host.kinds.includes(t.kind)) && (
                 <div className="grid gap-1.5">
                   <span className="text-sm font-medium">Start from</span>
                   <div className="flex flex-wrap gap-1.5">
-                    {types.map((t) => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        aria-pressed={typeId === t.id}
-                        onClick={() => {
-                          setTypeId(t.id);
-                          setLook(lookOf(t));
-                        }}
-                        className={cn(
-                          "inline-flex items-center gap-1.5 rounded-md border border-l-4 px-2 py-1 text-sm transition-shadow",
-                          SESSION_STYLES[t.color].card,
-                          typeId === t.id && "ring-2 ring-brand/60",
-                        )}
-                      >
-                        {t.emoji && <span aria-hidden>{t.emoji}</span>}
-                        {t.name}
-                        <span className="text-xs text-muted-foreground">{formatLength(t.minutes)}</span>
-                      </button>
-                    ))}
+                    {types
+                      .filter((t) => host.kinds.includes(t.kind))
+                      .map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          aria-pressed={typeId === t.id}
+                          onClick={() => {
+                            setTypeId(t.id);
+                            setLook(lookOf(t));
+                          }}
+                          className={cn(
+                            "inline-flex items-center gap-1.5 rounded-md border border-l-4 px-2 py-1 text-sm transition-shadow",
+                            SESSION_STYLES[t.color].card,
+                            typeId === t.id && "ring-2 ring-brand/60",
+                          )}
+                        >
+                          {t.emoji && <span aria-hidden>{t.emoji}</span>}
+                          {t.name}
+                          <span className="text-xs text-muted-foreground">{formatLength(t.minutes)}</span>
+                        </button>
+                      ))}
                   </div>
                 </div>
               )}
@@ -508,11 +515,12 @@ export function SessionDialog({
                 id="session"
                 value={{ ...look, minutes }}
                 maxMinutes={where.room}
+                kinds={host.kinds}
                 onChange={setLook}
                 autoFocus={!existing}
                 afterLength={
                   look.kind !== "unstructured" && (
-                    <InstructorPicker pool={pool} staff={staff} busy={busy.people} onToggle={toggle} onLeader={makeLeader} />
+                    <InstructorPicker host={host} pool={pool} staff={staff} busy={busy.people} onToggle={toggle} onLeader={makeLeader} />
                   )
                 }
               />
@@ -523,25 +531,25 @@ export function SessionDialog({
                     Who attends this session
                   </span>
                   <div role="radiogroup" aria-labelledby="session-audience" className="inline-flex w-fit rounded-lg border p-0.5">
-                    {SESSION_AUDIENCES.map((a) => (
+                    {host.audiences.map(({ value: a, label }) => (
                       <button
                         key={a}
                         type="button"
                         role="radio"
                         aria-checked={audience === a}
-                        onClick={() => setAudience(a)}
+                        onClick={() => setAudience(a as SessionAudience)}
                         className={cn(
                           "rounded-md px-3 py-1 text-sm transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
                           audience === a ? "bg-brand/10 font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
                         )}
                       >
-                        {AUDIENCE_LABELS[a]}
+                        {label}
                       </button>
                     ))}
                   </div>
                   {taughtBeside.map((c, i) => (
                     <p key={i} className="text-xs text-red-700 dark:text-red-400">
-                      {c.what.kind === "audience" && GROUP_NAMES[c.what.group]} are also in {describeClash(c)}
+                      {c.what.kind === "audience" && GROUP_NAMES[c.what.group]} are also in {describeOn(host, c)}
                     </p>
                   ))}
                 </section>
@@ -549,6 +557,7 @@ export function SessionDialog({
 
               {look.kind === "main" && (
                 <RoomPicker
+                  host={host}
                   hasFacility={hasFacility}
                   rooms={rooms}
                   value={roomId}
@@ -561,12 +570,12 @@ export function SessionDialog({
           ) : (
             existing && (
               <div role="tabpanel" id="session-panel-session" aria-labelledby="session-tab-session" hidden={shown !== "session"}>
-                <ReadOnly session={existing} roomName={roomName} />
+                <ReadOnly session={existing} roomName={roomName} host={host} />
               </div>
             )
           )}
 
-          {existing && (
+          {existing && host.comments && (
             <div role="tabpanel" id="session-panel-comments" aria-labelledby="session-tab-comments" hidden={shown !== "comments"}>
               <Comments
                 key={existing.id}
@@ -632,7 +641,7 @@ export function SessionDialog({
                           : c.what.kind === "room"
                             ? roomName(c.what.roomId)
                             : GROUP_NAMES[c.what.group]}
-                        : {describeClash(c)}
+                        : {describeOn(host, c)}
                       </li>
                     ))}
                   </ul>
@@ -700,12 +709,14 @@ const TRIGGER =
  * under it in red.
  */
 function InstructorPicker({
+  host,
   pool,
   staff,
   busy,
   onToggle,
   onLeader,
 }: {
+  host: ScheduleHost;
   pool: PoolPerson[];
   staff: StaffRow[];
   busy: Map<string, Clash[]>;
@@ -800,7 +811,7 @@ function InstructorPicker({
                       </span>
                       {theirs.map((c) => (
                         <span key={c.sessionId} className="block truncate text-xs text-red-700 dark:text-red-400">
-                          Busy: {describeClash(c)}
+                          Busy: {describeOn(host, c)}
                         </span>
                       ))}
                     </span>
@@ -814,7 +825,7 @@ function InstructorPicker({
       {clashing.map((s) =>
         (busy.get(s.email) ?? []).map((c) => (
           <p key={`${s.email}-${c.sessionId}`} className="text-xs text-red-700 dark:text-red-400">
-            {s.fullName} is also in {describeClash(c)}
+            {s.fullName} is also in {describeOn(host, c)}
           </p>
         )),
       )}
@@ -829,6 +840,7 @@ function InstructorPicker({
  * had it, and a busy room it keeps is named under it in red.
  */
 function RoomPicker({
+  host,
   hasFacility,
   rooms,
   value,
@@ -836,6 +848,7 @@ function RoomPicker({
   before,
   onChange,
 }: {
+  host: ScheduleHost;
   hasFacility: boolean;
   rooms: RoomRow[];
   value: string | null;
@@ -920,7 +933,7 @@ function RoomPicker({
                     </span>
                     {theirs.map((c) => (
                       <span key={c.sessionId} className="block truncate text-xs text-red-700 dark:text-red-400">
-                        Busy: {describeClash(c)}
+                        Busy: {describeOn(host, c)}
                       </span>
                     ))}
                   </span>
@@ -933,14 +946,14 @@ function RoomPicker({
       {picked &&
         clashes.map((c) => (
           <p key={c.sessionId} className="text-xs text-red-700 dark:text-red-400">
-            {picked.name} is also in {describeClash(c)}
+            {picked.name} is also in {describeOn(host, c)}
           </p>
         ))}
     </div>
   );
 }
 
-function ReadOnly({ session: s, roomName }: { session: SessionRow; roomName: (id: string) => string }) {
+function ReadOnly({ session: s, roomName, host }: { session: SessionRow; roomName: (id: string) => string; host: ScheduleHost }) {
   const rooms =
     s.kind === "main"
       ? s.roomId
@@ -956,7 +969,7 @@ function ReadOnly({ session: s, roomName }: { session: SessionRow; roomName: (id
       {s.kind !== "unstructured" && (
         <>
           <dt className="text-muted-foreground">Who attends</dt>
-          <dd>{AUDIENCE_LABELS[s.audience]}</dd>
+          <dd>{host.audiences.find((a) => a.value === s.audience)?.label ?? AUDIENCE_LABELS[s.audience]}</dd>
           <dt className="text-muted-foreground">Instructors</dt>
           <dd>{s.staff.length === 0 ? "No leader yet" : s.staff.map((p) => `${p.fullName}${p.leader ? " (leader)" : ""}`).join(", ")}</dd>
           <dt className="text-muted-foreground">Rooms</dt>

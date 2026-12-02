@@ -263,6 +263,14 @@ async function loadDay(reader: Reader, owner: ScheduleOwner, track: string, day:
     .limit(SCHEDULE_LIMITS.sessionsPerDay);
 }
 
+/** Every track-day of `owner`'s schedule, by track key: `days[track][d]` is day d + 1. */
+export async function loadOwnedDays(owner: ScheduleOwner): Promise<Record<string, SessionRow[][]>> {
+  const perTrack = await Promise.all(
+    owner.tracks.map((t) => Promise.all(Array.from({ length: t.days }, (_, d) => loadDay(db, owner, t.key, d + 1)))),
+  );
+  return Object.fromEntries(owner.tracks.map((t, i) => [t.key, perTrack[i]!]));
+}
+
 /**
  * Day `day` of the schedule on every track that runs then, for checking
  * clashes. Each session's `day` is the schedule's day rather than its track's,

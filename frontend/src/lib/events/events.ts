@@ -17,7 +17,8 @@ import {
   eventAccess,
   eventRoster,
   eventRuleGroups,
-  eventSessions,
+  scheduleSessionStaff,
+  scheduleSessions,
   eventTracks,
   events,
   facilities,
@@ -138,7 +139,7 @@ export async function eventTracksOf(eventId: string): Promise<TrackRow[]> {
       hotelFrom: eventTracks.hotelFrom,
       hotelTo: eventTracks.hotelTo,
       ruleGroupId: eventTracks.ruleGroupId,
-      sessions: sql<number>`(select count(*)::int from ${eventSessions} s where s.track_id = ${eventTracks}.id)`,
+      sessions: sql<number>`(select count(*)::int from ${scheduleSessions} s where s.event_track_id = ${eventTracks}.id)`,
     })
     .from(eventTracks)
     .where(eq(eventTracks.eventId, eventId))
@@ -289,7 +290,7 @@ async function setTracks(tx: Tx, eventId: string, actorId: string, tracks: z.inf
     if (t.id) {
       await tx.update(eventTracks).set(values).where(eq(eventTracks.id, t.id));
       // Days a shorter track no longer has take their sessions with them.
-      await tx.delete(eventSessions).where(and(eq(eventSessions.trackId, t.id), sql`${eventSessions.day} > ${t.days}`));
+      await tx.delete(scheduleSessions).where(and(eq(scheduleSessions.eventTrackId, t.id), sql`${scheduleSessions.day} > ${t.days}`));
       continue;
     }
     const [made] = await tx
@@ -297,11 +298,25 @@ async function setTracks(tx: Tx, eventId: string, actorId: string, tracks: z.inf
       .values({ ...values, eventId })
       .returning({ id: eventTracks.id });
     if (t.copyFrom) {
+      // Each session comes across with its staff; rooms stay behind, since the
+      // source may be held somewhere else.
       await tx.execute(sql`
-        insert into ${eventSessions} (event_id, track_id, day, start_minute, minutes, lane, name, description, emoji, color, presenter, created_by)
-        select ${eventId}, ${made!.id}, s.day, s.start_minute, s.minutes, s.lane, s.name, s.description, s.emoji, s.color, s.presenter, ${actorId}
-          from ${eventSessions} s
-         where s.track_id = ${t.copyFrom} and s.day <= ${t.days}`);
+        with src as (
+          select s.*, gen_random_uuid() as new_id
+            from ${scheduleSessions} s
+           where s.event_track_id = ${t.copyFrom} and s.day <= ${t.days}
+        ), made as (
+          insert into ${scheduleSessions} (id, event_id, event_track_id, track, day, start_minute, minutes, lane, kind, audience,
+                                          name, description, emoji, color, created_by)
+          select new_id, ${eventId}, ${made!.id}, ${made!.id}::text, day, start_minute, minutes, lane, kind, audience,
+                 name, description, emoji, color, ${actorId}
+            from src
+          returning id
+        )
+        insert into ${scheduleSessionStaff} (session_id, email, leader, room_id, position)
+        select src.new_id, st.email, st.leader, null, st.position
+          from src join ${scheduleSessionStaff} st on st.session_id = src.id
+         where src.new_id in (select id from made)`);
     }
   }
 }
