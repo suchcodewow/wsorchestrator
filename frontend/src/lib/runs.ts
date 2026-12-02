@@ -28,6 +28,18 @@ import { noteAudit } from "@/lib/audit-context";
 export type Viewer = { id: string; access: Access };
 
 /**
+ * The start time a "start now" workshop shows. The build begins at once but
+ * the room opens an hour later, so the runner's "starting within the hour"
+ * check stays quiet while the build runs and alerts only if it is still not
+ * ready as that time nears.
+ */
+export const START_NOW_LEAD_MS = 60 * 60_000;
+
+export function startNowScheduledStart(now: Date = new Date()): Date {
+  return new Date(now.getTime() + START_NOW_LEAD_MS);
+}
+
+/**
  * The runs `viewer` may see and act on. Someone moved to "No workshop access"
  * still owns the workshops they booked, but loses them along with the area.
  */

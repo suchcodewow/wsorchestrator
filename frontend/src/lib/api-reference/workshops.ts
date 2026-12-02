@@ -25,7 +25,7 @@ export const WORKSHOP_GROUPS: EndpointGroup[] = [
         access: "operator",
         token: true,
         notes:
-          "With `startNow`, this starts the runner's Cloud Run job at once, and the job provisions real Google Workspace users, a Harness org and cloud accounts. " +
+          "With `startNow`, this starts the runner's Cloud Run job at once, and the job provisions real Google Workspace users, a Harness org and cloud accounts. The run's `scheduledStart` is set to an hour from now, which leaves the build that long to finish. " +
           "Without it, the scheduler starts the workshop at `scheduledStart`. A past `scheduledStart` is not rejected. " +
           "Scenarios that need a cluster also add that cloud's cluster scenario.",
         body: {
@@ -78,7 +78,7 @@ export const WORKSHOP_GROUPS: EndpointGroup[] = [
               type: "ISO 8601 string",
               note: "UTC with a Z suffix; required unless `startNow` is true, and ignored when it is",
             },
-            { name: "startNow", type: "boolean", note: "start provisioning immediately" },
+            { name: "startNow", type: "boolean", note: "start provisioning immediately; the workshop's start time is set an hour ahead" },
           ],
         },
         returns:

@@ -19,7 +19,7 @@ import assert from "node:assert/strict";
 import { PgDialect } from "drizzle-orm/pg-core";
 
 import { canManageAnyWorkshop, canUseWorkshops, type Access } from "@/lib/roles";
-import { ownedBy, slugify } from "@/lib/runs";
+import { ownedBy, slugify, startNowScheduledStart } from "@/lib/runs";
 import { EVERY_ACCESS, PERSONAS, describeAccess } from "../support/access";
 
 describe("slugify", () => {
@@ -121,5 +121,12 @@ describe("ownedBy", () => {
       else if (canManageAnyWorkshop(access)) assert.equal(got, undefined, describeAccess(access));
       else assert.equal(got?.sql, '"workshop_runs"."user_id" = $1', describeAccess(access));
     }
+  });
+});
+
+describe("startNowScheduledStart", () => {
+  test("shows a start an hour ahead, so the build has the lead time of a booked workshop", () => {
+    const now = new Date("2026-12-02T20:00:00Z");
+    assert.equal(startNowScheduledStart(now).toISOString(), "2026-12-02T21:00:00.000Z");
   });
 });
