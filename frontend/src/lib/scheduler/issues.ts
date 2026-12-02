@@ -68,12 +68,14 @@ export function findIssues(
   const flagged = new Map<string, string[]>();
   const flag = (id: string, why: string) => flagged.set(id, [...(flagged.get(id) ?? []), why]);
   const pool = new Set(instructors.map((i) => i.email.toLowerCase()));
+  const own = new Set(placed.map((s) => s.id));
   const outsiders = new Map<string, { fullName: string; spots: Spot[] }>();
 
   for (const s of placed) {
     for (const c of clashes.get(s.id) ?? []) {
       flag(s.id, `${nameOf(c.what)} ${verb(c.what)} also in ${c.name}`);
-      if (s.id > c.sessionId) continue;
+      // Each clash between two of this schedule's sessions once; one with another schedule's is only ever seen from here.
+      if (s.id > c.sessionId && own.has(c.sessionId)) continue;
       const whatKey = c.what.kind === "person" ? c.what.email : c.what.kind === "room" ? c.what.roomId : c.what.group;
       issues.push({
         kind: "clash",
@@ -126,6 +128,7 @@ export function findIssues(
 /** The issues in a schedule as it was loaded, as its page first shows them. */
 export function scheduleIssues(schedule: Schedule): Issue[] {
   const placed = place(SCHEDULE_TRACKS.flatMap((t) => schedule.days[t]));
+  const clashes = findClashes([...placed, ...place([schedule.outside ?? []])]);
   const roomNames = new Map(schedule.rooms.map((r) => [r.id, r.name]));
-  return findIssues(placed, findClashes(placed), roomNames, schedule.classes, schedule.rooms.length > 0, schedule.instructors).issues;
+  return findIssues(placed, clashes, roomNames, schedule.classes, schedule.rooms.length > 0, schedule.instructors).issues;
 }

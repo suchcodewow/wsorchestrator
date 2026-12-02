@@ -134,11 +134,14 @@ describe("clashes across tracks", () => {
     assert.deepEqual(busy!.rooms, {});
   });
 
-  test("a room busy then is refused, with what it is busy with", async () => {
-    const made = await createEventSession(admin.id, eventId, session({ track: two, day: 1, start: 600, name: "Second", roomId: room }));
-    assert.equal(made.ok, false);
-    assert.ok(!made.ok && made.error === "clash");
-    assert.deepEqual(!made.ok && made.clashes?.map((c) => [c.name, c.day]), [["First", 2]]);
+  test("a room busy then is allowed, and the session shows what it is busy with", async () => {
+    const made = await createEventSession(admin.id, eventId, session({ track: two, day: 1, start: 600, name: "Same room", roomId: room }));
+    assert.ok(made.ok, JSON.stringify(made));
+    assert.deepEqual(
+      (await eventSessionWithClashes(eventId, made.session.id))!.clashes.map((c) => [c.name, c.day, c.what.kind]),
+      [["First", 2, "room"]],
+    );
+    assert.deepEqual(await deleteEventSession(eventId, made.session.id), { ok: true });
   });
 
   test("a person busy then is allowed, and the session shows the clash", async () => {

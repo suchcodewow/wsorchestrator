@@ -449,7 +449,10 @@ export function ScheduleBoard({
       ),
     [days, host],
   );
-  const clashes = useMemo(() => findClashes(placed), [placed]);
+  // Other bootcamps' and events' sessions this schedule's people or rooms are in: checked against, never drawn.
+  const outside = useMemo(() => place([schedule.outside]), [schedule.outside]);
+  const everything = useMemo(() => [...placed, ...outside] as typeof placed, [placed, outside]);
+  const clashes = useMemo(() => findClashes(everything), [everything]);
   const roomNames = useMemo(() => new Map(schedule.rooms.map((r) => [r.id, r.name])), [schedule.rooms]);
   const sessionCount = placed.length;
   const { issues, flagged } = useMemo(
@@ -898,7 +901,7 @@ export function ScheduleBoard({
         onClose={() => setTarget(null)}
         host={host}
         days={days}
-        placed={placed}
+        placed={everything}
         rooms={schedule.rooms}
         hasFacility={Boolean("bootcamp" in schedule ? schedule.bootcamp.facilityId : schedule.event.facilityId)}
         instructors={schedule.instructors}

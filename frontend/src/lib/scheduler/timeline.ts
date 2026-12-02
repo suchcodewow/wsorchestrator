@@ -373,6 +373,8 @@ export type ClashSession = {
   name: string;
   roomId: string | null;
   staff: readonly { email: string; fullName: string; roomId: string | null }[];
+  /** On another bootcamp's or event's schedule, that schedule's name; left out for one of this schedule's own. */
+  where?: string;
 };
 
 /** The groups a session is taught to. An unstructured one teaches no one, whatever it was saved with. */
@@ -411,6 +413,8 @@ export type Clash = {
   end: number;
   /** The person, room or attendees the two share. */
   what: { kind: "person"; email: string; fullName: string } | { kind: "room"; roomId: string } | { kind: "audience"; group: AudienceGroup };
+  /** The other session's schedule, when it is another bootcamp's or event's. */
+  where?: string;
 };
 
 const overlaps = (a: { start: number; end: number }, b: { start: number; end: number }) => a.start < b.end && b.start < a.end;
@@ -424,6 +428,7 @@ function clashOf(other: Placed, what: Clash["what"]): Clash {
     start: other.start,
     end: other.end,
     what,
+    ...(other.where ? { where: other.where } : {}),
   };
 }
 
@@ -521,5 +526,6 @@ export function busyDuring(placed: readonly Placed[], slot: Slot): { people: Map
 
 /** "Command of the Message · Bootcamp, Day 2, 12:00 PM–2:00 PM". */
 export function describeClash(c: Omit<Clash, "what">): string {
+  if (c.where) return `${c.name} · ${c.where}, Day ${c.day}, ${formatClock(c.start)}–${formatClock(c.end)}`;
   return `${c.name} · ${TRACK_LABELS[c.track]}, Day ${c.day}, ${formatClock(c.start)}–${formatClock(c.end)}`;
 }

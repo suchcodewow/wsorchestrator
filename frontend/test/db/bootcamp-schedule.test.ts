@@ -160,10 +160,20 @@ describe("adding sessions", () => {
     assert.ok(!outside.ok && outside.error === "not_instructor" && outside.email === outsider);
   });
 
-  test("a room busy then on another track is refused, with what it is busy with", async () => {
-    const made = await createSession(admin.id, bootcampId, input({ track: "int", day: 1, start: 540, roomId: roomA }));
-    assert.ok(!made.ok && made.error === "clash", JSON.stringify(made));
-    assert.deepEqual(!made.ok && made.clashes?.map((c) => [c.name, c.track, c.day]), [["Opening", "btc", 1]]);
+  test("a room busy then on another track is allowed, and both sessions show it", async () => {
+    const made = await createSession(admin.id, bootcampId, input({ track: "int", day: 1, start: 540, name: "Same room", roomId: roomA }));
+    assert.ok(made.ok, JSON.stringify(made));
+    const bootcamp = (await scheduleBootcamp(bootcampId))!;
+    assert.deepEqual(
+      (await clashesOf(bootcamp, made.session)).map((c) => [c.name, c.track, c.day, c.what.kind]),
+      [["Opening", "btc", 1, "room"]],
+    );
+    const opened = (await getSession(bootcampId, opening))!;
+    assert.deepEqual(
+      (await clashesOf(bootcamp, opened)).map((c) => [c.name, c.what.kind]),
+      [["Same room", "room"]],
+    );
+    assert.deepEqual(await deleteSession(bootcampId, made.session.id), { ok: true });
   });
 
   test("a person busy then is allowed, and both sessions show it", async () => {

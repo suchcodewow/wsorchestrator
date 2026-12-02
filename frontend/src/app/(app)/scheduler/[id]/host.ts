@@ -55,9 +55,11 @@ export const dateOf = (host: ScheduleHost, track: string, day: number) => dayDat
  * date, since its tracks number their days from their own starts.
  */
 export function describeOn(host: ScheduleHost, c: Omit<Clash, "what">): string {
+  const date = () => WEEKDAY.format(new Date(`${dayDate(host.startDate, c.day)}T00:00:00Z`));
+  // On another bootcamp or event: that schedule's name, and the date, since its days are numbered its own way.
+  if (c.where) return `${c.name} · ${c.where}, ${date()}, ${formatClock(c.start)}–${formatClock(c.end)}`;
   if (host.kind === "bootcamp") return describeClash(c);
-  const date = WEEKDAY.format(new Date(`${dayDate(host.startDate, c.day)}T00:00:00Z`));
-  return `${c.name} · ${trackLabel(host, c.track)}, ${date}, ${formatClock(c.start)}–${formatClock(c.end)}`;
+  return `${c.name} · ${trackLabel(host, c.track)}, ${date()}, ${formatClock(c.start)}–${formatClock(c.end)}`;
 }
 
 export function bootcampHost(bootcamp: ScheduleBootcamp): ScheduleHost {

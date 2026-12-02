@@ -1,16 +1,17 @@
 /**
- * One bootcamp's schedule: four tracks of days, each day a list of sessions
- * in start order, none overlapping another in its lane; see `timeline.ts`. Read a track-day
- * at a time, so no query fetches more than `SCHEDULE_LIMITS.sessionsPerDay`.
+ * A schedule, a bootcamp's or an event's: its tracks of days, each day a list
+ * of sessions in start order, none overlapping another in its lane; see
+ * `timeline.ts`. Read a track-day at a time, so no query fetches more than
+ * `SCHEDULE_LIMITS.sessionsPerDay`.
  *
- * Who can run a session is the bootcamp's instructors: every Training
- * administrator and every guest judge of that bootcamp. Adding a room that is
- * busy elsewhere at the time is refused as a clash; adding someone busy is not,
- * and the schedule shows it in red. Moving or
- * resizing sessions is not, nor is pushing the ones after a session later to
- * make room for it: it saves, and the schedule shows what now clashes
- * in red, since a day is often rearranged through a clash on the way to a
- * plan that has none.
+ * Who can run a session is the schedule's people: for a bootcamp every
+ * Training administrator and its Additional Staff. Nothing busy is refused:
+ * someone or a room busy elsewhere at the time, on this schedule or any other
+ * bootcamp or event that day, can be added, and the schedule shows it in red.
+ * Moving or resizing sessions is not refused either, nor is pushing the ones
+ * after a session later to make room for it: it saves, and the schedule shows
+ * what now clashes in red, since a day is often rearranged through a clash on
+ * the way to a plan that has none.
  */
 
 import "server-only";
@@ -28,6 +29,8 @@ import {
   SCHEDULE_TRACKS,
   bootcamps,
   employees,
+  eventTracks,
+  events,
   evalsAssessments,
   facilities,
   facilityRooms,
@@ -140,6 +143,8 @@ export type Schedule = {
   days: Record<ScheduleTrack, SessionRow[][]>;
   /** Who each class is now, so a breakout can say who it has left out. */
   classes: ClassLists;
+  /** Other bootcamps' and events' sessions its people or rooms are in on its days, for clashes across schedules. */
+  outside: OutsideSession[];
 };
 
 // Spelled out, because Drizzle leaves the table off a column in a one-table
@@ -220,7 +225,11 @@ type Reader = Pick<typeof db, "select">;
 export type ScheduleOwner = {
   kind: "bootcamp" | "event";
   id: string;
+  /** The date of the schedule's day 1. */
+  startDate: string;
   facilityId: string | null;
+  /** Who can run a session on it. */
+  pool: () => Promise<Instructor[]>;
   tracks: { key: string; days: number; firstDay: number }[];
   /** How the audit trail names one of its sessions. */
   label: (s: { name: string; track: string; day: number }) => string;
@@ -232,7 +241,9 @@ export function bootcampOwner(bootcamp: ScheduleBootcamp): ScheduleOwner {
   return {
     kind: "bootcamp",
     id: bootcamp.id,
+    startDate: bootcamp.startDate,
     facilityId: bootcamp.facilityId,
+    pool: () => instructorPool(bootcamp.id),
     tracks: SCHEDULE_TRACKS.map((key) => ({ key, days: trackDays(key, bootcamp) ?? 0, firstDay: 1 })),
     label: (s) => `${s.name} (bootcamp starting ${bootcamp.startDate}, ${s.track} day ${s.day})`,
     scheduleLabel: `Schedule of the bootcamp starting ${bootcamp.startDate}`,
@@ -269,6 +280,131 @@ export async function loadOwnedDays(owner: ScheduleOwner): Promise<Record<string
     owner.tracks.map((t) => Promise.all(Array.from({ length: t.days }, (_, d) => loadDay(db, owner, t.key, d + 1)))),
   );
   return Object.fromEntries(owner.tracks.map((t, i) => [t.key, perTrack[i]!]));
+}
+
+// ─── Other schedules on the same days ───────────────────────────────────────
+
+/**
+ * A session on another bootcamp's or event's schedule, on a day this one runs
+ * too, that one of this schedule's people or rooms is in. It is only ever
+ * checked against, never drawn or moved: its `day` is this schedule's day it
+ * falls on, its `track` is a key no track of this schedule has (so it never
+ * shares a class's attendees with one of this schedule's sessions), and
+ * `where` names the schedule it is on.
+ */
+export type OutsideSession = {
+  id: string;
+  track: ScheduleTrack;
+  day: number;
+  start: number;
+  minutes: number;
+  kind: SessionKind;
+  audience: SessionAudience;
+  name: string;
+  roomId: string | null;
+  staff: StaffRow[];
+  where: string;
+};
+
+/** The most other schedules' sessions one schedule is checked against. */
+const OUTSIDE_LIMIT = 500;
+
+/** A session's calendar date, whichever kind of schedule it is on: `day` counts from its bootcamp's start, or its event track's. */
+const sessionDate = sql<string>`coalesce(
+  ${bootcamps.startDate} + (${scheduleSessions.day} - 1),
+  ${events.startDate} + (${eventTracks.startDay} - 1) + (${scheduleSessions.day} - 1)
+)`;
+
+const DATE_LABEL = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+
+/**
+ * The sessions of every other bootcamp and event, from day `from` to day `to`
+ * of `owner`'s schedule, that one of `people` leads or instructs in or that
+ * takes one of the rooms of `owner`'s facility. What anyone could be added to
+ * on this schedule is busy with elsewhere, and nothing more.
+ */
+export async function outsideSessions(owner: ScheduleOwner, people: string[], from: number, to: number): Promise<OutsideSession[]> {
+  const s = scheduleSessions;
+  const first = sql`${owner.startDate}::date + ${from - 1}::int`;
+  const last = sql`${owner.startDate}::date + ${to - 1}::int`;
+  const theirs =
+    people.length > 0
+      ? sql`exists (select 1 from ${scheduleSessionStaff} st where st.session_id = ${s.id} and st.email in ${people})`
+      : sql`false`;
+  const rooms = owner.facilityId
+    ? sql`exists (
+        select 1 from ${facilityRooms} r where r.facility_id = ${owner.facilityId}
+           and (r.id = ${s.roomId} or exists (select 1 from ${scheduleSessionStaff} st where st.session_id = ${s.id} and st.room_id = r.id))
+      )`
+    : sql`false`;
+  const rows = await db
+    .select({
+      id: s.id,
+      date: sql<string>`(${sessionDate})::text`,
+      start: s.start,
+      minutes: s.minutes,
+      kind: s.kind,
+      audience: s.audience,
+      name: s.name,
+      roomId: s.roomId,
+      staff: staffJson,
+      bootcampStart: bootcamps.startDate,
+      eventName: events.name,
+      owner: sql<string>`coalesce(${s.bootcampId}, ${s.eventId})::text`,
+    })
+    .from(s)
+    .leftJoin(bootcamps, eq(bootcamps.id, s.bootcampId))
+    .leftJoin(events, eq(events.id, s.eventId))
+    .leftJoin(eventTracks, eq(eventTracks.id, s.eventTrackId))
+    .where(
+      and(
+        // Not `not (owned)`: on the other kind of schedule that column is null, and the test would be too.
+        owner.kind === "bootcamp" ? sql`${s.bootcampId} is distinct from ${owner.id}` : sql`${s.eventId} is distinct from ${owner.id}`,
+        sql`${s.kind} <> 'unstructured'`,
+        sql`${sessionDate} between ${first} and ${last}`,
+        or(theirs, rooms),
+      ),
+    )
+    .orderBy(sessionDate, s.start, s.id)
+    .limit(OUTSIDE_LIMIT);
+  const dayOf = (date: string) =>
+    Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${owner.startDate}T00:00:00Z`)) / 86_400_000) + 1;
+  return rows.map((r) => ({
+    id: r.id,
+    track: `outside:${r.owner}` as ScheduleTrack,
+    day: dayOf(r.date),
+    start: r.start,
+    minutes: r.minutes,
+    kind: r.kind,
+    audience: r.audience,
+    name: r.name,
+    roomId: r.roomId,
+    staff: r.staff,
+    where:
+      r.eventName ??
+      (r.bootcampStart ? `Bootcamp starting ${DATE_LABEL.format(new Date(`${r.bootcampStart}T00:00:00Z`))}` : "Another schedule"),
+  }));
+}
+
+/** Other schedules' sessions on day `day` of `owner`'s, as the day's other sessions are loaded. */
+async function outsideOn(owner: ScheduleOwner, day: number): Promise<SessionRow[]> {
+  const people = (await owner.pool()).map((p) => p.email);
+  // Shaped as a session row for the clash rules, which read only what an outside session has.
+  return (await outsideSessions(owner, people, day, day)) as unknown as SessionRow[];
+}
+
+/** The schedule's first and last day. */
+function spanOf(owner: ScheduleOwner): { from: number; to: number } {
+  const running = owner.tracks.filter((t) => t.days > 0);
+  if (running.length === 0) return { from: 1, to: 1 };
+  return { from: Math.min(...running.map((t) => t.firstDay)), to: Math.max(...running.map((t) => t.firstDay + t.days - 1)) };
+}
+
+/** Every other schedule's session `owner`'s people or rooms are in, on any of its days. */
+export async function outsideOf(owner: ScheduleOwner, pool?: Instructor[]): Promise<OutsideSession[]> {
+  const { from, to } = spanOf(owner);
+  const people = (pool ?? (await owner.pool())).map((p) => p.email);
+  return outsideSessions(owner, people, from, to);
 }
 
 /**
@@ -399,6 +535,7 @@ export async function loadSchedule(bootcampId: string): Promise<Schedule | null>
     assessments,
     days: Object.fromEntries(SCHEDULE_TRACKS.map((t, i) => [t, days[i]!])) as Record<ScheduleTrack, SessionRow[][]>,
     classes,
+    outside: await outsideOf(owner, instructors),
   };
 }
 
@@ -445,7 +582,7 @@ export async function ownerAvailability(
   owner: ScheduleOwner,
   slot: { day: number; start: number; minutes: number; excludeId?: string },
 ): Promise<{ people: Record<string, Clash[]>; rooms: Record<string, Clash[]> }> {
-  const placed = place(await loadDayAcrossTracks(db, owner, slot.day));
+  const placed = place([...(await loadDayAcrossTracks(db, owner, slot.day)), await outsideOn(owner, slot.day)]);
   const busy = busyDuring(placed, { day: slot.day, start: slot.start, end: slot.start + slot.minutes, excludeId: slot.excludeId });
   return { people: Object.fromEntries(busy.people), rooms: Object.fromEntries(busy.rooms) };
 }
@@ -457,7 +594,8 @@ export async function clashesOf(bootcamp: ScheduleBootcamp, session: SessionRow)
 
 /** `clashesOf` for any schedule. */
 export async function ownerClashesOf(owner: ScheduleOwner, session: SessionRow): Promise<Clash[]> {
-  const placed = place(await loadDayAcrossTracks(db, owner, scheduleDayOf(owner, session.track, session.day)));
+  const day = scheduleDayOf(owner, session.track, session.day);
+  const placed = place([...(await loadDayAcrossTracks(db, owner, day)), await outsideOn(owner, day)]);
   const self = placed.find((s) => s.id === session.id);
   if (!self) return [];
   const busy = busyDuring(placed, { day: self.day, start: self.start, end: self.end, excludeId: self.id });
@@ -631,26 +769,6 @@ const missing = (asked: { typeId?: string | null; assessmentId?: string | null }
   asked.typeId ? "unknown_type" : asked.assessmentId ? "unknown_assessment" : "unknown_room";
 
 /**
- * Refuses the rooms that are new to the session — not in `before` — when they
- * are busy elsewhere during `slot`. A busy person is allowed: the session
- * shows the clash and the schedule's issues count it, so nobody has to be
- * removed from another session first.
- */
-async function newClashes(
-  owner: ScheduleOwner,
-  slot: { day: number; start: number; minutes: number; excludeId?: string },
-  next: Staffing,
-  before: Staffing | null,
-): Promise<SessionFailure | null> {
-  const oldRooms = new Set(before ? roomIdsOf(before) : []);
-  const rooms = roomIdsOf(next).filter((r) => !oldRooms.has(r));
-  if (rooms.length === 0) return null;
-  const busy = await ownerAvailability(owner, slot);
-  const clashes = rooms.flatMap((r) => busy.rooms[r] ?? []);
-  return clashes.length > 0 ? { ok: false, error: "clash", clashes } : null;
-}
-
-/**
  * Drops the breakout groups a session can no longer keep: every one unless it
  * is a breakout, else those of anyone off its staff, and anyone on a track its
  * audience no longer takes in.
@@ -735,8 +853,6 @@ export async function createOwnedSession(
   if (!fitsDay(laid)) return { ok: false, error: "past_midnight" };
   if (pushed(laid, timed)) return { ok: false, error: "no_room" };
   const { start, lane } = laid.find((s) => s.id === NEW)!;
-  const clash = await newClashes(owner, { day: scheduleDayOf(owner, input.track, input.day), start, minutes: input.minutes }, next, null);
-  if (clash) return clash;
 
   const where = owner.kind === "bootcamp" ? { bootcampId: owner.id } : { eventId: owner.id, eventTrackId: input.track };
   const audience = (input.audience ??
@@ -868,9 +984,6 @@ export async function updateOwnedSession(
   );
   if (!fitsDay(laid)) return { ok: false, error: "past_midnight" };
   if (pushed(laid, day)) return { ok: false, error: "no_room" };
-  const slot = { day: scheduleDayOf(owner, before.track, before.day), start: before.start, minutes, excludeId: sessionId };
-  const clash = await newClashes(owner, slot, next, before);
-  if (clash) return clash;
 
   // Kind, room and staff come from `next`, which settled them together.
   const { name, emoji, color, description, typeId } = patch;

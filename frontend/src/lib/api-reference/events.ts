@@ -23,7 +23,7 @@ const SESSION_SHAPE =
   '{ id, track: string, day: number, start: number, minutes: number, lane: number, kind: "main" | "unstructured", audience: "both" | "general", typeId: string | null, name, description, emoji, color, roomId: string | null, assessmentId: null, staff: { email, fullName, leader: boolean, roomId: null }[], comments: number, largestGroup: number, assigned: string[], updatedAt }';
 const COMMENT_SHAPE = "{ id, body, authorId: string | null, authorName, authorEmail, createdAt, mentions: { email, fullName }[] }";
 const CLASH_SHAPE =
-  '{ sessionId, name, track: string, day: number, start: number, end: number, what: { kind: "person", email, fullName } | { kind: "room", roomId } | { kind: "audience", group } }';
+  '{ sessionId, name, track: string, day: number, start: number, end: number, what: { kind: "person", email, fullName } | { kind: "room", roomId } | { kind: "audience", group }, where?: string }';
 const ROSTER_SHAPE =
   '{ id, email: string | null, external: boolean, name, firstName, lastName, role, department, site, source: "rule" | "added", excluded: boolean, left: boolean, tracks: string[], tracksPinned: boolean, notes, rsvp: boolean | null, addedAt }';
 const RULE_SHAPE = "{ id, field, operator, values: string[] }";
@@ -175,8 +175,9 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         params: [EVENT_ID],
         notes:
           "Who can run a session is every Events Administrator and everyone on the event's Additional Staff, at any level. " +
-          "`day` in `days[trackId][d]` is d + 1 of that track; the track's `startDay` is the day of the event its day 1 falls on.",
-        returns: `{ event: { id, name, startDate, facilityId: string | null, facilityName: string | null, tracks: { id, name, startDay, days }[] }, rooms: { id, name, capacity }[], instructors: { email, fullName, role: "administrator" | "judge" }[], days: Record<trackId, ${SESSION_SHAPE}[][]> }`,
+          "`day` in `days[trackId][d]` is d + 1 of that track; the track's `startDay` is the day of the event its day 1 falls on. " +
+          "`outside` is every other bootcamp's and event's session, on a day this event runs, that one of its people leads or instructs in or that takes a room of its facility, at most 500: its `day` is the event's day it falls on, `where` names its bootcamp or event, and it is only for clashes.",
+        returns: `{ event: { id, name, startDate, facilityId: string | null, facilityName: string | null, tracks: { id, name, startDay, days }[] }, rooms: { id, name, capacity }[], instructors: { email, fullName, role: "administrator" | "judge" }[], days: Record<trackId, ${SESSION_SHAPE}[][]>, outside: { id, track, day: number, start: number, minutes: number, kind, audience, name, roomId: string | null, staff: { email, fullName, leader: boolean, roomId: string | null }[], where: string }[] }`,
         errors: [{ status: 404, error: "not_found", when: "no such event, or one you cannot open" }],
       },
       {
@@ -209,7 +210,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         method: "GET",
         path: "/api/events/{id}/availability",
         summary:
-          "Who and which rooms are busy during a stretch of one track-day, on every track of the event running that day, and with what.",
+          "Who and which rooms are busy during a stretch of one track-day, on every track of the event running that day and on any other bootcamp or event then, and with what.",
         access: "eventReader",
         token: true,
         params: [EVENT_ID],
@@ -234,7 +235,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         token: true,
         params: [EVENT_ID],
         notes:
-          "It must fit in the time free there: a new session never pushes another later. Someone busy elsewhere then can be added and is shown as a clash; a room busy then is refused as `clash`.",
+          "It must fit in the time free there: a new session never pushes another later. Someone or a room busy then, here or on another bootcamp or event that day, can be added and is shown as a clash.",
         body: {
           kind: "json",
           fields: [
@@ -271,7 +272,6 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           { status: 400, error: "unknown_room", when: "the room is not one of the event's facility's" },
           { status: 400, error: "unknown_type", when: "no such session type" },
           { status: 404, error: "not_found", when: "no such event" },
-          { status: 409, error: "clash", when: "a room is busy then; `clashes` says with what" },
           { status: 409, error: "day_full", when: `the day already has ${SCHEDULE_LIMITS.sessionsPerDay} sessions` },
           { status: 409, error: "no_room", when: "it would push another session later" },
           { status: 409, error: "past_midnight", when: "it would run past midnight" },
@@ -318,7 +318,6 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           { status: 400, error: "not_instructor", when: "someone added to the staff cannot run a session here; `email` names them" },
           { status: 400, error: "unknown_room", when: "the room is not one of the event's facility's" },
           { status: 404, error: "not_found", when: "no such session on this event" },
-          { status: 409, error: "clash", when: "a room added is busy then; `clashes` says with what" },
           { status: 409, error: "no_room", when: "made longer, it would push another session later" },
           { status: 409, error: "past_midnight", when: "made longer, it would run past midnight" },
         ],

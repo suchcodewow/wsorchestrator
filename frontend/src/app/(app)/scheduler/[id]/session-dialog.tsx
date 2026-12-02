@@ -3,8 +3,8 @@
 /**
  * Adding or changing one session: what it is, who it is taught to, who leads
  * it and who else teaches, and which rooms it takes. Anyone or any room
- * already busy at that time is shown in red with what they are busy with; a
- * busy room cannot be added, a busy instructor can. Attendees taught something else beside it on their class
+ * already busy at that time, here or on any other bootcamp or event, is shown
+ * in red with what they are busy with, and can still be added. Attendees taught something else beside it on their class
  * or SE track are shown in red too, but it still saves, as a moved session
  * does. Its comments are on a tab of their own, and a breakout's assessment,
  * its groups and each instructor's room on a third. A viewer sees the same, without the
@@ -556,15 +556,7 @@ export function SessionDialog({
               )}
 
               {look.kind === "main" && (
-                <RoomPicker
-                  host={host}
-                  hasFacility={hasFacility}
-                  rooms={rooms}
-                  value={roomId}
-                  busy={busy.rooms}
-                  before={before.rooms}
-                  onChange={setRoomId}
-                />
+                <RoomPicker host={host} hasFacility={hasFacility} rooms={rooms} value={roomId} busy={busy.rooms} onChange={setRoomId} />
               )}
             </form>
           ) : (
@@ -849,7 +841,6 @@ function RoomPicker({
   rooms,
   value,
   busy,
-  before,
   onChange,
 }: {
   host: ScheduleHost;
@@ -857,7 +848,6 @@ function RoomPicker({
   rooms: RoomRow[];
   value: string | null;
   busy: Map<string, Clash[]>;
-  before: Set<string | null>;
   onChange: (room: string | null) => void;
 }) {
   const [filter, setFilter] = useState("");
@@ -919,12 +909,7 @@ function RoomPicker({
             {shown.map((r) => {
               const theirs = busy.get(r.id) ?? [];
               return (
-                <DropdownMenuRadioItem
-                  key={r.id}
-                  value={r.id}
-                  disabled={theirs.length > 0 && !before.has(r.id) && r.id !== value}
-                  className="items-start"
-                >
+                <DropdownMenuRadioItem key={r.id} value={r.id} className="items-start">
                   <span className="min-w-0 flex-1">
                     <span
                       className={cn(

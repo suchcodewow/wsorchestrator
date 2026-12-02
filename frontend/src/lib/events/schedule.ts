@@ -25,6 +25,7 @@ import {
   getOwnedSession,
   layoutSchemaFor,
   loadOwnedDays,
+  outsideOf,
   ownerAvailability,
   ownerClashesOf,
   saveOwnedLayout,
@@ -34,6 +35,7 @@ import {
   updateOwnedSession,
   type Instructor,
   type LayoutError,
+  type OutsideSession,
   type ScheduleOwner,
   type SessionFailure,
   type SessionRow,
@@ -78,7 +80,9 @@ export function eventOwner(event: ScheduleEvent): ScheduleOwner {
   return {
     kind: "event",
     id: event.id,
+    startDate: event.startDate,
     facilityId: event.facilityId,
+    pool: () => eventInstructorPool(event.id),
     tracks: event.tracks.map((t) => ({ key: t.id, days: t.days, firstDay: t.startDay })),
     label: (s) => `${s.name} (${event.name}, ${names.get(s.track) ?? "a track"} day ${s.day})`,
     scheduleLabel: `Schedule of ${event.name}`,
@@ -120,18 +124,21 @@ export type EventSchedule = {
   instructors: Instructor[];
   /** Each track's days, by track id: `days[trackId][d]` is day d + 1. */
   days: Record<string, SessionRow[][]>;
+  /** Other bootcamps' and events' sessions its people or rooms are in on its days, for clashes across schedules. */
+  outside: OutsideSession[];
 };
 
 /** The whole schedule, as the schedule page draws it. */
 export async function loadEventSchedule(eventId: string): Promise<EventSchedule | null> {
   const event = await scheduleEvent(eventId);
   if (!event) return null;
+  const owner = eventOwner(event);
   const [rooms, instructors, days] = await Promise.all([
     event.facilityId ? facilityRoomsOf(event.facilityId) : Promise.resolve([]),
     eventInstructorPool(eventId),
-    loadOwnedDays(eventOwner(event)),
+    loadOwnedDays(owner),
   ]);
-  return { event, rooms, instructors, days };
+  return { event, rooms, instructors, days, outside: await outsideOf(owner, instructors) };
 }
 
 // ─── Editing ────────────────────────────────────────────────────────────────
