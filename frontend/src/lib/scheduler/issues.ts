@@ -28,7 +28,7 @@ export function tally(issues: Issue[]): string {
   return [
     clashes > 0 && plural(clashes, "clash", "clashes"),
     leaders > 0 && `${leaders} with nobody leading`,
-    outsiders > 0 && `${plural(outsiders, "person", "people")} not an administrator or guest judge`,
+    outsiders > 0 && `${plural(outsiders, "person", "people")} not an administrator or on the Additional Staff`,
     breakouts > 0 && `${plural(breakouts, "breakout", "breakouts")} not fully assigned`,
   ]
     .filter(Boolean)
@@ -89,7 +89,7 @@ export function findIssues(
     for (const p of s.staff) {
       const email = p.email.toLowerCase();
       if (pool.has(email)) continue;
-      flag(s.id, `${p.fullName} is not an administrator or guest judge here`);
+      flag(s.id, `${p.fullName} is not an administrator or on the Additional Staff here`);
       const o = outsiders.get(email) ?? { fullName: p.fullName, spots: [] };
       o.spots.push(spotOf(s));
       outsiders.set(email, o);
@@ -114,7 +114,7 @@ export function findIssues(
     issues.push({
       kind: "outsider",
       key: `outsider:${email}`,
-      lead: `${o.fullName} is not an administrator or guest judge here:`,
+      lead: `${o.fullName} is not an administrator or on the Additional Staff here:`,
       spots: o.spots.sort(bySpot),
     });
   }

@@ -6,7 +6,7 @@ import { and, asc, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { apiTokens, users, MAX_TOKENS_PER_USER } from "@/db/schema";
 import type { Access } from "@/lib/roles";
-import { isJudgingNow } from "@/lib/scheduler/judging";
+import { bootcampStaffNow, isJudgingNow } from "@/lib/scheduler/judging";
 import { isManagerNow } from "@/lib/evals/managers";
 import { isParticipantNow } from "@/lib/iris/participants";
 import { eventAccessNow } from "@/lib/events/access";
@@ -152,6 +152,7 @@ export async function resolveToken(presented: string): Promise<TokenBearer | nul
       events: row.eventsRole,
       platform: row.isPlatformAdmin,
       judging: await isJudgingNow(row.email),
+      bootcampStaff: await bootcampStaffNow(row.email),
       manager: await isManagerNow(row.email),
       participating: await isParticipantNow(row.email),
       eventAccess: await eventAccessNow(row.email),

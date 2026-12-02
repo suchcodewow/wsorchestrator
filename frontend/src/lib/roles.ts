@@ -8,6 +8,7 @@ import {
   type AssessmentsRole,
   type EventAccessLevel,
   type EventsRole,
+  type StaffLevel,
   type WorkshopRole,
   type TrainingRole,
 } from "@/db/schema";
@@ -26,11 +27,16 @@ export type Access = {
   events: EventsRole | null;
   platform: boolean;
   /**
-   * A guest judge on the active bootcamp. Not a role: the Scheduler grants it
-   * per bootcamp, and it lets them score assessments and read that bootcamp's
-   * schedule, and nothing else.
+   * On the active bootcamp's Additional Staff, at either level. Not a role:
+   * the Scheduler grants it per bootcamp, and it lets them score assessments.
    */
   judging: boolean;
+  /**
+   * The most they may do on any one bootcamp's Additional Staff, whatever its
+   * status. Not a role either: each bootcamp grants it, and it opens the
+   * Scheduler with those bootcamps in it and nothing else.
+   */
+  bootcampStaff: StaffLevel | null;
   /**
    * Someone the HiBob sync has anyone reporting to. Not a role either: HiBob
    * decides it (`lib/evals/managers.ts`), and it opens Reporting → Canary Wire.
@@ -173,11 +179,11 @@ export const canUseTraining = (access: Access) => trainingAtLeast(access, "viewe
 export const canManageTrainingSettings = (access: Access) => trainingAtLeast(access, "administrator");
 
 /**
- * The Scheduler: a Training Viewer or above, and the active bootcamp's guest
- * judges, who see that one bootcamp's schedule and nothing else in it (see
- * `mayReadBootcamp` in `lib/scheduler/judging.ts`).
+ * The Scheduler: a Training Viewer or above, and anyone on a bootcamp's
+ * Additional Staff, who sees the bootcamps they are on and nothing else in it
+ * (see `mayReadBootcamp` in `lib/scheduler/judging.ts`).
  */
-export const canSeeScheduler = (access: Access) => canUseTraining(access) || access.judging;
+export const canSeeScheduler = (access: Access) => canUseTraining(access) || access.judging || access.bootcampStaff !== null;
 
 /**
  * Cohorts → Current: a Training Viewer or above, and the active bootcamp's

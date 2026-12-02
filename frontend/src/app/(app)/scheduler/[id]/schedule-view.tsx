@@ -91,6 +91,7 @@ export function ScheduleView({
   sources,
   facilities,
   canManage,
+  canManageStaff,
   viewerId,
   viewerEmail,
   checklist,
@@ -105,6 +106,8 @@ export function ScheduleView({
   sources: CopySource[];
   facilities: { id: string; name: string }[];
   canManage: boolean;
+  /** Whether they may change who is on its Additional Staff, as well as the rest of it. */
+  canManageStaff: boolean;
   viewerId: string;
   viewerEmail: string;
   /** How much of each half of each class-day's checklist is done. */
@@ -119,7 +122,7 @@ export function ScheduleView({
   initialView: View;
   initialCondensed: boolean;
 }) {
-  const input = { sources, facilities, checklist, checklistMarks, surveys, superlatives };
+  const input = { sources, facilities, checklist, checklistMarks, surveys, superlatives, canManageStaff };
   return (
     <ScheduleBoard
       initial={initial}
@@ -180,6 +183,7 @@ type BootcampExtrasInput = {
   checklistMarks: ChecklistMark[];
   surveys: SurveyDayStatus[];
   superlatives: { status: SuperlativeStatus | null; listed: number };
+  canManageStaff: boolean;
 };
 
 /** No classes: an event's sessions are taught to its roster, and have no breakouts to check against a class. */
@@ -193,7 +197,7 @@ function useBootcampExtras(ctx: ExtrasContext, input: unknown): Extras {
   const schedule = ctx.schedule as Schedule;
   const { bootcamp } = schedule;
   const { canManage, flush, reload, setNotice, sessionCount } = ctx;
-  const { sources, facilities, superlatives, checklist, checklistMarks, surveys } = input as BootcampExtrasInput;
+  const { sources, facilities, superlatives, checklist, checklistMarks, surveys, canManageStaff } = input as BootcampExtrasInput;
   const [filling, setFilling] = useState(false);
   const [editingBootcamp, setEditingBootcamp] = useState(false);
   const checklistButtons = useChecklistButtons({
@@ -274,6 +278,7 @@ function useBootcampExtras(ctx: ExtrasContext, input: unknown): Extras {
             editing={bootcamp}
             facilities={facilities}
             sources={sources}
+            canManageStaff={canManageStaff}
             onSaved={() => void reload()}
           />
         )}

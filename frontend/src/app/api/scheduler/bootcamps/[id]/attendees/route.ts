@@ -1,11 +1,9 @@
 /** The attendees a session on one of a bootcamp's tracks is taught to, for one audience. */
 
 import { NextResponse } from "next/server";
+import { requireBootcampReader } from "@/lib/scheduler/route-gate";
 import { z } from "zod";
 import { SCHEDULE_TRACKS, SESSION_AUDIENCES } from "@/db/schema";
-import { requireCaller } from "@/lib/api-auth";
-import { canSeeScheduler } from "@/lib/roles";
-import { mayReadBootcamp } from "@/lib/scheduler/judging";
 import { classAttendees } from "@/lib/scheduler/attendees";
 import { scheduleBootcamp } from "@/lib/scheduler/schedule";
 import { stageOf } from "@/lib/scheduler/timeline";
@@ -18,11 +16,8 @@ const querySchema = z.object({
 });
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const { error, user } = await requireCaller(req, canSeeScheduler);
+  const { error } = await requireBootcampReader(req, (await params).id);
   if (error) return error;
-  if (!(await mayReadBootcamp(user.access, (await params).id))) {
-    return NextResponse.json({ error: "forbidden" }, { status: 403 });
-  }
 
   const id = idSchema.safeParse((await params).id);
   const bootcamp = id.success ? await scheduleBootcamp(id.data) : null;

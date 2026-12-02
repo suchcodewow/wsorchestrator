@@ -16,7 +16,7 @@ import { db } from "@/db";
 import {
   BOOTCAMP_LIMITS,
   BOOTCAMP_STATUSES,
-  EVALS_SLACK_CONTACT_LIMITS,
+  bootcampJudges,
   bootcamps,
   evalsSubmissions,
   evalsTranscripts,
@@ -32,7 +32,7 @@ import { retrackOrg, unpinDeferred } from "@/lib/evals/tracks";
 import type { BootcampSort } from "@/lib/list-specs";
 import { pageWindow, toPage, type ListQuery, type Page } from "@/lib/paging";
 import { orderFor, searchAny } from "@/lib/paging-sql";
-import { judgePicks, resolveJudges, setJudges, type JudgePick } from "@/lib/scheduler/judges";
+import { judgePicks, resolveJudges, setJudges, staffEntrySchema, type JudgePick } from "@/lib/scheduler/judges";
 import { isForeignKeyViolation, isUniqueViolation } from "@/lib/scheduler/pg-errors";
 
 export type BootcampRow = {
@@ -67,11 +67,14 @@ const SORT_COLUMNS = {
  * One page of bootcamps, latest first by default. The search matches the status, the facility or who created it.
  * `includeComplete` false leaves out those that have run.
  */
-/** One page of the bootcamps; `onlyActive` narrows it to the active one, all a guest judge may see. */
+/**
+ * One page of the bootcamps; `staffOf` narrows it to those whose Additional
+ * Staff names that email, all someone without a Training role may see.
+ */
 export async function listBootcamps(
   query: ListQuery<BootcampSort>,
   includeComplete = true,
-  onlyActive = false,
+  staffOf: string | null = null,
 ): Promise<Page<BootcampRow>> {
   const { limit, offset } = pageWindow(query.page);
   const rows = await db
@@ -93,7 +96,9 @@ export async function listBootcamps(
       and(
         searchAny(query.q, [bootcamps.status, users.name, users.email, facilities.name]),
         includeComplete ? undefined : ne(bootcamps.status, "complete"),
-        onlyActive ? eq(bootcamps.status, "active") : undefined,
+        staffOf === null
+          ? undefined
+          : sql`exists (select 1 from ${bootcampJudges} j where j.bootcamp_id = ${bootcamps.id} and j.email = ${staffOf.toLowerCase()})`,
       ),
     )
     .orderBy(...orderFor(SORT_COLUMNS[query.sort], query.dir, sql`${bootcamps.startDate} desc`, bootcamps.id))
@@ -180,8 +185,12 @@ export const bootcampInputSchema = z.object({
    * the bootcamp's sessions, since the old facility's rooms are not the new one's.
    */
   facilityId: z.string().uuid().nullable().optional(),
-  /** Every guest judge, by email; it replaces the set. Left out, the judges stay as they are. */
-  judges: z.array(z.string().max(EVALS_SLACK_CONTACT_LIMITS.email)).max(BOOTCAMP_LIMITS.judges).optional(),
+  /**
+   * Its whole Additional Staff, each by email (keeping their level, or View
+   * when new) or with their level; it replaces the set. Left out, the staff
+   * stay as they are. Only a Training administrator may send it.
+   */
+  judges: z.array(staffEntrySchema).max(BOOTCAMP_LIMITS.judges).optional(),
   /**
    * With status active, the id of the bootcamp active now: it is marked
    * complete in the same write. Naming any other is refused as active_exists.
@@ -195,7 +204,7 @@ export const bootcampPatchSchema = bootcampInputSchema.partial();
 type BootcampInput = z.infer<typeof bootcampInputSchema>;
 type BootcampPatch = z.infer<typeof bootcampPatchSchema>;
 
-export type BootcampError = "invalid" | "not_employee" | "unknown_facility" | "not_found" | "active_exists";
+export type BootcampError = "invalid" | "not_employee" | "unknown_facility" | "not_found" | "active_exists" | "admin_only";
 
 export const BOOTCAMP_STATUS_FOR: Record<BootcampError, number> = {
   invalid: 400,
@@ -203,6 +212,7 @@ export const BOOTCAMP_STATUS_FOR: Record<BootcampError, number> = {
   unknown_facility: 400,
   not_found: 404,
   active_exists: 409,
+  admin_only: 403,
 };
 
 export type BootcampFailure = {
@@ -215,7 +225,7 @@ export type BootcampFailure = {
 };
 
 /** The judges `emails` name, or the refusal; undefined leaves them alone. */
-async function judgesFor(emails: string[] | undefined) {
+async function judgesFor(emails: z.infer<typeof staffEntrySchema>[] | undefined) {
   if (emails === undefined) return { ok: true as const, judges: undefined };
   return resolveJudges(emails);
 }
@@ -303,9 +313,19 @@ export async function createBootcamp(actorId: string, input: BootcampInput): Pro
   }
 }
 
-export async function updateBootcamp(actorId: string, id: string, patch: BootcampPatch): Promise<{ ok: true } | BootcampFailure> {
+/**
+ * Changes a bootcamp. `managesStaff` false is someone at Edit on its
+ * Additional Staff: they change everything of it but who is on its staff.
+ */
+export async function updateBootcamp(
+  actorId: string,
+  id: string,
+  patch: BootcampPatch,
+  { managesStaff = true }: { managesStaff?: boolean } = {},
+): Promise<{ ok: true } | BootcampFailure> {
   const [before] = await db.select().from(bootcamps).where(eq(bootcamps.id, id));
   if (!before) return { ok: false, error: "not_found" };
+  if (patch.judges !== undefined && !managesStaff) return { ok: false, error: "admin_only" };
   noteAudit({ target: id, targetLabel: `Bootcamp starting ${patch.startDate ?? before.startDate}` });
   const { judges: emails, completeActive, ...fields } = patch;
   const conflict = await activeConflict(id, patch.status, completeActive);

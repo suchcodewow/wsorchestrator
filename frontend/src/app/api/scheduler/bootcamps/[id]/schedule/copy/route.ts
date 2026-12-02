@@ -1,10 +1,9 @@
 /** The bootcamps whose schedule this one can start from, and copying one in. */
 
 import { NextResponse } from "next/server";
+import { requireBootcampEditor } from "@/lib/scheduler/route-gate";
 import { z } from "zod";
-import { requireCaller } from "@/lib/api-auth";
 import { audited } from "@/lib/audit";
-import { canManageTrainingSettings, canUseTraining } from "@/lib/roles";
 import { FILL_STATUS_FOR, copySchedule, copySources, scheduleBootcamp } from "@/lib/scheduler/schedule";
 
 const idSchema = z.string().uuid();
@@ -19,7 +18,7 @@ const copySchema = z.object({
 });
 
 export async function GET(req: Request, { params }: Params) {
-  const { error } = await requireCaller(req, canUseTraining);
+  const { error } = await requireBootcampEditor(req, (await params).id);
   if (error) return error;
 
   const id = idSchema.safeParse((await params).id);
@@ -30,7 +29,7 @@ export async function GET(req: Request, { params }: Params) {
 }
 
 export const POST = audited(async function POST(req: Request, { params }: Params) {
-  const { error, user } = await requireCaller(req, canManageTrainingSettings);
+  const { error, user } = await requireBootcampEditor(req, (await params).id);
   if (error) return error;
 
   const id = idSchema.safeParse((await params).id);

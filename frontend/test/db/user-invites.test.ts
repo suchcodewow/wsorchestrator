@@ -124,6 +124,7 @@ describe("using a link", () => {
           participating: false,
           events: grant.eventsRole,
           eventAccess: null,
+          bootcampStaff: null,
         },
         describeGrant(grant),
       );

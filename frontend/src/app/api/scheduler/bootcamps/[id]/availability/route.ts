@@ -1,10 +1,9 @@
 /** Who and which rooms are busy during a stretch of one day of a bootcamp, across all four tracks, and with what. */
 
 import { NextResponse } from "next/server";
+import { requireBootcampReader } from "@/lib/scheduler/route-gate";
 import { z } from "zod";
 import { BOOTCAMP_LIMITS, SCHEDULE_LIMITS } from "@/db/schema";
-import { requireCaller } from "@/lib/api-auth";
-import { canUseTraining } from "@/lib/roles";
 import { availability, scheduleBootcamp } from "@/lib/scheduler/schedule";
 
 const idSchema = z.string().uuid();
@@ -23,7 +22,7 @@ const slotSchema = z.object({
 });
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const { error } = await requireCaller(req, canUseTraining);
+  const { error } = await requireBootcampReader(req, (await params).id);
   if (error) return error;
 
   const id = idSchema.safeParse((await params).id);

@@ -6,10 +6,11 @@
  */
 
 import { NextResponse } from "next/server";
+import { mayEditBootcamp } from "@/lib/scheduler/judging";
+import { requireBootcampEditor } from "@/lib/scheduler/route-gate";
 import { z } from "zod";
 import { requireCaller } from "@/lib/api-auth";
 import { audited } from "@/lib/audit";
-import { canManageTrainingSettings } from "@/lib/roles";
 import {
   CHECKLIST_STATUS_FOR,
   checklistEditSchema,
@@ -37,7 +38,7 @@ export const PATCH = audited(async function PATCH(req: Request, { params }: Para
   const body = patchSchema.safeParse(await req.json().catch(() => null));
   if (!body.success) return NextResponse.json({ error: "invalid" }, { status: 400 });
 
-  const canManage = canManageTrainingSettings(user.access);
+  const canManage = await mayEditBootcamp(user, parsed.data.id);
   const { done, track, day, period, position, ...edit } = body.data;
   const editing = edit.name !== undefined || edit.ownerEmail !== undefined || edit.alarm !== undefined;
   const moving = track !== undefined || day !== undefined || period !== undefined || position !== undefined;
@@ -64,7 +65,7 @@ export const PATCH = audited(async function PATCH(req: Request, { params }: Para
 });
 
 export const DELETE = audited(async function DELETE(req: Request, { params }: Params) {
-  const { error } = await requireCaller(req, canManageTrainingSettings);
+  const { error } = await requireBootcampEditor(req, (await params).id);
   if (error) return error;
 
   const parsed = paramsSchema.safeParse(await params);

@@ -1,11 +1,9 @@
 /** One day of one class's checklist, whole, both AM and PM, and adding to either half. */
 
 import { NextResponse } from "next/server";
+import { requireBootcampEditor, requireBootcampReader } from "@/lib/scheduler/route-gate";
 import { z } from "zod";
-import { requireCaller } from "@/lib/api-auth";
 import { audited } from "@/lib/audit";
-import { canManageTrainingSettings, canSeeScheduler } from "@/lib/roles";
-import { mayReadBootcamp } from "@/lib/scheduler/judging";
 import { bootcampExists } from "@/lib/scheduler/bootcamps";
 import {
   CHECKLIST_STATUS_FOR,
@@ -21,11 +19,8 @@ const paramsSchema = z.object({ id: z.string().uuid(), track: checklistTrackSche
 type Params = { params: Promise<{ id: string; track: string; day: string }> };
 
 export async function GET(req: Request, { params }: Params) {
-  const { error, user } = await requireCaller(req, canSeeScheduler);
+  const { error } = await requireBootcampReader(req, (await params).id);
   if (error) return error;
-  if (!(await mayReadBootcamp(user.access, (await params).id))) {
-    return NextResponse.json({ error: "forbidden" }, { status: 403 });
-  }
 
   const parsed = paramsSchema.safeParse(await params);
   if (!parsed.success || !(await bootcampExists(parsed.data.id))) {
@@ -36,7 +31,7 @@ export async function GET(req: Request, { params }: Params) {
 }
 
 export const POST = audited(async function POST(req: Request, { params }: Params) {
-  const { error, user } = await requireCaller(req, canManageTrainingSettings);
+  const { error, user } = await requireBootcampEditor(req, (await params).id);
   if (error) return error;
 
   const parsed = paramsSchema.safeParse(await params);

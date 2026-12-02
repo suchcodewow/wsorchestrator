@@ -1,11 +1,9 @@
 /** One session of a bootcamp's schedule: reading it with what it clashes with, changing it, or removing it. */
 
 import { NextResponse } from "next/server";
+import { requireBootcampEditor, requireBootcampReader } from "@/lib/scheduler/route-gate";
 import { z } from "zod";
-import { requireCaller } from "@/lib/api-auth";
 import { audited } from "@/lib/audit";
-import { canManageTrainingSettings, canSeeScheduler } from "@/lib/roles";
-import { mayReadBootcamp } from "@/lib/scheduler/judging";
 import {
   SESSION_STATUS_FOR,
   clashesOf,
@@ -28,11 +26,8 @@ async function ids(params: Params["params"]) {
 }
 
 export async function GET(req: Request, { params }: Params) {
-  const { error, user } = await requireCaller(req, canSeeScheduler);
+  const { error } = await requireBootcampReader(req, (await params).id);
   if (error) return error;
-  if (!(await mayReadBootcamp(user.access, (await params).id))) {
-    return NextResponse.json({ error: "forbidden" }, { status: 403 });
-  }
 
   const found = await ids(params);
   const bootcamp = found ? await scheduleBootcamp(found.bootcampId) : null;
@@ -42,7 +37,7 @@ export async function GET(req: Request, { params }: Params) {
 }
 
 export const PATCH = audited(async function PATCH(req: Request, { params }: Params) {
-  const { error } = await requireCaller(req, canManageTrainingSettings);
+  const { error } = await requireBootcampEditor(req, (await params).id);
   if (error) return error;
 
   const found = await ids(params);
@@ -60,7 +55,7 @@ export const PATCH = audited(async function PATCH(req: Request, { params }: Para
 });
 
 export const DELETE = audited(async function DELETE(req: Request, { params }: Params) {
-  const { error } = await requireCaller(req, canManageTrainingSettings);
+  const { error } = await requireBootcampEditor(req, (await params).id);
   if (error) return error;
 
   const found = await ids(params);

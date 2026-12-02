@@ -23,7 +23,7 @@ import { googlePhotoChosen, syncGoogleProfile } from "@/lib/google-profile";
 import { impersonationRefusal, impersonationTarget } from "@/lib/impersonation";
 import { REQUEST_PATH_HEADER, returnPath } from "@/lib/request-path";
 import { canImpersonate, type Access } from "@/lib/roles";
-import { isJudgingNow } from "@/lib/scheduler/judging";
+import { bootcampStaffNow, isJudgingNow } from "@/lib/scheduler/judging";
 import { isManagerNow } from "@/lib/evals/managers";
 import { isParticipantNow } from "@/lib/iris/participants";
 import { eventAccessNow, isEventGuest } from "@/lib/events/access";
@@ -56,6 +56,7 @@ async function accessOf(row: UserRow, email: string | null | undefined): Promise
     events: row.eventsRole ?? null,
     platform: row.isPlatformAdmin ?? false,
     judging: await isJudgingNow(email),
+    bootcampStaff: await bootcampStaffNow(email),
     manager: await isManagerNow(email),
     participating: await isParticipantNow(email),
     eventAccess: await eventAccessNow(email),

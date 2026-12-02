@@ -33,14 +33,15 @@ async function fetchPage(base: string, page: number): Promise<Loaded | string> {
 }
 
 export function Comments({
-  bootcampId,
+  api,
   sessionId,
   canWrite,
   viewerId,
   people,
   onChange,
 }: {
-  bootcampId: string;
+  /** The schedule's API, a bootcamp's or an event's. */
+  api: string;
   sessionId: string;
   canWrite: boolean;
   viewerId: string;
@@ -49,7 +50,7 @@ export function Comments({
   /** After one is added (1) or removed (-1). */
   onChange: (delta: number) => void;
 }) {
-  const base = `/api/scheduler/bootcamps/${bootcampId}/sessions/${sessionId}/comments`;
+  const base = `${api}/sessions/${sessionId}/comments`;
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [draft, setDraft] = useState("");
   const [picks, setPicks] = useState<MentionPick[]>([]);
@@ -92,7 +93,7 @@ export function Comments({
       if (!res.ok) {
         return setError(
           out?.error === "not_instructor"
-            ? `${out.email} is no longer an administrator or guest judge here, so cannot be tagged.`
+            ? `${out.email} is no longer an administrator or on the Additional Staff here, so cannot be tagged.`
             : `Could not add it (${res.status}).`,
         );
       }

@@ -1,12 +1,10 @@
 /** A Bootcamp's superlatives survey: whether it is out, and sending it to the class, announced in the class's Slack channel. */
 
 import { NextResponse } from "next/server";
+import { requireBootcampEditor, requireBootcampReader } from "@/lib/scheduler/route-gate";
 import { z } from "zod";
-import { requireCaller } from "@/lib/api-auth";
 import { audited, noteAudit } from "@/lib/audit";
 import { appBase } from "@/lib/oauth-callback";
-import { canManageTrainingSettings, canSeeScheduler } from "@/lib/roles";
-import { mayReadBootcamp } from "@/lib/scheduler/judging";
 import { bootcampExists } from "@/lib/scheduler/bootcamps";
 import { announceSuperlatives } from "@/lib/surveys/survey-slack";
 import { SEND_STATUS_FOR, sendSuperlatives, superlativeStatus, unassignSuperlatives } from "@/lib/surveys/superlatives";
@@ -16,11 +14,8 @@ const paramsSchema = z.object({ id: z.string().uuid() });
 type Params = { params: Promise<{ id: string }> };
 
 export async function GET(req: Request, { params }: Params) {
-  const { error, user } = await requireCaller(req, canSeeScheduler);
+  const { error } = await requireBootcampReader(req, (await params).id);
   if (error) return error;
-  if (!(await mayReadBootcamp(user.access, (await params).id))) {
-    return NextResponse.json({ error: "forbidden" }, { status: 403 });
-  }
 
   const parsed = paramsSchema.safeParse(await params);
   if (!parsed.success || !(await bootcampExists(parsed.data.id))) {
@@ -30,7 +25,7 @@ export async function GET(req: Request, { params }: Params) {
 }
 
 export const POST = audited(async function POST(req: Request, { params }: Params) {
-  const { error, user } = await requireCaller(req, canManageTrainingSettings);
+  const { error, user } = await requireBootcampEditor(req, (await params).id);
   if (error) return error;
 
   const parsed = paramsSchema.safeParse(await params);
@@ -47,7 +42,7 @@ export const POST = audited(async function POST(req: Request, { params }: Params
 });
 
 export const DELETE = audited(async function DELETE(req: Request, { params }: Params) {
-  const { error } = await requireCaller(req, canManageTrainingSettings);
+  const { error } = await requireBootcampEditor(req, (await params).id);
   if (error) return error;
 
   const parsed = paramsSchema.safeParse(await params);

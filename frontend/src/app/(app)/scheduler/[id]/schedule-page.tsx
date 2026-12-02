@@ -8,6 +8,7 @@ import { cookies } from "next/headers";
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
 import { canManageTrainingSettings, type Access } from "@/lib/roles";
+import { mayEditBootcamp } from "@/lib/scheduler/judging";
 import { checklistCounts, checklistMarks } from "@/lib/scheduler/checklist";
 import { facilityPicks } from "@/lib/scheduler/facilities";
 import { parseScheduleCondensed, parseScheduleView, SCHEDULE_CONDENSED_COOKIE, SCHEDULE_VIEW_COOKIE } from "@/lib/scheduler/schedule-prefs";
@@ -21,7 +22,9 @@ import { ScheduleView } from "./schedule-view";
 const MONTH_YEAR = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
 
 export async function SchedulePage({ schedule, viewer }: { schedule: Schedule; viewer: { id: string; email: string; access: Access } }) {
-  const canManage = canManageTrainingSettings(viewer.access);
+  // A Training administrator, or Edit on its Additional Staff; only the administrator changes who is on it.
+  const canManage = await mayEditBootcamp(viewer, schedule.bootcamp.id);
+  const canManageStaff = canManageTrainingSettings(viewer.access);
   const [types, sources, checklist, checklistTimed, surveys, superlatives, superlativeList, facilities, cookieJar] = await Promise.all([
     canManage ? allSessionTypes() : [],
     canManage ? copySources(schedule.bootcamp.id) : [],
@@ -50,6 +53,7 @@ export async function SchedulePage({ schedule, viewer }: { schedule: Schedule; v
         sources={sources}
         facilities={facilities}
         canManage={canManage}
+        canManageStaff={canManageStaff}
         viewerId={viewer.id}
         viewerEmail={viewer.email}
         checklist={checklist}

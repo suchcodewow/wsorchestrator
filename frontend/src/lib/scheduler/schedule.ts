@@ -1206,7 +1206,7 @@ function outsiderNote(sessions: NewSession[], pool: Instructor[]): string | null
   const outside = new Map<string, string>();
   for (const s of sessions) for (const p of s.staff) if (!inPool.has(p.email)) outside.set(p.email, p.fullName);
   if (outside.size === 0) return null;
-  return `Kept ${outside.size} ${outside.size === 1 ? "person who is" : "people who are"} not a Training administrator or a guest judge of this bootcamp: ${someNames([...outside.values()])}.`;
+  return `Kept ${outside.size} ${outside.size === 1 ? "person who is" : "people who are"} not a Training administrator or on this bootcamp's Additional Staff: ${someNames([...outside.values()])}.`;
 }
 
 /**
@@ -1291,7 +1291,7 @@ export async function copySchedule(
   });
   if (leftOff.size > 0) {
     notes.push(
-      `Left ${leftOff.size} ${leftOff.size === 1 ? "person" : "people"} off checklist items, as owner or tag, who ${leftOff.size === 1 ? "is" : "are"} not a Training administrator or a guest judge of this bootcamp: ${someNames([...leftOff.values()])}.`,
+      `Left ${leftOff.size} ${leftOff.size === 1 ? "person" : "people"} off checklist items, as owner or tag, who ${leftOff.size === 1 ? "is" : "are"} not a Training administrator or on this bootcamp's Additional Staff: ${someNames([...leftOff.values()])}.`,
     );
   }
 

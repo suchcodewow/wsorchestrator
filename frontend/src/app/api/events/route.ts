@@ -1,4 +1,4 @@
-/** Events, a page at a time, and creating one with its tracks and Access controls. */
+/** Events, a page at a time, and creating one with its tracks and Additional Staff. */
 
 import { NextResponse } from "next/server";
 import { requireCaller } from "@/lib/api-auth";
