@@ -358,16 +358,17 @@ export async function applyCatalog(run: RunRow, orgId: string, outputs: Record<s
     await log(run.id, "stdout", `${identifier} not applied — ${reason}`);
   }
 
-  // One counted row for the catalog as a whole, the same shape the attendee
-  // projects use. The per-component rows above say what exists; this says
-  // whether that is all of it, which no number of rows for things that *do*
-  // exist can answer.
+  // One counted row for the catalog as a whole. It counts only what this run
+  // actually adds: a component left pending is not applicable to this workshop
+  // (its cloud was not chosen), and counting it as outstanding left the build
+  // screen's spinner turning on a run that had finished. The detail still says
+  // what was left out.
   await recordResource(run.id, {
     kind: "harness_components",
     label: "Harness components",
     detail: pending.length === 0 ? "all applied" : `${pending.join(", ")} not applicable to this workshop`,
     done: applied.length,
-    total: applied.length + pending.length,
+    total: applied.length,
   });
 
   return { applied, pending };
