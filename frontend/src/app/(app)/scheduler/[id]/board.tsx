@@ -2,7 +2,7 @@
 
 /**
  * The schedule drawn to scale: a column per track-day, each session as tall
- * as it is long and placed at its start, from 8 AM. Time nothing is scheduled
+ * as it is long and placed at its start, from 7 AM. Time nothing is scheduled
  * in shows as Unscheduled, the evening's included; past 5 PM is tinted red,
  * though sessions belong there as much as earlier. A column whose date is
  * today has a green line across it at the current time, moving as the clock
@@ -77,7 +77,7 @@ export type BoardProps = {
   corner?: ReactNode;
   /** Anything to show at the foot of a column, below the day's last hour. */
   footerAction?: (column: BoardColumn) => ReactNode;
-  /** Anything to pin over a column's hours, each placed by `top`, its pixels down from 8 AM. */
+  /** Anything to pin over a column's hours, each placed by `top`, its pixels down from 7 AM. */
   marks?: (column: BoardColumn, top: (minute: number) => number) => ReactNode;
 };
 

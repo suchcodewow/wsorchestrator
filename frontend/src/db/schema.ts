@@ -2137,7 +2137,7 @@ export type SessionColor = (typeof SESSION_COLORS)[number];
  * the quarter hour.
  */
 export const SCHEDULE_LIMITS = {
-  dayStart: 8 * 60,
+  dayStart: 7 * 60,
   dayEnd: 17 * 60,
   /** Nothing may run past midnight. */
   latestEnd: 24 * 60,
