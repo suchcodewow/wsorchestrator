@@ -13,6 +13,7 @@ import { db } from "@/db";
 import {
   EVENT_ACCESS_LEVELS,
   EVENT_LIMITS,
+  EVENT_STATUSES,
   employees,
   eventAccess,
   eventRoster,
@@ -25,10 +26,12 @@ import {
   users,
   type EventAccessLevel,
   type EventQuestion,
+  type EventStatus,
 } from "@/db/schema";
 import { noteAudit } from "@/lib/audit-context";
 import { namedOn } from "@/lib/events/access";
 import { refreshRoster } from "@/lib/events/roster";
+import { trackDatesOf, trackDaysOf, type TrackDays } from "@/lib/events/track-dates";
 import type { EventSort } from "@/lib/list-specs";
 import { pageWindow, toPage, type ListQuery, type Page } from "@/lib/paging";
 import { orderFor, searchAny } from "@/lib/paging-sql";
@@ -38,9 +41,11 @@ export type EventRow = {
   id: string;
   name: string;
   location: string;
+  /** Its first day: the start of its earliest track. */
   startDate: string;
   /** Its last day: the end of its latest track. */
   endDate: string;
+  status: EventStatus;
   tracks: number;
   /** Everyone in scope, less anyone taken off or who has left. */
   roster: number;
@@ -63,12 +68,12 @@ const SORT_COLUMNS = {
 
 /**
  * One page of events: every one for someone who sees them all, otherwise
- * those `email` is named on. `past` keeps those that have ended.
+ * those `email` is named on. Complete ones only with `includeComplete`.
  */
 export async function listEvents(
   query: ListQuery<EventSort>,
   viewer: { all: boolean; email: string | null },
-  past: boolean,
+  includeComplete: boolean,
 ): Promise<Page<EventRow>> {
   const { limit, offset } = pageWindow(query.page);
   const rows = await db
@@ -78,6 +83,7 @@ export async function listEvents(
       location: events.location,
       startDate: events.startDate,
       endDate,
+      status: events.status,
       tracks: trackCount,
       roster: rosterCount,
       ruleGroupName: groupName,
@@ -86,7 +92,7 @@ export async function listEvents(
     .where(
       and(
         viewer.all ? undefined : viewer.email ? namedOn(viewer.email, sql`${events}.id`) : sql`false`,
-        past ? undefined : sql`${events.startDate} + (${lastDay} - 1) >= current_date`,
+        includeComplete ? undefined : eq(events.status, "active"),
         searchAny(query.q, [events.name, events.location]),
       ),
     )
@@ -96,13 +102,19 @@ export async function listEvents(
   return toPage(rows, query.page);
 }
 
+/**
+ * One track: its dates, and the same as days of the event (`startDay` is the
+ * event day its day 1 falls on). Its hotel nights are dates, the night of each.
+ */
 export type TrackRow = {
   id: string;
   name: string;
+  startDate: string;
+  endDate: string;
   startDay: number;
   days: number;
-  hotelFrom: number | null;
-  hotelTo: number | null;
+  hotelFrom: string | null;
+  hotelTo: string | null;
   ruleGroupId: string | null;
   sessions: number;
 };
@@ -115,6 +127,7 @@ export type EventDetail = {
   location: string;
   startDate: string;
   endDate: string;
+  status: EventStatus;
   facilityId: string | null;
   facilityName: string | null;
   ruleGroupId: string | null;
@@ -130,8 +143,9 @@ export type EventDetail = {
 };
 
 export async function eventTracksOf(eventId: string): Promise<TrackRow[]> {
-  return db
+  const rows = await db
     .select({
+      eventStart: events.startDate,
       id: eventTracks.id,
       name: eventTracks.name,
       startDay: eventTracks.startDay,
@@ -142,9 +156,11 @@ export async function eventTracksOf(eventId: string): Promise<TrackRow[]> {
       sessions: sql<number>`(select count(*)::int from ${scheduleSessions} s where s.event_track_id = ${eventTracks}.id)`,
     })
     .from(eventTracks)
+    .innerJoin(events, eq(events.id, eventTracks.eventId))
     .where(eq(eventTracks.eventId, eventId))
     .orderBy(asc(eventTracks.position), eventTracks.createdAt)
     .limit(EVENT_LIMITS.tracks);
+  return rows.map(({ eventStart, ...t }) => ({ ...t, ...trackDatesOf(eventStart, t) }));
 }
 
 /** Everyone named on an event's Additional Staff, with the name HiBob or their account gives them. */
@@ -171,6 +187,7 @@ export async function getEvent(id: string): Promise<EventDetail | null> {
       location: events.location,
       startDate: events.startDate,
       endDate,
+      status: events.status,
       facilityId: events.facilityId,
       facilityName: sql<string | null>`(select f.name from ${facilities} f where f.id = ${events}.facility_id)`,
       ruleGroupId: events.ruleGroupId,
@@ -197,23 +214,34 @@ export async function eventName(id: string): Promise<string | null> {
 
 // ─── Creating and changing ──────────────────────────────────────────────────
 
-const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-const hotelNight = z.number().int().min(0).max(90).nullable();
+const isoDay = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((d) => !Number.isNaN(Date.parse(`${d}T00:00:00Z`)), "a date");
 
-export const trackInputSchema = z
-  .object({
-    /** A track it has already, to keep it, its schedule and who is on it. Left out, the track is new. */
-    id: z.string().uuid().optional(),
-    name: z.string().trim().min(1).max(EVENT_LIMITS.name),
-    startDay: z.number().int().min(1).max(EVENT_LIMITS.trackStart),
-    days: z.number().int().min(1).max(EVENT_LIMITS.trackDays),
-    hotelFrom: hotelNight.default(null),
-    hotelTo: hotelNight.default(null),
-    ruleGroupId: z.string().uuid().nullable().default(null),
-    /** For a new track: another event's track whose schedule it starts with. */
-    copyFrom: z.string().uuid().optional(),
-  })
-  .refine((t) => (t.hotelFrom === null) === (t.hotelTo === null) && (t.hotelFrom === null || t.hotelFrom <= t.hotelTo!), "hotel nights");
+export const trackInputSchema = z.object({
+  /** A track it has already, to keep it, its schedule and who is on it. Left out, the track is new. */
+  id: z.string().uuid().optional(),
+  name: z.string().trim().min(1).max(EVENT_LIMITS.name),
+  startDate: isoDay,
+  endDate: isoDay,
+  /** The first and last nights its attendees need a hotel room, each the night of that date; both null for none. */
+  hotelFrom: isoDay.nullable().default(null),
+  hotelTo: isoDay.nullable().default(null),
+  ruleGroupId: z.string().uuid().nullable().default(null),
+  /** For a new track: another event's track whose schedule it starts with. */
+  copyFrom: z.string().uuid().optional(),
+});
+
+/** Every track of an event, whose dates together must make days `trackDaysOf` can count. */
+const tracksSchema = z
+  .array(trackInputSchema)
+  .min(1)
+  .max(EVENT_LIMITS.tracks)
+  .superRefine((tracks, ctx) => {
+    const counted = trackDaysOf(tracks);
+    if ("error" in counted) ctx.addIssue({ code: "custom", message: counted.error });
+  });
 
 export const accessInputSchema = z.object({
   email: z.string().trim().toLowerCase().email().max(320),
@@ -223,11 +251,11 @@ export const accessInputSchema = z.object({
 export const eventInputSchema = z.object({
   name: z.string().trim().min(1).max(EVENT_LIMITS.name),
   location: z.string().trim().max(EVENT_LIMITS.location).default(""),
-  startDate: isoDay,
+  status: z.enum(EVENT_STATUSES).default("active"),
   facilityId: z.string().uuid().nullable().default(null),
   ruleGroupId: z.string().uuid().nullable().default(null),
   rosterLocked: z.boolean().default(false),
-  tracks: z.array(trackInputSchema).min(1).max(EVENT_LIMITS.tracks),
+  tracks: tracksSchema,
   access: z.array(accessInputSchema).max(EVENT_LIMITS.access).default([]),
 });
 
@@ -235,11 +263,11 @@ export const eventPatchSchema = z
   .object({
     name: z.string().trim().min(1).max(EVENT_LIMITS.name),
     location: z.string().trim().max(EVENT_LIMITS.location),
-    startDate: isoDay,
+    status: z.enum(EVENT_STATUSES),
     facilityId: z.string().uuid().nullable(),
     ruleGroupId: z.string().uuid().nullable(),
     rosterLocked: z.boolean(),
-    tracks: z.array(trackInputSchema).min(1).max(EVENT_LIMITS.tracks),
+    tracks: tracksSchema,
     access: z.array(accessInputSchema).max(EVENT_LIMITS.access),
   })
   .partial();
@@ -247,7 +275,7 @@ export const eventPatchSchema = z
 export type EventInput = z.infer<typeof eventInputSchema>;
 export type EventPatch = z.infer<typeof eventPatchSchema>;
 
-export type EventError = "not_found" | "unknown_track" | "unknown_reference" | "duplicate_access" | "admin_only";
+export type EventError = "not_found" | "unknown_track" | "unknown_reference" | "duplicate_access" | "admin_only" | "invalid_dates";
 
 export const EVENT_STATUS_FOR: Record<EventError, number> = {
   not_found: 404,
@@ -255,6 +283,7 @@ export const EVENT_STATUS_FOR: Record<EventError, number> = {
   unknown_reference: 400,
   duplicate_access: 400,
   admin_only: 403,
+  invalid_dates: 400,
 };
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -266,8 +295,18 @@ class Refused extends Error {
   }
 }
 
-/** Makes `tracks` exactly the event's tracks, in order, copying a schedule into each new one that names a source. */
-async function setTracks(tx: Tx, eventId: string, actorId: string, tracks: z.infer<typeof trackInputSchema>[]) {
+/**
+ * Makes `tracks` exactly the event's tracks, in order, copying a schedule into
+ * each new one that names a source, and moves the event's day 1 to the
+ * earliest of them. A track's sessions keep their day of the track, so moving
+ * its dates moves its schedule with it.
+ */
+async function setTracks(tx: Tx, eventId: string, actorId: string, input: z.infer<typeof trackInputSchema>[]) {
+  const counted = trackDaysOf(input);
+  // The schema refused these already; this is for a caller that skipped it.
+  if ("error" in counted) throw new Refused("invalid_dates");
+  await tx.update(events).set({ startDate: counted.startDate }).where(eq(events.id, eventId));
+  const tracks = input.map((t, i) => ({ ...t, ...(counted.tracks[i] as TrackDays) }));
   const keep = tracks.flatMap((t) => (t.id ? [t.id] : []));
   if (keep.length > 0) {
     const mine = await tx
@@ -365,7 +404,9 @@ export async function createEvent(actorId: string, input: EventInput): Promise<{
         .values({
           name: input.name,
           location: input.location,
-          startDate: input.startDate,
+          status: input.status,
+          // Day 1 until its tracks are saved, which set it.
+          startDate: input.tracks[0]!.startDate,
           facilityId: input.facilityId,
           ruleGroupId: input.ruleGroupId,
           rosterLocked: input.rosterLocked,

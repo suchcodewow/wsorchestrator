@@ -48,7 +48,7 @@ before(async () => {
   staffer = await scope.createEmployee("staffer");
   const created = await createEvent(
     admin.id,
-    eventInputSchema.parse({ name: "Staffed event", startDate: "2027-05-10", tracks: [{ name: "Main", startDay: 1, days: 2 }] }),
+    eventInputSchema.parse({ name: "Staffed event", tracks: [{ name: "Main", startDate: "2027-05-10", endDate: "2027-05-11" }] }),
   );
   assert.ok(created.ok, JSON.stringify(created));
   eventId = created.id;

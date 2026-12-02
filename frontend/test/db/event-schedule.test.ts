@@ -64,11 +64,10 @@ before(async () => {
     admin.id,
     eventInputSchema.parse({
       name: "Event schedule",
-      startDate: "2027-03-01",
       facilityId: facility!.id,
       tracks: [
-        { name: "Track One", startDay: 1, days: 3 },
-        { name: "Track Two", startDay: 2, days: 2 },
+        { name: "Track One", startDate: "2027-03-01", endDate: "2027-03-03" },
+        { name: "Track Two", startDate: "2027-03-02", endDate: "2027-03-03" },
       ],
     }),
   );
@@ -254,7 +253,7 @@ describe("changing, moving and removing a session", () => {
   test("another event's id reaches none of its sessions", async () => {
     const other = await createEvent(
       admin.id,
-      eventInputSchema.parse({ name: "Another event", startDate: "2027-04-01", tracks: [{ name: "Only", startDay: 1, days: 1 }] }),
+      eventInputSchema.parse({ name: "Another event", tracks: [{ name: "Only", startDate: "2027-04-01", endDate: "2027-04-01" }] }),
     );
     assert.ok(other.ok);
     assert.deepEqual(await updateEventSession(other.id, moving, { name: "Taken" }), { ok: false, error: "not_found" });
@@ -269,11 +268,11 @@ describe("changing, moving and removing a session", () => {
 });
 
 describe("changing the event's tracks", () => {
-  const trackInput = (t: { id: string; name: string; startDay: number; days: number }) => ({
+  const trackInput = (t: { id: string; name: string; startDate: string; endDate: string }) => ({
     id: t.id,
     name: t.name,
-    startDay: t.startDay,
-    days: t.days,
+    startDate: t.startDate,
+    endDate: t.endDate,
     hotelFrom: null,
     hotelTo: null,
     ruleGroupId: null,
@@ -301,7 +300,15 @@ describe("changing the event's tracks", () => {
       {
         tracks: [
           ...tracks.map(trackInput),
-          { name: "Copied", startDay: 2, days: 2, hotelFrom: null, hotelTo: null, ruleGroupId: null, copyFrom: two },
+          {
+            name: "Copied",
+            startDate: "2027-03-02",
+            endDate: "2027-03-03",
+            hotelFrom: null,
+            hotelTo: null,
+            ruleGroupId: null,
+            copyFrom: two,
+          },
         ],
       },
       true,
@@ -323,7 +330,12 @@ describe("changing the event's tracks", () => {
 
   test("a shorter track loses the sessions on the days it no longer has", async () => {
     const tracks = await eventTracksOf(eventId);
-    await updateEvent(eventId, admin.id, { tracks: tracks.map((t) => trackInput(t.id === one ? { ...t, days: 1 } : t)) }, true);
+    await updateEvent(
+      eventId,
+      admin.id,
+      { tracks: tracks.map((t) => trackInput(t.id === one ? { ...t, endDate: t.startDate } : t)) },
+      true,
+    );
     const left = await db
       .select({ day: scheduleSessions.day })
       .from(scheduleSessions)

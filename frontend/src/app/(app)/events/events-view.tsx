@@ -1,6 +1,6 @@
 "use client";
 
-/** The events, soonest first, and for an Events Administrator the means to create, change and remove them. */
+/** The events, active ones unless asked for complete ones too, and for an Events Administrator the means to create, change and remove them. */
 
 import { useState } from "react";
 import Link from "next/link";
@@ -8,6 +8,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
 import { ChevronRight, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { HEADER_ROW, LINK_ROW, Pager, PlainHeader, SortHeader, TableSearch, useRowLink } from "@/components/data-table";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { confirmDialog } from "@/components/ui/confirm";
 import type { EventRow } from "@/lib/events/events";
@@ -15,18 +16,18 @@ import type { EventSort } from "@/lib/list-specs";
 import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
 import { EventDialog } from "./event-dialog";
-import { formatDays } from "./format";
+import { EVENT_STATUS_LABELS, formatDays } from "./format";
 
 export function EventsView({
   query,
-  showPast,
+  showComplete,
   page,
   canManage,
   facilities,
   ruleGroups,
 }: {
   query: ListQuery<EventSort>;
-  showPast: boolean;
+  showComplete: boolean;
   page: Page<EventRow>;
   canManage: boolean;
   facilities: { id: string; name: string }[];
@@ -41,17 +42,17 @@ export function EventsView({
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const sortProps = { sort: query.sort, dir: query.dir };
-  const columns = canManage ? 7 : 6;
+  const columns = canManage ? 8 : 7;
 
   function open(id: string | null) {
     setEditing(id);
     setDialogOpen(true);
   }
 
-  function togglePast(on: boolean) {
+  function toggleComplete(on: boolean) {
     const next = new URLSearchParams(searchParams.toString());
-    if (on) next.set("past", "1");
-    else next.delete("past");
+    if (on) next.set("complete", "1");
+    else next.delete("complete");
     next.delete("page");
     const qs = next.toString();
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
@@ -88,11 +89,11 @@ export function EventsView({
           <label className="inline-flex cursor-pointer items-center gap-2 text-sm">
             <input
               type="checkbox"
-              checked={showPast}
-              onChange={(e) => togglePast(e.target.checked)}
+              checked={showComplete}
+              onChange={(e) => toggleComplete(e.target.checked)}
               className="size-4 cursor-pointer accent-primary"
             />
-            Show past
+            Show complete
           </label>
         </div>
         {canManage && (
@@ -120,6 +121,7 @@ export function EventsView({
                 <SortHeader column="startDate" {...sortProps}>
                   Dates
                 </SortHeader>
+                <PlainHeader>Status</PlainHeader>
                 <SortHeader column="location" {...sortProps}>
                   Location
                 </SortHeader>
@@ -143,6 +145,9 @@ export function EventsView({
                       </Link>
                     </td>
                     <td className="px-5 py-2.5 whitespace-nowrap tabular-nums">{formatDays(row.startDate, row.endDate)}</td>
+                    <td className="px-5 py-2.5">
+                      <Badge variant={row.status === "active" ? "default" : "outline"}>{EVENT_STATUS_LABELS[row.status]}</Badge>
+                    </td>
                     <td className="px-5 py-2.5 text-muted-foreground">{row.location || "—"}</td>
                     <td className="px-5 py-2.5 tabular-nums">{row.tracks}</td>
                     <td className="px-5 py-2.5 tabular-nums">{row.roster.toLocaleString()}</td>
@@ -178,7 +183,13 @@ export function EventsView({
               {page.rows.length === 0 && (
                 <tr>
                   <td colSpan={columns} className="px-5 py-8 text-center text-muted-foreground">
-                    {query.q ? "No event matches that search." : canManage ? "No events yet." : "No events you are named on."}
+                    {query.q
+                      ? "No event matches that search."
+                      : !showComplete
+                        ? "No active events."
+                        : canManage
+                          ? "No events yet."
+                          : "No events you are named on."}
                   </td>
                 </tr>
               )}

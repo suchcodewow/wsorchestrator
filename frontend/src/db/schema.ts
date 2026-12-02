@@ -4249,6 +4249,9 @@ export const cohortAdditions = pgTable(
  * sensitive RSVP questions. Only an Events Administrator grants `admin`.
  */
 export const EVENT_ACCESS_LEVELS = ["view", "edit", "admin"] as const;
+/** Set by hand; any number of events may be active at once. The list leaves complete ones out unless asked. */
+export const EVENT_STATUSES = ["active", "complete"] as const;
+export type EventStatus = (typeof EVENT_STATUSES)[number];
 export type EventAccessLevel = (typeof EVENT_ACCESS_LEVELS)[number];
 
 /** An RSVP question: an intake question that may be marked sensitive, which only event admins read the answers to. */
@@ -4325,7 +4328,8 @@ export const eventRsvpTemplates = pgTable(
 
 /**
  * One event at one place. Its days are its tracks' days, counted from
- * `startDate`. Its roster follows `ruleGroupId` after every HiBob sync until
+ * `startDate`, which is the first day of its earliest track: `events.ts` sets
+ * it from the tracks' dates whenever they are saved. Its roster follows `ruleGroupId` after every HiBob sync until
  * `rosterLocked`; its RSVP form is its own copy, however it was started.
  */
 export const events = pgTable(
@@ -4337,8 +4341,9 @@ export const events = pgTable(
     location: text("location").notNull().default(""),
     /** The rooms its sessions pick from, if it is held at one of Scheduler settings' facilities. */
     facilityId: uuid("facility_id").references(() => facilities.id, { onDelete: "set null" }),
-    /** Day 1 of the event. */
+    /** Day 1 of the event: its earliest track's first day, never set on its own. */
     startDate: date("start_date", { mode: "string" }).notNull(),
+    status: text("status").$type<EventStatus>().notNull().default("active"),
     ruleGroupId: uuid("rule_group_id").references(() => eventRuleGroups.id, { onDelete: "set null" }),
     /** The roster stays as it is through HiBob syncs, apart from marking who has left. */
     rosterLocked: boolean("roster_locked").notNull().default(false),
@@ -4352,14 +4357,19 @@ export const events = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("events_start_idx").on(t.startDate)],
+  (t) => [
+    index("events_start_idx").on(t.startDate),
+    index("events_status_idx").on(t.status, t.startDate),
+    check("events_status_check", sql`${t.status} in ('active', 'complete')`),
+  ],
 );
 
 /**
  * One track of an event, running `days` days from its `startDay`. Its
  * attendees need a hotel room from the night of `hotelFrom` to the night of
  * `hotelTo`, each a day of the event (0 is the night before day 1); null for
- * no hotel. With a rule group, only those of the roster matching it are on
+ * no hotel. Each is a date in the API and the dialog; `events.ts` turns them
+ * into these days from the event's day 1. With a rule group, only those of the roster matching it are on
  * the track; without one, everyone on the roster is.
  */
 export const eventTracks = pgTable(

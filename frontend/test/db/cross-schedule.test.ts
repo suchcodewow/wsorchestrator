@@ -9,9 +9,9 @@
  * moved: they count for people and rooms, never for attendees, since another
  * schedule's attendees are not this one's.
  *
- * Here a bootcamp starting 2027-10-04 and an event starting 2027-10-01 share a
- * person and a room. The event's track starts on its day 4, so its day 1 is
- * the bootcamp's day 1.
+ * Here a bootcamp starting 2027-10-04 and an event share a person and a room.
+ * The event's first track runs Oct 1–2 and its second Oct 4–5, so the
+ * second's day 1 is the bootcamp's day 1 and the event's day 4.
  */
 
 import "../support/test-env";
@@ -73,14 +73,16 @@ before(async () => {
     admin.id,
     eventInputSchema.parse({
       name: "Cross event",
-      startDate: "2027-10-01",
       facilityId: facility!.id,
-      tracks: [{ name: "Partners", startDay: 4, days: 2 }],
+      tracks: [
+        { name: "Early", startDate: "2027-10-01", endDate: "2027-10-02" },
+        { name: "Partners", startDate: "2027-10-04", endDate: "2027-10-05" },
+      ],
     }),
   );
   assert.ok(created.ok, JSON.stringify(created));
   eventId = created.id;
-  track = (await eventTracksOf(eventId))[0]!.id;
+  track = (await eventTracksOf(eventId)).find((t) => t.name === "Partners")!.id;
   await db.insert(eventAccess).values({ eventId, email: shared, level: "view" });
 
   const b = await createSession(

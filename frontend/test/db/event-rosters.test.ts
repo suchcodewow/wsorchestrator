@@ -67,11 +67,10 @@ describe("a roster from rules", () => {
       admin.id,
       eventInputSchema.parse({
         name: "Rules",
-        startDate: "2026-12-15",
         ruleGroupId: everyone,
         tracks: [
-          { name: "Main", startDay: 1, days: 2 },
-          { name: "Breakout", startDay: 2, days: 1, ruleGroupId: anaOnly },
+          { name: "Main", startDate: "2026-12-15", endDate: "2026-12-16" },
+          { name: "Breakout", startDate: "2026-12-16", endDate: "2026-12-16", ruleGroupId: anaOnly },
         ],
       }),
     );

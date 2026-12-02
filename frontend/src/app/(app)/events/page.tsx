@@ -21,10 +21,10 @@ export default async function EventsPage({ searchParams }: { searchParams: Promi
 
   const params = await searchParams;
   const query = parseListQuery(params, EVENT_LIST);
-  const showPast = params.past === "1";
+  const showComplete = params.complete === "1";
   const canManage = canManageEvents(access);
   const [page, facilities, ruleGroups] = await Promise.all([
-    listEvents(query, { all: canSeeAllEvents(access), email: session.user.email ?? null }, showPast),
+    listEvents(query, { all: canSeeAllEvents(access), email: session.user.email ?? null }, showComplete),
     canManage ? facilityPicks() : [],
     canManage ? ruleGroupPicks() : [],
   ]);
@@ -32,7 +32,14 @@ export default async function EventsPage({ searchParams }: { searchParams: Promi
   return (
     <div className="space-y-8">
       <h1 className="text-3xl font-medium tracking-tight">Events</h1>
-      <EventsView query={query} showPast={showPast} page={page} canManage={canManage} facilities={facilities} ruleGroups={ruleGroups} />
+      <EventsView
+        query={query}
+        showComplete={showComplete}
+        page={page}
+        canManage={canManage}
+        facilities={facilities}
+        ruleGroups={ruleGroups}
+      />
     </div>
   );
 }

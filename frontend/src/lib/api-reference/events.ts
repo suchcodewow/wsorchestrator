@@ -14,7 +14,7 @@ import type { EndpointGroup, Field } from "./types";
 const EVENT_ID: Field = { name: "id", type: "string", required: true, note: "the event's id" };
 
 const TRACK_SHAPE =
-  "{ id, name, startDay: number, days: number, hotelFrom: number | null, hotelTo: number | null, ruleGroupId: string | null, sessions: number }";
+  "{ id, name, startDate, endDate, startDay: number, days: number, hotelFrom: string | null, hotelTo: string | null, ruleGroupId: string | null, sessions: number }";
 const ACCESS_SHAPE = '{ email, level: "view" | "edit" | "admin", name: string | null }';
 const QUESTION_SHAPE =
   '{ id, kind: "short" | "paragraph" | "choice" | "checkboxes" | "dropdown", title, description, required: boolean, options: string[], other: boolean, sensitive: boolean }';
@@ -35,17 +35,19 @@ const fieldList = Object.entries(EVENT_FIELDS)
 const EVENT_BODY: Field[] = [
   { name: "name", type: "string", required: true, note: `up to ${EVENT_LIMITS.name} characters` },
   { name: "location", type: "string", note: `where it is held, up to ${EVENT_LIMITS.location} characters` },
-  { name: "startDate", type: "string", required: true, note: "YYYY-MM-DD, day 1 of the event" },
+  { name: "status", type: '"active" | "complete"', note: "set by hand, any number active at once; default active" },
   { name: "facilityId", type: "string | null", note: "a Scheduler settings facility, whose rooms its sessions use" },
   { name: "ruleGroupId", type: "string | null", note: "the rule group its roster follows" },
   { name: "rosterLocked", type: "boolean", note: "true keeps the roster as it is through HiBob syncs, apart from marking leavers" },
   {
     name: "tracks",
-    type: "{ id?, name, startDay, days, hotelFrom, hotelTo, ruleGroupId, copyFrom? }[]",
+    type: "{ id?, name, startDate, endDate, hotelFrom, hotelTo, ruleGroupId, copyFrom? }[]",
     required: true,
     note:
       `1 to ${EVENT_LIMITS.tracks}, in order. Give a track's id to keep it, its schedule and who is on it; a track left out is removed with its schedule. ` +
-      `startDay is the event day it begins, 1 to ${EVENT_LIMITS.trackStart}; days is 1 to ${EVENT_LIMITS.trackDays}. hotelFrom and hotelTo are the event days whose nights its attendees need a room, 0 being the night before day 1, both null for none. ` +
+      `startDate and endDate are YYYY-MM-DD, its first and last days, at most ${EVENT_LIMITS.trackDays} days apart; the event has no dates of its own and runs from its earliest track's first day, which every track starts within ${EVENT_LIMITS.trackStart} days of. ` +
+      "A track's sessions keep their day of the track, so moving its dates moves its schedule; days a shorter track no longer has lose their sessions. " +
+      "hotelFrom and hotelTo are YYYY-MM-DD, the first and last nights its attendees need a room, each the night of that date, from the night before the event's first day; both null for none. " +
       "ruleGroupId narrows the track to those of the roster that group matches. copyFrom, on a new track, is another event's track whose sessions it starts with.",
   },
   {
@@ -56,7 +58,7 @@ const EVENT_BODY: Field[] = [
 ];
 
 const EVENT_ERRORS = [
-  { status: 400, error: "invalid", when: "the body is not that shape" },
+  { status: 400, error: "invalid", when: "the body is not that shape, or the tracks' dates are out of order or out of range" },
   { status: 400, error: "unknown_track", when: "a track id is not one of this event's, or copyFrom names a track you cannot open" },
   { status: 400, error: "unknown_reference", when: "the facility or a rule group does not exist" },
   { status: 400, error: "duplicate_access", when: "an email appears twice in access" },
@@ -99,12 +101,12 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         summary: "Lists events, a page at a time.",
         access: "eventsUser",
         token: true,
-        notes: "Everyone below Events Viewer sees only the events they are named on. Events that have ended are left out unless past=1.",
+        notes: "Everyone below Events Viewer sees only the events they are named on. Complete events are left out unless complete=1.",
         query: [
           ...listQuery(EVENT_LIST.sorts, "the name or location", "desc"),
-          { name: "past", type: '"1"', note: "include events that have ended" },
+          { name: "complete", type: '"1"', note: "include complete events" },
         ],
-        returns: `{ events: { id, name, location, startDate, endDate, tracks: number, roster: number, ruleGroupName: string | null }[], ${PAGE_FIELDS} }`,
+        returns: `{ events: { id, name, location, startDate, endDate, status: "active" | "complete", tracks: number, roster: number, ruleGroupName: string | null }[], ${PAGE_FIELDS} }`,
       },
       {
         method: "POST",
@@ -132,7 +134,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         access: "eventReader",
         token: true,
         params: [EVENT_ID],
-        returns: `{ id, name, location, startDate, endDate, facilityId, facilityName, ruleGroupId, ruleGroupName, rosterLocked, rosterRefreshedAt, rsvpOpen, rsvpIntroduction, rsvpQuestions: ${QUESTION_SHAPE}[], rsvpTemplateId, tracks: ${TRACK_SHAPE}[], access: ${ACCESS_SHAPE}[], level }`,
+        returns: `{ id, name, location, startDate, endDate, status: "active" | "complete", facilityId, facilityName, ruleGroupId, ruleGroupName, rosterLocked, rosterRefreshedAt, rsvpOpen, rsvpIntroduction, rsvpQuestions: ${QUESTION_SHAPE}[], rsvpTemplateId, tracks: ${TRACK_SHAPE}[], access: ${ACCESS_SHAPE}[], level }`,
         errors: [{ status: 404, error: "not_found", when: "no such event, or one you cannot open" }],
       },
       {
