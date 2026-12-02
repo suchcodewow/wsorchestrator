@@ -205,20 +205,74 @@ const SESSION_COLUMNS = {
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Reader = Pick<typeof db, "select">;
 
+// ─── Whose schedule ─────────────────────────────────────────────────────────
+
+/**
+ * The schedule a session is on: a bootcamp's, or an event's. Everything that
+ * reads or writes sessions goes through one, so the two share every rule.
+ *
+ * A track is a key: a bootcamp's are its four fixed ones, an event's are its
+ * tracks' ids. `firstDay` is the day of the schedule a track's day 1 falls
+ * on. Every bootcamp track starts on day 1, so a bootcamp's track-day and its
+ * day are the same number; an event's tracks start on their own days, so two
+ * of its sessions clash by the event day they share, not the track day.
+ */
+export type ScheduleOwner = {
+  kind: "bootcamp" | "event";
+  id: string;
+  facilityId: string | null;
+  tracks: { key: string; days: number; firstDay: number }[];
+  /** How the audit trail names one of its sessions. */
+  label: (s: { name: string; track: string; day: number }) => string;
+  /** How the audit trail names the schedule as a whole. */
+  scheduleLabel: string;
+};
+
+export function bootcampOwner(bootcamp: ScheduleBootcamp): ScheduleOwner {
+  return {
+    kind: "bootcamp",
+    id: bootcamp.id,
+    facilityId: bootcamp.facilityId,
+    tracks: SCHEDULE_TRACKS.map((key) => ({ key, days: trackDays(key, bootcamp) ?? 0, firstDay: 1 })),
+    label: (s) => `${s.name} (bootcamp starting ${bootcamp.startDate}, ${s.track} day ${s.day})`,
+    scheduleLabel: `Schedule of the bootcamp starting ${bootcamp.startDate}`,
+  };
+}
+
+/** The sessions of `owner`'s schedule, as SQL. */
+const ownedBy = (owner: ScheduleOwner) =>
+  owner.kind === "bootcamp" ? eq(scheduleSessions.bootcampId, owner.id) : eq(scheduleSessions.eventId, owner.id);
+
+/** The column a raw statement narrows to `owner` by. */
+const ownerColumn = (owner: ScheduleOwner) => (owner.kind === "bootcamp" ? sql`s.bootcamp_id` : sql`s.event_id`);
+
+/** How many days `track` runs on `owner`'s schedule; 0 when it holds no such track. */
+export const daysOn = (owner: ScheduleOwner, track: string) => owner.tracks.find((t) => t.key === track)?.days ?? 0;
+
+/** The day of `owner`'s schedule that day `day` of `track` falls on. */
+export const scheduleDayOf = (owner: ScheduleOwner, track: string, day: number) =>
+  (owner.tracks.find((t) => t.key === track)?.firstDay ?? 1) + day - 1;
+
 /** One track-day's sessions in start order. */
-async function loadDay(reader: Reader, bootcampId: string, track: ScheduleTrack, day: number): Promise<SessionRow[]> {
+async function loadDay(reader: Reader, owner: ScheduleOwner, track: string, day: number): Promise<SessionRow[]> {
   return reader
     .select(SESSION_COLUMNS)
     .from(scheduleSessions)
-    .where(and(eq(scheduleSessions.bootcampId, bootcampId), eq(scheduleSessions.track, track), eq(scheduleSessions.day, day)))
+    .where(and(ownedBy(owner), eq(scheduleSessions.track, track as ScheduleTrack), eq(scheduleSessions.day, day)))
     .orderBy(scheduleSessions.start, scheduleSessions.lane, scheduleSessions.createdAt, scheduleSessions.id)
     .limit(SCHEDULE_LIMITS.sessionsPerDay);
 }
 
-/** Day `day` of every track the bootcamp holds then, for checking clashes. */
-async function loadDayAcrossTracks(reader: Reader, bootcamp: ScheduleBootcamp, day: number): Promise<SessionRow[][]> {
-  const tracks = SCHEDULE_TRACKS.filter((t) => (trackDays(t, bootcamp) ?? 0) >= day);
-  return Promise.all(tracks.map((t) => loadDay(reader, bootcamp.id, t, day)));
+/**
+ * Day `day` of the schedule on every track that runs then, for checking
+ * clashes. Each session's `day` is the schedule's day rather than its track's,
+ * so sessions on tracks that start on different days are compared by when
+ * they really are; on a bootcamp the two are the same.
+ */
+async function loadDayAcrossTracks(reader: Reader, owner: ScheduleOwner, day: number): Promise<SessionRow[][]> {
+  const running = owner.tracks.filter((t) => t.days > 0 && day >= t.firstDay && day < t.firstDay + t.days);
+  const days = await Promise.all(running.map((t) => loadDay(reader, owner, t.key, day - t.firstDay + 1)));
+  return days.map((sessions) => sessions.map((s) => (s.day === day ? s : { ...s, day })));
 }
 
 export async function scheduleBootcamp(id: string): Promise<ScheduleBootcamp | null> {
@@ -296,7 +350,7 @@ export async function unassignedBreakouts(): Promise<{ rows: UnassignedBreakout[
         track: s.track,
         day: s.day,
         start: s.start,
-        bootcampId: s.bootcampId,
+        bootcampId: bootcamps.id,
         bootcampStartDate: bootcamps.startDate,
         bootcampStatus: bootcamps.status,
       })
@@ -318,9 +372,10 @@ export async function unassignedBreakouts(): Promise<{ rows: UnassignedBreakout[
 export async function loadSchedule(bootcampId: string): Promise<Schedule | null> {
   const bootcamp = await scheduleBootcamp(bootcampId);
   if (!bootcamp) return null;
+  const owner = bootcampOwner(bootcamp);
   const perTrack = SCHEDULE_TRACKS.map((track) => {
     const count = trackDays(track, bootcamp) ?? 0;
-    return Promise.all(Array.from({ length: count }, (_, d) => loadDay(db, bootcampId, track, d + 1)));
+    return Promise.all(Array.from({ length: count }, (_, d) => loadDay(db, owner, track, d + 1)));
   });
   const [rooms, instructors, assessments, classes, ...days] = await Promise.all([
     bootcamp.facilityId ? facilityRoomsOf(bootcamp.facilityId) : Promise.resolve([]),
@@ -339,22 +394,32 @@ export async function loadSchedule(bootcampId: string): Promise<Schedule | null>
   };
 }
 
-/** One session of a bootcamp, or null. */
-export async function getSession(bootcampId: string, sessionId: string): Promise<SessionRow | null> {
+/** One session of a schedule, or null. */
+export async function getOwnedSession(owner: Pick<ScheduleOwner, "kind" | "id">, sessionId: string): Promise<SessionRow | null> {
   const [row] = await db
     .select(SESSION_COLUMNS)
     .from(scheduleSessions)
-    .where(and(eq(scheduleSessions.id, sessionId), eq(scheduleSessions.bootcampId, bootcampId)));
+    .where(and(eq(scheduleSessions.id, sessionId), ownedBy(owner as ScheduleOwner)));
   return row ?? null;
+}
+
+/** One session of a bootcamp, or null. */
+export async function getSession(bootcampId: string, sessionId: string): Promise<SessionRow | null> {
+  return getOwnedSession({ kind: "bootcamp", id: bootcampId }, sessionId);
+}
+
+/** Whether the session belongs to the schedule. */
+export async function sessionOnSchedule(owner: Pick<ScheduleOwner, "kind" | "id">, sessionId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: scheduleSessions.id })
+    .from(scheduleSessions)
+    .where(and(eq(scheduleSessions.id, sessionId), ownedBy(owner as ScheduleOwner)));
+  return Boolean(row);
 }
 
 /** Whether the session belongs to the bootcamp. */
 export async function sessionOf(bootcampId: string, sessionId: string): Promise<boolean> {
-  const [row] = await db
-    .select({ id: scheduleSessions.id })
-    .from(scheduleSessions)
-    .where(and(eq(scheduleSessions.id, sessionId), eq(scheduleSessions.bootcampId, bootcampId)));
-  return Boolean(row);
+  return sessionOnSchedule({ kind: "bootcamp", id: bootcampId }, sessionId);
 }
 
 // ─── Clashes ────────────────────────────────────────────────────────────────
@@ -364,14 +429,27 @@ export async function availability(
   bootcamp: ScheduleBootcamp,
   slot: { day: number; start: number; minutes: number; excludeId?: string },
 ): Promise<{ people: Record<string, Clash[]>; rooms: Record<string, Clash[]> }> {
-  const placed = place(await loadDayAcrossTracks(db, bootcamp, slot.day));
+  return ownerAvailability(bootcampOwner(bootcamp), slot);
+}
+
+/** `availability` for any schedule; `slot.day` is the schedule's day, as `scheduleDayOf` gives it. */
+export async function ownerAvailability(
+  owner: ScheduleOwner,
+  slot: { day: number; start: number; minutes: number; excludeId?: string },
+): Promise<{ people: Record<string, Clash[]>; rooms: Record<string, Clash[]> }> {
+  const placed = place(await loadDayAcrossTracks(db, owner, slot.day));
   const busy = busyDuring(placed, { day: slot.day, start: slot.start, end: slot.start + slot.minutes, excludeId: slot.excludeId });
   return { people: Object.fromEntries(busy.people), rooms: Object.fromEntries(busy.rooms) };
 }
 
 /** The clashes of one session as it stands, against the rest of its day. */
 export async function clashesOf(bootcamp: ScheduleBootcamp, session: SessionRow): Promise<Clash[]> {
-  const placed = place(await loadDayAcrossTracks(db, bootcamp, session.day));
+  return ownerClashesOf(bootcampOwner(bootcamp), session);
+}
+
+/** `clashesOf` for any schedule. */
+export async function ownerClashesOf(owner: ScheduleOwner, session: SessionRow): Promise<Clash[]> {
+  const placed = place(await loadDayAcrossTracks(db, owner, scheduleDayOf(owner, session.track, session.day)));
   const self = placed.find((s) => s.id === session.id);
   if (!self) return [];
   const busy = busyDuring(placed, { day: self.day, start: self.start, end: self.end, excludeId: self.id });
@@ -524,13 +602,13 @@ const roomIdsOf = (s: Staffing) =>
   s.kind === "main" ? (s.roomId ? [s.roomId] : []) : s.staff.flatMap((p) => (p.roomId ? [p.roomId] : []));
 
 /** Whether every room is one of the bootcamp's facility's. */
-async function roomsKnown(bootcamp: ScheduleBootcamp, ids: string[]): Promise<boolean> {
+async function roomsKnown(owner: ScheduleOwner, ids: string[]): Promise<boolean> {
   if (ids.length === 0) return true;
-  if (!bootcamp.facilityId) return false;
+  if (!owner.facilityId) return false;
   const found = await db
     .select({ id: facilityRooms.id })
     .from(facilityRooms)
-    .where(and(eq(facilityRooms.facilityId, bootcamp.facilityId), inArray(facilityRooms.id, [...new Set(ids)])));
+    .where(and(eq(facilityRooms.facilityId, owner.facilityId), inArray(facilityRooms.id, [...new Set(ids)])));
   return found.length === new Set(ids).size;
 }
 
@@ -551,7 +629,7 @@ const missing = (asked: { typeId?: string | null; assessmentId?: string | null }
  * removed from another session first.
  */
 async function newClashes(
-  bootcamp: ScheduleBootcamp,
+  owner: ScheduleOwner,
   slot: { day: number; start: number; minutes: number; excludeId?: string },
   next: Staffing,
   before: Staffing | null,
@@ -559,7 +637,7 @@ async function newClashes(
   const oldRooms = new Set(before ? roomIdsOf(before) : []);
   const rooms = roomIdsOf(next).filter((r) => !oldRooms.has(r));
   if (rooms.length === 0) return null;
-  const busy = await availability(bootcamp, slot);
+  const busy = await ownerAvailability(owner, slot);
   const clashes = rooms.flatMap((r) => busy.rooms[r] ?? []);
   return clashes.length > 0 ? { ok: false, error: "clash", clashes } : null;
 }
@@ -571,7 +649,9 @@ async function newClashes(
  */
 async function pruneGroups(tx: Tx, sessionId: string, next: Staffing, audience: SessionAudience): Promise<void> {
   const kept = next.kind === "breakout" ? next.staff.map((s) => s.email) : [];
-  const untaught = (["sales", "engineer"] as const).filter((t) => !AUDIENCE_TRACKS[audience].includes(t));
+  // An event audience ("general") draws on no employee track, so leaves out no one.
+  const taught = AUDIENCE_TRACKS[audience] ?? ["sales", "engineer"];
+  const untaught = (["sales", "engineer"] as const).filter((t) => !taught.includes(t));
   const g = scheduleSessionGroups;
   await tx
     .delete(g)
@@ -598,9 +678,6 @@ async function writeStaff(tx: Tx, sessionId: string, staff: StaffRow[]): Promise
     .values(staff.map(({ email, leader, roomId }, position) => ({ sessionId, email, leader, roomId, position })));
 }
 
-const label = (bootcamp: ScheduleBootcamp, s: { name: string; track: ScheduleTrack; day: number }) =>
-  `${s.name} (bootcamp starting ${bootcamp.startDate}, ${s.track} day ${s.day})`;
-
 /**
  * Adds a session to a track-day at `start`, or straight after its last
  * session, in `lane`, or the main line. Started inside another in that lane,
@@ -614,19 +691,35 @@ export async function createSession(
 ): Promise<{ ok: true; session: SessionRow } | SessionFailure> {
   const bootcamp = await scheduleBootcamp(bootcampId);
   if (!bootcamp) return { ok: false, error: "not_found" };
-  if (input.day > (trackDays(input.track, bootcamp) ?? 0)) return { ok: false, error: "no_day" };
+  return createOwnedSession(actorId, bootcampOwner(bootcamp), await instructorPool(bootcampId), input);
+}
 
-  const pool = await instructorPool(bootcampId);
+/** A session's fields as `createOwnedSession` takes them, its track a key of the schedule's. */
+export type OwnedSessionInput = Omit<z.infer<typeof sessionInputSchema>, "track" | "audience"> & {
+  track: string;
+  audience?: string;
+};
+
+/** `createSession` for any schedule, with who may run a session there. */
+export async function createOwnedSession(
+  actorId: string,
+  owner: ScheduleOwner,
+  pool: Instructor[],
+  input: OwnedSessionInput,
+): Promise<{ ok: true; session: SessionRow } | SessionFailure> {
+  if (input.day > daysOn(owner, input.track)) return { ok: false, error: "no_day" };
+
   const names = new Map(pool.map((p) => [p.email, p.fullName]));
   const next = staffing(input.kind, input.roomId, input.staff, names);
   if ("ok" in next) return next;
   const outsider = next.staff.find((s) => !names.has(s.email));
   if (outsider) return { ok: false, error: "not_instructor", email: outsider.email };
-  if (!(await roomsKnown(bootcamp, roomIdsOf(next)))) return { ok: false, error: "unknown_room" };
-  const assessmentId = next.kind === "breakout" ? input.assessmentId : null;
-  if (assessmentId && !(await assessmentFits(input.track, assessmentId))) return { ok: false, error: "unknown_assessment" };
+  if (!(await roomsKnown(owner, roomIdsOf(next)))) return { ok: false, error: "unknown_room" };
+  const assessmentId = next.kind === "breakout" && owner.kind === "bootcamp" ? input.assessmentId : null;
+  if (assessmentId && !(await assessmentFits(input.track as ScheduleTrack, assessmentId)))
+    return { ok: false, error: "unknown_assessment" };
 
-  const day = await loadDay(db, bootcampId, input.track, input.day);
+  const day = await loadDay(db, owner, input.track, input.day);
   if (day.length >= SCHEDULE_LIMITS.sessionsPerDay) return { ok: false, error: "day_full" };
   const NEW = "new";
   const timed = day.map(({ id, start, minutes, lane }) => ({ id, start, minutes, lane }));
@@ -634,29 +727,33 @@ export async function createSession(
   if (!fitsDay(laid)) return { ok: false, error: "past_midnight" };
   if (pushed(laid, timed)) return { ok: false, error: "no_room" };
   const { start, lane } = laid.find((s) => s.id === NEW)!;
-  const clash = await newClashes(bootcamp, { day: input.day, start, minutes: input.minutes }, next, null);
+  const clash = await newClashes(owner, { day: scheduleDayOf(owner, input.track, input.day), start, minutes: input.minutes }, next, null);
   if (clash) return clash;
+
+  const where = owner.kind === "bootcamp" ? { bootcampId: owner.id } : { eventId: owner.id, eventTrackId: input.track };
+  const audience = (input.audience ??
+    (owner.kind === "bootcamp" ? defaultAudience(input.track as ScheduleTrack) : "both")) as SessionAudience;
 
   let id: string;
   try {
     id = await db.transaction(async (tx) => {
       await writeStarts(
         tx,
-        bootcampId,
+        owner,
         laid.filter((s) => s.id !== NEW),
         day,
       );
       const [made] = await tx
         .insert(scheduleSessions)
         .values({
-          bootcampId,
-          track: input.track,
+          ...where,
+          track: input.track as ScheduleTrack,
           day: input.day,
           start,
           minutes: input.minutes,
           lane,
           kind: next.kind,
-          audience: input.audience ?? defaultAudience(input.track),
+          audience,
           typeId: input.typeId,
           name: input.name,
           description: input.description,
@@ -674,8 +771,8 @@ export async function createSession(
     if (isForeignKeyViolation(err)) return { ok: false, error: missing({ typeId: input.typeId, assessmentId }) };
     throw err;
   }
-  noteAudit({ target: id, targetLabel: label(bootcamp, input) });
-  return { ok: true, session: (await getSession(bootcampId, id))! };
+  noteAudit({ target: id, targetLabel: owner.label(input) });
+  return { ok: true, session: (await getOwnedSession(owner, id))! };
 }
 
 /** Whether laying out the day moved any session of `before` to a later start. */
@@ -687,7 +784,7 @@ function pushed(laid: readonly { id: string; start: number }[], before: readonly
 /** Saves the start and lane of each session in `laid` whose start or lane differs from `before`. */
 async function writeStarts(
   tx: Tx,
-  bootcampId: string,
+  owner: ScheduleOwner,
   laid: readonly { id: string; start: number; lane?: number }[],
   before: readonly SessionRow[],
 ): Promise<void> {
@@ -699,7 +796,7 @@ async function writeStarts(
     update ${scheduleSessions} s
     set start_minute = v.start_minute, lane = v.lane, updated_at = now()
     from (values ${sql.join(rows, sql`, `)}) as v(id, start_minute, lane)
-    where s.id = v.id and s.bootcamp_id = ${bootcampId}
+    where s.id = v.id and ${ownerColumn(owner)} = ${owner.id}
   `);
 }
 
@@ -709,11 +806,24 @@ export async function updateSession(
   patch: z.infer<typeof sessionPatchSchema>,
 ): Promise<{ ok: true; session: SessionRow } | SessionFailure> {
   const bootcamp = await scheduleBootcamp(bootcampId);
-  const before = bootcamp ? await getSession(bootcampId, sessionId) : null;
-  if (!bootcamp || !before) return { ok: false, error: "not_found" };
-  noteAudit({ target: sessionId, targetLabel: label(bootcamp, { ...before, name: patch.name ?? before.name }) });
+  if (!bootcamp) return { ok: false, error: "not_found" };
+  return updateOwnedSession(bootcampOwner(bootcamp), await instructorPool(bootcampId), sessionId, patch);
+}
 
-  const pool = await instructorPool(bootcampId);
+/** A change as `updateOwnedSession` takes it. */
+export type OwnedSessionPatch = Omit<z.infer<typeof sessionPatchSchema>, "audience"> & { audience?: string };
+
+/** `updateSession` for any schedule, with who may run a session there. */
+export async function updateOwnedSession(
+  owner: ScheduleOwner,
+  pool: Instructor[],
+  sessionId: string,
+  patch: OwnedSessionPatch,
+): Promise<{ ok: true; session: SessionRow } | SessionFailure> {
+  const before = await getOwnedSession(owner, sessionId);
+  if (!before) return { ok: false, error: "not_found" };
+  noteAudit({ target: sessionId, targetLabel: owner.label({ ...before, name: patch.name ?? before.name }) });
+
   const names = new Map([...before.staff.map((s) => [s.email, s.fullName] as const), ...pool.map((p) => [p.email, p.fullName] as const)]);
   const kind = patch.kind ?? before.kind;
   const next = staffing(kind, patch.roomId !== undefined ? patch.roomId : before.roomId, patch.staff ?? before.staff, names);
@@ -726,34 +836,41 @@ export async function updateSession(
   const oldRooms = new Set(roomIdsOf(before));
   if (
     !(await roomsKnown(
-      bootcamp,
+      owner,
       roomIdsOf(next).filter((r) => !oldRooms.has(r)),
     ))
   )
     return { ok: false, error: "unknown_room" };
-  const assessmentId = next.kind === "breakout" ? (patch.assessmentId !== undefined ? patch.assessmentId : before.assessmentId) : null;
+  const assessmentId =
+    next.kind === "breakout" && owner.kind === "bootcamp"
+      ? patch.assessmentId !== undefined
+        ? patch.assessmentId
+        : before.assessmentId
+      : null;
   if (assessmentId && assessmentId !== before.assessmentId && !(await assessmentFits(before.track, assessmentId))) {
     return { ok: false, error: "unknown_assessment" };
   }
 
   // It may be made only as long as the time free before the next session in its lane.
   const minutes = patch.minutes ?? before.minutes;
-  const day = await loadDay(db, bootcampId, before.track, before.day);
+  const day = await loadDay(db, owner, before.track, before.day);
   const laid = settle(
     day.map((s) => (s.id === sessionId ? { ...s, minutes } : s)),
     sessionId,
   );
   if (!fitsDay(laid)) return { ok: false, error: "past_midnight" };
   if (pushed(laid, day)) return { ok: false, error: "no_room" };
-  const clash = await newClashes(bootcamp, { day: before.day, start: before.start, minutes, excludeId: sessionId }, next, before);
+  const slot = { day: scheduleDayOf(owner, before.track, before.day), start: before.start, minutes, excludeId: sessionId };
+  const clash = await newClashes(owner, slot, next, before);
   if (clash) return clash;
 
   // Kind, room and staff come from `next`, which settled them together.
-  const { name, emoji, color, description, typeId, audience } = patch;
+  const { name, emoji, color, description, typeId } = patch;
+  const audience = patch.audience as SessionAudience | undefined;
   const fields = { name, emoji, color, minutes: patch.minutes, description, typeId, audience };
   try {
     await db.transaction(async (tx) => {
-      await writeStarts(tx, bootcampId, laid, day);
+      await writeStarts(tx, owner, laid, day);
       await tx
         .update(scheduleSessions)
         .set({ ...fields, kind: next.kind, roomId: next.roomId, assessmentId, updatedAt: new Date() })
@@ -767,52 +884,66 @@ export async function updateSession(
     if (isForeignKeyViolation(err)) return { ok: false, error: missing({ typeId: patch.typeId, assessmentId }) };
     throw err;
   }
-  return { ok: true, session: (await getSession(bootcampId, sessionId))! };
+  return { ok: true, session: (await getOwnedSession(owner, sessionId))! };
 }
 
 /** Removes a session; its time is unscheduled, and nothing else moves. */
 export async function deleteSession(bootcampId: string, sessionId: string): Promise<{ ok: true } | { ok: false; error: "not_found" }> {
   const bootcamp = await scheduleBootcamp(bootcampId);
   if (!bootcamp) return { ok: false, error: "not_found" };
+  return deleteOwnedSession(bootcampOwner(bootcamp), sessionId);
+}
+
+/** `deleteSession` for any schedule. */
+export async function deleteOwnedSession(
+  owner: ScheduleOwner,
+  sessionId: string,
+): Promise<{ ok: true } | { ok: false; error: "not_found" }> {
   const [deleted] = await db
     .delete(scheduleSessions)
-    .where(and(eq(scheduleSessions.id, sessionId), eq(scheduleSessions.bootcampId, bootcampId)))
+    .where(and(eq(scheduleSessions.id, sessionId), ownedBy(owner)))
     .returning({ name: scheduleSessions.name, track: scheduleSessions.track, day: scheduleSessions.day });
   if (!deleted) return { ok: false, error: "not_found" };
-  noteAudit({ target: sessionId, targetLabel: label(bootcamp, deleted) });
+  noteAudit({ target: sessionId, targetLabel: owner.label(deleted) });
   return { ok: true };
 }
 
 // ─── Rearranging ────────────────────────────────────────────────────────────
 
-export const layoutSchema = z.object({
-  /** Each track-day that changed, with every session it now holds and when each starts. */
-  days: z
-    .array(
-      z.object({
-        track: z.enum(SCHEDULE_TRACKS),
-        day: z.number().int().min(1).max(BOOTCAMP_LIMITS.maxDays),
-        sessions: z
-          .array(
-            z.object({
-              id: z.string().uuid(),
-              start: z.number().int().min(0).max(SCHEDULE_LIMITS.latestEnd),
-              minutes: sessionLookSchema.minutes,
-              /** Left out, the main line. */
-              lane: z
-                .number()
-                .int()
-                .min(0)
-                .max(SCHEDULE_LIMITS.lanes - 1)
-                .default(0),
-            }),
-          )
-          .max(SCHEDULE_LIMITS.sessionsPerDay),
-      }),
-    )
-    .min(1)
-    .max(SCHEDULE_TRACKS.length * BOOTCAMP_LIMITS.maxDays),
+const layoutSessionSchema = z.object({
+  id: z.string().uuid(),
+  start: z.number().int().min(0).max(SCHEDULE_LIMITS.latestEnd),
+  minutes: sessionLookSchema.minutes,
+  /** Left out, the main line. */
+  lane: z
+    .number()
+    .int()
+    .min(0)
+    .max(SCHEDULE_LIMITS.lanes - 1)
+    .default(0),
 });
+
+/** A layout's shape for a schedule whose tracks are named by `track`. */
+export function layoutSchemaFor<T extends z.ZodType<string>>(track: T, maxTracks: number) {
+  return z.object({
+    /** Each track-day that changed, with every session it now holds and when each starts. */
+    days: z
+      .array(
+        z.object({
+          track,
+          day: z.number().int().min(1).max(BOOTCAMP_LIMITS.maxDays),
+          sessions: z.array(layoutSessionSchema).max(SCHEDULE_LIMITS.sessionsPerDay),
+        }),
+      )
+      .min(1)
+      .max(maxTracks * BOOTCAMP_LIMITS.maxDays),
+  });
+}
+
+export const layoutSchema = layoutSchemaFor(z.enum(SCHEDULE_TRACKS), SCHEDULE_TRACKS.length);
+
+/** A layout as `saveOwnedLayout` takes it. */
+export type OwnedLayout = { days: { track: string; day: number; sessions: z.infer<typeof layoutSessionSchema>[] }[] };
 
 export type LayoutError = "invalid" | "not_found" | "no_day" | "overlap" | "stale";
 
@@ -833,11 +964,16 @@ export async function saveLayout(
 ): Promise<{ ok: true } | { ok: false; error: LayoutError }> {
   const bootcamp = await scheduleBootcamp(bootcampId);
   if (!bootcamp) return { ok: false, error: "not_found" };
-  noteAudit({ target: bootcampId, targetLabel: `Schedule of the bootcamp starting ${bootcamp.startDate}` });
+  return saveOwnedLayout(bootcampOwner(bootcamp), input);
+}
+
+/** `saveLayout` for any schedule. */
+export async function saveOwnedLayout(owner: ScheduleOwner, input: OwnedLayout): Promise<{ ok: true } | { ok: false; error: LayoutError }> {
+  noteAudit({ target: owner.id, targetLabel: owner.scheduleLabel });
 
   const keys = input.days.map((d) => `${d.track}:${d.day}`);
   if (new Set(keys).size !== keys.length) return { ok: false, error: "invalid" };
-  if (input.days.some((d) => d.day > (trackDays(d.track, bootcamp) ?? 0))) return { ok: false, error: "no_day" };
+  if (input.days.some((d) => d.day > daysOn(owner, d.track))) return { ok: false, error: "no_day" };
   const ids = input.days.flatMap((d) => d.sessions.map((s) => s.id));
   if (new Set(ids).size !== ids.length) return { ok: false, error: "invalid" };
   if (input.days.some((d) => !fitsDay(d.sessions))) return { ok: false, error: "overlap" };
@@ -850,7 +986,7 @@ export async function saveLayout(
           tx
             .select({ id: scheduleSessions.id })
             .from(scheduleSessions)
-            .where(and(eq(scheduleSessions.bootcampId, bootcampId), eq(scheduleSessions.track, d.track), eq(scheduleSessions.day, d.day)))
+            .where(and(ownedBy(owner), eq(scheduleSessions.track, d.track as ScheduleTrack), eq(scheduleSessions.day, d.day)))
             .limit(SCHEDULE_LIMITS.sessionsPerDay + 1)
             .for("update"),
         ),
@@ -861,11 +997,13 @@ export async function saveLayout(
       const rows = input.days.flatMap((d) =>
         d.sessions.map((s) => sql`(${s.id}::uuid, ${d.track}, ${d.day}::int, ${s.start}::int, ${s.minutes}::int, ${s.lane}::int)`),
       );
+      // An event session names its track twice, as `track` and `event_track_id`; a move keeps them equal.
+      const eventTrack = owner.kind === "event" ? sql`, event_track_id = v.track::uuid` : sql``;
       await tx.execute(sql`
         update ${scheduleSessions} s
-        set track = v.track, day = v.day, start_minute = v.start_minute, minutes = v.minutes, lane = v.lane, updated_at = now()
+        set track = v.track, day = v.day, start_minute = v.start_minute, minutes = v.minutes, lane = v.lane, updated_at = now()${eventTrack}
         from (values ${sql.join(rows, sql`, `)}) as v(id, track, day, start_minute, minutes, lane)
-        where s.id = v.id and s.bootcamp_id = ${bootcampId}
+        where s.id = v.id and ${ownerColumn(owner)} = ${owner.id}
       `);
     });
   } catch (err) {
@@ -1094,7 +1232,7 @@ export async function copySchedule(
     const from = trackDays(track, source) ?? 0;
     const to = trackDays(track, target) ?? 0;
     for (let d = 1; d <= Math.min(from, to); d++) checklistDays.push({ track, day: d });
-    const days = await Promise.all(Array.from({ length: Math.min(from, to) }, (_, d) => loadDay(db, sourceId, track, d + 1)));
+    const days = await Promise.all(Array.from({ length: Math.min(from, to) }, (_, d) => loadDay(db, bootcampOwner(source), track, d + 1)));
     for (const day of days) {
       for (const s of day) {
         if (s.roomId || s.staff.some((p) => p.roomId)) hadRooms = true;

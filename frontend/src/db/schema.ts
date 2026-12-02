@@ -2111,6 +2111,14 @@ export type SessionKind = (typeof SESSION_KINDS)[number];
 export const SESSION_AUDIENCES = ["both", "sales", "engineers"] as const;
 export type SessionAudience = (typeof SESSION_AUDIENCES)[number];
 
+/**
+ * Who an event session is taught to. "both" is everyone on its track, shown as
+ * All; "general" is the roster's general group, which for now is everyone too.
+ * Groups made by rules later (sales, engineers, leadership) are added here.
+ */
+export const EVENT_SESSION_AUDIENCES = ["both", "general"] as const;
+export type EventSessionAudience = (typeof EVENT_SESSION_AUDIENCES)[number];
+
 /** The `employees.track`s each audience is taught to. */
 export const AUDIENCE_TRACKS: Record<SessionAudience, readonly ("sales" | "engineer")[]> = {
   both: ["sales", "engineer"],
@@ -2188,9 +2196,14 @@ export const scheduleSessions = pgTable(
   "schedule_sessions",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    bootcampId: uuid("bootcamp_id")
-      .notNull()
-      .references(() => bootcamps.id, { onDelete: "cascade" }),
+    /**
+     * The schedule it is on: a bootcamp's or an event's, exactly one of them.
+     * An event session's `track` is its event track's id, held in
+     * `eventTrackId` as well so deleting the track deletes its sessions.
+     */
+    bootcampId: uuid("bootcamp_id").references(() => bootcamps.id, { onDelete: "cascade" }),
+    eventId: uuid("event_id").references((): AnyPgColumn => events.id, { onDelete: "cascade" }),
+    eventTrackId: uuid("event_track_id").references((): AnyPgColumn => eventTracks.id, { onDelete: "cascade" }),
     track: text("track").$type<ScheduleTrack>().notNull(),
     /** 1-based; day 1 of every track is the bootcamp's start date. */
     day: integer("day").notNull(),
@@ -2218,9 +2231,18 @@ export const scheduleSessions = pgTable(
   },
   (t) => [
     index("schedule_sessions_day_idx").on(t.bootcampId, t.track, t.day, t.start),
-    check("schedule_sessions_track_check", sql`${t.track} in ('btc', 'int', 'btc_se', 'int_se')`),
+    index("schedule_sessions_event_idx").on(t.eventId, t.track, t.day, t.start),
+    check(
+      "schedule_sessions_track_check",
+      sql`(${t.bootcampId} is not null and ${t.eventId} is null and ${t.eventTrackId} is null and ${t.track} in ('btc', 'int', 'btc_se', 'int_se'))
+        or (${t.bootcampId} is null and ${t.eventId} is not null and ${t.eventTrackId} is not null and ${t.track} = ${t.eventTrackId}::text)`,
+    ),
     check("schedule_sessions_kind_check", sql`${t.kind} in ('main', 'breakout', 'unstructured')`),
-    check("schedule_sessions_audience_check", sql`${t.audience} in ('both', 'sales', 'engineers')`),
+    // 'general' is an event audience (`EVENT_SESSION_AUDIENCES`); a bootcamp session never holds it.
+    check(
+      "schedule_sessions_audience_check",
+      sql`${t.audience} in ('both', 'sales', 'engineers') or (${t.eventId} is not null and ${t.audience} = 'general')`,
+    ),
     check("schedule_sessions_day_check", sql`${t.day} between 1 and 30`),
     check("schedule_sessions_minutes_check", sql`${t.minutes} between 15 and 600 and ${t.minutes} % 15 = 0`),
     check("schedule_sessions_lane_check", sql`${t.lane} between 0 and 2`),
