@@ -1,0 +1,216 @@
+/**
+ * Additional Staff, on a bootcamp and on an event, against a real database.
+ *
+ * Both are added at View or Edit by whoever administers them: a Training
+ * administrator for a bootcamp, an admin on the event for an event. Someone at
+ * Edit changes everything there but who is on its staff, which is refused as
+ * `admin_only`. An event session's comments tag the event's people, as a
+ * bootcamp's tag its own, and each mention reaches the tagged person's inbox
+ * saying which event, track and session it is on.
+ */
+
+import "../support/test-env";
+
+import { after, before, describe, test } from "node:test";
+import assert from "node:assert/strict";
+import { eq } from "drizzle-orm";
+
+import { db } from "@/db";
+import { bootcamps, eventAccess, events, mentions } from "@/db/schema";
+import { createEvent, eventInputSchema, eventTracksOf, updateEvent } from "@/lib/events/events";
+import { createEventSession, eventInstructorPool } from "@/lib/events/schedule";
+import { JUDGE_LIST, MY_MENTION_LIST } from "@/lib/list-specs";
+import { listMyMentions } from "@/lib/mention-store";
+import { parseListQuery } from "@/lib/paging";
+import { updateBootcamp } from "@/lib/scheduler/bootcamps";
+import { addComment, addOwnedComment } from "@/lib/scheduler/comments";
+import { addJudge, listJudges, setJudgeLevel } from "@/lib/scheduler/judges";
+import { createSession } from "@/lib/scheduler/schedule";
+import { PERSONAS } from "../support/access";
+import { TEST_EMAIL_DOMAIN } from "../support/db";
+import { testScope, type TestUser } from "../support/seed";
+
+const scope = testScope("addstaff");
+
+let admin: TestUser;
+let staffer: string;
+let eventId: string;
+let trackId: string;
+let bootcampId: string;
+const outsider = `addstaff_outsider@${TEST_EMAIL_DOMAIN}`;
+
+const myMentions = (email: string) =>
+  listMyMentions({ email, access: PERSONAS.nobody }, parseListQuery({}, MY_MENTION_LIST)).then((p) => p.rows);
+
+before(async () => {
+  await scope.setUp();
+  admin = await scope.createUser("admin", { ...PERSONAS.bothAdmins, events: "administrator" });
+  staffer = await scope.createEmployee("staffer");
+  const created = await createEvent(
+    admin.id,
+    eventInputSchema.parse({ name: "Staffed event", startDate: "2027-05-10", tracks: [{ name: "Main", startDay: 1, days: 2 }] }),
+  );
+  assert.ok(created.ok, JSON.stringify(created));
+  eventId = created.id;
+  trackId = (await eventTracksOf(eventId))[0]!.id;
+  await db.insert(eventAccess).values({ eventId, email: staffer, level: "edit" });
+  const [made] = await db.insert(bootcamps).values({ startDate: "2027-05-03", btcDays: 2, createdBy: admin.id }).returning();
+  bootcampId = made!.id;
+});
+after(() => scope.tearDown());
+
+describe("an event's Additional Staff", () => {
+  test("someone at Edit changes the event, but not who is on its staff", async () => {
+    assert.deepEqual(await updateEvent(eventId, admin.id, { name: "Staffed event, renamed" }, false, false), { ok: true });
+    assert.deepEqual(await updateEvent(eventId, admin.id, { access: [] }, false, false), { ok: false, error: "admin_only" });
+    const still = await db.select().from(eventAccess).where(eq(eventAccess.eventId, eventId));
+    assert.deepEqual(
+      still.map((a) => [a.email, a.level]),
+      [[staffer, "edit"]],
+    );
+  });
+
+  test("an admin on the event adds people at View or Edit, and changes or removes anyone", async () => {
+    const other = `addstaff_other@${TEST_EMAIL_DOMAIN}`;
+    const access = [
+      { email: staffer, level: "view" as const },
+      { email: other, level: "edit" as const },
+    ];
+    assert.deepEqual(await updateEvent(eventId, admin.id, { access }, false, true), { ok: true });
+    assert.deepEqual(await updateEvent(eventId, admin.id, { access: [{ email: staffer, level: "edit" as const }] }, false, true), {
+      ok: true,
+    });
+    const now = await db.select().from(eventAccess).where(eq(eventAccess.eventId, eventId));
+    assert.deepEqual(
+      now.map((a) => [a.email, a.level]),
+      [[staffer, "edit"]],
+    );
+  });
+
+  test("only an Events Administrator makes someone Admin", async () => {
+    const admins = [{ email: staffer, level: "admin" as const }];
+    assert.deepEqual(await updateEvent(eventId, admin.id, { access: admins }, false, true), { ok: false, error: "admin_only" });
+    assert.deepEqual(await updateEvent(eventId, admin.id, { access: admins }, true, true), { ok: true });
+    assert.deepEqual(await updateEvent(eventId, admin.id, { access: [{ email: staffer, level: "edit" as const }] }, true, true), {
+      ok: true,
+    });
+  });
+
+  test("everyone on it can run a session and be tagged", async () => {
+    const pool = await eventInstructorPool(eventId);
+    assert.ok(pool.some((p) => p.email === staffer));
+    assert.ok(!pool.some((p) => p.email === outsider));
+  });
+});
+
+describe("comments on an event's sessions", () => {
+  let sessionId: string;
+
+  before(async () => {
+    const made = await createEventSession(admin.id, eventId, {
+      track: trackId,
+      day: 2,
+      kind: "main",
+      name: "Keynote",
+      minutes: 60,
+      emoji: "",
+      color: "slate",
+      description: "",
+      typeId: null,
+      roomId: null,
+      staff: [],
+    });
+    assert.ok(made.ok, JSON.stringify(made));
+    sessionId = made.session.id;
+  });
+
+  const pool = () => eventInstructorPool(eventId);
+
+  test("tag the event's people, and the mention is the event's", async () => {
+    const added = await addOwnedComment(admin.id, { kind: "event", id: eventId }, pool, sessionId, {
+      body: "@staffer employee bring the slides",
+      mentions: [staffer],
+    });
+    assert.ok(added.ok, JSON.stringify(added));
+    const [row] = await db.select().from(mentions).where(eq(mentions.commentId, added.comment.id));
+    assert.deepEqual([row!.eventId, row!.bootcampId, row!.email], [eventId, null, staffer]);
+  });
+
+  test("cannot tag someone who is not on the event", async () => {
+    const added = await addOwnedComment(admin.id, { kind: "event", id: eventId }, pool, sessionId, { body: "hello", mentions: [outsider] });
+    assert.deepEqual(added, { ok: false, error: "not_instructor", email: outsider });
+  });
+
+  test("reach the inbox of the person tagged, saying which event, track and session", async () => {
+    const [mention] = (await myMentions(staffer)).filter((m) => m.eventId === eventId);
+    assert.ok(mention, "the mention is in their inbox");
+    assert.deepEqual(
+      [
+        mention.kind,
+        mention.sessionId,
+        mention.sessionName,
+        mention.eventName,
+        mention.eventTrackName,
+        mention.day,
+        mention.track,
+        mention.bootcampId,
+      ],
+      ["comment", sessionId, "Keynote", "Staffed event, renamed", "Main", 2, null, null],
+    );
+  });
+});
+
+describe("a bootcamp's Additional Staff", () => {
+  test("someone at Edit changes the bootcamp, but not who is on its staff", async () => {
+    assert.deepEqual(await updateBootcamp(admin.id, bootcampId, { btcDays: 3 }, { managesStaff: false }), { ok: true });
+    assert.deepEqual(await updateBootcamp(admin.id, bootcampId, { judges: [staffer] }, { managesStaff: false }), {
+      ok: false,
+      error: "admin_only",
+    });
+  });
+
+  test("is added at a level, which can be changed later", async () => {
+    const added = await addJudge(admin.id, bootcampId, { email: staffer, level: "edit" });
+    assert.ok(added.ok, JSON.stringify(added));
+    assert.equal(added.judge.level, "edit");
+    const listed = await listJudges(bootcampId, parseListQuery({}, JUDGE_LIST));
+    assert.deepEqual(
+      listed.rows.map((j) => [j.email, j.level]),
+      [[staffer, "edit"]],
+    );
+    assert.deepEqual(await setJudgeLevel(bootcampId, added.judge.id, "view"), { ok: true, email: staffer });
+    const after = await listJudges(bootcampId, parseListQuery({}, JUDGE_LIST));
+    assert.equal(after.rows[0]!.level, "view");
+  });
+
+  test("a bootcamp session's comment still tags its staff, as the bootcamp's mention", async () => {
+    const made = await createSession(admin.id, bootcampId, {
+      track: "btc",
+      day: 1,
+      kind: "main",
+      name: "Opening",
+      minutes: 60,
+      emoji: "",
+      color: "slate",
+      description: "",
+      typeId: null,
+      roomId: null,
+      assessmentId: null,
+      staff: [],
+    });
+    assert.ok(made.ok, JSON.stringify(made));
+    const added = await addComment(admin.id, bootcampId, made.session.id, { body: "@staffer", mentions: [staffer] });
+    assert.ok(added.ok, JSON.stringify(added));
+    const [row] = await db.select().from(mentions).where(eq(mentions.commentId, added.comment.id));
+    assert.deepEqual([row!.bootcampId, row!.eventId], [bootcampId, null]);
+    const [mention] = (await myMentions(staffer)).filter((m) => m.bootcampId === bootcampId);
+    assert.deepEqual([mention?.bootcampStartDate, mention?.eventId, mention?.track], ["2027-05-03", null, "btc"]);
+  });
+});
+
+describe("removing an event", () => {
+  test("takes its mentions with it", async () => {
+    await db.delete(events).where(eq(events.id, eventId));
+    assert.deepEqual(await db.select().from(mentions).where(eq(mentions.eventId, eventId)), []);
+  });
+});

@@ -51,7 +51,7 @@ export default async function PrintSchedulePage({
   const id = idSchema.safeParse((await params).id);
   const query = querySchema.safeParse(await searchParams);
   if (!id.success || !query.success) notFound();
-  if (!(await mayReadBootcamp(session.user.access, id.data))) notFound();
+  if (!(await mayReadBootcamp({ access: session.user.access, email: session.user.email ?? null }, id.data))) notFound();
   const schedule = await loadSchedule(id.data);
   if (!schedule) notFound();
   const { bootcamp } = schedule;

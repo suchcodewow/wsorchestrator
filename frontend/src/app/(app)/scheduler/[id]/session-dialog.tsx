@@ -579,7 +579,7 @@ export function SessionDialog({
             <div role="tabpanel" id="session-panel-comments" aria-labelledby="session-tab-comments" hidden={shown !== "comments"}>
               <Comments
                 key={existing.id}
-                bootcampId={bootcampId}
+                api={host.api}
                 sessionId={existing.id}
                 canWrite={canManage}
                 viewerId={viewerId}
@@ -695,7 +695,11 @@ export function SessionDialog({
 
 type PoolPerson = { email: string; fullName: string; role: Instructor["role"] | "former" };
 
-const ROLE_LABELS: Record<PoolPerson["role"], string> = { administrator: "Admin", judge: "Guest judge", former: "No longer an instructor" };
+const ROLE_LABELS: Record<PoolPerson["role"], string> = {
+  administrator: "Admin",
+  judge: "Additional Staff",
+  former: "No longer an instructor",
+};
 
 /** A dropdown's button, drawn as an input, as `SessionLookFields` draws its own. */
 const TRIGGER =
@@ -742,7 +746,7 @@ function InstructorPicker({
       <DropdownMenu onOpenChange={(open) => !open && setFilter("")}>
         <DropdownMenuTrigger aria-labelledby="session-instructors" disabled={pool.length === 0} className={TRIGGER}>
           {pool.length === 0 ? (
-            <span className="text-muted-foreground">No Training administrators or guest judges yet</span>
+            <span className="text-muted-foreground">No administrators or Additional Staff yet</span>
           ) : staff.length === 0 ? (
             <span className="text-muted-foreground">No leader yet</span>
           ) : (

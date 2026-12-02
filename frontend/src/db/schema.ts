@@ -2029,6 +2029,17 @@ export const meetingSyncChanges = pgTable(
  * the eVals page, whatever other access they hold. Their names are read from
  * `employees`.
  */
+/** What someone on a bootcamp's or an event's Additional Staff may do there: read it, or change everything but its staff. */
+export const STAFF_LEVELS = ["view", "edit"] as const;
+export type StaffLevel = (typeof STAFF_LEVELS)[number];
+
+/**
+ * A bootcamp's Additional Staff, once its guest judges: anyone from the
+ * employee list, added by a Training administrator. At either level they read
+ * the bootcamp's schedule and can run its sessions, and while it is active they
+ * score its attendees on the eVals page (`judging.ts`); at `edit` they change
+ * everything of it but who is on its staff.
+ */
 export const bootcampJudges = pgTable(
   "bootcamp_judges",
   {
@@ -2038,10 +2049,15 @@ export const bootcampJudges = pgTable(
       .references(() => bootcamps.id, { onDelete: "cascade" }),
     /** Lowercased. */
     email: text("email").notNull(),
+    level: text("level").$type<StaffLevel>().notNull().default("view"),
     addedBy: text("added_by").references(() => users.id, { onDelete: "set null" }),
     addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("bootcamp_judges_bootcamp_email_idx").on(t.bootcampId, t.email), index("bootcamp_judges_email_idx").on(t.email)],
+  (t) => [
+    uniqueIndex("bootcamp_judges_bootcamp_email_idx").on(t.bootcampId, t.email),
+    index("bootcamp_judges_email_idx").on(t.email),
+    check("bootcamp_judges_level_check", sql`${t.level} in ('view', 'edit')`),
+  ],
 );
 
 export type BootcampJudge = typeof bootcampJudges.$inferSelect;
@@ -2740,10 +2756,13 @@ export const mentions = pgTable(
     checklistItemId: uuid("checklist_item_id").references(() => scheduleChecklistItems.id, { onDelete: "cascade" }),
     submissionId: uuid("submission_id").references(() => evalsSubmissions.id, { onDelete: "cascade" }),
     criterionId: uuid("criterion_id").references(() => evalsAssessmentCriteria.id, { onDelete: "cascade" }),
-    /** The bootcamp whose people could be tagged, and whose page it links to. */
-    bootcampId: uuid("bootcamp_id")
-      .notNull()
-      .references(() => bootcamps.id, { onDelete: "cascade" }),
+    /**
+     * The bootcamp or event whose people could be tagged, and whose page it
+     * links to: exactly one of them. An event's mentions are only ever on its
+     * sessions' comments.
+     */
+    bootcampId: uuid("bootcamp_id").references(() => bootcamps.id, { onDelete: "cascade" }),
+    eventId: uuid("event_id").references((): AnyPgColumn => events.id, { onDelete: "cascade" }),
     /** Lowercased. */
     email: text("email").notNull(),
     /** As the list of who could be tagged had it; the text spells it after an "@". */
@@ -2761,6 +2780,10 @@ export const mentions = pgTable(
     check(
       "mentions_one_source_check",
       sql`num_nonnulls(${t.commentId}, ${t.checklistItemId}, ${t.submissionId}) = 1 and (${t.submissionId} is null) = (${t.criterionId} is null)`,
+    ),
+    check(
+      "mentions_one_schedule_check",
+      sql`num_nonnulls(${t.bootcampId}, ${t.eventId}) = 1 and (${t.eventId} is null or ${t.commentId} is not null)`,
     ),
   ],
 );
@@ -4221,7 +4244,7 @@ export const cohortAdditions = pgTable(
  * ------------------------------------------------------------------ */
 
 /**
- * What someone named on one event's Access controls may do there: `view`
+ * What someone named on one event's Additional Staff may do there: `view`
  * reads it, `edit` changes it, and `admin` also reads the answers to its
  * sensitive RSVP questions. Only an Events Administrator grants `admin`.
  */
@@ -4240,7 +4263,7 @@ export const EVENT_LIMITS = {
   trackDays: 30,
   /** How far from the event's start a track may begin, in days. */
   trackStart: 60,
-  /** People named on one event's Access controls. */
+  /** People named on one event's Additional Staff. */
   access: 200,
   /** People on one event's roster. */
   roster: 10_000,
@@ -4365,7 +4388,7 @@ export const eventTracks = pgTable(
   ],
 );
 
-/** Someone named on one event's Access controls: anyone at all, by email, employee or not. */
+/** Someone named on one event's Additional Staff: anyone at all, by email, employee or not. */
 export const eventAccess = pgTable(
   "event_access",
   {

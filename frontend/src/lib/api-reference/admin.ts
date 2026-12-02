@@ -68,8 +68,8 @@ type EndpointError = NonNullable<Endpoint["errors"]>[number];
 
 const JUDGES_FIELD: Field = {
   name: "judges",
-  type: "string[]",
-  note: `every guest judge's email, up to ${BOOTCAMP_LIMITS.judges}, each in the employee list; replaces the set, and left out keeps it`,
+  type: '(string | { email, level: "view" | "edit" })[]',
+  note: `its whole Additional Staff, up to ${BOOTCAMP_LIMITS.judges}, each in the employee list: an email keeps their level (View when new), an object sets it; replaces the set, left out keeps it, and only a Training Administrator may send it`,
 };
 
 const COMPLETE_ACTIVE_FIELD: Field = {
@@ -1431,11 +1431,11 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
       {
         method: "PATCH",
         path: "/api/scheduler/bootcamps/{id}",
-        summary: "Changes a bootcamp's dates, length, status, facility or guest judges.",
-        access: "trainingAdmin",
+        summary: "Changes a bootcamp's dates, length, status, facility or Additional Staff.",
+        access: "scheduleEditor",
         token: true,
         notes:
-          "Takes any of POST's fields and changes only those. judges replaces the whole set: anyone left out is removed, and anyone kept keeps when and by whom they were added. Changing the active bootcamp's status to complete, or completing it through completeActive, hands everyone pinned to Deferred back to the rules, as POST does.",
+          "Takes any of POST's fields and changes only those. Someone at Edit on its Additional Staff may change all of them but judges, which is a Training Administrator's. judges replaces the whole set: anyone left out is removed, and anyone kept keeps when and by whom they were added. Changing the active bootcamp's status to complete, or completing it through completeActive, hands everyone pinned to Deferred back to the rules, as POST does.",
         params: [{ name: "id", type: "string", required: true, note: "the bootcamp's id" }],
         body: {
           kind: "json",
@@ -1454,6 +1454,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
           { status: 400, error: "invalid", when: "the body is not that shape, or a judge's email is not an email address" },
           NOT_EMPLOYEE_ERROR,
           UNKNOWN_FACILITY_ERROR,
+          { status: 403, error: "admin_only", when: "judges is sent by someone who is not a Training Administrator" },
           { status: 404, error: "not_found", when: "no such bootcamp" },
           ACTIVE_EXISTS_ERROR,
         ],
@@ -1464,7 +1465,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         summary: "Removes a bootcamp.",
         access: "trainingAdmin",
         token: true,
-        notes: "Its guest judges and its schedule go with it. A bootcamp anyone has been scored at is kept.",
+        notes: "Its Additional Staff and its schedule go with it. A bootcamp anyone has been scored at is kept.",
         params: [{ name: "id", type: "string", required: true, note: "the bootcamp's id" }],
         returns: "{ ok: true }",
         errors: [
@@ -1475,40 +1476,60 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
       {
         method: "GET",
         path: "/api/scheduler/bootcamps/{id}/judges",
-        summary: "Lists one bootcamp's guest judges, a page at a time.",
-        access: "trainingViewer",
+        summary: "Lists one bootcamp's Additional Staff, a page at a time.",
+        access: "scheduleReader",
         token: true,
         notes:
-          "While the bootcamp is active, each judge can see and submit assessments on the eVals page, whatever other access they have. fullName is their name in the employee list, as of when they were added or the last HiBob sync since. total counts every judge, whatever the search.",
+          "At either level they read the bootcamp's schedule and can run its sessions; at edit they change everything of it but its staff. While the bootcamp is active, each can see and submit assessments on the eVals page, whatever other access they have. fullName is their name in the employee list, as of when they were added or the last HiBob sync since. total counts all of them, whatever the search.",
         params: [{ name: "id", type: "string", required: true, note: "the bootcamp's id" }],
         query: listQuery(JUDGE_LIST.sorts, "the name, the email or who added them"),
-        returns: `{ judges: { id, email, fullName, addedAt, addedBy: string | null }[], ${PAGE_FIELDS}, total: number }`,
+        returns: `{ judges: { id, email, fullName, level: "view" | "edit", addedAt, addedBy: string | null }[], ${PAGE_FIELDS}, total: number }`,
         errors: [{ status: 404, error: "not_found", when: "no such bootcamp" }],
       },
       {
         method: "POST",
         path: "/api/scheduler/bootcamps/{id}/judges",
-        summary: "Adds an employee as a guest judge on one bootcamp.",
+        summary: "Adds an employee to one bootcamp's Additional Staff.",
         access: "trainingAdmin",
         token: true,
         notes: "The email is lowercased and must belong to someone in the employee list from the last HiBob sync.",
         params: [{ name: "id", type: "string", required: true, note: "the bootcamp's id" }],
         body: {
           kind: "json",
-          fields: [{ name: "email", type: "string", required: true, note: "up to 320 characters" }],
+          fields: [
+            { name: "email", type: "string", required: true, note: "up to 320 characters" },
+            { name: "level", type: '"view" | "edit"', note: "default view" },
+          ],
         },
-        returns: "{ id, email, fullName }",
+        returns: '{ id, email, fullName, level: "view" | "edit" }',
         errors: [
           { status: 400, error: "invalid", when: "the body does not parse, or email is not an email address" },
           { status: 400, error: "not_employee", when: "nobody at Harness in the employee list has that email" },
           { status: 404, error: "not_found", when: "no such bootcamp" },
-          { status: 409, error: "duplicate", when: "they are already a judge on it" },
+          { status: 409, error: "duplicate", when: "they are already on its Additional Staff" },
+        ],
+      },
+      {
+        method: "PATCH",
+        path: "/api/scheduler/bootcamps/{id}/judges/{judgeId}",
+        summary: "Changes what one of a bootcamp's Additional Staff may do there.",
+        access: "trainingAdmin",
+        token: true,
+        params: [
+          { name: "id", type: "string", required: true, note: "the bootcamp's id" },
+          { name: "judgeId", type: "string", required: true, note: "UUID" },
+        ],
+        body: { kind: "json", fields: [{ name: "level", type: '"view" | "edit"', required: true }] },
+        returns: '{ ok: true, level: "view" | "edit" }',
+        errors: [
+          { status: 400, error: "invalid", when: "the body is not that shape" },
+          { status: 404, error: "not_found", when: "either id is not a UUID, or no such person on that bootcamp's staff" },
         ],
       },
       {
         method: "DELETE",
         path: "/api/scheduler/bootcamps/{id}/judges/{judgeId}",
-        summary: "Removes one guest judge from a bootcamp.",
+        summary: "Takes one person off a bootcamp's Additional Staff.",
         access: "trainingAdmin",
         token: true,
         notes: "Scores they have already submitted are kept.",
@@ -1517,7 +1538,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
           { name: "judgeId", type: "string", required: true, note: "UUID" },
         ],
         returns: "{ ok: true }",
-        errors: [{ status: 404, error: "not_found", when: "either id is not a UUID, or no such judge on that bootcamp" }],
+        errors: [{ status: 404, error: "not_found", when: "either id is not a UUID, or no such person on that bootcamp's staff" }],
       },
       {
         method: "GET",
@@ -1535,7 +1556,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "PUT",
         path: "/api/scheduler/bootcamps/{id}/schedule/layout",
         summary: "Saves when the sessions on the track-days that changed start, and how long they run.",
-        access: "trainingAdmin",
+        access: "scheduleEditor",
         token: true,
         notes:
           "List each changed track-day with every session it now holds. A session moved to another track or day is listed in its new one, and the one it left must be listed too. Clashes this creates are saved and shown in red; only adding someone or a room is refused for a clash.",
@@ -1568,7 +1589,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "GET",
         path: "/api/scheduler/bootcamps/{id}/schedule/copy",
         summary: "Lists the bootcamps whose schedule this one can be started from, latest first.",
-        access: "trainingViewer",
+        access: "scheduleEditor",
         token: true,
         notes: "Only bootcamps that have at least one session, up to 20.",
         params: [BOOTCAMP_ID],
@@ -1579,7 +1600,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "POST",
         path: "/api/scheduler/bootcamps/{id}/schedule/copy",
         summary: "Makes a bootcamp's schedule a copy of another's.",
-        access: "trainingAdmin",
+        access: "scheduleEditor",
         token: true,
         notes:
           "Copies every session, who runs it and the assessment a breakout is scored on, but not comments or breakout groups. Rooms come too only when both bootcamps are at the same facility. Days past the end of a track here are left out; notes says what was. The checklists of the days it copies, and Prep Day's, are added to this bootcamp's, every item to do; replace leaves its own items alone, and an item whose half-day (Day or Evening) here already has one of the same name is not added again. An owner or a tag who is not an administrator or guest judge of this bootcamp is left off, and notes names them.",
@@ -1602,7 +1623,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "GET",
         path: "/api/scheduler/bootcamps/{id}/availability",
         summary: "Says who and which rooms are busy during a stretch of one day, across the bootcamp's four tracks.",
-        access: "trainingViewer",
+        access: "scheduleReader",
         token: true,
         notes:
           "Each person, by email, and each room, by id, that is in a session overlapping the stretch, with the sessions. Unstructured sessions take no one and no room.",
@@ -1641,7 +1662,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "POST",
         path: "/api/scheduler/bootcamps/{id}/sessions",
         summary: "Adds a session to one day of one of a bootcamp's tracks.",
-        access: "trainingAdmin",
+        access: "scheduleEditor",
         token: true,
         notes:
           "It must fit in the unscheduled time where it lands: one that would run into the next session in its lane is refused rather than pushing it later. Given a lane of 1 or 2, it runs beside the sessions it overlaps; one that overlaps nothing in a lane before it is put in the first such lane. Sessions side by side on one track split its class, so they never clash over attendees, only over a person or a room. An unstructured session keeps no staff or room; a main one keeps no rooms on its staff; a breakout keeps no room of its own.",
@@ -1686,7 +1707,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "PATCH",
         path: "/api/scheduler/bootcamps/{id}/sessions/{sessionId}",
         summary: "Changes a session's details, length, staff or rooms.",
-        access: "trainingAdmin",
+        access: "scheduleEditor",
         token: true,
         notes:
           "Takes any of POST's fields but track, day and start; moving a session is the layout's job. It can be made only as long as the unscheduled time before the next session in its lane; nothing is pushed. staff replaces the whole set. Someone already on it stays even if no longer an instructor; only people and rooms new to it are checked for clashes. Anyone taken off the staff takes their breakout group with them, an audience narrowed to one track drops the attendees on the other, and a session that stops being a breakout loses all its groups; the attendees are then unassigned.",
@@ -1706,7 +1727,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "DELETE",
         path: "/api/scheduler/bootcamps/{id}/sessions/{sessionId}",
         summary: "Removes a session; its time becomes unscheduled, and nothing else moves.",
-        access: "trainingAdmin",
+        access: "scheduleEditor",
         token: true,
         notes: "Its comments and breakout groups go with it.",
         params: [BOOTCAMP_ID, SESSION_ID],
@@ -1730,7 +1751,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "POST",
         path: "/api/scheduler/bootcamps/{id}/sessions/{sessionId}/comments",
         summary: "Comments on a session, tagging anyone named in mentions.",
-        access: "trainingAdmin",
+        access: "scheduleEditor",
         token: true,
         notes:
           'Each person tagged sees the comment in their inbox (GET /api/me/mentions). Write "@" and their name in the body where they are tagged, as the schedule page does; the body is not checked for it.',
@@ -1742,7 +1763,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
             {
               name: "mentions",
               type: "string[]",
-              note: `emails of the bootcamp's Training administrators or guest judges to tag; up to ${SCHEDULE_LIMITS.mentions}, each once`,
+              note: `emails of the bootcamp's Training administrators or Additional Staff to tag; up to ${SCHEDULE_LIMITS.mentions}, each once`,
             },
           ],
         },
@@ -1752,7 +1773,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
           {
             status: 400,
             error: "not_instructor",
-            when: "a mention is not an administrator or guest judge of the bootcamp; email names it",
+            when: "a mention is not an administrator or on the Additional Staff of the bootcamp; email names it",
           },
           { status: 404, error: "not_found", when: "no such bootcamp or session" },
         ],
@@ -1761,7 +1782,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "DELETE",
         path: "/api/scheduler/bootcamps/{id}/sessions/{sessionId}/comments/{commentId}",
         summary: "Removes a comment you wrote.",
-        access: "trainingAdmin",
+        access: "scheduleEditor",
         token: true,
         params: [BOOTCAMP_ID, SESSION_ID, { name: "commentId", type: "string", required: true, note: "UUID" }],
         returns: "{ ok: true }",
@@ -1786,7 +1807,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         path: "/api/scheduler/bootcamps/{id}/sessions/{sessionId}/slide",
         summary:
           "Makes a one-slide Google Slides deck for a breakout: its name over a card for each instructor with their room and the attendees assigned to them. It is saved in the thank-you slide's shared Drive folder and shared with the caller.",
-        access: "trainingAdmin",
+        access: "scheduleEditor",
         token: true,
         notes:
           "Takes no body, and draws the breakout as saved. The leader's card comes first, then the other instructors' in order, each giving the instructor's name, their room (No room when they have none), and their group as GET /api/scheduler/bootcamps/{id}/sessions/{sessionId}/groups lists it. It is made as POST /api/logistics/guest-judges/thank-you makes its slide, by the Google account connected for Google Meetings; a slide already in the folder with the title Breakout - plus the session's name is trashed first.",
@@ -1807,7 +1828,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "PUT",
         path: "/api/scheduler/bootcamps/{id}/sessions/{sessionId}/groups",
         summary: "Replaces a breakout's groups.",
-        access: "trainingAdmin",
+        access: "scheduleEditor",
         token: true,
         notes:
           "groups is every attendee assigned, in order; anyone left out is not assigned. Each instructorEmail must be on the session's staff, and each email an attendee it is taught to (GET /api/scheduler/bootcamps/{id}/attendees with its track and audience) or already in one of its groups.",
@@ -1865,7 +1886,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "POST",
         path: "/api/scheduler/bootcamps/{id}/checklist/{track}/{day}",
         summary: "Adds an item to the Day or Evening half of one track-day's checklist, recording you as who wrote it.",
-        access: "trainingAdmin",
+        access: "scheduleEditor",
         token: true,
         notes: "It goes last in its half; PATCH it with position to move it up.",
         params: CHECKLIST_DAY_PARAMS,
@@ -1967,7 +1988,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "DELETE",
         path: "/api/scheduler/bootcamps/{id}/checklist/items/{itemId}",
         summary: "Removes a checklist item.",
-        access: "trainingAdmin",
+        access: "scheduleEditor",
         token: true,
         params: [BOOTCAMP_ID, CHECKLIST_ITEM_ID],
         returns: "{ ok: true }",
@@ -2758,7 +2779,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "POST",
         path: "/api/scheduler/bootcamps/{id}/surveys",
         summary: "Sends one track-day's surveys to everyone that track teaches.",
-        access: "trainingAdmin",
+        access: "scheduleEditor",
         token: true,
         notes: `On a class (btc, int) it sends the sales and the engineer survey; on an SE track (btc_se, int_se), the engineer survey. Each asks about every session that day on the class and its SE track that is taught to its audience, in start order, leaving out unstructured ones; the sessions are copied in when the survey is first made, and a later change to the schedule does not reach it. A survey already made for that day is reused, and anyone already sent it is not sent it again, so repeating the call sends only to people who have joined the class since. A survey with no sessions to ask about is made but sent to no one. Each goes to at most ${SURVEY_LIMITS.people} people; hasMore says there were more. Attendees are the class's current candidates, as the scheduler's class lists count them. When the call makes a survey and sends it to someone, it announces the day in the class's cohort channel with a link to /intake: sales-<stage>-<mon>-<yyyy> for a class, which holds its Engineers too, se-<stage>-<mon>-<yyyy> for an SE track, with the test group's suffix while it is on. slack is null when nothing was announced; otherwise its status is posted, dry_run (the Slack sync is not live, and nothing is posted), no_channel (the sync has not made the channel), not_connected (no Slack token) or failed (with Slack's error). The surveys are sent whatever happens in Slack.`,
         params: [BOOTCAMP_ID],
@@ -2780,7 +2801,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "DELETE",
         path: "/api/scheduler/bootcamps/{id}/surveys",
         summary: "Unassigns one track-day's surveys, keeping every answer given.",
-        access: "trainingAdmin",
+        access: "scheduleEditor",
         token: true,
         notes:
           "The day's surveys disappear from attendees' forms and from the scheduler's sent days, and their answers stay on Survey Results. Sending the day again with POST brings the surveys back with the day's sessions as they now stand: a person's answer to a session still on the day is kept and shown again, and an answer to a session no longer there is deleted (a person left with no answer to any session is reset as unanswered). unassigned is how many surveys this call took back; repeating the call returns 0.",
@@ -2963,7 +2984,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "POST",
         path: "/api/scheduler/bootcamps/{id}/superlatives",
         summary: "Sends a Bootcamp's superlatives survey to its whole class.",
-        access: "trainingAdmin",
+        access: "scheduleEditor",
         token: true,
         notes: `It asks the standing list, of the Bootcamp class's current candidates on the Sales and Engineer tracks, as the scheduler's class lists count them, at most ${SURVEY_LIMITS.people} of them; hasMore says there were more. Once out, repeating the call sends it to anyone who has joined the class since, and they can be voted for too; the list stays as it was sent. A survey that was unassigned is brought back with the list and the class as they now stand: each vote for a superlative and classmate still on it is kept, and someone left short of a vote is asked again. When the call makes or brings back the survey and sends it to someone, it announces it in the class's sales-bootcamp-<mon>-<yyyy> channel, which holds its Engineers too, with a link to /intake; slack is as for POST /api/scheduler/bootcamps/{id}/surveys.`,
         params: [BOOTCAMP_ID],
@@ -2978,7 +2999,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "DELETE",
         path: "/api/scheduler/bootcamps/{id}/superlatives",
         summary: "Unassigns a Bootcamp's superlatives survey, keeping every vote given.",
-        access: "trainingAdmin",
+        access: "scheduleEditor",
         token: true,
         notes:
           "The survey disappears from the class's forms, and its votes stay on Survey Results. unassigned is 1 when this call took it back, 0 when it was not out.",

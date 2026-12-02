@@ -2,7 +2,8 @@
 
 /**
  * Creates or changes an event: where and when, the rules its roster follows,
- * its tracks, and its Access controls. Saving sends the whole of it.
+ * its tracks, and its Additional Staff. Saving sends the whole of it; someone
+ * at Edit sees the staff but cannot change them, and their save leaves them be.
  */
 
 import { useEffect, useState } from "react";
@@ -42,7 +43,7 @@ const ERRORS: Record<string, string> = {
   invalid: "Check the name, the start date and every track: each needs a name, and hotel nights that run forwards.",
   unknown_track: "A track it copies from is no longer there; pick another.",
   unknown_reference: "The facility or a rule group was removed; pick another.",
-  duplicate_access: "Someone is on the Access controls twice.",
+  duplicate_access: "Someone is on the Additional Staff twice.",
   admin_only: "Only an Events Administrator adds or removes someone at Admin.",
   not_found: "Someone removed this event.",
 };
@@ -66,6 +67,7 @@ export function EventDialog({
   onOpenChange,
   eventId,
   grantsAdmin,
+  managesStaff = true,
   facilities,
   ruleGroups,
   onSaved,
@@ -76,6 +78,8 @@ export function EventDialog({
   eventId: string | null;
   /** Whether the person saving may add or remove someone at Admin. */
   grantsAdmin: boolean;
+  /** Whether they may change who is on its Additional Staff at all: an admin on the event. */
+  managesStaff?: boolean;
   facilities: { id: string; name: string }[];
   ruleGroups: { id: string; name: string }[];
   onSaved: (id: string) => void;
@@ -87,6 +91,7 @@ export function EventDialog({
           key={eventId ?? "new"}
           eventId={eventId}
           grantsAdmin={grantsAdmin}
+          managesStaff={managesStaff}
           facilities={facilities}
           ruleGroups={ruleGroups}
           onClose={() => onOpenChange(false)}
@@ -103,6 +108,7 @@ export function EventDialog({
 function EventForm({
   eventId,
   grantsAdmin,
+  managesStaff,
   facilities,
   ruleGroups,
   onClose,
@@ -110,6 +116,7 @@ function EventForm({
 }: {
   eventId: string | null;
   grantsAdmin: boolean;
+  managesStaff: boolean;
   facilities: { id: string; name: string }[];
   ruleGroups: { id: string; name: string }[];
   onClose: () => void;
@@ -218,7 +225,7 @@ function EventForm({
         ruleGroupId: t.ruleGroupId,
         ...(!t.id && t.copyFrom ? { copyFrom: t.copyFrom } : {}),
       })),
-      access: access.map(({ email, level }) => ({ email, level })),
+      ...(managesStaff && { access: access.map(({ email, level }) => ({ email, level })) }),
     };
     try {
       const res = await fetch(eventId ? `/api/events/${eventId}` : "/api/events", {
@@ -493,25 +500,27 @@ function EventForm({
 
             <motion.section variants={riseChild} className="grid gap-2">
               <h3 className="text-sm font-medium">
-                Access controls <span className="font-normal text-muted-foreground">(optional)</span>
+                Additional Staff <span className="font-normal text-muted-foreground">(optional)</span>
               </h3>
-              <EmployeePicker
-                id="ev-access"
-                label="Add someone"
-                placeholder="Name, or any email address"
-                busy={false}
-                allowAnyEmail
-                onAdd={async (email, fullName) => {
-                  const address = email.trim().toLowerCase();
-                  if (access.some((a) => a.email === address)) return true;
-                  setAccess((list) => [...list, { email: address, name: fullName ?? null, level: "view" }]);
-                  return true;
-                }}
-              />
+              {managesStaff && (
+                <EmployeePicker
+                  id="ev-access"
+                  label="Add someone"
+                  placeholder="Name, or any email address"
+                  busy={false}
+                  allowAnyEmail
+                  onAdd={async (email, fullName) => {
+                    const address = email.trim().toLowerCase();
+                    if (access.some((a) => a.email === address)) return true;
+                    setAccess((list) => [...list, { email: address, name: fullName ?? null, level: "view" }]);
+                    return true;
+                  }}
+                />
+              )}
               {access.length > 0 && (
                 <ul className="max-h-56 divide-y overflow-y-auto rounded-lg border">
                   {access.map((a) => {
-                    const fixed = a.level === "admin" && !grantsAdmin;
+                    const fixed = !managesStaff || (a.level === "admin" && !grantsAdmin);
                     return (
                       <li key={a.email} className="flex items-center gap-3 px-3 py-1.5 text-sm">
                         <div className="min-w-0 flex-1">

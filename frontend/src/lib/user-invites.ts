@@ -140,6 +140,7 @@ export async function readInvite(token: string): Promise<{ ok: true; invite: Inv
     manager: false,
     participating: false,
     eventAccess: null,
+    bootcampStaff: null,
   };
   if (!mayGrant(creator, grant)) return { ok: false, error: "revoked" };
 

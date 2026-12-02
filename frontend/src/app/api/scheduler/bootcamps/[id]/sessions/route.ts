@@ -1,16 +1,15 @@
 /** Adding a session to one day of one of a bootcamp's tracks. */
 
 import { NextResponse } from "next/server";
+import { requireBootcampEditor } from "@/lib/scheduler/route-gate";
 import { z } from "zod";
-import { requireCaller } from "@/lib/api-auth";
 import { audited } from "@/lib/audit";
-import { canManageTrainingSettings } from "@/lib/roles";
 import { SESSION_STATUS_FOR, createSession, sessionInputSchema } from "@/lib/scheduler/schedule";
 
 const idSchema = z.string().uuid();
 
 export const POST = audited(async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const { error, user } = await requireCaller(req, canManageTrainingSettings);
+  const { error, user } = await requireBootcampEditor(req, (await params).id);
   if (error) return error;
 
   const id = idSchema.safeParse((await params).id);

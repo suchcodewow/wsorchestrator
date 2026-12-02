@@ -1,12 +1,13 @@
 /** One bootcamp's guest judges, a page at a time, and adding one. */
 
 import { NextResponse } from "next/server";
+import { requireBootcampReader } from "@/lib/scheduler/route-gate";
 import { z } from "zod";
 import { requireCaller } from "@/lib/api-auth";
 import { audited, noteAudit } from "@/lib/audit";
 import { JUDGE_LIST } from "@/lib/list-specs";
 import { parseListQuery } from "@/lib/paging";
-import { canManageTrainingSettings, canUseTraining } from "@/lib/roles";
+import { canManageTrainingSettings } from "@/lib/roles";
 import { bootcampExists } from "@/lib/scheduler/bootcamps";
 import { addJudge, addJudgeSchema, JUDGE_STATUS_FOR, judgeCount, listJudges } from "@/lib/scheduler/judges";
 
@@ -15,7 +16,7 @@ const idSchema = z.string().uuid();
 type Params = { params: Promise<{ id: string }> };
 
 export async function GET(req: Request, { params }: Params) {
-  const { error } = await requireCaller(req, canUseTraining);
+  const { error } = await requireBootcampReader(req, (await params).id);
   if (error) return error;
 
   const id = idSchema.safeParse((await params).id);

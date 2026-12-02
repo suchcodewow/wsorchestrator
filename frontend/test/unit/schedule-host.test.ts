@@ -116,7 +116,7 @@ describe("an event's host", () => {
     assert.equal(dateOf(host, TWO, 2), "2027-03-03");
   });
 
-  test("offers main and unstructured sessions, for All or General, without comments for now", () => {
+  test("offers main and unstructured sessions, for All or General, with comments", () => {
     assert.deepEqual(host.kinds, ["main", "unstructured"]);
     assert.deepEqual(
       host.audiences.map((a) => [a.value, a.label]),
@@ -125,7 +125,7 @@ describe("an event's host", () => {
         ["general", "General"],
       ],
     );
-    assert.equal(host.comments, false);
+    assert.equal(host.comments, true);
   });
 
   test("words a clash by its track's name and the date, since its tracks number their days from their own starts", () => {

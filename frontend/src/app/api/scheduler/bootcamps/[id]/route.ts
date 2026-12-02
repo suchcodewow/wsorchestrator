@@ -1,21 +1,18 @@
 /** One bootcamp and its judges: reading, changing or removing it. */
 
 import { NextResponse } from "next/server";
+import { requireBootcampEditor, requireBootcampReader } from "@/lib/scheduler/route-gate";
 import { z } from "zod";
 import { requireCaller } from "@/lib/api-auth";
 import { audited } from "@/lib/audit";
-import { canManageTrainingSettings, canSeeScheduler } from "@/lib/roles";
-import { mayReadBootcamp } from "@/lib/scheduler/judging";
+import { canManageTrainingSettings } from "@/lib/roles";
 import { BOOTCAMP_STATUS_FOR, bootcampPatchSchema, deleteBootcamp, getBootcamp, updateBootcamp } from "@/lib/scheduler/bootcamps";
 
 const idSchema = z.string().uuid();
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const { error, user } = await requireCaller(req, canSeeScheduler);
+  const { error } = await requireBootcampReader(req, (await params).id);
   if (error) return error;
-  if (!(await mayReadBootcamp(user.access, (await params).id))) {
-    return NextResponse.json({ error: "forbidden" }, { status: 403 });
-  }
 
   const id = idSchema.safeParse((await params).id);
   const bootcamp = id.success ? await getBootcamp(id.data) : null;
@@ -24,7 +21,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 }
 
 export const PATCH = audited(async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const { error, user } = await requireCaller(req, canManageTrainingSettings);
+  const { error, user } = await requireBootcampEditor(req, (await params).id);
   if (error) return error;
 
   const id = idSchema.safeParse((await params).id);
@@ -32,8 +29,8 @@ export const PATCH = audited(async function PATCH(req: Request, { params }: { pa
 
   const parsed = bootcampPatchSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "invalid" }, { status: 400 });
-
-  const result = await updateBootcamp(user.id, id.data, parsed.data);
+  // Someone at Edit changes everything of a bootcamp but who is on its staff.
+  const result = await updateBootcamp(user.id, id.data, parsed.data, { managesStaff: canManageTrainingSettings(user.access) });
   if (!result.ok) {
     const { error, active, email } = result;
     return NextResponse.json({ error, active, email }, { status: BOOTCAMP_STATUS_FOR[error] });

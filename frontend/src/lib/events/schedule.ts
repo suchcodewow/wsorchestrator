@@ -5,7 +5,7 @@
  * rule of laying out, staffing and clashing.
  *
  * Who can run a session is the event's staff: every Events Administrator and
- * everyone named on the event's Access controls, at any level. A session is
+ * everyone named on the event's Additional Staff, at any level. A session is
  * main or unstructured; breakouts and their eVals assessments are a bootcamp's.
  * It is taught to All or the General group, which for now are the same people:
  * everyone on its track.
@@ -85,7 +85,7 @@ export function eventOwner(event: ScheduleEvent): ScheduleOwner {
   };
 }
 
-/** Everyone who can run a session at this event: Events Administrators, then the people on its Access controls. */
+/** Everyone who can run a session at this event: Events Administrators, then the people on its Additional Staff. */
 export async function eventInstructorPool(eventId: string): Promise<Instructor[]> {
   const [admins, named] = await Promise.all([
     db

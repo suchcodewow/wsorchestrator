@@ -1,6 +1,13 @@
 import { EVENT_LIMITS, INTAKE_LIMITS, SCHEDULE_LIMITS } from "@/db/schema";
 import { EVENT_FIELDS, OPERATORS } from "@/lib/events/fields";
-import { EVENT_LIST, EVENT_ROSTER_LIST, EVENT_RSVP_LIST, EVENT_RULE_GROUP_LIST, EVENT_TEMPLATE_LIST } from "@/lib/list-specs";
+import {
+  EVENT_LIST,
+  EVENT_ROSTER_LIST,
+  EVENT_RSVP_LIST,
+  EVENT_RULE_GROUP_LIST,
+  EVENT_TEMPLATE_LIST,
+  SESSION_COMMENT_LIST,
+} from "@/lib/list-specs";
 import { PAGE_FIELDS, listQuery } from "./paging";
 import type { EndpointGroup, Field } from "./types";
 
@@ -14,6 +21,7 @@ const QUESTION_SHAPE =
 /** A session as the Training scheduler holds it; on an event, `track` is the event track's id and there are no breakouts. */
 const SESSION_SHAPE =
   '{ id, track: string, day: number, start: number, minutes: number, lane: number, kind: "main" | "unstructured", audience: "both" | "general", typeId: string | null, name, description, emoji, color, roomId: string | null, assessmentId: null, staff: { email, fullName, leader: boolean, roomId: null }[], comments: number, largestGroup: number, assigned: string[], updatedAt }';
+const COMMENT_SHAPE = "{ id, body, authorId: string | null, authorName, authorEmail, createdAt, mentions: { email, fullName }[] }";
 const CLASH_SHAPE =
   '{ sessionId, name, track: string, day: number, start: number, end: number, what: { kind: "person", email, fullName } | { kind: "room", roomId } | { kind: "audience", group } }';
 const ROSTER_SHAPE =
@@ -43,7 +51,7 @@ const EVENT_BODY: Field[] = [
   {
     name: "access",
     type: '{ email, level: "view" | "edit" | "admin" }[]',
-    note: `Access controls, up to ${EVENT_LIMITS.access}: anyone at all, employee or not, by email. It replaces the whole list. Only an Events Administrator adds or removes someone at admin.`,
+    note: `Additional Staff, up to ${EVENT_LIMITS.access}: anyone at all, employee or not, by email. It replaces the whole list. Only an Events Administrator adds or removes someone at admin.`,
   },
 ];
 
@@ -82,7 +90,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
     title: "Events",
     intro:
       "An event is one gathering at one place, with any number of tracks, a roster, a schedule and an RSVP. " +
-      "Events Viewers and above read every event and Events Administrators change any of them; anyone else reaches an event only through its Access controls, at view, edit or admin. " +
+      "Events Viewers and above read every event and Events Administrators change any of them; anyone else reaches an event only through its Additional Staff, at view, edit or admin. " +
       "Admin is edit plus the answers to sensitive RSVP questions. On the /api/events/{id} routes an event you cannot open is a 404, never a 403.",
     endpoints: [
       {
@@ -101,7 +109,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
       {
         method: "POST",
         path: "/api/events",
-        summary: "Creates an event with its tracks and Access controls, and fills its roster from its rule group.",
+        summary: "Creates an event with its tracks and Additional Staff, and fills its roster from its rule group.",
         access: "eventsAdmin",
         token: true,
         body: { kind: "json", fields: EVENT_BODY },
@@ -120,7 +128,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
       {
         method: "GET",
         path: "/api/events/{id}",
-        summary: "Reads one event, with its tracks, Access controls and RSVP form, and your level on it.",
+        summary: "Reads one event, with its tracks, Additional Staff and RSVP form, and your level on it.",
         access: "eventReader",
         token: true,
         params: [EVENT_ID],
@@ -130,16 +138,21 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
       {
         method: "PATCH",
         path: "/api/events/{id}",
-        summary: "Changes an event: any of its fields, its tracks or its Access controls.",
+        summary: "Changes an event: any of its fields, its tracks or its Additional Staff.",
         access: "eventEditor",
         token: true,
-        notes: "Changing its tracks or rule group, or unlocking its roster, refreshes the roster.",
+        notes:
+          "Changing its tracks or rule group, or unlocking its roster, refreshes the roster. Someone at Edit changes everything but access, its Additional Staff, which is an admin's on the event.",
         params: [EVENT_ID],
         body: { kind: "json", fields: EVENT_BODY.map((f) => ({ ...f, required: false })) },
         returns: "{ ok: true }",
         errors: [
           ...EVENT_ERRORS,
-          { status: 403, error: "admin_only", when: "access adds or removes someone at admin, and you are not an Events Administrator" },
+          {
+            status: 403,
+            error: "admin_only",
+            when: "access is sent by someone below admin on the event, or adds or removes someone at admin and you are not an Events Administrator",
+          },
           { status: 404, error: "not_found", when: "no such event, or one you cannot open" },
         ],
       },
@@ -161,7 +174,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         token: true,
         params: [EVENT_ID],
         notes:
-          "Who can run a session is every Events Administrator and everyone on the event's Access controls, at any level. " +
+          "Who can run a session is every Events Administrator and everyone on the event's Additional Staff, at any level. " +
           "`day` in `days[trackId][d]` is d + 1 of that track; the track's `startDay` is the day of the event its day 1 falls on.",
         returns: `{ event: { id, name, startDate, facilityId: string | null, facilityName: string | null, tracks: { id, name, startDay, days }[] }, rooms: { id, name, capacity }[], instructors: { email, fullName, role: "administrator" | "judge" }[], days: Record<trackId, ${SESSION_SHAPE}[][]> }`,
         errors: [{ status: 404, error: "not_found", when: "no such event, or one you cannot open" }],
@@ -245,7 +258,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
             {
               name: "staff",
               type: "{ email, leader: boolean }[]",
-              note: `up to ${SCHEDULE_LIMITS.staff}, exactly one leader when there are any; each an Events Administrator or on the event's Access controls`,
+              note: `up to ${SCHEDULE_LIMITS.staff}, exactly one leader when there are any; each an Events Administrator or on the event's Additional Staff`,
             },
           ],
         },
@@ -281,7 +294,8 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         access: "eventEditor",
         token: true,
         params: [EVENT_ID, { name: "sessionId", type: "string", required: true }],
-        notes: "Only the fields given change. Someone already on its staff stays even if they have since left the event's Access controls.",
+        notes:
+          "Only the fields given change. Someone already on its staff stays even if they have since left the event's Additional Staff.",
         body: {
           kind: "json",
           fields: [
@@ -318,6 +332,63 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         params: [EVENT_ID, { name: "sessionId", type: "string", required: true }],
         returns: "{ ok: true }",
         errors: [{ status: 404, error: "not_found", when: "no such session on this event" }],
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/sessions/{sessionId}/comments",
+        summary: "Lists an event session's comments, a page at a time, newest first.",
+        access: "eventReader",
+        token: true,
+        notes:
+          'authorName and authorEmail are as they were when it was written. mentions are the people it tags; the body spells each as "@" and their fullName.',
+        params: [EVENT_ID, { name: "sessionId", type: "string", required: true }],
+        query: listQuery(SESSION_COMMENT_LIST.sorts, "the text or the author"),
+        returns: `{ comments: ${COMMENT_SHAPE}[], ${PAGE_FIELDS} }`,
+        errors: [{ status: 404, error: "not_found", when: "no such event or session on it, or an event you cannot open" }],
+      },
+      {
+        method: "POST",
+        path: "/api/events/{id}/sessions/{sessionId}/comments",
+        summary: "Comments on an event session, tagging anyone named in mentions.",
+        access: "eventEditor",
+        token: true,
+        notes:
+          'Each person tagged sees the comment in their inbox (GET /api/me/mentions), which opens the session. Write "@" and their name in the body where they are tagged; the body is not checked for it.',
+        params: [EVENT_ID, { name: "sessionId", type: "string", required: true }],
+        body: {
+          kind: "json",
+          fields: [
+            { name: "body", type: "string", required: true, note: `up to ${SCHEDULE_LIMITS.comment} characters` },
+            {
+              name: "mentions",
+              type: "string[]",
+              note: `emails of Events Administrators or the event's Additional Staff to tag; up to ${SCHEDULE_LIMITS.mentions}, each once`,
+            },
+          ],
+        },
+        returns: `201 ${COMMENT_SHAPE}`,
+        errors: [
+          { status: 400, error: "invalid", when: `body is empty or too long, or more than ${SCHEDULE_LIMITS.mentions} mentions` },
+          {
+            status: 400,
+            error: "not_instructor",
+            when: "a mention is not an Events Administrator or on the event's Additional Staff; email names it",
+          },
+          { status: 404, error: "not_found", when: "no such event or session on it" },
+        ],
+      },
+      {
+        method: "DELETE",
+        path: "/api/events/{id}/sessions/{sessionId}/comments/{commentId}",
+        summary: "Removes a comment on an event session; only the person who wrote it can.",
+        access: "eventEditor",
+        token: true,
+        params: [EVENT_ID, { name: "sessionId", type: "string", required: true }, { name: "commentId", type: "string", required: true }],
+        returns: "{ ok: true }",
+        errors: [
+          { status: 403, error: "not_author", when: "someone else wrote it" },
+          { status: 404, error: "not_found", when: "no such comment on that session of this event" },
+        ],
       },
       {
         method: "GET",

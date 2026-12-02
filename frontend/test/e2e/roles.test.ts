@@ -736,6 +736,9 @@ const ROUTES: RouteCase[] = [
   { method: "GET", path: `/api/events/${MISSING}/availability`, allowed: true },
   { method: "POST", path: `/api/events/${MISSING}/sessions`, allowed: true, body: () => ({}) },
   { method: "GET", path: `/api/events/${MISSING}/sessions/${MISSING}`, allowed: true },
+  { method: "GET", path: `/api/events/${MISSING}/sessions/${MISSING}/comments`, allowed: true },
+  { method: "POST", path: `/api/events/${MISSING}/sessions/${MISSING}/comments`, allowed: true, body: () => ({}) },
+  { method: "DELETE", path: `/api/events/${MISSING}/sessions/${MISSING}/comments/${MISSING}`, allowed: true },
   { method: "PATCH", path: `/api/events/${MISSING}/sessions/${MISSING}`, allowed: true, body: () => ({}) },
   { method: "DELETE", path: `/api/events/${MISSING}/sessions/${MISSING}`, allowed: true },
   { method: "GET", path: `/api/events/${MISSING}/roster`, allowed: true },
@@ -774,10 +777,11 @@ const ROUTES: RouteCase[] = [
   { method: "DELETE", path: `/api/scheduler/bootcamps/${MISSING}`, allowed: canManageTrainingSettings },
   { method: "GET", path: `/api/scheduler/bootcamps/${MISSING}/judges`, allowed: canUseTraining },
   { method: "POST", path: `/api/scheduler/bootcamps/${MISSING}/judges`, allowed: canManageTrainingSettings, body: () => ({}) },
+  { method: "PATCH", path: `/api/scheduler/bootcamps/${MISSING}/judges/${MISSING}`, allowed: canManageTrainingSettings, body: () => ({}) },
   { method: "DELETE", path: `/api/scheduler/bootcamps/${MISSING}/judges/${MISSING}`, allowed: canManageTrainingSettings },
   { method: "GET", path: `/api/scheduler/bootcamps/${MISSING}/schedule`, allowed: canUseTraining },
   { method: "PUT", path: `/api/scheduler/bootcamps/${MISSING}/schedule/layout`, allowed: canManageTrainingSettings, body: () => ({}) },
-  { method: "GET", path: `/api/scheduler/bootcamps/${MISSING}/schedule/copy`, allowed: canUseTraining },
+  { method: "GET", path: `/api/scheduler/bootcamps/${MISSING}/schedule/copy`, allowed: canManageTrainingSettings },
   { method: "POST", path: `/api/scheduler/bootcamps/${MISSING}/schedule/copy`, allowed: canManageTrainingSettings, body: () => ({}) },
   {
     method: "GET",
@@ -1433,6 +1437,7 @@ describe("PATCH /api/users/:id", () => {
       participating: false,
       events: null,
       eventAccess: null,
+      bootcampStaff: null,
     });
   });
 
@@ -1451,6 +1456,7 @@ describe("PATCH /api/users/:id", () => {
       participating: false,
       events: null,
       eventAccess: null,
+      bootcampStaff: null,
     });
   });
 
@@ -1469,6 +1475,7 @@ describe("PATCH /api/users/:id", () => {
       participating: false,
       events: null,
       eventAccess: null,
+      bootcampStaff: null,
     });
   });
 
@@ -1488,6 +1495,7 @@ describe("PATCH /api/users/:id", () => {
       manager: false,
       participating: false,
       eventAccess: null,
+      bootcampStaff: null,
     });
   });
 
@@ -1520,6 +1528,7 @@ describe("PATCH /api/users/:id", () => {
       participating: false,
       events: "administrator",
       eventAccess: null,
+      bootcampStaff: null,
     });
   });
 
@@ -1653,6 +1662,7 @@ describe("invite links", () => {
       participating: false,
       events: null,
       eventAccess: null,
+      bootcampStaff: null,
     });
     assert.equal((await send({ cookie }, "GET", "/workshops")).status, 200);
   });

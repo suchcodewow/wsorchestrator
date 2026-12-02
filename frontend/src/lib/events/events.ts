@@ -1,6 +1,6 @@
 /**
  * Events: listing, reading, creating, changing and removing them, with their
- * tracks and Access controls. Who may do which is decided by the routes from
+ * tracks and Additional Staff. Who may do which is decided by the routes from
  * `eventLevelFor`; what an Edit level may not do here is grant or take away
  * the Admin level, which is an Events Administrator's alone.
  */
@@ -147,7 +147,7 @@ export async function eventTracksOf(eventId: string): Promise<TrackRow[]> {
     .limit(EVENT_LIMITS.tracks);
 }
 
-/** Everyone named on an event's Access controls, with the name HiBob or their account gives them. */
+/** Everyone named on an event's Additional Staff, with the name HiBob or their account gives them. */
 export async function accessOf(eventId: string): Promise<AccessRow[]> {
   return db
     .select({
@@ -322,7 +322,7 @@ async function setTracks(tx: Tx, eventId: string, actorId: string, tracks: z.inf
 }
 
 /**
- * Makes `access` exactly the event's Access controls. Unless `grantsAdmin`,
+ * Makes `access` exactly the event's Additional Staff. Unless `grantsAdmin`,
  * anyone at Admin stays at Admin and nobody new is made one.
  */
 async function setAccess(tx: Tx, eventId: string, actorId: string, access: z.infer<typeof accessInputSchema>[], grantsAdmin: boolean) {
@@ -397,9 +397,21 @@ async function refreshAfterSave(eventId: string) {
 }
 
 /** Changes an event; `grantsAdmin` is whether the actor may add or remove someone at Admin. */
-export async function updateEvent(id: string, actorId: string, patch: EventPatch, grantsAdmin: boolean): Promise<{ ok: true } | Failure> {
+/**
+ * Changes an event. Unless `grantsAdmin`, nobody is made Admin or taken off it;
+ * `managesStaff` false is someone at Edit, who changes everything of it but
+ * who is on its Additional Staff.
+ */
+export async function updateEvent(
+  id: string,
+  actorId: string,
+  patch: EventPatch,
+  grantsAdmin: boolean,
+  managesStaff = true,
+): Promise<{ ok: true } | Failure> {
   const name = await eventName(id);
   if (name === null) return { ok: false, error: "not_found" };
+  if (patch.access !== undefined && !managesStaff) return { ok: false, error: "admin_only" };
   noteAudit({ target: id, targetLabel: patch.name ?? name });
   const result = await guarded(() =>
     db.transaction(async (tx) => {

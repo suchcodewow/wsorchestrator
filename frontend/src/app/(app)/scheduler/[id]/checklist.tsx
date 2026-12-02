@@ -81,7 +81,7 @@ const ERRORS: Record<string, string> = {
   not_found: "That item or bootcamp was removed — reload the page.",
   no_day: "That day is no longer part of the bootcamp — reload the page.",
   full: `A day holds at most ${CHECKLIST_LIMITS.itemsPerDay} items, Day and Evening together.`,
-  not_instructor: "That person is no longer an administrator or guest judge here.",
+  not_instructor: "That person is no longer an administrator or on the Additional Staff here.",
   not_owner: "Only its owner or an administrator can tick that.",
   forbidden: "Your role changed — reload the page.",
 };
@@ -502,7 +502,7 @@ function ChecklistBoard({
       if (!res.ok) {
         setError(
           out?.error === "not_instructor" && out.email
-            ? `${out.email} is no longer an administrator or guest judge here.`
+            ? `${out.email} is no longer an administrator or on the Additional Staff here.`
             : (ERRORS[out?.error ?? ""] ?? `That did not save (${res.status}).`),
         );
         return null;
@@ -1329,7 +1329,7 @@ function ItemForm({
           </optgroup>
         )}
         {judges.length > 0 && (
-          <optgroup label="Guest judges">
+          <optgroup label="Additional Staff">
             {judges.map((i) => (
               <option key={i.email} value={i.email}>
                 {i.fullName || i.email}

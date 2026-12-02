@@ -143,7 +143,7 @@ add it to the table above.
 | A person's page under Reporting → Live Sessions | `GET /api/reporting/bootcamp/people/[key]` |
 | Reporting → Canary Wire, and the six-month dots beside each rep | `GET /api/evals/canary-wire?month=…[&format=csv]`, `GET /api/evals/canary-wire/history[?format=csv]`, `GET /api/evals/canary-wire/pull` |
 | eVals settings → Additional Slack Contacts | `GET /api/evals/slack-contacts` |
-| Scheduler, and a bootcamp's dialog with its guest judges | `GET /api/scheduler/bootcamps`, `GET /api/scheduler/bootcamps/[id]` |
+| Scheduler, and a bootcamp's dialog with its Additional Staff | `GET /api/scheduler/bootcamps`, `GET /api/scheduler/bootcamps/[id]` |
 | A bootcamp's schedule, its sessions and their comments | `GET /api/scheduler/bootcamps/[id]/schedule`, `GET /api/scheduler/bootcamps/[id]/sessions/[sessionId]`, `GET /api/scheduler/bootcamps/[id]/sessions/[sessionId]/comments?page=`, `GET /api/scheduler/bootcamps/[id]/availability`, `GET /api/scheduler/bootcamps/[id]/schedule/copy` |
 | A bootcamp's day checklists | `GET /api/scheduler/bootcamps/[id]/checklist`, `GET /api/scheduler/bootcamps/[id]/checklist/[track]/[day]` |
 | My inbox (checklist items I own, and everywhere I'm tagged) | `GET /api/me/checklist?status=open\|done\|all`, `GET /api/me/mentions` |

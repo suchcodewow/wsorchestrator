@@ -192,6 +192,7 @@ describe("the edges", () => {
       participating: false,
       events: null,
       eventAccess: null,
+      bootcampStaff: null,
     });
   });
 
@@ -208,6 +209,7 @@ describe("the edges", () => {
       participating: false,
       events: null,
       eventAccess: null,
+      bootcampStaff: null,
     });
     await setUserRole(admin, target.id, { area: "platform", value: false });
     assert.deepEqual(await readRoles(target.id), {
@@ -220,6 +222,7 @@ describe("the edges", () => {
       participating: false,
       events: null,
       eventAccess: null,
+      bootcampStaff: null,
     });
   });
 
@@ -248,6 +251,7 @@ describe("listSiteUsers", () => {
       participating: false,
       events: null,
       eventAccess: null,
+      bootcampStaff: null,
     });
     const boot = await scope.createUser("list_boot", PERSONAS.platform, MORE_BOOTSTRAP[1]);
     await createRun(plain.id, "one");

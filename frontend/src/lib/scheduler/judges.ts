@@ -1,7 +1,8 @@
 /**
- * The guest judges of one bootcamp: anyone from the employee list, set in
- * the Scheduler's bootcamp dialog by a Training administrator. While the bootcamp is active
- * they can score its attendees on the eVals page; see `judging.ts`.
+ * One bootcamp's Additional Staff, once its guest judges: anyone from the
+ * employee list, at View or Edit, set in the Scheduler's bootcamp dialog by a
+ * Training administrator. While the bootcamp is active they can score its
+ * attendees on the eVals page; what each level may do is in `judging.ts`.
  */
 
 import "server-only";
@@ -9,7 +10,16 @@ import "server-only";
 import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { BOOTCAMP_LIMITS, EVALS_SLACK_CONTACT_LIMITS, bootcampJudges, bootcamps, employees, users } from "@/db/schema";
+import {
+  BOOTCAMP_LIMITS,
+  EVALS_SLACK_CONTACT_LIMITS,
+  STAFF_LEVELS,
+  bootcampJudges,
+  bootcamps,
+  employees,
+  users,
+  type StaffLevel,
+} from "@/db/schema";
 import { normalEmail } from "@/lib/evals/history-values";
 import { employeeByEmail, employeeNameOf } from "@/lib/evals/roster";
 import type { JudgeSort } from "@/lib/list-specs";
@@ -20,6 +30,7 @@ export type JudgeRow = {
   id: string;
   email: string;
   fullName: string;
+  level: StaffLevel;
   addedAt: Date;
   addedBy: string | null;
 };
@@ -41,6 +52,7 @@ export async function listJudges(bootcampId: string, query: ListQuery<JudgeSort>
       id: bootcampJudges.id,
       email: bootcampJudges.email,
       fullName: judgeName,
+      level: bootcampJudges.level,
       addedAt: bootcampJudges.addedAt,
       addedByName: users.name,
       addedByEmail: users.email,
@@ -78,9 +90,19 @@ export const JUDGE_STATUS_FOR: Record<JudgeError, number> = {
 
 export const addJudgeSchema = z.object({
   email: z.string().max(EVALS_SLACK_CONTACT_LIMITS.email),
+  level: z.enum(STAFF_LEVELS).default("view"),
 });
 
-export type JudgePick = { email: string; fullName: string };
+export const judgeLevelSchema = z.object({ level: z.enum(STAFF_LEVELS) });
+
+/** One of a bootcamp's staff by name; `level` left out on a pick to save keeps theirs, or makes someone new View. */
+export type JudgePick = { email: string; fullName: string; level?: StaffLevel };
+
+/** Someone to put on a bootcamp's staff: by email, as the dialog used to send them, or with their level. */
+export const staffEntrySchema = z.union([
+  z.string().max(EVALS_SLACK_CONTACT_LIMITS.email),
+  z.object({ email: z.string().max(EVALS_SLACK_CONTACT_LIMITS.email), level: z.enum(STAFF_LEVELS) }),
+]);
 
 /**
  * The employees `emails` name, lowercased and each once, for a bootcamp's
@@ -88,10 +110,13 @@ export type JudgePick = { email: string; fullName: string };
  * whether they were never in it or have left.
  */
 export async function resolveJudges(
-  emails: string[],
+  entries: z.infer<typeof staffEntrySchema>[],
 ): Promise<{ ok: true; judges: JudgePick[] } | { ok: false; error: "invalid" | "not_employee"; email?: string }> {
-  const normal = emails.map(normalEmail);
+  const normal = entries.map((e) => normalEmail(typeof e === "string" ? e : e.email));
   if (normal.some((e) => e === null)) return { ok: false, error: "invalid" };
+  // The last level given for someone named twice is theirs.
+  const levels = new Map<string, StaffLevel>();
+  entries.forEach((e, i) => typeof e !== "string" && levels.set(normal[i]!, e.level));
   const wanted = [...new Set(normal as string[])];
   if (wanted.length === 0) return { ok: true, judges: [] };
 
@@ -102,7 +127,7 @@ export async function resolveJudges(
   const byEmail = new Map(found.map((e) => [e.email, e.fullName]));
   const missing = wanted.find((e) => !byEmail.has(e));
   if (missing) return { ok: false, error: "not_employee", email: missing };
-  return { ok: true, judges: wanted.map((email) => ({ email, fullName: byEmail.get(email)! })) };
+  return { ok: true, judges: wanted.map((email) => ({ email, fullName: byEmail.get(email)!, level: levels.get(email) })) };
 }
 
 /**
@@ -120,16 +145,27 @@ export async function setJudges(
     .delete(bootcampJudges)
     .where(and(eq(bootcampJudges.bootcampId, bootcampId), emails.length > 0 ? notInArray(bootcampJudges.email, emails) : undefined));
   if (judges.length === 0) return;
-  await tx
-    .insert(bootcampJudges)
-    .values(judges.map((j) => ({ bootcampId, email: j.email, addedBy: actorId })))
-    .onConflictDoNothing();
+  // Someone given a level gets it, kept or new; anyone else kept keeps theirs, and anyone else new is View.
+  const leveled = judges.filter((j) => j.level !== undefined);
+  const unleveled = judges.filter((j) => j.level === undefined);
+  if (leveled.length > 0) {
+    await tx
+      .insert(bootcampJudges)
+      .values(leveled.map((j) => ({ bootcampId, email: j.email, level: j.level, addedBy: actorId })))
+      .onConflictDoUpdate({ target: [bootcampJudges.bootcampId, bootcampJudges.email], set: { level: sql`excluded.level` } });
+  }
+  if (unleveled.length > 0) {
+    await tx
+      .insert(bootcampJudges)
+      .values(unleveled.map((j) => ({ bootcampId, email: j.email, addedBy: actorId })))
+      .onConflictDoNothing();
+  }
 }
 
 /** A bootcamp's judges by name, as its dialog edits them. */
 export async function judgePicks(bootcampId: string): Promise<JudgePick[]> {
   return db
-    .select({ email: bootcampJudges.email, fullName: judgeName })
+    .select({ email: bootcampJudges.email, fullName: judgeName, level: bootcampJudges.level })
     .from(bootcampJudges)
     .where(eq(bootcampJudges.bootcampId, bootcampId))
     .orderBy(SORT_COLUMNS.fullName, bootcampJudges.email)
@@ -141,7 +177,7 @@ export async function addJudge(
   actorId: string,
   bootcampId: string,
   input: z.infer<typeof addJudgeSchema>,
-): Promise<{ ok: true; judge: { id: string; email: string; fullName: string } } | { ok: false; error: JudgeError }> {
+): Promise<{ ok: true; judge: { id: string; email: string; fullName: string; level: StaffLevel } } | { ok: false; error: JudgeError }> {
   const email = normalEmail(input.email);
   if (!email) return { ok: false, error: "invalid" };
 
@@ -153,9 +189,9 @@ export async function addJudge(
 
   const [row] = await db
     .insert(bootcampJudges)
-    .values({ bootcampId, email, addedBy: actorId })
+    .values({ bootcampId, email, level: input.level, addedBy: actorId })
     .onConflictDoNothing()
-    .returning({ id: bootcampJudges.id, email: bootcampJudges.email });
+    .returning({ id: bootcampJudges.id, email: bootcampJudges.email, level: bootcampJudges.level });
   return row ? { ok: true, judge: { ...row, fullName: employee.fullName } } : { ok: false, error: "duplicate" };
 }
 
@@ -168,4 +204,18 @@ export async function removeJudge(
     .where(and(eq(bootcampJudges.id, judgeId), eq(bootcampJudges.bootcampId, bootcampId)))
     .returning({ email: bootcampJudges.email });
   return deleted ? { ok: true, email: deleted.email } : { ok: false, error: "not_found" };
+}
+
+/** Changes what one of the bootcamp's staff may do there. */
+export async function setJudgeLevel(
+  bootcampId: string,
+  judgeId: string,
+  level: StaffLevel,
+): Promise<{ ok: true; email: string } | { ok: false; error: JudgeError }> {
+  const [updated] = await db
+    .update(bootcampJudges)
+    .set({ level })
+    .where(and(eq(bootcampJudges.id, judgeId), eq(bootcampJudges.bootcampId, bootcampId)))
+    .returning({ email: bootcampJudges.email });
+  return updated ? { ok: true, email: updated.email } : { ok: false, error: "not_found" };
 }

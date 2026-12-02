@@ -30,6 +30,7 @@ import assert from "node:assert/strict";
 import {
   ASSESSMENTS_ROLES,
   EVENT_ACCESS_LEVELS,
+  STAFF_LEVELS,
   EVENTS_ROLES,
   WORKSHOP_ROLES,
   TRAINING_ROLES,
@@ -87,7 +88,7 @@ const POLICY: Record<string, { actual: Check; expected: Check }> = {
     expected: training("administrator"),
   },
   // The active bootcamp's guest judges see its schedule, and no other bootcamp's.
-  canSeeScheduler: { actual: roles.canSeeScheduler, expected: (a) => training("viewer")(a) || a.judging },
+  canSeeScheduler: { actual: roles.canSeeScheduler, expected: (a) => training("viewer")(a) || a.judging || a.bootcampStaff !== null },
   // The active bootcamp's guest judges read Cohorts → Current, to mark participation from it.
   canSeeCurrentCohort: { actual: roles.canSeeCurrentCohort, expected: (a) => training("viewer")(a) || a.judging },
   // Mimir is for everyone signed in, with or without a role anywhere.
@@ -173,8 +174,9 @@ const POLICY: Record<string, { actual: Check; expected: Check }> = {
 };
 
 test("the combinations cover every role", () => {
-  // 5 workshop × (none + 2 training) × (none + 2 assessments) × (none + 2 events) × platform on/off × judging or not
-  // × managing or not × a Diagnostic Participant or not × (not named + 3 levels on an event).
+  // 5 workshop × (none + 2 training) × (none + 2 assessments) × (none + 2 events) × platform on/off × judging or not,
+  // with its Additional Staff levels (2 when judging, none + 2 when not) × managing or not × a Diagnostic Participant or
+  // not × (not named + 3 levels on an event).
   assert.equal(
     EVERY_ACCESS.length,
     WORKSHOP_ROLES.length *
@@ -182,7 +184,7 @@ test("the combinations cover every role", () => {
       (ASSESSMENTS_ROLES.length + 1) *
       (EVENTS_ROLES.length + 1) *
       2 *
-      2 *
+      (STAFF_LEVELS.length + (STAFF_LEVELS.length + 1)) *
       2 *
       2 *
       (EVENT_ACCESS_LEVELS.length + 1),
@@ -357,6 +359,7 @@ describe("accessBadges", () => {
         participating: false,
         events: null,
         eventAccess: null,
+        bootcampStaff: null,
       }),
       ["Workshop Manager", "Training Viewer", "Assessments Viewer"],
     );

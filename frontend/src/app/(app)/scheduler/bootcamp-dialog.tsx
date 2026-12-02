@@ -2,8 +2,9 @@
 
 /**
  * The form that schedules a bootcamp, or changes one already scheduled, with
- * its guest judges. The judges are saved with the bootcamp, so Cancel leaves
- * them as they were. Making it active while another is asks first, and on yes
+ * its Additional Staff at View or Edit. The staff are saved with the bootcamp,
+ * so Cancel leaves them as they were; only a Training administrator changes
+ * them, and someone at Edit sees them read-only. Making it active while another is asks first, and on yes
  * marks that other one complete in the same save. A new bootcamp starts with
  * an empty schedule, or a copy of an earlier one's if one is picked.
  */
@@ -16,7 +17,7 @@ import { EmployeePicker } from "@/components/employee-picker";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { BOOTCAMP_DEFAULTS, BOOTCAMP_LIMITS, BOOTCAMP_STATUSES, type BootcampStatus } from "@/db/schema";
+import { BOOTCAMP_DEFAULTS, BOOTCAMP_LIMITS, BOOTCAMP_STATUSES, STAFF_LEVELS, type BootcampStatus, type StaffLevel } from "@/db/schema";
 import { SPRING_SNAPPY, riseChild, staggerParent } from "@/lib/motion";
 import type { ActiveBootcamp, BootcampRow } from "@/lib/scheduler/bootcamps";
 import type { JudgePick } from "@/lib/scheduler/judges";
@@ -61,6 +62,7 @@ export function BootcampDialog({
   facilities,
   sources,
   onSaved,
+  canManageStaff = true,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -71,6 +73,8 @@ export function BootcampDialog({
   sources: CopySource[];
   /** Runs after a change is saved, in place of refreshing the page. */
   onSaved?: () => void;
+  /** Whether they may change who is on its Additional Staff: a Training administrator. Someone at Edit only sees it. */
+  canManageStaff?: boolean;
 }) {
   const router = useRouter();
   const [startDate, setStartDate] = useState("");
@@ -116,9 +120,9 @@ export function BootcampDialog({
         const res = await fetch(`/api/scheduler/bootcamps/${editingId}`, { signal: ctrl.signal });
         const body = res.ok ? await res.json() : null;
         if (body) setJudges(body.judges as JudgePick[]);
-        else setJudgesError(`Could not load its judges (${res.status}); saving leaves them as they are.`);
+        else setJudgesError(`Could not load its Additional Staff (${res.status}); saving leaves them as they are.`);
       } catch {
-        if (!ctrl.signal.aborted) setJudgesError("Could not load its judges; saving leaves them as they are.");
+        if (!ctrl.signal.aborted) setJudgesError("Could not load its Additional Staff; saving leaves them as they are.");
       }
     })();
     return () => ctrl.abort();
@@ -127,11 +131,11 @@ export function BootcampDialog({
   async function addJudge(email: string, fullName?: string) {
     if (!judges) return false;
     if (judges.some((j) => j.email === email.toLowerCase())) {
-      setError("That person is already a judge at this bootcamp.");
+      setError("That person is already on its Additional Staff.");
       return false;
     }
     setError(null);
-    setJudges([...judges, { email: email.toLowerCase(), fullName: fullName ?? "" }]);
+    setJudges([...judges, { email: email.toLowerCase(), fullName: fullName ?? "", level: "view" }]);
     return true;
   }
 
@@ -156,7 +160,7 @@ export function BootcampDialog({
           intDays: int,
           status,
           facilityId: facilityId || null,
-          ...(judges && { judges: judges.map((j) => j.email) }),
+          ...(judges && canManageStaff && { judges: judges.map((j) => ({ email: j.email, level: j.level ?? "view" })) }),
           ...(completeActive && { completeActive }),
         }),
       });
@@ -169,7 +173,7 @@ export function BootcampDialog({
         setConfirming(null);
         setError(
           body?.error === "not_employee"
-            ? `${body.email ?? "One of the judges"} is not in the employee list. Remove them and pick from the list.`
+            ? `${body.email ?? "Someone on its Additional Staff"} is not in the employee list. Remove them and pick from the list.`
             : (ERRORS[body?.error ?? ""] ?? `Could not save (${res.status}).`),
         );
         return;
@@ -352,22 +356,26 @@ export function BootcampDialog({
             </motion.div>
 
             <motion.div variants={riseChild} className="grid gap-2">
-              <EmployeePicker
-                id="bc-judge"
-                label="Guest judges"
-                placeholder="Search employees by name"
-                busy={judges === null || judges.length >= BOOTCAMP_LIMITS.judges}
-                onAdd={addJudge}
-              />
+              {canManageStaff ? (
+                <EmployeePicker
+                  id="bc-judge"
+                  label="Additional Staff"
+                  placeholder="Search employees by name"
+                  busy={judges === null || judges.length >= BOOTCAMP_LIMITS.judges}
+                  onAdd={addJudge}
+                />
+              ) : (
+                <span className="text-sm font-medium">Additional Staff</span>
+              )}
               {judgesError ? (
                 <p className="text-sm text-destructive">{judgesError}</p>
               ) : judges === null ? (
                 <p className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Loader2 className="size-3.5 animate-spin" />
-                  Loading judges…
+                  Loading staff…
                 </p>
               ) : judges.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No guest judges.</p>
+                <p className="text-sm text-muted-foreground">No Additional Staff.</p>
               ) : (
                 <ul className="max-h-48 divide-y overflow-y-auto rounded-lg border">
                   {judges.map((j) => (
@@ -376,16 +384,27 @@ export function BootcampDialog({
                         <div className="truncate font-medium">{j.fullName || j.email}</div>
                         {j.fullName && <div className="truncate text-xs text-muted-foreground">{j.email}</div>}
                       </div>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`Remove ${j.fullName || j.email}`}
-                        className="size-7 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                        onClick={() => setJudges(judges.filter((other) => other.email !== j.email))}
-                      >
-                        <X className="size-3.5" />
-                      </Button>
+                      {canManageStaff ? (
+                        <>
+                          <LevelSwitch
+                            name={j.fullName || j.email}
+                            value={j.level ?? "view"}
+                            onChange={(level) => setJudges(judges.map((other) => (other.email === j.email ? { ...other, level } : other)))}
+                          />
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`Remove ${j.fullName || j.email}`}
+                            className="size-7 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                            onClick={() => setJudges(judges.filter((other) => other.email !== j.email))}
+                          >
+                            <X className="size-3.5" />
+                          </Button>
+                        </>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">{STAFF_LEVEL_LABELS[j.level ?? "view"]}</span>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -431,5 +450,30 @@ export function BootcampDialog({
         </Dialog>
       </DialogContent>
     </Dialog>
+  );
+}
+
+const STAFF_LEVEL_LABELS: Record<StaffLevel, string> = { view: "View", edit: "Edit" };
+
+/** View or Edit for one of the staff, as a pair of buttons rather than a popup. */
+function LevelSwitch({ name, value, onChange }: { name: string; value: StaffLevel; onChange: (level: StaffLevel) => void }) {
+  return (
+    <div role="radiogroup" aria-label={`What ${name} may do`} className="inline-flex shrink-0 rounded-md border p-0.5">
+      {STAFF_LEVELS.map((level) => (
+        <button
+          key={level}
+          type="button"
+          role="radio"
+          aria-checked={value === level}
+          onClick={() => onChange(level)}
+          className={cn(
+            "rounded px-2 py-0.5 text-xs transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+            value === level ? "bg-brand/10 font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          {STAFF_LEVEL_LABELS[level]}
+        </button>
+      ))}
+    </div>
   );
 }

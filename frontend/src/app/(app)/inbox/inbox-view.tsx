@@ -30,8 +30,12 @@ const WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "sho
 const dateLabel = (iso: string) => WEEKDAY.format(new Date(`${iso}T00:00:00Z`));
 const when = (at: Date | string) => formatWhen(new Date(at).toISOString());
 
-/** Where a tag was made: the session, checklist or eVals score, then the bootcamp. */
+/** Where a tag was made: the session, checklist or eVals score, then the bootcamp or event. */
 function mentionContext(m: MyMentionRow): string {
+  if (m.eventId) {
+    const track = m.eventTrackName && m.day !== null ? `${m.eventTrackName}, Day ${m.day}` : null;
+    return [m.sessionName, track, m.eventName].filter(Boolean).join(" · ");
+  }
   const day = m.track && m.day !== null ? checklistDayLabel(m.track, m.day) : null;
   const where =
     m.kind === "comment"
@@ -39,7 +43,9 @@ function mentionContext(m: MyMentionRow): string {
       : m.kind === "checklist"
         ? ["Checklist", day]
         : [m.assessmentName, m.criterionName, m.attendeeName];
-  return [...where.filter(Boolean), `bootcamp starting ${formatDate(m.bootcampStartDate)}`].join(" · ");
+  return [...where.filter(Boolean), m.bootcampStartDate && `bootcamp starting ${formatDate(m.bootcampStartDate)}`]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 /** Shows only `status`, from the checklist's first page. */
@@ -124,6 +130,8 @@ export function InboxView({
 
   /** Where a tag opens, if this person can open it. */
   const mentionHref = (m: MyMentionRow): string | null => {
+    // Whoever was tagged at an event is on its staff, so can open its schedule at that session.
+    if (m.eventId) return `/events/${m.eventId}/schedule${m.sessionId ? `?session=${m.sessionId}` : ""}`;
     if (m.kind !== "score") return canOpenSchedules ? `/scheduler/${m.bootcampId}` : null;
     if (m.bootcampId !== scoringBootcampId || !m.stage || !m.assessmentId || !m.employeeId) return null;
     return `/evals/${m.stage}/${m.assessmentId}/${encodeURIComponent(m.employeeId)}`;

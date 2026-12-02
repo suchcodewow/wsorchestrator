@@ -14,15 +14,16 @@ export type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
  *   manager      Workshop Manager or above                (canSeeAllWorkshops, canManageLabGuides, canPublishComponents)
  *   workshopAdmin   Workshop Administrator                   (canManageWorkshopSettings, canAuditProjects)
  *   trainingViewer Training Viewer or above           (canUseTraining)
- *   scheduleReader Training Viewer or above, or a guest judge on the active bootcamp for that bootcamp (canSeeScheduler, mayReadBootcamp)
- *   cohortReader Training Viewer or above, or a guest judge on the active bootcamp (canSeeCurrentCohort)
+ *   scheduleReader Training Viewer or above, or anyone on that bootcamp's Additional Staff (canSeeScheduler, mayReadBootcamp)
+ *   scheduleEditor Training Administrator, or Edit on that bootcamp's Additional Staff (mayEditBootcamp)
+ *   cohortReader Training Viewer or above, or anyone on the active bootcamp's Additional Staff (canSeeCurrentCohort)
  *   trainingAdmin Training Administrator              (canManageTrainingSettings)
  *   assessmentsViewer Assessments Viewer or above      (canUseEvals, canTakeIris)
  *   assessmentsAdmin Assessments Administrator         (canManageEvalsSettings, canManageIris)
  *   employeeSearch Assessments or Training Administrator (canSearchEmployees)
  *   mimirStudio  Assessments Administrator             (canRunMimirStudio)
- *   evalsReader  Assessments Viewer or above, or a guest judge on the active bootcamp (canSeeEvals)
- *   scorer       Assessments Administrator, or a guest judge on the active bootcamp (canScoreAssessments)
+ *   evalsReader  Assessments Viewer or above, or anyone on the active bootcamp's Additional Staff (canSeeEvals)
+ *   scorer       Assessments Administrator, or anyone on the active bootcamp's Additional Staff (canScoreAssessments)
  *   videoFeedback Assessments Administrator for Coach Canary's videos, Training Administrator for the async recordings
  *   canaryWire   a people manager (by HiBob), or Assessments Viewer or above (canSeeCanaryWire)
  *   eventsUser   an Events Viewer or above, or anyone named on an event (canUseEvents)
@@ -46,6 +47,7 @@ export type AccessKey =
   | "workshopAdmin"
   | "trainingViewer"
   | "scheduleReader"
+  | "scheduleEditor"
   | "cohortReader"
   | "trainingAdmin"
   | "assessmentsViewer"
@@ -77,8 +79,9 @@ export const ACCESS_LABELS: Record<AccessKey, string> = {
   manager: `${WORKSHOP_ROLE_LABELS.manager} or above`,
   workshopAdmin: WORKSHOP_ROLE_LABELS.administrator,
   trainingViewer: `${TRAINING_ROLE_LABELS.viewer} or above`,
-  scheduleReader: `${TRAINING_ROLE_LABELS.viewer} or above, or a guest judge on the active bootcamp for that bootcamp alone`,
-  cohortReader: `${TRAINING_ROLE_LABELS.viewer} or above, or a guest judge on the active bootcamp`,
+  scheduleReader: `${TRAINING_ROLE_LABELS.viewer} or above, or anyone on that bootcamp's Additional Staff, for that bootcamp alone`,
+  scheduleEditor: `${TRAINING_ROLE_LABELS.administrator}, or Edit on that bootcamp's Additional Staff, for that bootcamp alone`,
+  cohortReader: `${TRAINING_ROLE_LABELS.viewer} or above, or anyone on the active bootcamp's Additional Staff`,
   trainingAdmin: TRAINING_ROLE_LABELS.administrator,
   assessmentsViewer: `${ASSESSMENTS_ROLE_LABELS.viewer} or above`,
   assessmentsAdmin: ASSESSMENTS_ROLE_LABELS.administrator,
@@ -86,13 +89,13 @@ export const ACCESS_LABELS: Record<AccessKey, string> = {
   diagnosticSitter: `A Diagnostic Participant for a live sitting, or an ${ASSESSMENTS_ROLE_LABELS.administrator} for a preview`,
   employeeSearch: `${ASSESSMENTS_ROLE_LABELS.administrator} or ${TRAINING_ROLE_LABELS.administrator}`,
   mimirStudio: ASSESSMENTS_ROLE_LABELS.administrator,
-  evalsReader: `${ASSESSMENTS_ROLE_LABELS.viewer} or above, or a guest judge on the active bootcamp`,
-  scorer: `${ASSESSMENTS_ROLE_LABELS.administrator}, or a guest judge on the active bootcamp`,
+  evalsReader: `${ASSESSMENTS_ROLE_LABELS.viewer} or above, or anyone on the active bootcamp's Additional Staff`,
+  scorer: `${ASSESSMENTS_ROLE_LABELS.administrator}, or anyone on the active bootcamp's Additional Staff`,
   videoFeedback: `${ASSESSMENTS_ROLE_LABELS.administrator} for Coach Canary's videos, or ${TRAINING_ROLE_LABELS.administrator} for the async recordings`,
   canaryWire: `A people manager (someone HiBob has reporting to them), or an ${ASSESSMENTS_ROLE_LABELS.viewer} or above`,
-  eventsUser: `${EVENTS_ROLE_LABELS.viewer} or above, or anyone named on an event's Access controls`,
-  eventReader: `View or above on that event's Access controls, or ${EVENTS_ROLE_LABELS.viewer} or above`,
-  eventEditor: `Edit or above on that event's Access controls, or ${EVENTS_ROLE_LABELS.administrator}`,
+  eventsUser: `${EVENTS_ROLE_LABELS.viewer} or above, or anyone named on an event's Additional Staff`,
+  eventReader: `View or above on that event's Additional Staff, or ${EVENTS_ROLE_LABELS.viewer} or above`,
+  eventEditor: `Edit or above on that event's Additional Staff, or ${EVENTS_ROLE_LABELS.administrator}`,
   eventsAdmin: EVENTS_ROLE_LABELS.administrator,
   rosterMember: "Someone on that event's roster, for their own RSVP",
   userAdmin: "An administrator in any area",

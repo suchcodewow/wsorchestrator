@@ -17,6 +17,8 @@ import { db } from "@/db";
 import {
   bootcampJudges,
   bootcamps,
+  eventTracks,
+  events,
   employees,
   evalsAssessmentCriteria,
   evalsAssessments,
@@ -101,9 +103,15 @@ export type MyMentionRow = {
   taggedByName: string;
   taggedByEmail: string;
   createdAt: Date;
-  bootcampId: string;
-  bootcampStartDate: string;
-  /** A session comment's or a checklist item's; null for an eVals comment. */
+  /** The bootcamp it is on, or null for an event's. */
+  bootcampId: string | null;
+  bootcampStartDate: string | null;
+  /** The event it is on, or null for a bootcamp's: only ever an event session's comment. */
+  eventId: string | null;
+  eventName: string | null;
+  /** An event session's track, by name. */
+  eventTrackName: string | null;
+  /** A bootcamp session comment's or a checklist item's; null for an eVals comment or an event's. */
   track: ScheduleTrack | null;
   day: number | null;
   /** A session comment's. */
@@ -150,7 +158,7 @@ function viewerCondition(viewer: { email: string; access: Access }) {
   );
 }
 
-/** One page of where the viewer is tagged, across every bootcamp; the search matches the text, who tagged them, or where. */
+/** One page of where the viewer is tagged, across every bootcamp and event; the search matches the text, who tagged them, or where. */
 export async function listMyMentions(viewer: MentionViewer, query: ListQuery<MyMentionSort>): Promise<Page<MyMentionRow>> {
   if (!viewer.email) return { rows: [], page: query.page, hasMore: false };
   const { limit, offset } = pageWindow(query.page);
@@ -167,9 +175,12 @@ export async function listMyMentions(viewer: MentionViewer, query: ListQuery<MyM
       taggedByName: mentions.taggedByName,
       taggedByEmail: mentions.taggedByEmail,
       createdAt: mentions.createdAt,
-      bootcampId: mentions.bootcampId,
+      bootcampId: bootcamps.id,
       bootcampStartDate: bootcamps.startDate,
-      track: sql<ScheduleTrack | null>`coalesce(${scheduleSessions.track}, ${scheduleChecklistItems.track})`,
+      eventId: events.id,
+      eventName: events.name,
+      eventTrackName: eventTracks.name,
+      track: sql<ScheduleTrack | null>`case when ${mentions.eventId} is null then coalesce(${scheduleSessions.track}, ${scheduleChecklistItems.track}) end`,
       day: sql<number | null>`coalesce(${scheduleSessions.day}, ${scheduleChecklistItems.day})`,
       sessionId: scheduleSessions.id,
       sessionName: scheduleSessions.name,
@@ -182,9 +193,11 @@ export async function listMyMentions(viewer: MentionViewer, query: ListQuery<MyM
       employeeId: attendeeId,
     })
     .from(mentions)
-    .innerJoin(bootcamps, eq(bootcamps.id, mentions.bootcampId))
+    .leftJoin(bootcamps, eq(bootcamps.id, mentions.bootcampId))
+    .leftJoin(events, eq(events.id, mentions.eventId))
     .leftJoin(scheduleSessionComments, eq(scheduleSessionComments.id, mentions.commentId))
     .leftJoin(scheduleSessions, eq(scheduleSessions.id, scheduleSessionComments.sessionId))
+    .leftJoin(eventTracks, eq(eventTracks.id, scheduleSessions.eventTrackId))
     .leftJoin(scheduleChecklistItems, eq(scheduleChecklistItems.id, mentions.checklistItemId))
     .leftJoin(evalsSubmissions, eq(evalsSubmissions.id, mentions.submissionId))
     .leftJoin(evalsAssessments, eq(evalsAssessments.id, evalsSubmissions.assessmentId))

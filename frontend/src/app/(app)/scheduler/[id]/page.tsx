@@ -19,7 +19,7 @@ export default async function BootcampSchedulePage({ params }: { params: Promise
   if (!canSeeScheduler(session.user.access)) notFound();
 
   const id = idSchema.safeParse((await params).id);
-  const readable = id.success && (await mayReadBootcamp(session.user.access, id.data));
+  const readable = id.success && (await mayReadBootcamp({ access: session.user.access, email: session.user.email ?? null }, id.data));
   const schedule = readable ? await loadSchedule(id.data) : null;
   if (!schedule) notFound();
 

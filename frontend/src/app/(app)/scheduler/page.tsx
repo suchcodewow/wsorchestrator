@@ -23,8 +23,8 @@ export default async function SchedulerPage({ searchParams }: { searchParams: Pr
   const showComplete = params.complete === "1";
   const canManage = canManageTrainingSettings(session.user.access);
   const [page, facilities, sources] = await Promise.all([
-    // A guest judge sees only the bootcamp they judge, which is the active one.
-    listBootcamps(query, showComplete, !canUseTraining(session.user.access)),
+    // Someone on a bootcamp's Additional Staff, with no Training role, sees only the bootcamps they are on.
+    listBootcamps(query, showComplete, canUseTraining(session.user.access) ? null : (session.user.email ?? "")),
     canManage ? facilityPicks() : [],
     canManage ? copySources(null) : [],
   ]);

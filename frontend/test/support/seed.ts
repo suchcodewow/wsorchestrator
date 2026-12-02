@@ -20,7 +20,7 @@ import {
   users,
   workshopRuns,
 } from "@/db/schema";
-import type { EventAccessLevel } from "@/db/schema";
+import type { EventAccessLevel, StaffLevel } from "@/db/schema";
 import type { Access } from "@/lib/roles";
 import { TEST_EMAIL_DOMAIN, TEST_PREFIX, assertScratchDatabase, deleteTestRows } from "./db";
 
@@ -258,6 +258,8 @@ export async function readRoles(id: string) {
         select 1 from ${bootcampJudges} j join ${bootcamps} b on b.id = j.bootcamp_id
         where j.email = ${users}.email and b.status = 'active'
       )`,
+      bootcampStaff: sql<StaffLevel | null>`(select j.level from ${bootcampJudges} j where j.email = lower(${users}.email)
+        order by j.level = 'edit' desc limit 1)`,
       manager: sql<boolean>`exists (select 1 from ${employees} e where e.reports_to_email = lower(${users}.email))`,
       participating: sql<boolean>`exists (select 1 from ${irisParticipants} p where p.email = lower(${users}.email))`,
       eventAccess: sql<EventAccessLevel | null>`(select a.level from ${eventAccess} a where a.email = lower(${users}.email)

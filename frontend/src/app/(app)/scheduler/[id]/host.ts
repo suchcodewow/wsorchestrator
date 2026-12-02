@@ -33,7 +33,7 @@ export type ScheduleHost = {
   audiences: readonly { value: string; label: string }[];
   /** Whose sessions they are, for "… is not one of them". */
   poolNoun: string;
-  /** Whether sessions have comments. */
+  /** Whether sessions have comments; both kinds do. */
   comments: boolean;
 };
 
@@ -75,7 +75,7 @@ export function bootcampHost(bootcamp: ScheduleBootcamp): ScheduleHost {
     dayCount: Math.max(bootcamp.btcDays, bootcamp.intDays ?? 0),
     kinds: ["main", "breakout", "unstructured"],
     audiences: SESSION_AUDIENCES.map((value) => ({ value, label: AUDIENCE_LABELS[value] })),
-    poolNoun: "a Training administrator or a guest judge of this bootcamp",
+    poolNoun: "a Training administrator or on this bootcamp's Additional Staff",
     comments: true,
   };
 }
@@ -94,7 +94,7 @@ export function eventHost(event: ScheduleEvent): ScheduleHost {
       { value: "both", label: "All" },
       { value: "general", label: "General" },
     ],
-    poolNoun: "an Events Administrator or on this event's Access",
-    comments: false,
+    poolNoun: "an Events Administrator or on this event's Additional Staff",
+    comments: true,
   };
 }

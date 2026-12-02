@@ -1,10 +1,9 @@
 /** Removing a comment on a session; only the person who wrote it can. */
 
 import { NextResponse } from "next/server";
+import { requireBootcampEditor } from "@/lib/scheduler/route-gate";
 import { z } from "zod";
-import { requireCaller } from "@/lib/api-auth";
 import { audited } from "@/lib/audit";
-import { canManageTrainingSettings } from "@/lib/roles";
 import { deleteComment } from "@/lib/scheduler/comments";
 import { sessionOf } from "@/lib/scheduler/schedule";
 
@@ -13,7 +12,7 @@ const idSchema = z.string().uuid();
 type Params = { params: Promise<{ id: string; sessionId: string; commentId: string }> };
 
 export const DELETE = audited(async function DELETE(req: Request, { params }: Params) {
-  const { error, user } = await requireCaller(req, canManageTrainingSettings);
+  const { error, user } = await requireBootcampEditor(req, (await params).id);
   if (error) return error;
 
   const { id, sessionId, commentId } = await params;

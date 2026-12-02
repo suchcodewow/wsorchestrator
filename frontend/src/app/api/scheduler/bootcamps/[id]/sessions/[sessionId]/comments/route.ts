@@ -1,13 +1,11 @@
 /** A session's comments, a page at a time, newest first, and adding one, which can tag people with "@". */
 
 import { NextResponse } from "next/server";
+import { requireBootcampEditor, requireBootcampReader } from "@/lib/scheduler/route-gate";
 import { z } from "zod";
-import { requireCaller } from "@/lib/api-auth";
 import { audited } from "@/lib/audit";
 import { SESSION_COMMENT_LIST } from "@/lib/list-specs";
 import { parseListQuery } from "@/lib/paging";
-import { canManageTrainingSettings, canSeeScheduler } from "@/lib/roles";
-import { mayReadBootcamp } from "@/lib/scheduler/judging";
 import { addComment, commentInputSchema, listComments } from "@/lib/scheduler/comments";
 import { sessionOf } from "@/lib/scheduler/schedule";
 
@@ -25,11 +23,8 @@ async function sessionIn(params: Params["params"]): Promise<{ bootcampId: string
 }
 
 export async function GET(req: Request, { params }: Params) {
-  const { error, user } = await requireCaller(req, canSeeScheduler);
+  const { error } = await requireBootcampReader(req, (await params).id);
   if (error) return error;
-  if (!(await mayReadBootcamp(user.access, (await params).id))) {
-    return NextResponse.json({ error: "forbidden" }, { status: 403 });
-  }
 
   const found = await sessionIn(params);
   if (!found) return NextResponse.json({ error: "not_found" }, { status: 404 });
@@ -39,7 +34,7 @@ export async function GET(req: Request, { params }: Params) {
 }
 
 export const POST = audited(async function POST(req: Request, { params }: Params) {
-  const { error, user } = await requireCaller(req, canManageTrainingSettings);
+  const { error, user } = await requireBootcampEditor(req, (await params).id);
   if (error) return error;
 
   const found = await sessionIn(params);

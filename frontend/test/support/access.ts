@@ -3,15 +3,17 @@
  *
  * `EVERY_ACCESS` is what makes the role tests exhaustive rather than
  * illustrative: 5 workshop roles × 3 training states × 3 assessments states ×
- * 3 events states × the platform flag × judging or not × managing people or
- * not × a Diagnostic Participant or not × 4 levels of being named on an event
- * is 8,640 people, few enough to check each one. A new role added to
+ * 3 events states × the platform flag × judging or not, with the levels of a
+ * bootcamp's Additional Staff it can come with (none, View or Edit; a judge is
+ * always one of the last two) × managing people or not × a Diagnostic
+ * Participant or not × 4 levels of being named on an event is 21,600 people,
+ * few enough to check each one. A new role added to
  * `WORKSHOP_ROLES`, `TRAINING_ROLES`, `ASSESSMENTS_ROLES` or `EVENTS_ROLES` is
  * picked up here without anyone remembering to. Diagnostic has no roles of its own: it is part of assessments,
  * and who takes it is its Participants.
  */
 
-import { ASSESSMENTS_ROLES, EVENT_ACCESS_LEVELS, EVENTS_ROLES, WORKSHOP_ROLES, TRAINING_ROLES } from "@/db/schema";
+import { ASSESSMENTS_ROLES, EVENT_ACCESS_LEVELS, EVENTS_ROLES, STAFF_LEVELS, WORKSHOP_ROLES, TRAINING_ROLES } from "@/db/schema";
 import type { Access } from "@/lib/roles";
 
 export const EVERY_ACCESS: Access[] = WORKSHOP_ROLES.flatMap((workshop) =>
@@ -20,19 +22,23 @@ export const EVERY_ACCESS: Access[] = WORKSHOP_ROLES.flatMap((workshop) =>
       [null, ...EVENTS_ROLES].flatMap((events) =>
         [false, true].flatMap((platform) =>
           [false, true].flatMap((judging) =>
-            [false, true].flatMap((manager) =>
-              [false, true].flatMap((participating) =>
-                [null, ...EVENT_ACCESS_LEVELS].map((eventAccess) => ({
-                  workshop,
-                  training,
-                  assessments,
-                  events,
-                  platform,
-                  judging,
-                  manager,
-                  participating,
-                  eventAccess,
-                })),
+            // Judging is being on the active bootcamp's staff, so it always comes with a staff level.
+            (judging ? STAFF_LEVELS : [null, ...STAFF_LEVELS]).flatMap((bootcampStaff) =>
+              [false, true].flatMap((manager) =>
+                [false, true].flatMap((participating) =>
+                  [null, ...EVENT_ACCESS_LEVELS].map((eventAccess) => ({
+                    workshop,
+                    training,
+                    assessments,
+                    events,
+                    platform,
+                    judging,
+                    bootcampStaff,
+                    manager,
+                    participating,
+                    eventAccess,
+                  })),
+                ),
               ),
             ),
           ),
@@ -50,6 +56,7 @@ export const PERSONAS = {
     events: null,
     platform: false,
     judging: false,
+    bootcampStaff: null,
     manager: false,
     participating: false,
     eventAccess: null,
@@ -61,6 +68,7 @@ export const PERSONAS = {
     events: null,
     platform: false,
     judging: false,
+    bootcampStaff: null,
     manager: false,
     participating: false,
     eventAccess: null,
@@ -72,6 +80,7 @@ export const PERSONAS = {
     events: null,
     platform: false,
     judging: false,
+    bootcampStaff: null,
     manager: false,
     participating: false,
     eventAccess: null,
@@ -83,6 +92,7 @@ export const PERSONAS = {
     events: null,
     platform: false,
     judging: false,
+    bootcampStaff: null,
     manager: false,
     participating: false,
     eventAccess: null,
@@ -94,6 +104,7 @@ export const PERSONAS = {
     events: null,
     platform: false,
     judging: false,
+    bootcampStaff: null,
     manager: false,
     participating: false,
     eventAccess: null,
@@ -105,6 +116,7 @@ export const PERSONAS = {
     events: null,
     platform: false,
     judging: false,
+    bootcampStaff: null,
     manager: false,
     participating: false,
     eventAccess: null,
@@ -116,6 +128,7 @@ export const PERSONAS = {
     events: null,
     platform: false,
     judging: false,
+    bootcampStaff: null,
     manager: false,
     participating: false,
     eventAccess: null,
@@ -127,6 +140,7 @@ export const PERSONAS = {
     events: null,
     platform: false,
     judging: false,
+    bootcampStaff: null,
     manager: false,
     participating: false,
     eventAccess: null,
@@ -138,6 +152,7 @@ export const PERSONAS = {
     events: null,
     platform: false,
     judging: false,
+    bootcampStaff: null,
     manager: false,
     participating: false,
     eventAccess: null,
@@ -150,6 +165,7 @@ export const PERSONAS = {
     events: null,
     platform: false,
     judging: false,
+    bootcampStaff: null,
     manager: false,
     participating: false,
     eventAccess: null,
@@ -162,6 +178,7 @@ export const PERSONAS = {
     events: null,
     platform: false,
     judging: true,
+    bootcampStaff: "view",
     manager: false,
     participating: false,
     eventAccess: null,
@@ -174,6 +191,7 @@ export const PERSONAS = {
     events: null,
     platform: false,
     judging: false,
+    bootcampStaff: null,
     manager: true,
     participating: false,
     eventAccess: null,
@@ -186,6 +204,7 @@ export const PERSONAS = {
     events: null,
     platform: false,
     judging: false,
+    bootcampStaff: null,
     manager: false,
     participating: true,
     eventAccess: null,
@@ -198,6 +217,7 @@ export const PERSONAS = {
     events: null,
     platform: true,
     judging: false,
+    bootcampStaff: null,
     manager: false,
     participating: false,
     eventAccess: null,
@@ -209,6 +229,7 @@ export const PERSONAS = {
     events: "viewer",
     platform: false,
     judging: false,
+    bootcampStaff: null,
     manager: false,
     participating: false,
     eventAccess: null,
@@ -220,6 +241,7 @@ export const PERSONAS = {
     events: "administrator",
     platform: false,
     judging: false,
+    bootcampStaff: null,
     manager: false,
     participating: false,
     eventAccess: null,
@@ -232,6 +254,7 @@ export const PERSONAS = {
     events: null,
     platform: false,
     judging: false,
+    bootcampStaff: null,
     manager: false,
     participating: false,
     eventAccess: "edit",
@@ -244,6 +267,7 @@ export const PERSONAS = {
     events: null,
     platform: false,
     judging: false,
+    bootcampStaff: null,
     manager: false,
     participating: false,
     eventAccess: "view",
@@ -263,6 +287,7 @@ export function describeAccess(a: Access): string {
     `events=${a.events ?? "-"}`,
     ...(a.platform ? ["platform"] : []),
     ...(a.judging ? ["judging"] : []),
+    ...(a.bootcampStaff ? [`bootcamp-staff-${a.bootcampStaff}`] : []),
     ...(a.manager ? ["manager"] : []),
     ...(a.participating ? ["participating"] : []),
     ...(a.eventAccess ? [`event-${a.eventAccess}`] : []),

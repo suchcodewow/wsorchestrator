@@ -42,6 +42,7 @@ export const POST = audited(async function POST(req: Request) {
         manager: session.user.access.manager,
         participating: session.user.access.participating,
         eventAccess: session.user.access.eventAccess,
+        bootcampStaff: session.user.access.bootcampStaff,
       }
     : session.user.access;
   return NextResponse.json({ applied: result.applied, home: homePath(access) });
