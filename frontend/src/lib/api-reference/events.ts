@@ -1,4 +1,4 @@
-import { EVENT_LIMITS, INTAKE_LIMITS, SCHEDULE_LIMITS } from "@/db/schema";
+import { EVENT_LIMITS, INTAKE_LIMITS, SCHEDULE_LIMITS, SURVEY_LIMITS } from "@/db/schema";
 import { EVENT_FIELDS, OPERATORS } from "@/lib/events/fields";
 import {
   EVENT_LIST,
@@ -8,6 +8,7 @@ import {
   EVENT_TEMPLATE_LIST,
   SESSION_COMMENT_LIST,
 } from "@/lib/list-specs";
+import { PAGE_SIZE } from "@/lib/paging";
 import { PAGE_FIELDS, listQuery } from "./paging";
 import type { EndpointGroup, Field } from "./types";
 
@@ -27,6 +28,7 @@ const CLASH_SHAPE =
 const ROSTER_SHAPE =
   '{ id, email: string | null, external: boolean, name, firstName, lastName, role, department, site, source: "rule" | "added", excluded: boolean, left: boolean, tracks: string[], tracksPinned: boolean, notes, rsvp: boolean | null, addedAt }';
 const RULE_SHAPE = "{ id, field, operator, values: string[] }";
+const EVENT_SURVEY_DAY_SHAPE = "{ track, day: number, assigned: number, answered: number }";
 
 const fieldList = Object.entries(EVENT_FIELDS)
   .map(([id, f]) => `${id} (${f.kind}: ${OPERATORS[f.kind].map((o) => o.id).join(", ")})`)
@@ -612,6 +614,101 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           { status: 404, error: "not_on_roster", when: "you are not on the roster" },
           { status: 409, error: "closed", when: "the RSVP is not open" },
         ],
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/surveys",
+        summary: "Lists the track-days that have a daily survey out, as the schedule's Assign Surveys buttons read them.",
+        access: "eventReader",
+        token: true,
+        notes: "An unassigned survey is left out. assigned is how many people were sent it, answered how many have answered.",
+        params: [EVENT_ID],
+        returns: `{ days: ${EVENT_SURVEY_DAY_SHAPE}[] }`,
+      },
+      {
+        method: "POST",
+        path: "/api/events/{id}/surveys",
+        summary: "Sends one day of one track's daily survey to everyone on the roster attending that track.",
+        access: "eventEditor",
+        token: true,
+        notes: `It asks about every session of that track's day but the unstructured, in the order they start, as they stand now, and goes to everyone on the roster on that track but the excluded, those who have left, outside guests and anyone whose latest RSVP says they are not coming, at most ${SURVEY_LIMITS.people} of them; hasMore says there were more. Each person has one copy: calling it again sends it to anyone on the track since, and nobody twice, with the sessions it was first sent with. One that was unassigned is brought back with the day's sessions as they now stand, keeping the answers to those still on it. A day with no sessions to ask about makes the survey and sends it to no one. Nothing is posted in Slack; the roster finds it at /intake (GET /api/me/forms).`,
+        params: [EVENT_ID],
+        body: {
+          kind: "json",
+          fields: [
+            { name: "track", type: "string", required: true, note: "one of the event's track ids" },
+            { name: "day", type: "integer", required: true, note: "the day of that track, from 1" },
+          ],
+        },
+        returns: `{ surveys: { id, sessions: number, created: boolean, sent: number, hasMore: boolean }[], slack: null, days: ${EVENT_SURVEY_DAY_SHAPE}[] }`,
+        errors: [
+          { status: 400, error: "invalid", when: "the body is not that shape" },
+          { status: 404, error: "no_such_day", when: "the track is not the event's, or does not run that day" },
+        ],
+      },
+      {
+        method: "DELETE",
+        path: "/api/events/{id}/surveys",
+        summary: "Unassigns one day of one track's daily survey, keeping every answer given.",
+        access: "eventEditor",
+        token: true,
+        notes:
+          "The roster no longer sees it; its results stay on the event's Surveys tab. unassigned is how many surveys were taken back, 0 or 1.",
+        params: [EVENT_ID],
+        body: {
+          kind: "json",
+          fields: [
+            { name: "track", type: "string", required: true, note: "one of the event's track ids" },
+            { name: "day", type: "integer", required: true, note: "the day of that track, from 1" },
+          ],
+        },
+        returns: `{ unassigned: number, days: ${EVENT_SURVEY_DAY_SHAPE}[] }`,
+        errors: [{ status: 400, error: "invalid", when: "the body is not that shape" }],
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/superlatives",
+        summary: "Says whether the event's superlatives are out, as its schedule's Send Superlatives button reads it.",
+        access: "eventReader",
+        token: true,
+        notes: "status is null while they are not out.",
+        params: [EVENT_ID],
+        returns: "{ status: { assigned: number, answered: number } | null }",
+      },
+      {
+        method: "POST",
+        path: "/api/events/{id}/superlatives",
+        summary: "Sends the event's superlatives survey to its roster, to vote for one another.",
+        access: "eventEditor",
+        token: true,
+        notes: `It asks the standing list of superlatives, edited on Logistics settings (PUT /api/logistics/superlatives), of everyone on the roster a daily survey would go to, on any track, at most ${SURVEY_LIMITS.people}; hasMore says there were more. An event has at most one. Once out, calling it again sends it to anyone on the roster since, and they can be voted for too. One that was unassigned is brought back with the list and the roster as they now stand, keeping each vote that still fits. Nothing is posted in Slack.`,
+        params: [EVENT_ID],
+        returns:
+          "{ survey: { id, created: boolean, sent: number, hasMore: boolean, superlatives: number }, slack: null, status: { assigned: number, answered: number } | null }",
+        errors: [
+          { status: 409, error: "no_superlatives", when: "the standing list is empty" },
+          { status: 409, error: "no_class", when: "fewer than two people on the roster can answer" },
+        ],
+      },
+      {
+        method: "DELETE",
+        path: "/api/events/{id}/superlatives",
+        summary: "Unassigns the event's superlatives survey, keeping every vote given.",
+        access: "eventEditor",
+        token: true,
+        params: [EVENT_ID],
+        returns: "{ unassigned: number, status: null }",
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/survey-results",
+        summary: "Lists the event's daily surveys and its superlatives, as its Surveys tab shows them.",
+        access: "eventReader",
+        token: true,
+        notes: `Every daily survey sent to anyone, unassigned ones included, by the day of the event it is about and then by track, at most ${PAGE_SIZE}. average is the mean of the day-overall ratings, null before anyone has answered. superlatives is null until they have been sent. Read each survey's results with GET /api/survey-results/{id} and GET /api/survey-results/superlatives/{id}, which take View on the event for an event's.`,
+        params: [EVENT_ID],
+        returns:
+          "{ surveys: { id, trackId, trackName, day: number, date, sessions: number, assigned: number, responses: number, average: number | null, unassigned: boolean }[], superlatives: { id, superlatives: number, assigned: number, responses: number, unassigned: boolean } | null }",
       },
     ],
   },

@@ -21,7 +21,7 @@ import type { SurveyResponseSort } from "@/lib/list-specs";
 import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
 import type { SurveyResponseRow, SurveyResult } from "@/lib/surveys/surveys";
-import { SURVEY_QUESTIONS, formatAverage, surveyDate, surveyGroupLabel, surveyMonth, surveySessionLine } from "@/lib/surveys/survey-values";
+import { SURVEY_QUESTIONS, formatAverage, surveyDate, surveySessionLine } from "@/lib/surveys/survey-values";
 import { SessionAccordion } from "./session-accordion";
 
 const SUMMARY_ERRORS: Record<string, string> = {
@@ -36,11 +36,14 @@ export function SurveyResultView({
   query,
   page,
   canSummarize,
+  back = { href: "/survey-results", label: "Survey Results" },
 }: {
   survey: SurveyResult;
   query: ListQuery<SurveyResponseSort>;
   page: Page<SurveyResponseRow>;
   canSummarize: boolean;
+  /** Where the link above the title goes: Survey Results, or the event's surveys. */
+  back?: { href: string; label: string };
 }) {
   const router = useRouter();
   const [summarizing, setSummarizing] = useState(false);
@@ -72,16 +75,14 @@ export function SurveyResultView({
     <motion.div variants={staggerParent(0.05)} initial="hidden" animate="show" className="space-y-6">
       <motion.div variants={riseChild} className="space-y-2">
         <Link
-          href="/survey-results"
+          href={back.href}
           className="inline-flex items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
         >
           <ChevronLeft className="size-4" />
-          Survey Results
+          {back.label}
         </Link>
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <h1 className="text-3xl font-medium tracking-tight">
-            {surveyMonth(survey.startDate)} {surveyGroupLabel(survey.stage, survey.audience)}, Day {survey.day}
-          </h1>
+          <h1 className="text-3xl font-medium tracking-tight">{survey.title}</h1>
           {canSummarize && (
             <Button variant="outline" disabled={summarizing || survey.responses === 0} onClick={() => void summarize()}>
               {summarizing ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
@@ -164,8 +165,7 @@ function ResponseDialog({ survey, response, onClose }: { survey: SurveyResult; r
             <DialogHeader>
               <DialogTitle>{response.fullName || response.email}</DialogTitle>
               <DialogDescription>
-                {surveyGroupLabel(survey.stage, survey.audience)}, Day {survey.day} · answered{" "}
-                {new Date(response.submittedAt).toLocaleString()}
+                {survey.group}, Day {survey.day} · answered {new Date(response.submittedAt).toLocaleString()}
               </DialogDescription>
             </DialogHeader>
             <div className="divide-y overflow-hidden rounded-xl border">

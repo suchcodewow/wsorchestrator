@@ -9,6 +9,10 @@
  * already out. It can be unassigned, which hides it from the class but keeps
  * every vote; sending it again brings it back with the list and the class as
  * they now stand, and keeps each vote that still fits.
+ *
+ * An event has at most one too, asking the same standing list of its roster,
+ * who vote among themselves. It is sent and read back the same way, on the
+ * event's own pages rather than Survey Results.
  */
 
 import "server-only";
@@ -19,6 +23,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import {
   bootcamps,
+  events,
   superlativeAssignments,
   superlativeLists,
   superlativeSurveys,
@@ -28,8 +33,11 @@ import {
 } from "@/db/schema";
 import { noteAudit } from "@/lib/audit-context";
 import { PAGE_SIZE } from "@/lib/paging";
+import { rosterSurveyPeople } from "@/lib/events/roster";
 import { superlativeAttendees } from "@/lib/scheduler/attendees";
 import {
+  EVENT_SUPERLATIVES_TITLE,
+  SUPERLATIVES_TITLE,
   ballotFor,
   checkSuperlativeVotes,
   keptVotes,
@@ -71,8 +79,36 @@ export async function saveSuperlativeList(
   return { superlatives, updatedAt: now.toISOString() };
 }
 
+/** Whose superlatives survey: a Bootcamp's, voted on by its class, or an event's, by its roster. */
+export type SuperlativeOwner = { kind: "bootcamp" | "event"; id: string };
+
+const bootcampOwner = (id: string): SuperlativeOwner => ({ kind: "bootcamp", id });
+
+/** The survey of `owner`, as a condition. */
+const ownedBy = (owner: SuperlativeOwner) => (owner.kind === "bootcamp" ? eq(s.bootcampId, owner.id) : eq(s.eventId, owner.id));
+
+/** How the audit names `owner`'s superlatives, "November 2026 Bootcamp" or the event's name; null when it is gone. */
+async function ownerLabel(owner: SuperlativeOwner): Promise<string | null> {
+  if (owner.kind === "bootcamp") {
+    const [bootcamp] = await db.select({ startDate: bootcamps.startDate }).from(bootcamps).where(eq(bootcamps.id, owner.id));
+    return bootcamp ? `${surveyMonth(bootcamp.startDate)} Bootcamp` : null;
+  }
+  const [event] = await db.select({ name: events.name }).from(events).where(eq(events.id, owner.id));
+  return event?.name ?? null;
+}
+
+/** Who votes on `owner`'s superlatives, and can be voted for. */
+async function votersOf(owner: SuperlativeOwner) {
+  return owner.kind === "bootcamp" ? superlativeAttendees() : rosterSurveyPeople(owner.id, null);
+}
+
 /** Whether Bootcamp `bootcampId`'s superlatives are out, and how many have voted; null while they are not. */
 export async function superlativeStatus(bootcampId: string): Promise<SuperlativeStatus | null> {
+  return superlativeStatusOf(bootcampOwner(bootcampId));
+}
+
+/** Whether `owner`'s superlatives are out, and how many have voted; null while they are not. */
+export async function superlativeStatusOf(owner: SuperlativeOwner): Promise<SuperlativeStatus | null> {
   const [row] = await db
     .select({
       assigned: sql<number>`count(${a.id})::int`,
@@ -80,7 +116,7 @@ export async function superlativeStatus(bootcampId: string): Promise<Superlative
     })
     .from(s)
     .leftJoin(a, eq(a.surveyId, s.id))
-    .where(and(eq(s.bootcampId, bootcampId), isNull(s.unassignedAt)))
+    .where(and(ownedBy(owner), isNull(s.unassignedAt)))
     .groupBy(s.id);
   return row ?? null;
 }
@@ -112,24 +148,37 @@ export async function sendSuperlatives(
   actorId: string | null,
   bootcampId: string,
 ): Promise<{ ok: true; value: SentSuperlatives } | { ok: false; error: SendSuperlativesError }> {
-  const [bootcamp] = await db.select({ startDate: bootcamps.startDate }).from(bootcamps).where(eq(bootcamps.id, bootcampId));
-  if (!bootcamp) return { ok: false, error: "not_found" };
+  return sendSuperlativesTo(actorId, bootcampOwner(bootcampId));
+}
+
+/** `sendSuperlatives`, for a Bootcamp's class or an event's roster: everyone on it but the excluded, those who have left and outside guests. */
+export async function sendSuperlativesTo(
+  actorId: string | null,
+  owner: SuperlativeOwner,
+): Promise<{ ok: true; value: SentSuperlatives } | { ok: false; error: SendSuperlativesError }> {
+  const label = await ownerLabel(owner);
+  if (label === null) return { ok: false, error: "not_found" };
   const { superlatives } = await getSuperlativeList();
   if (superlatives.length === 0) return { ok: false, error: "no_superlatives" };
-  const { attendees, hasMore } = await superlativeAttendees();
+  const { attendees, hasMore } = await votersOf(owner);
   if (attendees.length < 2) return { ok: false, error: "no_class" };
   const nominees: SuperlativeNominee[] = attendees.map((p) => ({ email: p.email.toLowerCase(), fullName: p.fullName }));
 
   const value = await db.transaction(async (tx) => {
     const fresh = await tx
       .insert(s)
-      .values({ bootcampId, superlatives, nominees, createdBy: actorId })
+      .values({
+        ...(owner.kind === "bootcamp" ? { bootcampId: owner.id } : { eventId: owner.id }),
+        superlatives,
+        nominees,
+        createdBy: actorId,
+      })
       .onConflictDoNothing()
       .returning({ id: s.id });
     const [survey] = await tx
       .select({ id: s.id, superlatives: s.superlatives, nominees: s.nominees, unassignedAt: s.unassignedAt })
       .from(s)
-      .where(eq(s.bootcampId, bootcampId));
+      .where(ownedBy(owner));
     const revived = survey!.unassignedAt !== null;
     if (revived) {
       survey!.superlatives = superlatives;
@@ -160,8 +209,8 @@ export async function sendSuperlatives(
   });
 
   noteAudit({
-    target: bootcampId,
-    targetLabel: `Superlatives: ${surveyMonth(bootcamp.startDate)} Bootcamp`,
+    target: owner.id,
+    targetLabel: `Superlatives: ${label}`,
     detail: { sent: value.sent, superlatives: value.superlatives },
   });
   return { ok: true, value };
@@ -174,7 +223,10 @@ async function keepVotesThatFit(
   superlatives: readonly Superlative[],
   nominees: readonly SuperlativeNominee[],
 ) {
-  const voted = await tx.select({ id: a.id, votes: a.votes, submittedAt: a.submittedAt }).from(a).where(and(eq(a.surveyId, surveyId), isNotNull(a.votes)));
+  const voted = await tx
+    .select({ id: a.id, votes: a.votes, submittedAt: a.submittedAt })
+    .from(a)
+    .where(and(eq(a.surveyId, surveyId), isNotNull(a.votes)));
   for (const row of voted) {
     const { votes, complete } = keptVotes(row.votes ?? {}, superlatives, nominees);
     const empty = Object.keys(votes).length === 0;
@@ -186,48 +238,88 @@ async function keepVotesThatFit(
 }
 
 /** Takes Bootcamp `bootcampId`'s superlatives back from the class, keeping every vote; whether there were any out. */
-export async function unassignSuperlatives(bootcampId: string): Promise<{ ok: true; value: { unassigned: number } } | { ok: false; error: "not_found" }> {
-  const [bootcamp] = await db.select({ startDate: bootcamps.startDate }).from(bootcamps).where(eq(bootcamps.id, bootcampId));
-  if (!bootcamp) return { ok: false, error: "not_found" };
+export async function unassignSuperlatives(
+  bootcampId: string,
+): Promise<{ ok: true; value: { unassigned: number } } | { ok: false; error: "not_found" }> {
+  return unassignSuperlativesOf(bootcampOwner(bootcampId));
+}
+
+/** Takes `owner`'s superlatives back from whoever they went to, keeping every vote; whether there were any out. */
+export async function unassignSuperlativesOf(
+  owner: SuperlativeOwner,
+): Promise<{ ok: true; value: { unassigned: number } } | { ok: false; error: "not_found" }> {
+  const label = await ownerLabel(owner);
+  if (label === null) return { ok: false, error: "not_found" };
   const rows = await db
     .update(s)
     .set({ unassignedAt: new Date() })
-    .where(and(eq(s.bootcampId, bootcampId), isNull(s.unassignedAt)))
+    .where(and(ownedBy(owner), isNull(s.unassignedAt)))
     .returning({ id: s.id });
   noteAudit({
-    target: bootcampId,
-    targetLabel: `Superlatives unassigned: ${surveyMonth(bootcamp.startDate)} Bootcamp`,
+    target: owner.id,
+    targetLabel: `Superlatives unassigned: ${label}`,
     detail: { unassigned: rows.length },
   });
   return { ok: true, value: { unassigned: rows.length } };
 }
 
 /** One of someone's superlatives surveys, as their list of forms shows it. */
-export type MySuperlativesListing = { id: string; startDate: string; superlatives: number; assignedAt: string; submittedAt: string | null };
+export type MySuperlativesListing = {
+  id: string;
+  /** The Bootcamp's start, or the event's day 1. */
+  startDate: string;
+  /** "Bootcamp Superlatives" or "Event Superlatives". */
+  title: string;
+  /** "November 2026 Bootcamp", or the event's name. */
+  context: string;
+  superlatives: number;
+  assignedAt: string;
+  submittedAt: string | null;
+};
+
+const startDateOf = sql<string>`coalesce(${bootcamps.startDate}, ${events.startDate})`;
+
+/** How someone's survey is named, from its Bootcamp's start or its event's name. */
+function namesOf(r: { eventName: string | null; startDate: string }): { title: string; context: string } {
+  return r.eventName === null
+    ? { title: SUPERLATIVES_TITLE, context: `${surveyMonth(r.startDate)} Bootcamp` }
+    : { title: EVENT_SUPERLATIVES_TITLE, context: r.eventName };
+}
 
 /** `email`'s superlatives surveys that are out, the unanswered first. */
 export async function listMySuperlatives(email: string): Promise<MySuperlativesListing[]> {
   const rows = await db
     .select({
       id: a.id,
-      startDate: bootcamps.startDate,
+      startDate: startDateOf,
+      eventName: events.name,
       superlatives: sql<number>`jsonb_array_length(${s.superlatives})::int`,
       assignedAt: a.assignedAt,
       submittedAt: a.submittedAt,
     })
     .from(a)
     .innerJoin(s, eq(s.id, a.surveyId))
-    .innerJoin(bootcamps, eq(bootcamps.id, s.bootcampId))
+    .leftJoin(bootcamps, eq(bootcamps.id, s.bootcampId))
+    .leftJoin(events, eq(events.id, s.eventId))
     .where(and(eq(a.email, email.toLowerCase()), isNull(s.unassignedAt)))
-    .orderBy(sql`${a.submittedAt} is not null`, desc(bootcamps.startDate))
+    .orderBy(sql`${a.submittedAt} is not null`, desc(startDateOf))
     .limit(PAGE_SIZE);
-  return rows.map((r) => ({ ...r, assignedAt: r.assignedAt.toISOString(), submittedAt: r.submittedAt?.toISOString() ?? null }));
+  return rows.map(({ eventName, ...r }) => ({
+    ...r,
+    ...namesOf({ eventName, startDate: r.startDate }),
+    assignedAt: r.assignedAt.toISOString(),
+    submittedAt: r.submittedAt?.toISOString() ?? null,
+  }));
 }
 
 /** Someone's own superlatives survey: what it asks, who they can vote for, and the votes they last saved. */
 export type MySuperlatives = {
   id: string;
   startDate: string;
+  /** "Bootcamp Superlatives" or "Event Superlatives". */
+  title: string;
+  /** "November 2026 Bootcamp", or the event's name. */
+  context: string;
   superlatives: Superlative[];
   /** The class but themselves, by name. */
   ballot: SuperlativeNominee[];
@@ -247,6 +339,8 @@ function shown(mine: MySuperlatives): MySuperlatives {
   return {
     id: mine.id,
     startDate: mine.startDate,
+    title: mine.title,
+    context: mine.context,
     superlatives: mine.superlatives,
     ballot: mine.ballot,
     votes: mine.votes,
@@ -260,7 +354,8 @@ async function loadMine(email: string, id: string): Promise<(MySuperlatives & { 
   const [row] = await db
     .select({
       id: a.id,
-      startDate: bootcamps.startDate,
+      startDate: startDateOf,
+      eventName: events.name,
       superlatives: s.superlatives,
       nominees: s.nominees,
       votes: a.votes,
@@ -268,11 +363,14 @@ async function loadMine(email: string, id: string): Promise<(MySuperlatives & { 
     })
     .from(a)
     .innerJoin(s, eq(s.id, a.surveyId))
-    .innerJoin(bootcamps, eq(bootcamps.id, s.bootcampId))
+    .leftJoin(bootcamps, eq(bootcamps.id, s.bootcampId))
+    .leftJoin(events, eq(events.id, s.eventId))
     .where(and(eq(a.id, id), eq(a.email, email.toLowerCase()), isNull(s.unassignedAt)));
   if (!row) return null;
+  const { eventName, ...rest } = row;
   return {
-    ...row,
+    ...rest,
+    ...namesOf({ eventName, startDate: row.startDate }),
     ballot: ballotFor(row.nominees, email),
     submittedAt: row.submittedAt?.toISOString() ?? null,
   };
@@ -295,7 +393,7 @@ export async function saveMySuperlatives(
     .set({ votes: checked.votes, submittedAt: new Date() })
     .where(eq(a.id, id))
     .returning({ submittedAt: a.submittedAt });
-  noteAudit({ target: id, targetLabel: `Superlatives, ${surveyMonth(mine.startDate)} Bootcamp: ${email.toLowerCase()}` });
+  noteAudit({ target: id, targetLabel: `Superlatives, ${mine.context}: ${email.toLowerCase()}` });
   return { ok: true, survey: shown({ ...mine, votes: checked.votes, submittedAt: row!.submittedAt!.toISOString() }) };
 }
 
@@ -316,7 +414,8 @@ export async function listSuperlativeResults(): Promise<SuperlativeResultCard[]>
   return db
     .select({
       id: s.id,
-      bootcampId: s.bootcampId,
+      // Joined to a Bootcamp, so it has one.
+      bootcampId: sql<string>`${s.bootcampId}`,
       startDate: bootcamps.startDate,
       superlatives: sql<number>`jsonb_array_length(${s.superlatives})::int`,
       assigned: sql<number>`count(${a.id})::int`,
@@ -334,7 +433,16 @@ export async function listSuperlativeResults(): Promise<SuperlativeResultCard[]>
 /** One superlative's votes: everyone voted for, the most votes first. */
 export type SuperlativeTally = Superlative & { votes: number; standings: SuperlativeStanding[] };
 
-export type SuperlativeResult = Omit<SuperlativeResultCard, "superlatives"> & {
+export type SuperlativeResult = {
+  id: string;
+  /** Exactly one of these is set. */
+  bootcampId: string | null;
+  eventId: string | null;
+  startDate: string;
+  /** "November 2026 Bootcamp Superlatives", or "Kickoff 2027 Superlatives". */
+  title: string;
+  assigned: number;
+  responses: number;
   /** Whether it is unassigned now, so hidden from the class. */
   unassigned: boolean;
   superlatives: SuperlativeTally[];
@@ -347,7 +455,9 @@ export async function getSuperlativeResult(id: string): Promise<SuperlativeResul
     .select({
       id: s.id,
       bootcampId: s.bootcampId,
-      startDate: bootcamps.startDate,
+      eventId: s.eventId,
+      startDate: startDateOf,
+      eventName: events.name,
       superlatives: s.superlatives,
       nominees: s.nominees,
       unassignedAt: s.unassignedAt,
@@ -355,10 +465,11 @@ export async function getSuperlativeResult(id: string): Promise<SuperlativeResul
       responses,
     })
     .from(s)
-    .innerJoin(bootcamps, eq(bootcamps.id, s.bootcampId))
+    .leftJoin(bootcamps, eq(bootcamps.id, s.bootcampId))
+    .leftJoin(events, eq(events.id, s.eventId))
     .leftJoin(a, eq(a.surveyId, s.id))
     .where(eq(s.id, id))
-    .groupBy(s.id, bootcamps.startDate);
+    .groupBy(s.id, bootcamps.startDate, events.startDate, events.name);
   if (!row) return null;
 
   // One row per superlative and classmate voted for: at most the list's length times the class.
@@ -372,7 +483,9 @@ export async function getSuperlativeResult(id: string): Promise<SuperlativeResul
   return {
     id: row.id,
     bootcampId: row.bootcampId,
+    eventId: row.eventId,
     startDate: row.startDate,
+    title: row.eventName === null ? `${surveyMonth(row.startDate)} ${SUPERLATIVES_TITLE}` : `${row.eventName} Superlatives`,
     assigned: row.assigned,
     responses: row.responses,
     unassigned: row.unassignedAt !== null,

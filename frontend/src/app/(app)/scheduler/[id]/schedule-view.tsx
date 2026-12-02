@@ -210,8 +210,7 @@ function useBootcampExtras(ctx: ExtrasContext, input: unknown): Extras {
     instructors: schedule.instructors,
   });
   const surveyButtons = useSurveyButtons({
-    bootcampId: bootcamp.id,
-    days: surveys,
+    of: { kind: "bootcamp", bootcampId: bootcamp.id, days: surveys },
     sessions: everyDay(ctx.days).flat(),
     canManage,
     onNotice: setNotice,
@@ -229,7 +228,7 @@ function useBootcampExtras(ctx: ExtrasContext, input: unknown): Extras {
     ),
     toolbarEnd: (
       <SuperlativesButton
-        bootcampId={bootcamp.id}
+        of={{ kind: "bootcamp", id: bootcamp.id }}
         initial={superlatives.status}
         listed={superlatives.listed}
         canManage={canManage}

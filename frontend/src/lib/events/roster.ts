@@ -17,6 +17,7 @@ import { and, eq, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import {
   EVENT_LIMITS,
+  SURVEY_LIMITS,
   employees,
   eventRoster,
   eventRosterTracks,
@@ -157,6 +158,28 @@ export async function listRoster(
 export async function getRosterEntry(eventId: string, id: string): Promise<RosterRow | null> {
   const { rows } = await db.execute<RawRow>(sql`select * from (${rosterSelect(eventId)}) x where x.id = ${id}`);
   return rows[0] ? toRow(rows[0]) : null;
+}
+
+/**
+ * Who an event's surveys go to, by name: everyone on its roster who can sign
+ * in to answer, so not the excluded, those who have left, outside guests or
+ * anyone who has said they are not coming; on `trackId` alone when given. At
+ * most `SURVEY_LIMITS.people`; `hasMore` when there are more.
+ */
+export async function rosterSurveyPeople(
+  eventId: string,
+  trackId: string | null,
+): Promise<{ attendees: { email: string; fullName: string }[]; hasMore: boolean }> {
+  const { rows } = await db.execute<{ email: string; name: string }>(sql`
+    select lower(x.email) as email, x.name from (${rosterSelect(eventId)}) x
+     where not x.excluded and not x."left" and not x.external and x.email is not null and x.rsvp is not false
+       ${trackId ? sql`and ${trackId} = any(x.tracks)` : sql``}
+     order by lower(x.name), lower(x.email)
+     limit ${SURVEY_LIMITS.people + 1}`);
+  return {
+    attendees: rows.slice(0, SURVEY_LIMITS.people).map((r) => ({ email: r.email, fullName: r.name })),
+    hasMore: rows.length > SURVEY_LIMITS.people,
+  };
 }
 
 export type RosterCounts = {

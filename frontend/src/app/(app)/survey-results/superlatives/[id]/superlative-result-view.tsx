@@ -10,24 +10,28 @@ import Link from "next/link";
 import { motion } from "framer-motion";
 import { ChevronLeft, Trophy } from "lucide-react";
 import { riseChild, staggerParent } from "@/lib/motion";
-import { SUPERLATIVES_TITLE, superlativeLeaders } from "@/lib/surveys/superlative-values";
+import { superlativeLeaders } from "@/lib/surveys/superlative-values";
 import type { SuperlativeResult } from "@/lib/surveys/superlatives";
-import { surveyMonth } from "@/lib/surveys/survey-values";
 
-export function SuperlativeResultView({ survey }: { survey: SuperlativeResult }) {
+export function SuperlativeResultView({
+  survey,
+  back = { href: "/survey-results", label: "Survey Results" },
+}: {
+  survey: SuperlativeResult;
+  /** Where the link above the title goes: Survey Results, or the event's surveys. */
+  back?: { href: string; label: string };
+}) {
   return (
     <motion.div variants={staggerParent(0.05)} initial="hidden" animate="show" className="space-y-6">
       <motion.div variants={riseChild} className="space-y-2">
         <Link
-          href="/survey-results"
+          href={back.href}
           className="inline-flex items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
         >
           <ChevronLeft className="size-4" />
-          Survey Results
+          {back.label}
         </Link>
-        <h1 className="text-3xl font-medium tracking-tight">
-          {surveyMonth(survey.startDate)} {SUPERLATIVES_TITLE}
-        </h1>
+        <h1 className="text-3xl font-medium tracking-tight">{survey.title}</h1>
         <p className="text-sm text-muted-foreground">
           {survey.responses} of {survey.assigned} voted
           {survey.unassigned && " · unassigned, so hidden from the class"}

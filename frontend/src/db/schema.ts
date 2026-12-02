@@ -3729,18 +3729,24 @@ export type SurveySessionAnswers = Record<string, { rating: number; feedback: st
  * The survey one stage's attendees on one employee track fill in about one
  * day of a bootcamp: the class and its SE track together, since they are the
  * same people. Its sessions are the day's as they stood when it was assigned.
+ *
+ * Or an event's: the survey the roster on one of its tracks fills in about one
+ * day of that track, with no stage or audience. Exactly one of `bootcampId`
+ * and `eventId` is set.
  */
 export const dailySurveys = pgTable(
   "daily_surveys",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    bootcampId: uuid("bootcamp_id")
-      .notNull()
-      .references(() => bootcamps.id, { onDelete: "cascade" }),
-    stage: text("stage").$type<IntakeFormId>().notNull(),
-    /** 1-based, as on the schedule. */
+    bootcampId: uuid("bootcamp_id").references(() => bootcamps.id, { onDelete: "cascade" }),
+    eventId: uuid("event_id").references((): AnyPgColumn => events.id, { onDelete: "cascade" }),
+    eventTrackId: uuid("event_track_id").references((): AnyPgColumn => eventTracks.id, { onDelete: "cascade" }),
+    /** A bootcamp's; null on an event's. */
+    stage: text("stage").$type<IntakeFormId>(),
+    /** 1-based, as on the schedule: of the bootcamp, or of the event's track. */
     day: integer("day").notNull(),
-    audience: text("audience").$type<SurveyAudience>().notNull(),
+    /** A bootcamp's; null on an event's. */
+    audience: text("audience").$type<SurveyAudience>(),
     sessions: jsonb("sessions").$type<SurveySession[]>().notNull().default([]),
     createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -3752,6 +3758,13 @@ export const dailySurveys = pgTable(
   },
   (t) => [
     uniqueIndex("daily_surveys_day_idx").on(t.bootcampId, t.stage, t.day, t.audience),
+    uniqueIndex("daily_surveys_event_day_idx").on(t.eventTrackId, t.day),
+    index("daily_surveys_event_idx").on(t.eventId),
+    check(
+      "daily_surveys_owner_check",
+      sql`(${t.bootcampId} is not null and ${t.eventId} is null and ${t.eventTrackId} is null and ${t.stage} is not null and ${t.audience} is not null)
+        or (${t.bootcampId} is null and ${t.eventId} is not null and ${t.eventTrackId} is not null and ${t.stage} is null and ${t.audience} is null)`,
+    ),
     check("daily_surveys_stage_check", sql`${t.stage} in ('bootcamp', 'intermediate')`),
     check("daily_surveys_audience_check", sql`${t.audience} in ('sales', 'engineer')`),
     check("daily_surveys_day_check", sql`${t.day} between 1 and 30`),
@@ -3825,15 +3838,16 @@ export const superlativeLists = pgTable(
 /**
  * A Bootcamp's superlatives survey, sent from its schedule: the whole class,
  * Sales and Engineers together, votes a classmate for each superlative. The
- * superlatives and the class are copied in when it is sent.
+ * superlatives and the class are copied in when it is sent. Or an event's,
+ * which its roster votes on among themselves. Exactly one of `bootcampId` and
+ * `eventId` is set.
  */
 export const superlativeSurveys = pgTable(
   "superlative_surveys",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    bootcampId: uuid("bootcamp_id")
-      .notNull()
-      .references(() => bootcamps.id, { onDelete: "cascade" }),
+    bootcampId: uuid("bootcamp_id").references(() => bootcamps.id, { onDelete: "cascade" }),
+    eventId: uuid("event_id").references((): AnyPgColumn => events.id, { onDelete: "cascade" }),
     superlatives: jsonb("superlatives").$type<Superlative[]>().notNull().default([]),
     nominees: jsonb("nominees").$type<SuperlativeNominee[]>().notNull().default([]),
     createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
@@ -3841,7 +3855,11 @@ export const superlativeSurveys = pgTable(
     /** Set while it is unassigned: hidden from the class, its votes kept for Survey Results. */
     unassignedAt: timestamp("unassigned_at", { withTimezone: true }),
   },
-  (t) => [uniqueIndex("superlative_surveys_bootcamp_idx").on(t.bootcampId)],
+  (t) => [
+    uniqueIndex("superlative_surveys_bootcamp_idx").on(t.bootcampId),
+    uniqueIndex("superlative_surveys_event_idx").on(t.eventId),
+    check("superlative_surveys_owner_check", sql`(${t.bootcampId} is null) <> (${t.eventId} is null)`),
+  ],
 );
 
 /** One person's copy of a superlatives survey, under their lowercased email, and their votes once given. */

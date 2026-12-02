@@ -189,13 +189,13 @@ const ACTIVE_EXISTS_ERROR: EndpointError = {
 
 const SURVEY_DAY_SHAPE = `{ stage: "bootcamp" | "intermediate", day: number, audiences: ("sales" | "engineer")[], assigned: number, answered: number }`;
 const SURVEY_SESSION_SHAPE = `{ id, track: ${TRACK_TYPE}, name, emoji, start: number, minutes: number, leader?: string }`;
-const MY_SURVEY_SHAPE = `{ id, stage: "bootcamp" | "intermediate", audience: "sales" | "engineer", day: number, date, sessions: ${SURVEY_SESSION_SHAPE}[], answers: { sessions: Record<string, { rating: number, feedback }>, dayRating: number, dayChange } | null, submittedAt: string | null }`;
+const MY_SURVEY_SHAPE = `{ id, stage: "bootcamp" | "intermediate" | null, audience: "sales" | "engineer" | null, context, day: number, date, sessions: ${SURVEY_SESSION_SHAPE}[], answers: { sessions: Record<string, { rating: number, feedback }>, dayRating: number, dayChange } | null, submittedAt: string | null }`;
 const SURVEY_CARD_SHAPE = `{ id, bootcampId, startDate, stage: "bootcamp" | "intermediate", audience: "sales" | "engineer", day: number, date, sessions: number, assigned: number, responses: number, average: number }`;
 const SUPERLATIVE_SHAPE = "{ id, title }";
 const SUPERLATIVE_LIST_SHAPE = `{ superlatives: ${SUPERLATIVE_SHAPE}[], updatedAt: string | null }`;
 const SUPERLATIVE_STATUS_SHAPE = "{ assigned: number, answered: number } | null";
-const MY_SUPERLATIVES_SHAPE = `{ id, startDate, superlatives: ${SUPERLATIVE_SHAPE}[], ballot: { email, fullName }[], votes: Record<string, string> | null, submittedAt: string | null }`;
-const SURVEY_RESULT_SHAPE = `{ id, bootcampId, startDate, stage, audience, day: number, date, assigned: number, responses: number, average: number | null, summarizedAt: string | null, sessions: (${SURVEY_SESSION_SHAPE} & { average: number | null, ratings: number, comments: number, breakdown: [number, number, number, number, number], summary: string | null })[] }`;
+const MY_SUPERLATIVES_SHAPE = `{ id, startDate, title, context, superlatives: ${SUPERLATIVE_SHAPE}[], ballot: { email, fullName }[], votes: Record<string, string> | null, submittedAt: string | null }`;
+const SURVEY_RESULT_SHAPE = `{ id, bootcampId: string | null, eventId: string | null, startDate, stage: string | null, audience: string | null, day: number, date, group, title, assigned: number, responses: number, average: number | null, summarizedAt: string | null, sessions: (${SURVEY_SESSION_SHAPE} & { average: number | null, ratings: number, comments: number, breakdown: [number, number, number, number, number], summary: string | null })[] }`;
 
 const INTAKE_QUESTION_SHAPE = `{ id, kind: "short" | "paragraph" | "choice" | "checkboxes" | "dropdown", title, description, required: boolean, options: string[], other: boolean }`;
 
@@ -2819,7 +2819,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "GET",
         path: "/api/me/forms",
         summary:
-          "Lists everything the caller has been asked to fill in, as /intake shows it: their registration form, their daily surveys and their Bootcamp's superlatives.",
+          "Lists everything the caller has been asked to fill in, as /intake shows it: their registration form, their daily surveys, a bootcamp's or an event's, and the superlatives of their Bootcamp or an event they are on the roster of.",
         access: "signedIn",
         token: true,
         notes: `The ones still to answer come first: the registration form, then surveys by day, then superlatives. Those answered follow, most recently answered first. The registration form is listed only for someone in the current cohort (see GET /api/intake) whose form has questions; a test group member in both stages has both. At most ${PAGE_SIZE} surveys are listed.`,
@@ -2831,7 +2831,8 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         summary: "Reads one of the caller's own daily surveys, with the answers they last saved.",
         access: "signedIn",
         token: true,
-        notes: "id is the caller's copy of the survey, as GET /api/me/forms lists it. answers is null until they have answered.",
+        notes:
+          'id is the caller\'s copy of the survey, as GET /api/me/forms lists it. answers is null until they have answered. A bootcamp\'s survey has a stage and an audience; an event\'s has neither, and is for one day of one of its tracks. context names it: the stage ("Bootcamp"), or the event and its track ("Kickoff 2027 · Partners"). date is the day it is about.',
         params: [{ name: "id", type: "string", required: true, note: "the caller's survey" }],
         returns: `${MY_SURVEY_SHAPE}`,
         errors: [{ status: 404, error: "not_found", when: "no such survey, or it was not sent to the caller" }],
@@ -2888,7 +2889,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "trainingViewer",
         token: true,
         notes:
-          "survey.sessions are the sessions it asks about, each with its leader's name when it had one as the survey was assigned, its mean rating, how many rated it, how many left feedback on it, breakdown (how many rated it 1, 2, 3, 4 and 5), and summary, Claude's summary of it from the last POST /api/survey-results/{id}/summary (null before one). responses are the people who have answered, with every answer they gave.",
+          'A bootcamp\'s survey takes the access shown; an event\'s takes View on that event instead (GET /api/events/{id}/survey-results lists them). title and group name it: "November 2026 Bootcamp Sales, Day 2" and "Bootcamp Sales", or "Kickoff 2027 · Partners, Day 2" and "Kickoff 2027 · Partners". survey.sessions are the sessions it asks about, each with its leader\'s name when it had one as the survey was assigned, its mean rating, how many rated it, how many left feedback on it, breakdown (how many rated it 1, 2, 3, 4 and 5), and summary, Claude\'s summary of it from the last POST /api/survey-results/{id}/summary (null before one). responses are the people who have answered, with every answer they gave.',
         params: [{ name: "id", type: "string", required: true, note: "the survey's id, as GET /api/survey-results lists it" }],
         query: listQuery(SURVEY_RESPONSE_LIST.sorts, "the name or email", "desc"),
         returns: `{ survey: ${SURVEY_RESULT_SHAPE}, responses: { id, email, fullName, submittedAt, dayRating: number, dayChange, sessions: Record<string, { rating: number, feedback }> }[], ${PAGE_FIELDS} }`,
@@ -2901,7 +2902,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
           "Lists the comments left on one session of a daily survey, with who left each, as Survey Results' session accordion shows them.",
         access: "trainingViewer",
         token: true,
-        notes: `Only answers with feedback are listed, the lowest ratings first, then by name. At most ${PAGE_SIZE} are returned; hasMore says there were more. A session the survey does not ask about has no comments.`,
+        notes: `An event's survey takes View on that event instead. Only answers with feedback are listed, the lowest ratings first, then by name. At most ${PAGE_SIZE} are returned; hasMore says there were more. A session the survey does not ask about has no comments.`,
         params: [
           { name: "id", type: "string", required: true, note: "the survey's id, as GET /api/survey-results lists it" },
           { name: "sessionId", type: "string", required: true, note: "one of survey.sessions' ids" },
@@ -2916,7 +2917,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "trainingAdmin",
         token: true,
         notes:
-          "Each session anyone has rated gets two to four sentences on how it was received and what its feedback says. Claude is sent each session's name, leader, ratings and feedback; no attendee's name or email. The summaries replace those from before, except that a session Claude leaves blank keeps its old one. Takes up to about two minutes.",
+          "An event's survey takes Edit on that event instead. Each session anyone has rated gets two to four sentences on how it was received and what its feedback says. Claude is sent each session's name, leader, ratings and feedback; no attendee's name or email. The summaries replace those from before, except that a session Claude leaves blank keeps its old one. Takes up to about two minutes.",
         params: [{ name: "id", type: "string", required: true, note: "the survey's id, as GET /api/survey-results lists it" }],
         returns: "{ summaries: Record<string, string>, summarizedAt: string }",
         errors: [
@@ -3060,14 +3061,14 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
       {
         method: "GET",
         path: "/api/survey-results/superlatives/{id}",
-        summary: "Reads one Bootcamp superlatives survey's results: the votes on each superlative.",
+        summary: "Reads one superlatives survey's results, a Bootcamp's or an event's: the votes on each superlative.",
         access: "trainingViewer",
         token: true,
         notes:
-          "superlatives are in the order the survey asks them, each with votes (how many voted on it) and standings: everyone voted for, the most votes first, then by name. Only the votes of people who have submitted count. unassigned says it is hidden from the class now.",
+          'An event\'s takes View on that event instead. Exactly one of bootcampId and eventId is set; title names it ("November 2026 Bootcamp Superlatives", or "Kickoff 2027 Superlatives"). superlatives are in the order the survey asks them, each with votes (how many voted on it) and standings: everyone voted for, the most votes first, then by name. Only the votes of people who have submitted count. unassigned says it is hidden from the class now.',
         params: [{ name: "id", type: "string", required: true, note: "the survey's id, as GET /api/survey-results/superlatives lists it" }],
         returns:
-          "{ survey: { id, bootcampId, startDate, assigned: number, responses: number, unassigned: boolean, superlatives: { id, title, votes: number, standings: { email, fullName, votes: number }[] }[] } }",
+          "{ survey: { id, bootcampId: string | null, eventId: string | null, startDate, title, assigned: number, responses: number, unassigned: boolean, superlatives: { id, title, votes: number, standings: { email, fullName, votes: number }[] }[] } }",
         errors: [{ status: 404, error: "not_found", when: "no such survey" }],
       },
     ],

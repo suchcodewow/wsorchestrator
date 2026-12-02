@@ -1,6 +1,6 @@
 /** One daily survey's results: how each session was rated, and every response. */
 
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { SURVEY_RESPONSE_LIST } from "@/lib/list-specs";
 import { parseListQuery } from "@/lib/paging";
@@ -19,6 +19,8 @@ export default async function SurveyResultPage({
 }) {
   const survey = await getSurveyResult((await params).id);
   if (!survey) notFound();
+  // An event's survey is read on the event, by whoever can view it.
+  if (survey.eventId) redirect(`/events/${survey.eventId}/surveys/${survey.id}`);
   const query = parseListQuery(await searchParams, SURVEY_RESPONSE_LIST);
   const session = await auth();
   return (

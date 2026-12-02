@@ -8,10 +8,9 @@ import "server-only";
 
 import type { IntakeFormId } from "@/db/schema";
 import { getMyIntake } from "@/lib/logistics/intake";
-import { SUPERLATIVES_TITLE } from "@/lib/surveys/superlative-values";
 import { listMySuperlatives } from "@/lib/surveys/superlatives";
 import { listMySurveys } from "@/lib/surveys/surveys";
-import { SURVEY_STAGE_LABELS, surveyDate, surveyMonth } from "@/lib/surveys/survey-values";
+import { surveyDate } from "@/lib/surveys/survey-values";
 
 export type MyForm = {
   kind: "registration" | "survey" | "superlatives";
@@ -51,7 +50,7 @@ export async function listMyForms(email: string): Promise<MyForm[]> {
       kind: "survey",
       id: s.id,
       title: `Day ${s.day} Survey`,
-      detail: `${SURVEY_STAGE_LABELS[s.stage]} · ${surveyDate(s.date)} · ${s.sessions} ${s.sessions === 1 ? "session" : "sessions"}`,
+      detail: `${s.context} · ${surveyDate(s.date)} · ${s.sessions} ${s.sessions === 1 ? "session" : "sessions"}`,
       href: `/intake/surveys/${s.id}`,
       completedAt: s.submittedAt,
     });
@@ -60,8 +59,8 @@ export async function listMyForms(email: string): Promise<MyForm[]> {
     forms.push({
       kind: "superlatives",
       id: s.id,
-      title: SUPERLATIVES_TITLE,
-      detail: `${surveyMonth(s.startDate)} Bootcamp · ${s.superlatives} ${s.superlatives === 1 ? "superlative" : "superlatives"}`,
+      title: s.title,
+      detail: `${s.context} · ${s.superlatives} ${s.superlatives === 1 ? "superlative" : "superlatives"}`,
       href: `/intake/superlatives/${s.id}`,
       completedAt: s.submittedAt,
     });
