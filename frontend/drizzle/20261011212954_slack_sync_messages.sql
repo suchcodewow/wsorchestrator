@@ -21,9 +21,12 @@ begin
   alter table slack_sync_runs add column if not exists scope text not null default 'channels';
   alter table slack_sync_runs add column if not exists messaged integer not null default 0;
   alter table slack_sync_runs add column if not exists notes jsonb not null default '[]'::jsonb;
-  alter table slack_sync_runs drop constraint if exists slack_sync_runs_scope_check;
-  alter table slack_sync_runs
-    add constraint slack_sync_runs_scope_check check (scope in ('all', 'channels', 'reminders'));
+  -- Added only where it is missing: 20261203112405_event_slack.sql widens it to take 'event', and
+  -- re-running this file must not put the narrower check back over rows that use it.
+  if not exists (select 1 from pg_constraint where conname = 'slack_sync_runs_scope_check') then
+    alter table slack_sync_runs
+      add constraint slack_sync_runs_scope_check check (scope in ('all', 'channels', 'reminders'));
+  end if;
 
   delete from evals_settings where key = 'intake_reminders_last_run';
 end $$;
