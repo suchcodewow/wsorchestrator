@@ -12,9 +12,8 @@ import { motion } from "framer-motion";
 import { CheckCircle2, Loader2, Save, Send, Trophy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { riseChild, staggerParent } from "@/lib/motion";
-import { SUPERLATIVES_TITLE } from "@/lib/surveys/superlative-values";
 import type { MySuperlatives } from "@/lib/surveys/superlatives";
-import { surveyMonth } from "@/lib/surveys/survey-values";
+import { EVENT_SUPERLATIVES_TITLE } from "@/lib/surveys/superlative-values";
 import { cn } from "@/lib/utils";
 
 const SELECT = cn(
@@ -85,13 +84,16 @@ export function SuperlativesFiller({ survey }: { survey: MySuperlatives }) {
   return (
     <motion.form variants={staggerParent(0.05)} initial="hidden" animate="show" onSubmit={submit} noValidate className="space-y-6">
       <motion.div variants={riseChild} className="space-y-2">
-        <h1 className="text-3xl font-medium tracking-tight">{SUPERLATIVES_TITLE}</h1>
+        <h1 className="text-3xl font-medium tracking-tight">{survey.title}</h1>
         <p className="text-sm text-muted-foreground">
-          {surveyMonth(survey.startDate)} Bootcamp · {survey.superlatives.length}{" "}
-          {survey.superlatives.length === 1 ? "superlative" : "superlatives"}
+          {survey.context} · {survey.superlatives.length} {survey.superlatives.length === 1 ? "superlative" : "superlatives"}
           {submittedAt && <> · answered {new Date(submittedAt).toLocaleString()}</>}
         </p>
-        <p className="text-sm text-muted-foreground">Vote for one classmate for each. Anyone in the class can be chosen, but not you.</p>
+        <p className="text-sm text-muted-foreground">
+          {survey.title === EVENT_SUPERLATIVES_TITLE
+            ? "Vote for one person for each. Anyone on the roster can be chosen, but not you."
+            : "Vote for one classmate for each. Anyone in the class can be chosen, but not you."}
+        </p>
       </motion.div>
 
       <motion.div variants={staggerParent(0.04)} className="divide-y overflow-hidden rounded-2xl border bg-card shadow-sm">

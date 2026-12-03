@@ -14,7 +14,7 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
-import { CalendarPlus, ChevronRight, Loader2, Plus, Presentation, Trash2 } from "lucide-react";
+import { ChevronRight, Loader2, Plus, Presentation, Trash2 } from "lucide-react";
 import { EmployeeMatches, useEmployeeSearch } from "@/components/employee-picker";
 import { HEADER_ROW, Pager, PlainHeader, SortHeader, TableSearch } from "@/components/data-table";
 import { Badge } from "@/components/ui/badge";
@@ -39,7 +39,7 @@ import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
 import { TRACK_LABELS, formatClock } from "@/lib/scheduler/timeline";
 import { cn } from "@/lib/utils";
-import { formatDate, formatWhen } from "../../cohort-settings/format";
+import { formatDate, formatWhen } from "@/lib/format-values";
 import { confirmDialog } from "@/components/ui/confirm";
 
 const SELECT = cn(
@@ -80,9 +80,8 @@ export function GuestJudgesView({
   canEdit: boolean;
 }) {
   const router = useRouter();
-  /** The month the add dialog opens on, `YYYY-MM`, or null while it is closed; "" for none chosen. */
+  /** The month the add dialog opens on, `YYYY-MM`, or null while it is closed. */
   const [adding, setAdding] = useState<string | null>(null);
-  const [addingCohort, setAddingCohort] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [thankYou, setThankYou] = useState<{ url: string; judges: number; withPhotos: number } | null>(null);
@@ -169,20 +168,10 @@ export function GuestJudgesView({
           className="min-w-56 flex-1"
         />
         {canEdit && (
-          <>
-            <Button variant="outline" disabled={making} onClick={generateThankYou}>
-              {making ? <Loader2 className="animate-spin" /> : <Presentation />}
-              Generate Thank You Page
-            </Button>
-            <Button variant="outline" onClick={() => setAddingCohort(true)}>
-              <CalendarPlus />
-              Add cohort
-            </Button>
-            <Button variant="brand" onClick={() => setAdding("")}>
-              <Plus />
-              Add guest speaker
-            </Button>
-          </>
+          <Button variant="outline" disabled={making} onClick={generateThankYou}>
+            {making ? <Loader2 className="animate-spin" /> : <Presentation />}
+            Generate Thank You Page
+          </Button>
         )}
       </motion.div>
 
@@ -403,12 +392,7 @@ export function GuestJudgesView({
         </div>
       </Section>
 
-      {canEdit && (
-        <>
-          <AddGuestSpeakerDialog month={adding} onClose={() => setAdding(null)} />
-          <AddCohortDialog open={addingCohort} onClose={() => setAddingCohort(false)} />
-        </>
-      )}
+      {canEdit && <AddGuestSpeakerDialog month={adding} onClose={() => setAdding(null)} />}
     </motion.div>
   );
 }
@@ -660,81 +644,6 @@ function AddGuestSpeakerDialog({ month, onClose }: { month: string | null; onClo
             <Button type="submit" variant="brand" disabled={pending}>
               {pending && <Loader2 className="animate-spin" />}
               Add guest speaker
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-/** Sets a month aside for a cohort, a space to fill in as guest speakers confirm. */
-function AddCohortDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const router = useRouter();
-  const [cohort, setCohort] = useState("");
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const [was, setWas] = useState(open);
-  if (open !== was) {
-    setWas(open);
-    if (open) {
-      setCohort("");
-      setError(null);
-    }
-  }
-
-  async function save() {
-    if (!cohort) return setError("Choose the cohort's month.");
-    setPending(true);
-    setError(null);
-    try {
-      const res = await fetch("/api/logistics/guest-speakers/cohorts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cohort }),
-      });
-      if (!res.ok) return setError(`Could not add it (${res.status}).`);
-      onClose();
-      router.refresh();
-    } catch {
-      setError("Could not reach the server.");
-    } finally {
-      setPending(false);
-    }
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={(next) => !next && !pending && onClose()}>
-      <DialogContent className="max-w-sm">
-        <DialogHeader>
-          <DialogTitle>Add cohort</DialogTitle>
-        </DialogHeader>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void save();
-          }}
-          className="grid gap-4"
-        >
-          <div className="space-y-1.5">
-            <label htmlFor="cohort-month" className="text-sm font-medium">
-              Month
-            </label>
-            <Input id="cohort-month" type="month" value={cohort} autoFocus onChange={(e) => setCohort(e.target.value)} />
-          </div>
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-          <DialogFooter>
-            <Button type="button" variant="ghost" disabled={pending} onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="brand" disabled={pending}>
-              {pending && <Loader2 className="animate-spin" />}
-              Add cohort
             </Button>
           </DialogFooter>
         </form>

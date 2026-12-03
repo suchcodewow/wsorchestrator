@@ -138,12 +138,12 @@ add it to the table above.
 | eVals settings → Participation | `GET /api/evals/participation/settings` |
 | The participation popup | `GET /api/evals/participation/[employeeId]`, `GET /api/evals/scoring/[assessmentId]/[employeeId]/group` |
 | Reporting Settings → Feedback Management: the Generate and Release buttons, and the release message log | `GET /api/reporting/bootcamp/participation`, `GET /api/reporting/release-notices`, `GET /api/reporting/release-notices/[id]` |
-| Cohort Settings | `GET /api/evals/employees`, `GET /api/evals/organization`, `GET /api/evals/hibob/sync`, `GET /api/evals/workday/sync`, `GET /api/evals/workday/employees`, `GET /api/evals/titles?list=` |
+| Admin Settings → HiBob, Employees, Workday, Workday Employees, Automation, Organization | `GET /api/evals/employees`, `GET /api/evals/organization`, `GET /api/evals/hibob/sync`, `GET /api/evals/workday/sync`, `GET /api/evals/workday/employees`, `GET /api/evals/titles?list=` |
 | Reporting → Live Sessions, and the active cohort above it | `GET /api/reporting/bootcamp`, `GET /api/reporting/bootcamp/cohort` |
 | A person's page under Reporting → Live Sessions | `GET /api/reporting/bootcamp/people/[key]` |
 | Reporting → Canary Wire, and the six-month dots beside each rep | `GET /api/evals/canary-wire?month=…[&format=csv]`, `GET /api/evals/canary-wire/history[?format=csv]`, `GET /api/evals/canary-wire/pull` |
 | eVals settings → Additional Slack Contacts | `GET /api/evals/slack-contacts` |
-| Scheduler, and a bootcamp's dialog with its guest judges | `GET /api/scheduler/bootcamps`, `GET /api/scheduler/bootcamps/[id]` |
+| Scheduler, and a bootcamp's dialog with its Additional Staff | `GET /api/scheduler/bootcamps`, `GET /api/scheduler/bootcamps/[id]` |
 | A bootcamp's schedule, its sessions and their comments | `GET /api/scheduler/bootcamps/[id]/schedule`, `GET /api/scheduler/bootcamps/[id]/sessions/[sessionId]`, `GET /api/scheduler/bootcamps/[id]/sessions/[sessionId]/comments?page=`, `GET /api/scheduler/bootcamps/[id]/availability`, `GET /api/scheduler/bootcamps/[id]/schedule/copy` |
 | A bootcamp's day checklists | `GET /api/scheduler/bootcamps/[id]/checklist`, `GET /api/scheduler/bootcamps/[id]/checklist/[track]/[day]` |
 | My inbox (checklist items I own, and everywhere I'm tagged) | `GET /api/me/checklist?status=open\|done\|all`, `GET /api/me/mentions` |

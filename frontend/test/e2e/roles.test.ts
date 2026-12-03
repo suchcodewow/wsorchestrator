@@ -23,10 +23,10 @@ import "../support/test-env";
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 
 import { db } from "@/db";
-import { eventAccess, users } from "@/db/schema";
+import { additionalStaff, users } from "@/db/schema";
 import { mintToken, revokeToken } from "@/lib/api-tokens";
 import { NAV_SECTIONS, canEditTour, visibleSections } from "@/lib/nav";
 import {
@@ -56,6 +56,7 @@ import {
   canPublishComponents,
   canScoreAssessments,
   canSeeCurrentCohort,
+  canManagePeopleSources,
   canSeeEvals,
   canSearchEmployees,
   canRefreshCanaryWire,
@@ -75,7 +76,6 @@ import {
   homePath,
   type Access,
 } from "@/lib/roles";
-import { visibleCohortSettingsTabs } from "@/app/(app)/cohort-settings/tabs";
 import { EVALS_SETTINGS_TABS } from "@/app/(app)/evals-settings/tabs";
 import { REPORTING_SETTINGS_TABS } from "@/app/(app)/reporting-settings/tabs";
 import { MIMIR_TABS } from "@/app/(app)/coach-canary/tabs";
@@ -85,10 +85,10 @@ import { EVENT_SETTINGS_TABS } from "@/app/(app)/event-settings/tabs";
 import { LOGISTICS_SETTINGS_TABS } from "@/app/(app)/logistics-settings/tabs";
 import { GAMES_TABS } from "@/app/(app)/games/tabs";
 import { GAMES_SETTINGS_TABS } from "@/app/(app)/games-settings/tabs";
+import { visibleActiveBootcampTabs } from "@/app/(app)/scheduler/active/tabs";
 import { LOGISTICS_TABS } from "@/app/(app)/logistics/tabs";
 import { EVALS_TABS } from "@/app/(app)/evals/tabs";
 import { visibleReportingTabs } from "@/app/(app)/reporting/tabs";
-import { COHORTS_TABS } from "@/app/(app)/cohorts/tabs";
 import { visibleWorkshopSettingsTabs } from "@/app/(app)/workshop-settings/tabs";
 import { visibleMySettingsTabs } from "@/app/(app)/me/tabs";
 import { PERSONAS, PERSONA_NAMES, type Persona } from "../support/access";
@@ -206,16 +206,32 @@ const PAGES: Record<string, PageCase> = {
   "/runs/<own event>": { path: () => "/runs/:own", expect: gated(canUseWorkshops) },
   "/runs/<someone else's>": { path: () => `/runs/${aliceRun}`, expect: gated(canSeeAllWorkshops) },
   "/scheduler": { path: () => "/scheduler", expect: gated(canSeeScheduler) },
-  "/scheduler/<a bootcamp>": { path: () => `/scheduler/${bootcampId}`, expect: gated(canSeeScheduler) },
-  "/scheduler/active": { path: () => "/scheduler/active", expect: gated(canSeeScheduler) },
+  // The seeded bootcamp is the active one, which opens on its own tabs.
+  "/scheduler/<a bootcamp>": {
+    path: () => `/scheduler/${bootcampId}`,
+    expect: (a) => (canSeeScheduler(a) ? { to: "/scheduler/active" } : 404),
+  },
+  "/scheduler/active": {
+    path: () => "/scheduler/active",
+    expect: (a) => (canSeeScheduler(a) ? { to: visibleActiveBootcampTabs(a)[0]!.href } : 404),
+  },
+  "/scheduler/active/schedule": { path: () => "/scheduler/active/schedule", expect: gated(canSeeScheduler) },
   "/scheduler/<a bootcamp>/print": { path: () => `/scheduler/${bootcampId}/print?day=1`, expect: gated(canSeeScheduler) },
   "/scheduler/<a bootcamp>/print?track": { path: () => `/scheduler/${bootcampId}/print?track=btc`, expect: gated(canSeeScheduler) },
   "/scheduler/<unknown>/print": { path: () => `/scheduler/${MISSING}/print`, expect: () => 404 },
   "/scheduler/<unknown>": { path: () => `/scheduler/${MISSING}`, expect: () => 404 },
   "/scheduler/<not an id>": { path: () => "/scheduler/nonsense", expect: () => 404 },
-  "/survey-results": { path: () => "/survey-results", expect: gated(canUseTraining) },
-  "/survey-results/<unknown>": { path: () => `/survey-results/${MISSING}`, expect: () => 404 },
-  "/survey-results/superlatives/<unknown>": { path: () => `/survey-results/superlatives/${MISSING}`, expect: () => 404 },
+  "/scheduler/active/survey-results": { path: () => "/scheduler/active/survey-results", expect: gated(canUseTraining) },
+  "/scheduler/active/survey-results/<unknown>": { path: () => `/scheduler/active/survey-results/${MISSING}`, expect: () => 404 },
+  "/scheduler/active/survey-results/superlatives/<unknown>": {
+    path: () => `/scheduler/active/survey-results/superlatives/${MISSING}`,
+    expect: () => 404,
+  },
+  "/survey-results": {
+    path: () => "/survey-results",
+    expect: () => ({ to: "/scheduler/active/survey-results" }),
+    signedOut: { to: "/scheduler/active/survey-results" },
+  },
   "/events": { path: () => "/events", expect: gated(canUseEvents) },
   "/events?past": { path: () => "/events?past=1", expect: gated(canUseEvents) },
   // An event someone cannot open is not there, whoever they are.
@@ -224,6 +240,16 @@ const PAGES: Record<string, PageCase> = {
   "/events/<unknown>/roster": { path: () => `/events/${MISSING}/roster`, expect: () => 404 },
   "/events/<unknown>/rsvp": { path: () => `/events/${MISSING}/rsvp`, expect: () => 404 },
   "/events/<unknown>/responses": { path: () => `/events/${MISSING}/responses`, expect: () => 404 },
+  "/events/<unknown>/survey-results": { path: () => `/events/${MISSING}/survey-results`, expect: () => 404 },
+  "/events/<unknown>/print": { path: () => `/events/${MISSING}/print`, expect: () => 404 },
+  "/events/<unknown>/slack": { path: () => `/events/${MISSING}/slack`, expect: () => 404 },
+  "/events/<unknown>/superlatives": { path: () => `/events/${MISSING}/superlatives`, expect: () => 404 },
+  "/events/<unknown>/slack/<unknown>": { path: () => `/events/${MISSING}/slack/${MISSING}`, expect: () => 404 },
+  "/events/<unknown>/survey-results/<unknown>": { path: () => `/events/${MISSING}/survey-results/${MISSING}`, expect: () => 404 },
+  "/events/<unknown>/survey-results/superlatives/<unknown>": {
+    path: () => `/events/${MISSING}/survey-results/superlatives/${MISSING}`,
+    expect: () => 404,
+  },
   "/events/<not an id>": { path: () => "/events/nonsense", expect: () => 404 },
   "/event-settings": {
     path: () => "/event-settings",
@@ -249,14 +275,31 @@ const PAGES: Record<string, PageCase> = {
     path: () => "/scheduler-settings/session-types",
     expect: gated(canManageTrainingSettings),
   },
-  "/cohorts": {
-    path: () => "/cohorts",
-    expect: (a) => (canSeeCurrentCohort(a) ? { to: COHORTS_TABS[0]!.href } : 404),
+  "/scheduler/active/cohort": { path: () => "/scheduler/active/cohort", expect: gated(canSeeCurrentCohort) },
+  // Show Deferred is Training's: anyone else who opens the tab with it asked for gets the list without them.
+  "/scheduler/active/cohort?deferred=show": {
+    path: () => "/scheduler/active/cohort?deferred=show",
+    expect: gated(canSeeCurrentCohort),
   },
-  "/cohorts/current": { path: () => "/cohorts/current", expect: gated(canSeeCurrentCohort) },
-  "/cohorts/deferred": { path: () => "/cohorts/deferred", expect: gated(canUseTraining) },
   "/cohorts/name-cards": { path: () => "/cohorts/name-cards", expect: gated(canUseTraining) },
-  "/cohorts/previous": { path: () => "/cohorts/previous", expect: gated(canUseTraining) },
+  // Cohorts and Cohort Settings are gone; their old addresses lead where each page went, for anyone.
+  "/cohorts": { path: () => "/cohorts", expect: () => ({ to: "/scheduler/active/cohort" }), signedOut: { to: "/scheduler/active/cohort" } },
+  // With ?deferred=show, which the comparison leaves out: only a location's path is compared.
+  "/cohorts/deferred": {
+    path: () => "/cohorts/deferred",
+    expect: () => ({ to: "/scheduler/active/cohort" }),
+    signedOut: { to: "/scheduler/active/cohort" },
+  },
+  "/cohort-settings/slack": {
+    path: () => "/cohort-settings/slack",
+    expect: () => ({ to: "/scheduler/active/slack" }),
+    signedOut: { to: "/scheduler/active/slack" },
+  },
+  "/cohort-settings/hibob": {
+    path: () => "/cohort-settings/hibob",
+    expect: () => ({ to: "/admin-settings/hibob" }),
+    signedOut: { to: "/admin-settings/hibob" },
+  },
   "/logistics": {
     path: () => "/logistics",
     expect: (a) => (canUseTraining(a) ? { to: LOGISTICS_TABS[0]!.href } : 404),
@@ -290,7 +333,12 @@ const PAGES: Record<string, PageCase> = {
   "/logistics-settings/pre-bootcamp": { path: () => "/logistics-settings/pre-bootcamp", expect: gated(canManageTrainingSettings) },
   "/logistics-settings/pre-intermediate": { path: () => "/logistics-settings/pre-intermediate", expect: gated(canManageTrainingSettings) },
   "/logistics-settings/responses": { path: () => "/logistics-settings/responses", expect: gated(canManageTrainingSettings) },
-  "/logistics-settings/superlatives": { path: () => "/logistics-settings/superlatives", expect: gated(canManageTrainingSettings) },
+  "/logistics-settings/superlatives": {
+    path: () => "/logistics-settings/superlatives",
+    expect: () => ({ to: "/scheduler/active/superlatives" }),
+    signedOut: { to: "/scheduler/active/superlatives" },
+  },
+  "/scheduler/active/superlatives": { path: () => "/scheduler/active/superlatives", expect: gated(canSeeScheduler) },
   "/logistics-settings/responses?all": {
     path: () => "/logistics-settings/responses?form=all&q=x",
     expect: gated(canManageTrainingSettings),
@@ -303,35 +351,30 @@ const PAGES: Record<string, PageCase> = {
     path: () => "/logistics/dietary?stage=intermediate&q=x&criticalOther.sort=name&other.sort=email&unregistered.sort=email",
     expect: gated(canUseTraining),
   },
-  "/cohorts/previous?open=<a day>": { path: () => "/cohorts/previous?open=2026-09-14", expect: gated(canUseTraining) },
-  "/cohort-settings": {
-    path: () => "/cohort-settings",
-    expect: (a) => (canManageTrainingSettings(a) ? { to: visibleCohortSettingsTabs(a)[0]!.href } : 404),
+  "/admin-settings/hibob": { path: () => "/admin-settings/hibob", expect: gated(canManagePeopleSources) },
+  "/admin-settings/employees": {
+    path: () => "/admin-settings/employees",
+    expect: gated(canManagePeopleSources),
   },
-  "/cohort-settings/hibob": { path: () => "/cohort-settings/hibob", expect: gated(canManageTrainingSettings) },
-  "/cohort-settings/employees": {
-    path: () => "/cohort-settings/employees",
+  "/admin-settings/workday": { path: () => "/admin-settings/workday", expect: gated(canManagePeopleSources) },
+  "/admin-settings/workday-employees": {
+    path: () => "/admin-settings/workday-employees",
+    expect: gated(canManagePeopleSources),
+  },
+  "/admin-settings/automation": {
+    path: () => "/admin-settings/automation",
+    expect: gated(canManagePeopleSources),
+  },
+  "/admin-settings/organization": {
+    path: () => "/admin-settings/organization",
+    expect: gated(canManagePeopleSources),
+  },
+  "/scheduler/active/channel-contacts": {
+    path: () => "/scheduler/active/channel-contacts",
     expect: gated(canManageTrainingSettings),
   },
-  "/cohort-settings/workday": { path: () => "/cohort-settings/workday", expect: gated(canManageTrainingSettings) },
-  "/cohort-settings/workday-employees": {
-    path: () => "/cohort-settings/workday-employees",
-    expect: gated(canManageTrainingSettings),
-  },
-  "/cohort-settings/automation": {
-    path: () => "/cohort-settings/automation",
-    expect: gated(canManageTrainingSettings),
-  },
-  "/cohort-settings/organization": {
-    path: () => "/cohort-settings/organization",
-    expect: gated(canManageTrainingSettings),
-  },
-  "/cohort-settings/channel-contacts": {
-    path: () => "/cohort-settings/channel-contacts",
-    expect: gated(canManageTrainingSettings),
-  },
-  "/cohort-settings/slack": { path: () => "/cohort-settings/slack", expect: gated(canManageTrainingSettings) },
-  "/cohort-settings/slack/<unknown>": { path: () => `/cohort-settings/slack/${MISSING}`, expect: () => 404 },
+  "/scheduler/active/slack": { path: () => "/scheduler/active/slack", expect: gated(canManageTrainingSettings) },
+  "/scheduler/active/slack/<unknown>": { path: () => `/scheduler/active/slack/${MISSING}`, expect: () => 404 },
   "/evals": {
     path: () => "/evals",
     expect: (a) => (canSeeEvals(a) ? { to: EVALS_TABS[0]!.href } : 404),
@@ -694,6 +737,8 @@ const ROUTES: RouteCase[] = [
   // Cohorts
   { method: "GET", path: "/api/cohorts/current", allowed: canSeeCurrentCohort },
   { method: "GET", path: "/api/cohorts/current/emails", allowed: canSeeCurrentCohort },
+  { method: "GET", path: "/api/cohorts/current?deferred=show", allowed: canUseTraining },
+  { method: "GET", path: "/api/cohorts/current/emails?deferred=show", allowed: canUseTraining },
   { method: "GET", path: "/api/cohorts/deferred", allowed: canUseTraining },
   { method: "POST", path: "/api/cohorts/current/attendees", allowed: canManageTrainingSettings, body: () => ({}) },
   { method: "DELETE", path: "/api/cohorts/current/attendees?email=nobody%40example.test", allowed: canManageTrainingSettings },
@@ -733,7 +778,12 @@ const ROUTES: RouteCase[] = [
   { method: "DELETE", path: `/api/events/${MISSING}`, allowed: true },
   { method: "GET", path: `/api/events/${MISSING}/schedule`, allowed: true },
   { method: "PUT", path: `/api/events/${MISSING}/schedule/layout`, allowed: true, body: () => ({}) },
+  { method: "GET", path: `/api/events/${MISSING}/availability`, allowed: true },
   { method: "POST", path: `/api/events/${MISSING}/sessions`, allowed: true, body: () => ({}) },
+  { method: "GET", path: `/api/events/${MISSING}/sessions/${MISSING}`, allowed: true },
+  { method: "GET", path: `/api/events/${MISSING}/sessions/${MISSING}/comments`, allowed: true },
+  { method: "POST", path: `/api/events/${MISSING}/sessions/${MISSING}/comments`, allowed: true, body: () => ({}) },
+  { method: "DELETE", path: `/api/events/${MISSING}/sessions/${MISSING}/comments/${MISSING}`, allowed: true },
   { method: "PATCH", path: `/api/events/${MISSING}/sessions/${MISSING}`, allowed: true, body: () => ({}) },
   { method: "DELETE", path: `/api/events/${MISSING}/sessions/${MISSING}`, allowed: true },
   { method: "GET", path: `/api/events/${MISSING}/roster`, allowed: true },
@@ -750,6 +800,30 @@ const ROUTES: RouteCase[] = [
   { method: "GET", path: `/api/events/${MISSING}/rsvp/summary`, allowed: true },
   { method: "GET", path: `/api/events/${MISSING}/rsvp/me`, allowed: true },
   { method: "PUT", path: `/api/events/${MISSING}/rsvp/me`, allowed: true, body: () => ({}) },
+  { method: "PATCH", path: `/api/events/${MISSING}/rsvp/me`, allowed: true, body: () => ({}) },
+  { method: "GET", path: `/api/events/${MISSING}/slack`, allowed: true },
+  { method: "PATCH", path: `/api/events/${MISSING}/slack`, allowed: true, body: () => ({}) },
+  { method: "POST", path: `/api/events/${MISSING}/slack/sync`, allowed: true },
+  { method: "GET", path: `/api/events/${MISSING}/slack/runs`, allowed: true },
+  { method: "GET", path: `/api/events/${MISSING}/slack/runs/${MISSING}`, allowed: true },
+  { method: "GET", path: `/api/events/${MISSING}/attendees`, allowed: true },
+  { method: "GET", path: `/api/events/${MISSING}/sessions/${MISSING}/groups`, allowed: true },
+  { method: "PUT", path: `/api/events/${MISSING}/sessions/${MISSING}/groups`, allowed: true, body: () => ({}) },
+  { method: "POST", path: `/api/events/${MISSING}/sessions/${MISSING}/slide`, allowed: true },
+  { method: "GET", path: `/api/events/${MISSING}/schedule/copy`, allowed: true },
+  { method: "POST", path: `/api/events/${MISSING}/schedule/copy`, allowed: true, body: () => ({}) },
+  { method: "GET", path: `/api/events/${MISSING}/checklist`, allowed: true },
+  { method: "GET", path: `/api/events/${MISSING}/checklist/${MISSING}/1`, allowed: true },
+  { method: "POST", path: `/api/events/${MISSING}/checklist/${MISSING}/1`, allowed: true, body: () => ({}) },
+  { method: "PATCH", path: `/api/events/${MISSING}/checklist/items/${MISSING}`, allowed: true, body: () => ({}) },
+  { method: "DELETE", path: `/api/events/${MISSING}/checklist/items/${MISSING}`, allowed: true },
+  { method: "GET", path: `/api/events/${MISSING}/surveys`, allowed: true },
+  { method: "POST", path: `/api/events/${MISSING}/surveys`, allowed: true, body: () => ({}) },
+  { method: "DELETE", path: `/api/events/${MISSING}/surveys`, allowed: true, body: () => ({}) },
+  { method: "GET", path: `/api/events/${MISSING}/superlatives`, allowed: true },
+  { method: "POST", path: `/api/events/${MISSING}/superlatives`, allowed: true },
+  { method: "DELETE", path: `/api/events/${MISSING}/superlatives`, allowed: true },
+  { method: "GET", path: `/api/events/${MISSING}/survey-results`, allowed: true },
   { method: "GET", path: "/api/event-settings/rule-groups", allowed: canUseEvents },
   { method: "POST", path: "/api/event-settings/rule-groups", allowed: canManageEventSettings, body: () => ({}) },
   { method: "POST", path: "/api/event-settings/rule-groups/preview", allowed: canManageEventSettings, body: () => ({}) },
@@ -770,12 +844,13 @@ const ROUTES: RouteCase[] = [
   { method: "PATCH", path: `/api/scheduler/bootcamps/${MISSING}`, allowed: canManageTrainingSettings, body: () => ({}) },
   { method: "GET", path: `/api/scheduler/bootcamps/${MISSING}`, allowed: canUseTraining },
   { method: "DELETE", path: `/api/scheduler/bootcamps/${MISSING}`, allowed: canManageTrainingSettings },
-  { method: "GET", path: `/api/scheduler/bootcamps/${MISSING}/judges`, allowed: canUseTraining },
-  { method: "POST", path: `/api/scheduler/bootcamps/${MISSING}/judges`, allowed: canManageTrainingSettings, body: () => ({}) },
-  { method: "DELETE", path: `/api/scheduler/bootcamps/${MISSING}/judges/${MISSING}`, allowed: canManageTrainingSettings },
+  { method: "GET", path: `/api/scheduler/bootcamps/${MISSING}/staff`, allowed: canUseTraining },
+  { method: "POST", path: `/api/scheduler/bootcamps/${MISSING}/staff`, allowed: canManageTrainingSettings, body: () => ({}) },
+  { method: "PATCH", path: `/api/scheduler/bootcamps/${MISSING}/staff/${MISSING}`, allowed: canManageTrainingSettings, body: () => ({}) },
+  { method: "DELETE", path: `/api/scheduler/bootcamps/${MISSING}/staff/${MISSING}`, allowed: canManageTrainingSettings },
   { method: "GET", path: `/api/scheduler/bootcamps/${MISSING}/schedule`, allowed: canUseTraining },
   { method: "PUT", path: `/api/scheduler/bootcamps/${MISSING}/schedule/layout`, allowed: canManageTrainingSettings, body: () => ({}) },
-  { method: "GET", path: `/api/scheduler/bootcamps/${MISSING}/schedule/copy`, allowed: canUseTraining },
+  { method: "GET", path: `/api/scheduler/bootcamps/${MISSING}/schedule/copy`, allowed: canManageTrainingSettings },
   { method: "POST", path: `/api/scheduler/bootcamps/${MISSING}/schedule/copy`, allowed: canManageTrainingSettings, body: () => ({}) },
   {
     method: "GET",
@@ -862,7 +937,7 @@ const ROUTES: RouteCase[] = [
   { method: "GET", path: "/api/logistics/intake-forms/bootcamp", allowed: canManageTrainingSettings },
   { method: "GET", path: "/api/logistics/intake-forms/intermediate", allowed: canManageTrainingSettings },
   { method: "PUT", path: "/api/logistics/intake-forms/bootcamp", allowed: canManageTrainingSettings, body: () => ({}) },
-  { method: "GET", path: "/api/logistics/superlatives", allowed: canManageTrainingSettings },
+  { method: "GET", path: "/api/logistics/superlatives", allowed: true },
   { method: "PUT", path: "/api/logistics/superlatives", allowed: canManageTrainingSettings, body: () => ({}) },
   {
     method: "GET",
@@ -891,6 +966,7 @@ const ROUTES: RouteCase[] = [
   { method: "GET", path: "/api/intake", allowed: true },
   { method: "PUT", path: "/api/intake", allowed: true, body: () => ({}) },
   { method: "POST", path: "/api/intake/defer", allowed: true },
+  { method: "POST", path: "/api/intake/attend", allowed: true },
   { method: "GET", path: "/api/me/forms", allowed: true },
   { method: "GET", path: `/api/surveys/${MISSING}`, allowed: true },
   { method: "PUT", path: `/api/surveys/${MISSING}`, allowed: true, body: () => ({}) },
@@ -963,23 +1039,23 @@ const ROUTES: RouteCase[] = [
   { method: "POST", path: "/api/evals/canary-wire/pull/step", allowed: canRefreshCanaryWire },
 
   // eVals administration
-  { method: "GET", path: "/api/evals/candidate-cutoffs", allowed: canManageEvalsSettings },
-  { method: "GET", path: "/api/evals/deferral-days", allowed: canManageEvalsSettings },
+  { method: "GET", path: "/api/evals/candidate-cutoffs", allowed: canManagePeopleSources },
+  { method: "GET", path: "/api/evals/deferral-days", allowed: canManagePeopleSources },
   { method: "GET", path: "/api/evals/employees", allowed: canSearchEmployees },
-  { method: "GET", path: "/api/evals/hibob/sync", allowed: canManageEvalsSettings },
-  { method: "GET", path: "/api/evals/organization", allowed: canManageEvalsSettings },
+  { method: "GET", path: "/api/evals/hibob/sync", allowed: canManagePeopleSources },
+  { method: "GET", path: "/api/evals/organization", allowed: canManagePeopleSources },
   { method: "GET", path: "/api/evals/slack-contacts", allowed: canManageEvalsSettings },
-  { method: "GET", path: "/api/evals/titles", allowed: canManageEvalsSettings },
-  { method: "GET", path: "/api/evals/workday/employees", allowed: canManageEvalsSettings },
-  { method: "GET", path: "/api/evals/workday/sync", allowed: canManageEvalsSettings },
-  { method: "POST", path: "/api/evals/hibob/sync", allowed: canManageEvalsSettings, denyOnly: true },
-  { method: "POST", path: "/api/evals/workday/sync", allowed: canManageEvalsSettings, denyOnly: true },
+  { method: "GET", path: "/api/evals/titles", allowed: canManagePeopleSources },
+  { method: "GET", path: "/api/evals/workday/employees", allowed: canManagePeopleSources },
+  { method: "GET", path: "/api/evals/workday/sync", allowed: canManagePeopleSources },
+  { method: "POST", path: "/api/evals/hibob/sync", allowed: canManagePeopleSources, denyOnly: true },
+  { method: "POST", path: "/api/evals/workday/sync", allowed: canManagePeopleSources, denyOnly: true },
   { method: "POST", path: "/api/evals/slack-contacts", allowed: canManageEvalsSettings, body: () => ({}) },
-  { method: "POST", path: "/api/evals/titles", allowed: canManageEvalsSettings, body: () => ({}) },
-  { method: "PUT", path: "/api/evals/candidate-cutoffs", allowed: canManageEvalsSettings, body: () => ({}) },
-  { method: "PUT", path: "/api/evals/deferral-days", allowed: canManageEvalsSettings, body: () => ({}) },
-  { method: "PATCH", path: `/api/evals/titles/${MISSING}`, allowed: canManageEvalsSettings, body: () => ({}) },
-  { method: "DELETE", path: `/api/evals/titles/${MISSING}`, allowed: canManageEvalsSettings },
+  { method: "POST", path: "/api/evals/titles", allowed: canManagePeopleSources, body: () => ({}) },
+  { method: "PUT", path: "/api/evals/candidate-cutoffs", allowed: canManagePeopleSources, body: () => ({}) },
+  { method: "PUT", path: "/api/evals/deferral-days", allowed: canManagePeopleSources, body: () => ({}) },
+  { method: "PATCH", path: `/api/evals/titles/${MISSING}`, allowed: canManagePeopleSources, body: () => ({}) },
+  { method: "DELETE", path: `/api/evals/titles/${MISSING}`, allowed: canManagePeopleSources },
   { method: "DELETE", path: `/api/evals/slack-contacts/${MISSING}`, allowed: canManageEvalsSettings },
   { method: "GET", path: "/api/evals/google-meetings", allowed: canManageEvalsSettings },
   { method: "POST", path: "/api/evals/google-meetings", allowed: canManageEvalsSettings, body: () => ({}) },
@@ -1196,9 +1272,9 @@ describe("someone named on an event", () => {
   // the seed names eventGuest (View) and eventEditor (Edit) on.
   const eventOf = async (p: Persona) => {
     const [row] = await db
-      .select({ id: eventAccess.eventId })
-      .from(eventAccess)
-      .where(eq(eventAccess.email, people[p].email.toLowerCase()));
+      .select({ id: sql<string>`${additionalStaff.eventId}` })
+      .from(additionalStaff)
+      .where(and(isNotNull(additionalStaff.eventId), eq(additionalStaff.email, people[p].email.toLowerCase())));
     return row!.id;
   };
 
@@ -1210,6 +1286,13 @@ describe("someone named on an event", () => {
       ["eventGuest", "GET", `/events/${guestEvent}/schedule`, undefined, 200],
       ["eventGuest", "GET", `/events/${guestEvent}/roster`, undefined, 200],
       ["eventGuest", "GET", `/api/events/${guestEvent}/rsvp/summary`, undefined, 200],
+      // Survey results are for everyone who can view the event; sending them takes Edit.
+      ["eventGuest", "GET", `/events/${guestEvent}/survey-results`, undefined, 200],
+      ["eventGuest", "GET", `/api/events/${guestEvent}/survey-results`, undefined, 200],
+      ["eventGuest", "GET", `/api/events/${guestEvent}/surveys`, undefined, 200],
+      ["eventGuest", "POST", `/api/events/${guestEvent}/surveys`, {}, 403],
+      ["eventGuest", "POST", `/api/events/${guestEvent}/superlatives`, undefined, 403],
+      ["eventEditor", "POST", `/api/events/${editorEvent}/surveys`, {}, 400],
       ["eventGuest", "PATCH", `/api/events/${guestEvent}`, { location: "e2e" }, 403],
       ["eventGuest", "GET", `/api/events/${editorEvent}`, undefined, 404],
       ["eventEditor", "PATCH", `/api/events/${editorEvent}`, { location: "e2e" }, 200],
@@ -1252,7 +1335,7 @@ describe("a guest judge in the Scheduler", () => {
 
   test("reads the active bootcamp's schedule, by session and by token", async () => {
     const wrong: string[] = [];
-    for (const as of ["guestJudge", { bearer: tokens.guestJudge }] as const) {
+    for (const as of ["activeBootcampStaff", { bearer: tokens.activeBootcampStaff }] as const) {
       for (const path of reads()) {
         const { status } = await send(as, "GET", path);
         if (status !== 200) wrong.push(`${typeof as === "string" ? "session" : "token"} GET ${path}: got ${status}`);
@@ -1262,7 +1345,7 @@ describe("a guest judge in the Scheduler", () => {
   });
 
   test("still changes nothing in it", async () => {
-    const { status } = await send("guestJudge", "PATCH", `/api/scheduler/bootcamps/${bootcampId}`, {});
+    const { status } = await send("activeBootcampStaff", "PATCH", `/api/scheduler/bootcamps/${bootcampId}`, {});
     assert.equal(status, 403);
   });
 });
@@ -1274,7 +1357,7 @@ describe("the shared OAuth callback", () => {
     const wrong: string[] = [];
     for (const who of [SIGNED_OUT, ...PERSONA_NAMES] as Who[]) {
       const { status, location } = await send(who, "GET", "/api/auth/callback/google?state=eyJhbGciOiJkaXIifQ.x&code=x");
-      if (status < 300 || status >= 400 || location?.startsWith("/evals-settings") || location?.startsWith("/cohort-settings")) {
+      if (status < 300 || status >= 400 || location?.startsWith("/evals-settings") || location?.startsWith("/scheduler/active")) {
         wrong.push(`${label(who)}: got ${status} → ${location}`);
       }
     }
@@ -1426,11 +1509,12 @@ describe("PATCH /api/users/:id", () => {
       training: null,
       assessments: null,
       platform: false,
-      judging: false,
+      activeBootcampStaff: false,
       manager: false,
       participating: false,
       events: null,
-      eventAccess: null,
+      eventStaff: null,
+      bootcampStaff: null,
     });
   });
 
@@ -1444,11 +1528,12 @@ describe("PATCH /api/users/:id", () => {
       training: "viewer",
       assessments: null,
       platform: false,
-      judging: false,
+      activeBootcampStaff: false,
       manager: false,
       participating: false,
       events: null,
-      eventAccess: null,
+      eventStaff: null,
+      bootcampStaff: null,
     });
   });
 
@@ -1462,11 +1547,12 @@ describe("PATCH /api/users/:id", () => {
       training: null,
       assessments: "viewer",
       platform: false,
-      judging: false,
+      activeBootcampStaff: false,
       manager: false,
       participating: false,
       events: null,
-      eventAccess: null,
+      eventStaff: null,
+      bootcampStaff: null,
     });
   });
 
@@ -1482,10 +1568,11 @@ describe("PATCH /api/users/:id", () => {
       assessments: null,
       events: "viewer",
       platform: false,
-      judging: false,
+      activeBootcampStaff: false,
       manager: false,
       participating: false,
-      eventAccess: null,
+      eventStaff: null,
+      bootcampStaff: null,
     });
   });
 
@@ -1513,11 +1600,12 @@ describe("PATCH /api/users/:id", () => {
       training: "administrator",
       assessments: "administrator",
       platform: true,
-      judging: false,
+      activeBootcampStaff: false,
       manager: false,
       participating: false,
       events: "administrator",
-      eventAccess: null,
+      eventStaff: null,
+      bootcampStaff: null,
     });
   });
 
@@ -1646,11 +1734,12 @@ describe("invite links", () => {
       training: null,
       assessments: null,
       platform: false,
-      judging: false,
+      activeBootcampStaff: false,
       manager: false,
       participating: false,
       events: null,
-      eventAccess: null,
+      eventStaff: null,
+      bootcampStaff: null,
     });
     assert.equal((await send({ cookie }, "GET", "/workshops")).status, 200);
   });

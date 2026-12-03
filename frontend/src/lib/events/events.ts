@@ -1,6 +1,6 @@
 /**
  * Events: listing, reading, creating, changing and removing them, with their
- * tracks and Access controls. Who may do which is decided by the routes from
+ * tracks and Additional Staff. Who may do which is decided by the routes from
  * `eventLevelFor`; what an Edit level may not do here is grant or take away
  * the Admin level, which is an Events Administrator's alone.
  */
@@ -13,21 +13,25 @@ import { db } from "@/db";
 import {
   EVENT_ACCESS_LEVELS,
   EVENT_LIMITS,
+  EVENT_STATUSES,
   employees,
-  eventAccess,
+  additionalStaff,
   eventRoster,
   eventRuleGroups,
-  eventSessions,
+  scheduleSessionStaff,
+  scheduleSessions,
   eventTracks,
   events,
   facilities,
   users,
   type EventAccessLevel,
   type EventQuestion,
+  type EventStatus,
 } from "@/db/schema";
 import { noteAudit } from "@/lib/audit-context";
 import { namedOn } from "@/lib/events/access";
 import { refreshRoster } from "@/lib/events/roster";
+import { trackDatesOf, trackDaysOf, type TrackDays } from "@/lib/events/track-dates";
 import type { EventSort } from "@/lib/list-specs";
 import { pageWindow, toPage, type ListQuery, type Page } from "@/lib/paging";
 import { orderFor, searchAny } from "@/lib/paging-sql";
@@ -37,9 +41,11 @@ export type EventRow = {
   id: string;
   name: string;
   location: string;
+  /** Its first day: the start of its earliest track. */
   startDate: string;
   /** Its last day: the end of its latest track. */
   endDate: string;
+  status: EventStatus;
   tracks: number;
   /** Everyone in scope, less anyone taken off or who has left. */
   roster: number;
@@ -62,12 +68,12 @@ const SORT_COLUMNS = {
 
 /**
  * One page of events: every one for someone who sees them all, otherwise
- * those `email` is named on. `past` keeps those that have ended.
+ * those `email` is named on. Complete ones only with `includeComplete`.
  */
 export async function listEvents(
   query: ListQuery<EventSort>,
   viewer: { all: boolean; email: string | null },
-  past: boolean,
+  includeComplete: boolean,
 ): Promise<Page<EventRow>> {
   const { limit, offset } = pageWindow(query.page);
   const rows = await db
@@ -77,6 +83,7 @@ export async function listEvents(
       location: events.location,
       startDate: events.startDate,
       endDate,
+      status: events.status,
       tracks: trackCount,
       roster: rosterCount,
       ruleGroupName: groupName,
@@ -85,7 +92,7 @@ export async function listEvents(
     .where(
       and(
         viewer.all ? undefined : viewer.email ? namedOn(viewer.email, sql`${events}.id`) : sql`false`,
-        past ? undefined : sql`${events.startDate} + (${lastDay} - 1) >= current_date`,
+        includeComplete ? undefined : eq(events.status, "active"),
         searchAny(query.q, [events.name, events.location]),
       ),
     )
@@ -95,18 +102,24 @@ export async function listEvents(
   return toPage(rows, query.page);
 }
 
+/**
+ * One track: its dates, and the same as days of the event (`startDay` is the
+ * event day its day 1 falls on). Its hotel nights are dates, the night of each.
+ */
 export type TrackRow = {
   id: string;
   name: string;
+  startDate: string;
+  endDate: string;
   startDay: number;
   days: number;
-  hotelFrom: number | null;
-  hotelTo: number | null;
+  hotelFrom: string | null;
+  hotelTo: string | null;
   ruleGroupId: string | null;
   sessions: number;
 };
 
-export type AccessRow = { email: string; level: EventAccessLevel; name: string | null };
+export type EventStaffMember = { email: string; level: EventAccessLevel; name: string | null };
 
 export type EventDetail = {
   id: string;
@@ -114,6 +127,7 @@ export type EventDetail = {
   location: string;
   startDate: string;
   endDate: string;
+  status: EventStatus;
   facilityId: string | null;
   facilityName: string | null;
   ruleGroupId: string | null;
@@ -125,12 +139,14 @@ export type EventDetail = {
   rsvpQuestions: EventQuestion[];
   rsvpTemplateId: string | null;
   tracks: TrackRow[];
-  access: AccessRow[];
+  /** Everyone on its Additional Staff, Admin first. */
+  staff: EventStaffMember[];
 };
 
 export async function eventTracksOf(eventId: string): Promise<TrackRow[]> {
-  return db
+  const rows = await db
     .select({
+      eventStart: events.startDate,
       id: eventTracks.id,
       name: eventTracks.name,
       startDay: eventTracks.startDay,
@@ -138,28 +154,30 @@ export async function eventTracksOf(eventId: string): Promise<TrackRow[]> {
       hotelFrom: eventTracks.hotelFrom,
       hotelTo: eventTracks.hotelTo,
       ruleGroupId: eventTracks.ruleGroupId,
-      sessions: sql<number>`(select count(*)::int from ${eventSessions} s where s.track_id = ${eventTracks}.id)`,
+      sessions: sql<number>`(select count(*)::int from ${scheduleSessions} s where s.event_track_id = ${eventTracks}.id)`,
     })
     .from(eventTracks)
+    .innerJoin(events, eq(events.id, eventTracks.eventId))
     .where(eq(eventTracks.eventId, eventId))
     .orderBy(asc(eventTracks.position), eventTracks.createdAt)
     .limit(EVENT_LIMITS.tracks);
+  return rows.map(({ eventStart, ...t }) => ({ ...t, ...trackDatesOf(eventStart, t) }));
 }
 
-/** Everyone named on an event's Access controls, with the name HiBob or their account gives them. */
-export async function accessOf(eventId: string): Promise<AccessRow[]> {
+/** Everyone named on an event's Additional Staff, with the name HiBob or their account gives them. */
+export async function staffOf(eventId: string): Promise<EventStaffMember[]> {
   return db
     .select({
-      email: eventAccess.email,
-      level: eventAccess.level,
+      email: additionalStaff.email,
+      level: additionalStaff.level,
       name: sql<string | null>`coalesce(
-        (select e.full_name from ${employees} e where e.email = ${eventAccess.email} order by e.active desc limit 1),
-        (select nullif(u.name, '') from ${users} u where lower(u.email) = ${eventAccess.email} limit 1))`,
+        (select e.full_name from ${employees} e where e.email = ${additionalStaff.email} order by e.active desc limit 1),
+        (select nullif(u.name, '') from ${users} u where lower(u.email) = ${additionalStaff.email} limit 1))`,
     })
-    .from(eventAccess)
-    .where(eq(eventAccess.eventId, eventId))
-    .orderBy(sql`array_position(array['admin', 'edit', 'view'], ${eventAccess.level})`, eventAccess.email)
-    .limit(EVENT_LIMITS.access);
+    .from(additionalStaff)
+    .where(eq(additionalStaff.eventId, eventId))
+    .orderBy(sql`array_position(array['admin', 'edit', 'view'], ${additionalStaff.level})`, additionalStaff.email)
+    .limit(EVENT_LIMITS.staff);
 }
 
 export async function getEvent(id: string): Promise<EventDetail | null> {
@@ -170,6 +188,7 @@ export async function getEvent(id: string): Promise<EventDetail | null> {
       location: events.location,
       startDate: events.startDate,
       endDate,
+      status: events.status,
       facilityId: events.facilityId,
       facilityName: sql<string | null>`(select f.name from ${facilities} f where f.id = ${events}.facility_id)`,
       ruleGroupId: events.ruleGroupId,
@@ -184,8 +203,8 @@ export async function getEvent(id: string): Promise<EventDetail | null> {
     .from(events)
     .where(eq(events.id, id));
   if (!row) return null;
-  const [tracks, access] = await Promise.all([eventTracksOf(id), accessOf(id)]);
-  return { ...row, tracks, access };
+  const [tracks, staff] = await Promise.all([eventTracksOf(id), staffOf(id)]);
+  return { ...row, tracks, staff };
 }
 
 /** The name an event goes by in audit records and dialogs. */
@@ -196,64 +215,88 @@ export async function eventName(id: string): Promise<string | null> {
 
 // ─── Creating and changing ──────────────────────────────────────────────────
 
-const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-const hotelNight = z.number().int().min(0).max(90).nullable();
+const isoDay = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((d) => !Number.isNaN(Date.parse(`${d}T00:00:00Z`)), "a date");
 
-export const trackInputSchema = z
-  .object({
-    /** A track it has already, to keep it, its schedule and who is on it. Left out, the track is new. */
-    id: z.string().uuid().optional(),
-    name: z.string().trim().min(1).max(EVENT_LIMITS.name),
-    startDay: z.number().int().min(1).max(EVENT_LIMITS.trackStart),
-    days: z.number().int().min(1).max(EVENT_LIMITS.trackDays),
-    hotelFrom: hotelNight.default(null),
-    hotelTo: hotelNight.default(null),
-    ruleGroupId: z.string().uuid().nullable().default(null),
-    /** For a new track: another event's track whose schedule it starts with. */
-    copyFrom: z.string().uuid().optional(),
-  })
-  .refine((t) => (t.hotelFrom === null) === (t.hotelTo === null) && (t.hotelFrom === null || t.hotelFrom <= t.hotelTo!), "hotel nights");
+export const trackInputSchema = z.object({
+  /** A track it has already, to keep it, its schedule and who is on it. Left out, the track is new. */
+  id: z.string().uuid().optional(),
+  name: z.string().trim().min(1).max(EVENT_LIMITS.name),
+  startDate: isoDay,
+  endDate: isoDay,
+  /** The first and last nights its attendees need a hotel room, each the night of that date; both null for none. */
+  hotelFrom: isoDay.nullable().default(null),
+  hotelTo: isoDay.nullable().default(null),
+  ruleGroupId: z.string().uuid().nullable().default(null),
+  /** For a new track: another event's track whose schedule it starts with. */
+  copyFrom: z.string().uuid().optional(),
+});
 
-export const accessInputSchema = z.object({
+/** Every track of an event, whose dates together must make days `trackDaysOf` can count. */
+const tracksSchema = z
+  .array(trackInputSchema)
+  .min(1)
+  .max(EVENT_LIMITS.tracks)
+  .superRefine((tracks, ctx) => {
+    const counted = trackDaysOf(tracks);
+    if ("error" in counted) ctx.addIssue({ code: "custom", message: counted.error });
+  });
+
+export const staffInputSchema = z.object({
   email: z.string().trim().toLowerCase().email().max(320),
   level: z.enum(EVENT_ACCESS_LEVELS),
 });
 
-export const eventInputSchema = z.object({
+/** A body that still sends the Additional Staff as `access`, as callers did before, sends them as `staff`. */
+function staffNamedAccess(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object" || !("access" in raw) || "staff" in raw) return raw;
+  const { access, ...rest } = raw as Record<string, unknown>;
+  return { ...rest, staff: access };
+}
+
+const eventFields = z.object({
   name: z.string().trim().min(1).max(EVENT_LIMITS.name),
   location: z.string().trim().max(EVENT_LIMITS.location).default(""),
-  startDate: isoDay,
+  status: z.enum(EVENT_STATUSES).default("active"),
   facilityId: z.string().uuid().nullable().default(null),
   ruleGroupId: z.string().uuid().nullable().default(null),
   rosterLocked: z.boolean().default(false),
-  tracks: z.array(trackInputSchema).min(1).max(EVENT_LIMITS.tracks),
-  access: z.array(accessInputSchema).max(EVENT_LIMITS.access).default([]),
+  tracks: tracksSchema,
+  staff: z.array(staffInputSchema).max(EVENT_LIMITS.staff).default([]),
 });
 
-export const eventPatchSchema = z
-  .object({
-    name: z.string().trim().min(1).max(EVENT_LIMITS.name),
-    location: z.string().trim().max(EVENT_LIMITS.location),
-    startDate: isoDay,
-    facilityId: z.string().uuid().nullable(),
-    ruleGroupId: z.string().uuid().nullable(),
-    rosterLocked: z.boolean(),
-    tracks: z.array(trackInputSchema).min(1).max(EVENT_LIMITS.tracks),
-    access: z.array(accessInputSchema).max(EVENT_LIMITS.access),
-  })
-  .partial();
+export const eventInputSchema = z.preprocess(staffNamedAccess, eventFields);
+
+export const eventPatchSchema = z.preprocess(
+  staffNamedAccess,
+  z
+    .object({
+      name: z.string().trim().min(1).max(EVENT_LIMITS.name),
+      location: z.string().trim().max(EVENT_LIMITS.location),
+      status: z.enum(EVENT_STATUSES),
+      facilityId: z.string().uuid().nullable(),
+      ruleGroupId: z.string().uuid().nullable(),
+      rosterLocked: z.boolean(),
+      tracks: tracksSchema,
+      staff: z.array(staffInputSchema).max(EVENT_LIMITS.staff),
+    })
+    .partial(),
+);
 
 export type EventInput = z.infer<typeof eventInputSchema>;
 export type EventPatch = z.infer<typeof eventPatchSchema>;
 
-export type EventError = "not_found" | "unknown_track" | "unknown_reference" | "duplicate_access" | "admin_only";
+export type EventError = "not_found" | "unknown_track" | "unknown_reference" | "duplicate_staff" | "admin_only" | "invalid_dates";
 
 export const EVENT_STATUS_FOR: Record<EventError, number> = {
   not_found: 404,
   unknown_track: 400,
   unknown_reference: 400,
-  duplicate_access: 400,
+  duplicate_staff: 400,
   admin_only: 403,
+  invalid_dates: 400,
 };
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -265,8 +308,18 @@ class Refused extends Error {
   }
 }
 
-/** Makes `tracks` exactly the event's tracks, in order, copying a schedule into each new one that names a source. */
-async function setTracks(tx: Tx, eventId: string, actorId: string, tracks: z.infer<typeof trackInputSchema>[]) {
+/**
+ * Makes `tracks` exactly the event's tracks, in order, copying a schedule into
+ * each new one that names a source, and moves the event's day 1 to the
+ * earliest of them. A track's sessions keep their day of the track, so moving
+ * its dates moves its schedule with it.
+ */
+async function setTracks(tx: Tx, eventId: string, actorId: string, input: z.infer<typeof trackInputSchema>[]) {
+  const counted = trackDaysOf(input);
+  // The schema refused these already; this is for a caller that skipped it.
+  if ("error" in counted) throw new Refused("invalid_dates");
+  await tx.update(events).set({ startDate: counted.startDate }).where(eq(events.id, eventId));
+  const tracks = input.map((t, i) => ({ ...t, ...(counted.tracks[i] as TrackDays) }));
   const keep = tracks.flatMap((t) => (t.id ? [t.id] : []));
   if (keep.length > 0) {
     const mine = await tx
@@ -289,7 +342,7 @@ async function setTracks(tx: Tx, eventId: string, actorId: string, tracks: z.inf
     if (t.id) {
       await tx.update(eventTracks).set(values).where(eq(eventTracks.id, t.id));
       // Days a shorter track no longer has take their sessions with them.
-      await tx.delete(eventSessions).where(and(eq(eventSessions.trackId, t.id), sql`${eventSessions.day} > ${t.days}`));
+      await tx.delete(scheduleSessions).where(and(eq(scheduleSessions.eventTrackId, t.id), sql`${scheduleSessions.day} > ${t.days}`));
       continue;
     }
     const [made] = await tx
@@ -297,37 +350,51 @@ async function setTracks(tx: Tx, eventId: string, actorId: string, tracks: z.inf
       .values({ ...values, eventId })
       .returning({ id: eventTracks.id });
     if (t.copyFrom) {
+      // Each session comes across with its staff; rooms stay behind, since the
+      // source may be held somewhere else.
       await tx.execute(sql`
-        insert into ${eventSessions} (event_id, track_id, day, start_minute, minutes, lane, name, description, emoji, color, presenter, created_by)
-        select ${eventId}, ${made!.id}, s.day, s.start_minute, s.minutes, s.lane, s.name, s.description, s.emoji, s.color, s.presenter, ${actorId}
-          from ${eventSessions} s
-         where s.track_id = ${t.copyFrom} and s.day <= ${t.days}`);
+        with src as (
+          select s.*, gen_random_uuid() as new_id
+            from ${scheduleSessions} s
+           where s.event_track_id = ${t.copyFrom} and s.day <= ${t.days}
+        ), made as (
+          insert into ${scheduleSessions} (id, event_id, event_track_id, track, day, start_minute, minutes, lane, kind, audience,
+                                          name, description, emoji, color, created_by)
+          select new_id, ${eventId}, ${made!.id}, ${made!.id}::text, day, start_minute, minutes, lane, kind, audience,
+                 name, description, emoji, color, ${actorId}
+            from src
+          returning id
+        )
+        insert into ${scheduleSessionStaff} (session_id, email, leader, room_id, position)
+        select src.new_id, st.email, st.leader, null, st.position
+          from src join ${scheduleSessionStaff} st on st.session_id = src.id
+         where src.new_id in (select id from made)`);
     }
   }
 }
 
 /**
- * Makes `access` exactly the event's Access controls. Unless `grantsAdmin`,
+ * Makes `staff` exactly the event's Additional Staff. Unless `grantsAdmin`,
  * anyone at Admin stays at Admin and nobody new is made one.
  */
-async function setAccess(tx: Tx, eventId: string, actorId: string, access: z.infer<typeof accessInputSchema>[], grantsAdmin: boolean) {
-  if (new Set(access.map((a) => a.email)).size !== access.length) throw new Refused("duplicate_access");
+async function setStaff(tx: Tx, eventId: string, actorId: string, staff: z.infer<typeof staffInputSchema>[], grantsAdmin: boolean) {
+  if (new Set(staff.map((a) => a.email)).size !== staff.length) throw new Refused("duplicate_staff");
   const before = await tx
-    .select({ email: eventAccess.email, level: eventAccess.level })
-    .from(eventAccess)
-    .where(eq(eventAccess.eventId, eventId))
-    .limit(EVENT_LIMITS.access);
+    .select({ email: additionalStaff.email, level: additionalStaff.level })
+    .from(additionalStaff)
+    .where(eq(additionalStaff.eventId, eventId))
+    .limit(EVENT_LIMITS.staff);
   if (!grantsAdmin) {
     const admins = new Set(before.filter((a) => a.level === "admin").map((a) => a.email));
-    const after = new Set(access.filter((a) => a.level === "admin").map((a) => a.email));
+    const after = new Set(staff.filter((a) => a.level === "admin").map((a) => a.email));
     if (admins.size !== after.size || [...admins].some((e) => !after.has(e))) throw new Refused("admin_only");
   }
-  await tx.delete(eventAccess).where(eq(eventAccess.eventId, eventId));
-  if (access.length > 0) {
+  await tx.delete(additionalStaff).where(eq(additionalStaff.eventId, eventId));
+  if (staff.length > 0) {
     const was = new Map(before.map((a) => [a.email, a]));
     await tx
-      .insert(eventAccess)
-      .values(access.map((a) => ({ eventId, email: a.email, level: a.level, addedBy: was.has(a.email) ? undefined : actorId })));
+      .insert(additionalStaff)
+      .values(staff.map((a) => ({ eventId, email: a.email, level: a.level, addedBy: was.has(a.email) ? undefined : actorId })));
   }
 }
 
@@ -350,7 +417,9 @@ export async function createEvent(actorId: string, input: EventInput): Promise<{
         .values({
           name: input.name,
           location: input.location,
-          startDate: input.startDate,
+          status: input.status,
+          // Day 1 until its tracks are saved, which set it.
+          startDate: input.tracks[0]!.startDate,
           facilityId: input.facilityId,
           ruleGroupId: input.ruleGroupId,
           rosterLocked: input.rosterLocked,
@@ -358,12 +427,12 @@ export async function createEvent(actorId: string, input: EventInput): Promise<{
         })
         .returning({ id: events.id });
       await setTracks(tx, row!.id, actorId, input.tracks);
-      await setAccess(tx, row!.id, actorId, input.access, true);
+      await setStaff(tx, row!.id, actorId, input.staff, true);
       return { ok: true as const, id: row!.id };
     }),
   );
   if (!result.ok) return result;
-  noteAudit({ target: result.id, detail: { tracks: input.tracks.length, access: input.access.length } });
+  noteAudit({ target: result.id, detail: { tracks: input.tracks.length, staff: input.staff.length } });
   await refreshAfterSave(result.id);
   return result;
 }
@@ -382,13 +451,25 @@ async function refreshAfterSave(eventId: string) {
 }
 
 /** Changes an event; `grantsAdmin` is whether the actor may add or remove someone at Admin. */
-export async function updateEvent(id: string, actorId: string, patch: EventPatch, grantsAdmin: boolean): Promise<{ ok: true } | Failure> {
+/**
+ * Changes an event. Unless `grantsAdmin`, nobody is made Admin or taken off it;
+ * `managesStaff` false is someone at Edit, who changes everything of it but
+ * who is on its Additional Staff.
+ */
+export async function updateEvent(
+  id: string,
+  actorId: string,
+  patch: EventPatch,
+  grantsAdmin: boolean,
+  managesStaff = true,
+): Promise<{ ok: true } | Failure> {
   const name = await eventName(id);
   if (name === null) return { ok: false, error: "not_found" };
+  if (patch.staff !== undefined && !managesStaff) return { ok: false, error: "admin_only" };
   noteAudit({ target: id, targetLabel: patch.name ?? name });
   const result = await guarded(() =>
     db.transaction(async (tx) => {
-      const { tracks, access, ...fields } = patch;
+      const { tracks, staff, ...fields } = patch;
       if (Object.keys(fields).length > 0)
         await tx
           .update(events)
@@ -396,7 +477,7 @@ export async function updateEvent(id: string, actorId: string, patch: EventPatch
           .where(eq(events.id, id));
       else await tx.update(events).set({ updatedAt: new Date() }).where(eq(events.id, id));
       if (tracks) await setTracks(tx, id, actorId, tracks);
-      if (access) await setAccess(tx, id, actorId, access, grantsAdmin);
+      if (staff) await setStaff(tx, id, actorId, staff, grantsAdmin);
       return { ok: true as const };
     }),
   );
@@ -405,7 +486,7 @@ export async function updateEvent(id: string, actorId: string, patch: EventPatch
     detail: {
       ...patch,
       ...(patch.tracks && { tracks: patch.tracks.length }),
-      ...(patch.access && { access: patch.access.map((a) => `${a.email}:${a.level}`) }),
+      ...(patch.staff && { staff: patch.staff.map((a) => `${a.email}:${a.level}`) }),
     },
   });
   if (patch.tracks || patch.ruleGroupId !== undefined || patch.rosterLocked === false) await refreshAfterSave(id);

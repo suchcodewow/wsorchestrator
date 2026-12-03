@@ -28,7 +28,7 @@ export function tally(issues: Issue[]): string {
   return [
     clashes > 0 && plural(clashes, "clash", "clashes"),
     leaders > 0 && `${leaders} with nobody leading`,
-    outsiders > 0 && `${plural(outsiders, "person", "people")} not an administrator or guest judge`,
+    outsiders > 0 && `${plural(outsiders, "person", "people")} not an administrator or on the Additional Staff`,
     breakouts > 0 && `${plural(breakouts, "breakout", "breakouts")} not fully assigned`,
   ]
     .filter(Boolean)
@@ -49,7 +49,8 @@ export function findIssues(
   placed: Placed<SessionRow>[],
   clashes: Map<string, Clash[]>,
   roomNames: Map<string, string>,
-  classes: ClassLists,
+  /** Who a breakout is taught to, by email: its class on a bootcamp, the roster on its track at an event. */
+  taughtTo: ClassLists | ((s: Placed<SessionRow>) => readonly string[]),
   hasRooms: boolean,
   instructors: Instructor[],
 ) {
@@ -68,12 +69,14 @@ export function findIssues(
   const flagged = new Map<string, string[]>();
   const flag = (id: string, why: string) => flagged.set(id, [...(flagged.get(id) ?? []), why]);
   const pool = new Set(instructors.map((i) => i.email.toLowerCase()));
+  const own = new Set(placed.map((s) => s.id));
   const outsiders = new Map<string, { fullName: string; spots: Spot[] }>();
 
   for (const s of placed) {
     for (const c of clashes.get(s.id) ?? []) {
       flag(s.id, `${nameOf(c.what)} ${verb(c.what)} also in ${c.name}`);
-      if (s.id > c.sessionId) continue;
+      // Each clash between two of this schedule's sessions once; one with another schedule's is only ever seen from here.
+      if (s.id > c.sessionId && own.has(c.sessionId)) continue;
       const whatKey = c.what.kind === "person" ? c.what.email : c.what.kind === "room" ? c.what.roomId : c.what.group;
       issues.push({
         kind: "clash",
@@ -89,19 +92,21 @@ export function findIssues(
     for (const p of s.staff) {
       const email = p.email.toLowerCase();
       if (pool.has(email)) continue;
-      flag(s.id, `${p.fullName} is not an administrator or guest judge here`);
+      flag(s.id, `${p.fullName} is not an administrator or on the Additional Staff here`);
       const o = outsiders.get(email) ?? { fullName: p.fullName, spots: [] };
       o.spots.push(spotOf(s));
       outsiders.set(email, o);
     }
     if (s.kind === "breakout") {
       const assigned = new Set(s.assigned);
-      const unassigned = AUDIENCE_TRACKS[s.audience].flatMap((t) => classes[stageOf(s.track)][t]).filter((e) => !assigned.has(e)).length;
+      const taught =
+        typeof taughtTo === "function" ? taughtTo(s) : AUDIENCE_TRACKS[s.audience].flatMap((t) => taughtTo[stageOf(s.track)][t]);
+      const unassigned = taught.filter((e) => !assigned.has(e)).length;
       const roomless = hasRooms ? s.staff.filter((p) => !p.roomId).length : 0;
       const gaps = [
         unassigned > 0 && `${unassigned} ${unassigned === 1 ? "attendee" : "attendees"} not assigned`,
         roomless > 0 && `${roomless} ${roomless === 1 ? "instructor" : "instructors"} without a room`,
-        !s.assessmentId && "no assessment",
+        !s.assessmentId && !s.noAssessment && "no assessment",
       ].filter((g): g is string => Boolean(g));
       const upper = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
       for (const g of gaps) flag(s.id, upper(g));
@@ -114,7 +119,7 @@ export function findIssues(
     issues.push({
       kind: "outsider",
       key: `outsider:${email}`,
-      lead: `${o.fullName} is not an administrator or guest judge here:`,
+      lead: `${o.fullName} is not an administrator or on the Additional Staff here:`,
       spots: o.spots.sort(bySpot),
     });
   }
@@ -126,6 +131,7 @@ export function findIssues(
 /** The issues in a schedule as it was loaded, as its page first shows them. */
 export function scheduleIssues(schedule: Schedule): Issue[] {
   const placed = place(SCHEDULE_TRACKS.flatMap((t) => schedule.days[t]));
+  const clashes = findClashes([...placed, ...place([schedule.outside ?? []])]);
   const roomNames = new Map(schedule.rooms.map((r) => [r.id, r.name]));
-  return findIssues(placed, findClashes(placed), roomNames, schedule.classes, schedule.rooms.length > 0, schedule.instructors).issues;
+  return findIssues(placed, clashes, roomNames, schedule.classes, schedule.rooms.length > 0, schedule.instructors).issues;
 }

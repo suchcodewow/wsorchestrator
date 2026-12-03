@@ -5,6 +5,7 @@
 
 import { CalendarDays } from "lucide-react";
 import type { UpcomingBootcamp } from "@/lib/scheduler/bootcamps";
+import { classesLabel } from "@/lib/scheduler/timeline";
 
 const RANGE = new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -37,7 +38,7 @@ export function UpcomingSessions({ sessions }: { sessions: UpcomingBootcamp[] })
           {sessions.map((s) => (
             <li key={s.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-5 py-3 text-sm">
               <span className="font-medium tnum">{formatRange(s.startDate, s.endDate)}</span>
-              <span className="text-muted-foreground">{s.intDays === null ? "Bootcamp" : "Bootcamp and Intermediate"}</span>
+              <span className="text-muted-foreground">{classesLabel(s)}</span>
             </li>
           ))}
         </ul>

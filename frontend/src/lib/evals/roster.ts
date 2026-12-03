@@ -146,9 +146,9 @@ export async function employeeByEmail(email: string): Promise<{ email: string; f
 
 /**
  * The name the employee list has for the lowercased email in `email`, or ''
- * for none: for the lists that name people by email alone — judges, contacts,
+ * for none: for the lists that name people by email alone — Additional Staff, contacts,
  * session staff and groups. Someone who has left keeps the name they had.
- * `email` is spelled out with its table (`sql.raw("bootcamp_judges.email")`):
+ * `email` is spelled out with its table (`sql.raw("additional_staff.email")`):
  * in a one-table select drizzle leaves a column unqualified, and inside this
  * it would then be the employee's own.
  */

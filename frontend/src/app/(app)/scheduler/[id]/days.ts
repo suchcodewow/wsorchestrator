@@ -4,7 +4,7 @@
  * and start so clashes are worked out from where it now is.
  */
 
-import { SCHEDULE_LIMITS, SCHEDULE_TRACKS, type ScheduleTrack } from "@/db/schema";
+import { SCHEDULE_LIMITS, type ScheduleTrack } from "@/db/schema";
 import type { SessionRow } from "@/lib/scheduler/schedule";
 import { dropAt, settle, swapAt } from "@/lib/scheduler/timeline";
 
@@ -24,11 +24,14 @@ export const dayOf = (days: Days, key: string): SessionRow[] => {
 };
 
 /** Every track-day's sessions, for placing in time. */
-export const everyDay = (days: Days): SessionRow[][] => SCHEDULE_TRACKS.flatMap((t) => days[t]);
+/** The schedule's tracks, in the order it holds them: a bootcamp's four, or an event's own. */
+const tracksOf = (days: Days) => Object.keys(days) as ScheduleTrack[];
+
+export const everyDay = (days: Days): SessionRow[][] => tracksOf(days).flatMap((t) => days[t]);
 
 /** The track-day holding a session, and where in it. */
 export function locate(days: Days, id: string): { key: string; index: number } | null {
-  for (const track of SCHEDULE_TRACKS) {
+  for (const track of tracksOf(days)) {
     for (const [d, sessions] of days[track].entries()) {
       const index = sessions.findIndex((s) => s.id === id);
       if (index >= 0) return { key: keyOf(track, d + 1), index };

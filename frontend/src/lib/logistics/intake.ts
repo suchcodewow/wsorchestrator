@@ -98,6 +98,8 @@ export type MyIntake = {
   answers: IntakeAnswers;
   /** When they last saved it for the next class, which registered them for it; null until they have. */
   savedAt: string | null;
+  /** Whether they are registered for the next class: by saving the form, or by pressing "Yes, I will attend" before it. */
+  registered: boolean;
   /**
    * When `answers` start from what they told an earlier form rather than
    * answers for this class, which form and when: their own answers to this
@@ -182,11 +184,27 @@ export async function getMyIntake(email: string, want: IntakeFormId | null = nul
     questions,
     answers,
     savedAt: current?.submittedAt.toISOString() ?? null,
+    registered: registered.size > 0,
     ...(carriedFrom ? { carriedFrom } : {}),
     name: name ? firstNameOf(name) : null,
     timezone,
     ...(found.both ? { testForms: ["bootcamp", "intermediate"] as IntakeFormId[] } : {}),
   };
+}
+
+/**
+ * Registers `email` for the next class of their stage the moment they press "Yes, I will attend", before
+ * they answer the form, which then goes on to save their answers. `registered` is false when no class is
+ * active or scheduled to register for; the form still shows, and saving it registers them once there is one.
+ */
+export async function attendMyIntake(
+  email: string,
+  want: IntakeFormId | null = null,
+): Promise<{ ok: true; form: IntakeFormId; registered: boolean } | { ok: false; error: "not_in_cohort" }> {
+  const found = await intakeStageFor(email, want);
+  if (!found) return { ok: false, error: "not_in_cohort" };
+  const next = await register(found.stage, email, found.test);
+  return { ok: true, form: found.stage, registered: next !== null };
 }
 
 /**
@@ -201,7 +219,7 @@ export async function previewIntroduction(id: IntakeFormId, introduction: string
 
 /**
  * Moves `email` from Pre-Bootcamp or Pre-Intermediate to the Deferred track,
- * to wait for the class after the next. They are then off the Current tab, so
+ * to wait for the class after the next. They are then off the Cohort tab, so
  * no longer asked the form. A test group member's deferral is acknowledged, not made:
  * no real employee's track changes for a test.
  */
@@ -221,7 +239,7 @@ export async function deferMyIntake(
  * The stage `email` deferred from, if their track is Deferred, which is how
  * someone who deferred their registration reads afterwards: Bootcamp if they
  * have not attended a Bootcamp class yet, else Intermediate (the stage rule of
- * the Cohorts page). Null for anyone not deferred.
+ * the Cohort tab). Null for anyone not deferred.
  */
 export async function deferredStageOf(email: string): Promise<IntakeFormId | null> {
   const [row] = await db
@@ -305,14 +323,14 @@ export async function saveMyIntake(
 
 /**
  * Which of `emails`, lowercased, have answered `form` for the next class:
- * registered for it, as the reminders and the Cohorts page count it
+ * registered for it, as the reminders and the Cohort tab count it
  * (`registeredForNext`). Answers saved for an earlier class do not count.
  */
 export async function answeredIntake(form: IntakeFormId, emails: string[]): Promise<Set<string>> {
   return registeredForNextOf(form, emails);
 }
 
-/** One form's answers someone last saved, as the Cohorts page shows them under the person. */
+/** One form's answers someone last saved, as the Cohort tab shows them under the person. */
 export type IntakeOnFile = {
   form: IntakeFormId;
   submittedAt: string;

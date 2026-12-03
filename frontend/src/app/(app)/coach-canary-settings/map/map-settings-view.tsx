@@ -12,7 +12,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Loader2, TriangleAlert, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { formatWhen } from "../../cohort-settings/format";
+import { formatWhen } from "@/lib/format-values";
 import { DeckPanel, type DeckDraft, type DeckJob } from "./deck-panel";
 
 const ERRORS: Record<string, string> = {

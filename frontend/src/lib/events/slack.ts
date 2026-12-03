@@ -1,0 +1,78 @@
+/**
+ * An event's Slack tab: its switch, off until someone at Edit turns it on,
+ * and its channel's name, blank for the one made from the event's own name.
+ * Sync now and Preview are `runEventSlackSync`; the runs are kept with the
+ * cohort sync's (`slack-sync.ts`), marked with the event.
+ */
+
+import "server-only";
+
+import { eq } from "drizzle-orm";
+import { z } from "zod";
+import { db } from "@/db";
+import { events } from "@/db/schema";
+import { noteAudit } from "@/lib/audit-context";
+import { getSlackSyncLive, slackSyncInProgress } from "@/lib/cohorts/slack-sync";
+import { CHANNEL_NAME, eventChannelName } from "@/lib/events/slack-values";
+import { slackToken } from "@/lib/slack";
+
+export type EventSlackSettings = {
+  enabled: boolean;
+  /** The channel's name as set; blank for `defaultChannel`. */
+  channel: string;
+  /** The name made from the event's own, which a blank `channel` uses. */
+  defaultChannel: string;
+  /** Whether the Slack sync is live; in dry run, Sync now only logs what it would do. */
+  live: boolean;
+  /** Whether Slack is connected at all. */
+  connected: boolean;
+  /** Whether one of the event's syncs is under way. */
+  running: boolean;
+};
+
+/** An event's Slack settings and where Slack stands, or null when there is no such event. */
+export async function eventSlackSettings(eventId: string): Promise<EventSlackSettings | null> {
+  const [event] = await db
+    .select({ name: events.name, enabled: events.slackEnabled, channel: events.slackChannel })
+    .from(events)
+    .where(eq(events.id, eventId));
+  if (!event) return null;
+  const [live, token, running] = await Promise.all([getSlackSyncLive(), slackToken(), slackSyncInProgress(eventId)]);
+  return {
+    enabled: event.enabled,
+    channel: event.channel,
+    defaultChannel: eventChannelName(event.name),
+    live,
+    connected: Boolean(token),
+    running,
+  };
+}
+
+export const eventSlackPatchSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    /** Lowercase letters, digits, hyphens and underscores, as Slack takes; blank for the one made from the event's name. */
+    channel: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .refine((c) => c === "" || CHANNEL_NAME.test(c), "a Slack channel name: lowercase letters, digits, hyphens and underscores")
+      .optional(),
+  })
+  .strict()
+  .refine((p) => p.enabled !== undefined || p.channel !== undefined);
+
+/** Saves an event's switch or channel name. */
+export async function saveEventSlackSettings(eventId: string, patch: z.infer<typeof eventSlackPatchSchema>): Promise<boolean> {
+  const rows = await db
+    .update(events)
+    .set({
+      ...(patch.enabled !== undefined && { slackEnabled: patch.enabled }),
+      ...(patch.channel !== undefined && { slackChannel: patch.channel }),
+      updatedAt: new Date(),
+    })
+    .where(eq(events.id, eventId))
+    .returning({ id: events.id });
+  noteAudit({ target: eventId, detail: patch });
+  return rows.length > 0;
+}

@@ -911,7 +911,7 @@ export const employees = pgTable(
      * for a title on the Ignored list; `deferred` for someone who started too
      * close to the next bootcamp to attend it; then `sales` or `engineer` by
      * their title's list. Null for a title on no list. Who has `sales`,
-     * `engineer`, `deferred` or none is who the Cohorts page's Current tab
+     * `engineer`, `deferred` or none is who the active bootcamp's Cohort tab
      * lists. Set by `lib/evals/tracks.ts`.
      */
     track: text("track").$type<EmployeeTrack>(),
@@ -1277,7 +1277,7 @@ export const EVALS_SLACK_CONTACT_LIMITS = { email: 320 } as const;
 
 export type EvalsSlackContact = typeof evalsSlackContacts.$inferSelect;
 
-/** Who a Google meeting invites, each a stage and a track of the Cohorts page's Current tab. */
+/** Who a Google meeting invites, each a stage and a track of the active bootcamp's Cohort tab. */
 export const MEETING_GROUPS = ["bootcamp_sales", "bootcamp_engineer", "intermediate_sales", "intermediate_engineer"] as const;
 export type MeetingGroup = (typeof MEETING_GROUPS)[number];
 
@@ -1377,7 +1377,7 @@ export const zoomConnections = pgTable("zoom_connections", {
 
 export const ZOOM_CONNECTION_KEY = "meetings";
 
-/** Which stage of the Cohorts page's Current tab a calendar meeting is for. */
+/** Which stage of the active bootcamp's Cohort tab a calendar meeting is for. */
 export const MEETING_STAGES = ["bootcamp", "intermediate"] as const;
 export type MeetingStage = (typeof MEETING_STAGES)[number];
 
@@ -1614,10 +1614,15 @@ export const bootcamps = pgTable(
   "bootcamps",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    /** Its first day: the earlier of its classes' first days. */
     startDate: date("start_date", { mode: "string" }).notNull(),
-    btcDays: integer("btc_days").notNull(),
+    /** Null when this bootcamp holds no Bootcamp class; it then runs its intermediate alone. */
+    btcDays: integer("btc_days"),
     /** Null when this bootcamp holds no intermediate class. */
     intDays: integer("int_days"),
+    /** The day of the bootcamp each class's day 1 falls on, counted from `startDate`; 1 unless one class starts later. */
+    btcStartDay: integer("btc_start_day").notNull().default(1),
+    intStartDay: integer("int_start_day").notNull().default(1),
     status: text("status").$type<BootcampStatus>().notNull().default("scheduled"),
     /** Where it is held; its rooms are the ones its sessions can use. */
     facilityId: uuid("facility_id").references((): AnyPgColumn => facilities.id, {
@@ -1647,11 +1652,13 @@ export const bootcamps = pgTable(
     check("bootcamps_status_check", sql`${t.status} in ('scheduled', 'active', 'complete')`),
     check("bootcamps_btc_days_check", sql`${t.btcDays} between 1 and 30`),
     check("bootcamps_int_days_check", sql`${t.intDays} between 1 and 30`),
+    check("bootcamps_classes_check", sql`${t.btcDays} is not null or ${t.intDays} is not null`),
+    check("bootcamps_start_days_check", sql`${t.btcStartDay} between 1 and 60 and ${t.intStartDay} between 1 and 60`),
   ],
 );
 
-/** `judges` caps the guest judges one bootcamp's dialog sets at once; it is not a column. */
-export const BOOTCAMP_LIMITS = { minDays: 1, maxDays: 30, judges: 50 } as const;
+/** `staff` caps the Additional Staff one bootcamp's dialog sets at once; it is not a column. */
+export const BOOTCAMP_LIMITS = { minDays: 1, maxDays: 30, staff: 50, startDay: 60 } as const;
 export const BOOTCAMP_DEFAULTS = { btcDays: 4, intDays: 4 } as const;
 
 export type Bootcamp = typeof bootcamps.$inferSelect;
@@ -1686,7 +1693,7 @@ export const cohortChannelContacts = pgTable(
 export const CHANNEL_CONTACT_LIMITS = { email: 320 } as const;
 
 /**
- * The Slack app's install in the workspace, from Cohort Settings → Slack's
+ * The Slack app's install in the workspace, from Scheduler → Active bootcamp → Slack's
  * Add to Slack (`lib/slack-app.ts`). At most one row; installing again
  * replaces it. The bot token is sealed with `lib/secret-box.ts`, so a copy of
  * the database without the deployment's key holds nothing usable.
@@ -1789,9 +1796,10 @@ export type SlackSyncStatus = (typeof SLACK_SYNC_STATUSES)[number];
 
 /**
  * What a run set out to do: `channels` keeps the cohort channels in step,
- * `reminders` sends the intake form's reminders that are due, `all` both.
+ * `reminders` sends the intake form's reminders that are due, `all` both;
+ * `event` adds an event's roster to its channel.
  */
-export const SLACK_SYNC_SCOPES = ["all", "channels", "reminders"] as const;
+export const SLACK_SYNC_SCOPES = ["all", "channels", "reminders", "event"] as const;
 export type SlackSyncScope = (typeof SLACK_SYNC_SCOPES)[number];
 
 /** One run of the cohort Slack sync — its channels, its messages, or both — and how it ended. */
@@ -1811,6 +1819,8 @@ export const slackSyncRuns = pgTable(
     bootcampId: uuid("bootcamp_id").references(() => bootcamps.id, {
       onDelete: "set null",
     }),
+    /** The event whose channel an `event` run syncs; null for the cohort sync's. */
+    eventId: uuid("event_id").references((): AnyPgColumn => events.id, { onDelete: "cascade" }),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
     invited: integer("invited").notNull().default(0),
@@ -1830,11 +1840,15 @@ export const slackSyncRuns = pgTable(
   },
   (t) => [
     index("slack_sync_runs_started_at_idx").on(t.startedAt),
-    check("slack_sync_runs_scope_check", sql`${t.scope} in ('all', 'channels', 'reminders')`),
-    // One sync at a time: a second insert while one runs is a conflict.
+    check(
+      "slack_sync_runs_scope_check",
+      sql`${t.scope} in ('all', 'channels', 'reminders', 'event') and (${t.scope} = 'event') = (${t.eventId} is not null)`,
+    ),
+    // One sync at a time for the cohort, and one for each event: a second insert while one runs is a conflict.
     uniqueIndex("slack_sync_runs_one_running_idx")
-      .on(t.status)
+      .on(sql`(coalesce(${t.eventId}::text, ''))`)
       .where(sql`${t.status} = 'running'`),
+    index("slack_sync_runs_event_idx").on(t.eventId, t.startedAt),
     check("slack_sync_runs_trigger_check", sql`${t.trigger} in ('schedule', 'manual')`),
     check("slack_sync_runs_status_check", sql`${t.status} in ('running', 'succeeded', 'skipped', 'failed')`),
   ],
@@ -2023,11 +2037,15 @@ export const meetingSyncChanges = pgTable(
   (t) => [index("meeting_sync_changes_run_idx").on(t.runId, t.at)],
 );
 
+/** What someone on a bootcamp's Additional Staff may do there: read it, or change everything but its staff. */
+export const STAFF_LEVELS = ["view", "edit"] as const;
+export type StaffLevel = (typeof STAFF_LEVELS)[number];
+
 /**
- * Guest judges for one bootcamp: anyone from the employee list, added in the
- * Scheduler. While that bootcamp is active they can score its attendees on
- * the eVals page, whatever other access they hold. Their names are read from
- * `employees`.
+ * No longer read or written: a bootcamp's Additional Staff is in
+ * `additionalStaff` now, where `20261203121347_additional_staff.sql` copied
+ * these. The table stays until that copy has been checked in production, and
+ * is kept here so a local `db:push` does not drop it first.
  */
 export const bootcampJudges = pgTable(
   "bootcamp_judges",
@@ -2038,13 +2056,16 @@ export const bootcampJudges = pgTable(
       .references(() => bootcamps.id, { onDelete: "cascade" }),
     /** Lowercased. */
     email: text("email").notNull(),
+    level: text("level").$type<StaffLevel>().notNull().default("view"),
     addedBy: text("added_by").references(() => users.id, { onDelete: "set null" }),
     addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("bootcamp_judges_bootcamp_email_idx").on(t.bootcampId, t.email), index("bootcamp_judges_email_idx").on(t.email)],
+  (t) => [
+    uniqueIndex("bootcamp_judges_bootcamp_email_idx").on(t.bootcampId, t.email),
+    index("bootcamp_judges_email_idx").on(t.email),
+    check("bootcamp_judges_level_check", sql`${t.level} in ('view', 'edit')`),
+  ],
 );
-
-export type BootcampJudge = typeof bootcampJudges.$inferSelect;
 
 /**
  * A place bootcamps are held, set up in Scheduler settings → Facilities. A
@@ -2111,6 +2132,14 @@ export type SessionKind = (typeof SESSION_KINDS)[number];
 export const SESSION_AUDIENCES = ["both", "sales", "engineers"] as const;
 export type SessionAudience = (typeof SESSION_AUDIENCES)[number];
 
+/**
+ * Who an event session is taught to. "both" is everyone on its track, shown as
+ * All; "general" is the roster's general group, which for now is everyone too.
+ * Groups made by rules later (sales, engineers, leadership) are added here.
+ */
+export const EVENT_SESSION_AUDIENCES = ["both", "general"] as const;
+export type EventSessionAudience = (typeof EVENT_SESSION_AUDIENCES)[number];
+
 /** The `employees.track`s each audience is taught to. */
 export const AUDIENCE_TRACKS: Record<SessionAudience, readonly ("sales" | "engineer")[]> = {
   both: ["sales", "engineer"],
@@ -2129,7 +2158,7 @@ export type SessionColor = (typeof SESSION_COLORS)[number];
  * the quarter hour.
  */
 export const SCHEDULE_LIMITS = {
-  dayStart: 8 * 60,
+  dayStart: 7 * 60,
   dayEnd: 17 * 60,
   /** Nothing may run past midnight. */
   latestEnd: 24 * 60,
@@ -2188,9 +2217,14 @@ export const scheduleSessions = pgTable(
   "schedule_sessions",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    bootcampId: uuid("bootcamp_id")
-      .notNull()
-      .references(() => bootcamps.id, { onDelete: "cascade" }),
+    /**
+     * The schedule it is on: a bootcamp's or an event's, exactly one of them.
+     * An event session's `track` is its event track's id, held in
+     * `eventTrackId` as well so deleting the track deletes its sessions.
+     */
+    bootcampId: uuid("bootcamp_id").references(() => bootcamps.id, { onDelete: "cascade" }),
+    eventId: uuid("event_id").references((): AnyPgColumn => events.id, { onDelete: "cascade" }),
+    eventTrackId: uuid("event_track_id").references((): AnyPgColumn => eventTracks.id, { onDelete: "cascade" }),
     track: text("track").$type<ScheduleTrack>().notNull(),
     /** 1-based; day 1 of every track is the bootcamp's start date. */
     day: integer("day").notNull(),
@@ -2212,15 +2246,31 @@ export const scheduleSessions = pgTable(
     roomId: uuid("room_id").references(() => facilityRooms.id, { onDelete: "set null" }),
     /** The eVals assessment a breakout's instructors score their groups on; null on any other kind. */
     assessmentId: uuid("assessment_id").references(() => evalsAssessments.id, { onDelete: "set null" }),
+    /**
+     * A breakout with "No assessment" picked on purpose: nothing is scored, so
+     * nothing warns that no assessment is picked. An event's breakouts always
+     * have it. False on any other kind, and on a breakout given an assessment.
+     */
+    noAssessment: boolean("no_assessment").notNull().default(false),
     createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     index("schedule_sessions_day_idx").on(t.bootcampId, t.track, t.day, t.start),
-    check("schedule_sessions_track_check", sql`${t.track} in ('btc', 'int', 'btc_se', 'int_se')`),
+    index("schedule_sessions_event_idx").on(t.eventId, t.track, t.day, t.start),
+    check(
+      "schedule_sessions_track_check",
+      sql`(${t.bootcampId} is not null and ${t.eventId} is null and ${t.eventTrackId} is null and ${t.track} in ('btc', 'int', 'btc_se', 'int_se'))
+        or (${t.bootcampId} is null and ${t.eventId} is not null and ${t.eventTrackId} is not null and ${t.track} = ${t.eventTrackId}::text)`,
+    ),
     check("schedule_sessions_kind_check", sql`${t.kind} in ('main', 'breakout', 'unstructured')`),
-    check("schedule_sessions_audience_check", sql`${t.audience} in ('both', 'sales', 'engineers')`),
+    check("schedule_sessions_no_assessment_check", sql`not ${t.noAssessment} or (${t.kind} = 'breakout' and ${t.assessmentId} is null)`),
+    // 'general' is an event audience (`EVENT_SESSION_AUDIENCES`); a bootcamp session never holds it.
+    check(
+      "schedule_sessions_audience_check",
+      sql`${t.audience} in ('both', 'sales', 'engineers') or (${t.eventId} is not null and ${t.audience} = 'general')`,
+    ),
     check("schedule_sessions_day_check", sql`${t.day} between 1 and 30`),
     check("schedule_sessions_minutes_check", sql`${t.minutes} between 15 and 600 and ${t.minutes} % 15 = 0`),
     check("schedule_sessions_lane_check", sql`${t.lane} between 0 and 2`),
@@ -2232,7 +2282,7 @@ export type ScheduleSession = typeof scheduleSessions.$inferSelect;
 
 /**
  * Who runs a session: exactly one leader, and any other instructors. Each is
- * an administrator or a guest judge of the bootcamp when added. In a breakout
+ * an administrator or on the schedule's Additional Staff when added. In a breakout
  * each has their own room. Names are read from `employees`, or for an
  * administrator from their account (`lib/scheduler/schedule.ts`).
  */
@@ -2316,16 +2366,18 @@ export type ChecklistPeriod = (typeof CHECKLIST_PERIODS)[number];
  * Something to do before one half of one day of one track starts, or on
  * Bootcamp's day 0 before the bootcamp does (`CHECKLIST_PREP_DAY`). The day's
  * limit counts both halves together. Its owner, if any, is
- * an administrator or guest judge of the bootcamp, kept by email; who wrote
+ * an administrator or on the schedule's Additional Staff, kept by email; who wrote
  * it and who ticked it are copied in, so they outlast the accounts.
  */
 export const scheduleChecklistItems = pgTable(
   "schedule_checklist_items",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    bootcampId: uuid("bootcamp_id")
-      .notNull()
-      .references(() => bootcamps.id, { onDelete: "cascade" }),
+    /** A bootcamp's item; exactly one of this and `eventId` is set. */
+    bootcampId: uuid("bootcamp_id").references(() => bootcamps.id, { onDelete: "cascade" }),
+    /** An event's item, on the track `eventTrackId`, whose id is its `track` as text, as a session's is. */
+    eventId: uuid("event_id").references((): AnyPgColumn => events.id, { onDelete: "cascade" }),
+    eventTrackId: uuid("event_track_id").references((): AnyPgColumn => eventTracks.id, { onDelete: "cascade" }),
     track: text("track").$type<ChecklistTrack>().notNull(),
     /** 1-based, as a schedule session's; 0 is Bootcamp's Prep Day. */
     day: integer("day").notNull(),
@@ -2354,7 +2406,12 @@ export const scheduleChecklistItems = pgTable(
     index("schedule_checklist_items_day_idx").on(t.bootcampId, t.track, t.day, t.createdAt),
     index("schedule_checklist_items_place_idx").on(t.bootcampId, t.track, t.day, t.period, t.position),
     index("schedule_checklist_items_owner_idx").on(t.ownerEmail),
-    check("schedule_checklist_items_track_check", sql`${t.track} in ('btc', 'int', 'btc_se', 'int_se')`),
+    index("schedule_checklist_items_event_idx").on(t.eventId, t.track, t.day, t.createdAt),
+    check(
+      "schedule_checklist_items_track_check",
+      sql`(${t.bootcampId} is not null and ${t.eventId} is null and ${t.eventTrackId} is null and ${t.track} in ('btc', 'int', 'btc_se', 'int_se'))
+        or (${t.bootcampId} is null and ${t.eventId} is not null and ${t.eventTrackId} is not null and ${t.track} = ${t.eventTrackId}::text)`,
+    ),
     check("schedule_checklist_items_day_check", sql`${t.day} between 0 and 30 and (${t.day} > 0 or ${t.track} = 'btc')`),
     check("schedule_checklist_items_period_check", sql`${t.period} in ('am', 'pm')`),
     check("schedule_checklist_items_alarm_check", sql`${t.alarm} between 0 and 1439`),
@@ -2702,7 +2759,7 @@ export const MENTION_KINDS = ["comment", "checklist", "score"] as const;
 export type MentionKind = (typeof MENTION_KINDS)[number];
 
 /**
- * Someone tagged with "@", kept by email since a guest judge may have no
+ * Someone tagged with "@", kept by email since someone on Additional Staff may have no
  * account, and listed on that person's inbox. Exactly one of `commentId`,
  * `checklistItemId` and `submissionId` is set. A score comment's tag names
  * the submission and the criterion rather than the score row, because a
@@ -2718,10 +2775,13 @@ export const mentions = pgTable(
     checklistItemId: uuid("checklist_item_id").references(() => scheduleChecklistItems.id, { onDelete: "cascade" }),
     submissionId: uuid("submission_id").references(() => evalsSubmissions.id, { onDelete: "cascade" }),
     criterionId: uuid("criterion_id").references(() => evalsAssessmentCriteria.id, { onDelete: "cascade" }),
-    /** The bootcamp whose people could be tagged, and whose page it links to. */
-    bootcampId: uuid("bootcamp_id")
-      .notNull()
-      .references(() => bootcamps.id, { onDelete: "cascade" }),
+    /**
+     * The bootcamp or event whose people could be tagged, and whose page it
+     * links to: exactly one of them. An event's mentions are only ever on its
+     * sessions' comments.
+     */
+    bootcampId: uuid("bootcamp_id").references(() => bootcamps.id, { onDelete: "cascade" }),
+    eventId: uuid("event_id").references((): AnyPgColumn => events.id, { onDelete: "cascade" }),
     /** Lowercased. */
     email: text("email").notNull(),
     /** As the list of who could be tagged had it; the text spells it after an "@". */
@@ -2739,6 +2799,10 @@ export const mentions = pgTable(
     check(
       "mentions_one_source_check",
       sql`num_nonnulls(${t.commentId}, ${t.checklistItemId}, ${t.submissionId}) = 1 and (${t.submissionId} is null) = (${t.criterionId} is null)`,
+    ),
+    check(
+      "mentions_one_schedule_check",
+      sql`num_nonnulls(${t.bootcampId}, ${t.eventId}) = 1 and (${t.eventId} is null or ${t.commentId} is not null or ${t.checklistItemId} is not null)`,
     ),
   ],
 );
@@ -3451,7 +3515,7 @@ export const mimirExperienceProgress = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.userId, t.experience] }),
-    check("mimir_experience_progress_experience_check", sql`${t.experience} in ('developer', 'security')`),
+    check("mimir_experience_progress_experience_check", sql`${t.experience} in ('developer', 'enterprise-developer', 'security')`),
   ],
 );
 
@@ -3684,18 +3748,24 @@ export type SurveySessionAnswers = Record<string, { rating: number; feedback: st
  * The survey one stage's attendees on one employee track fill in about one
  * day of a bootcamp: the class and its SE track together, since they are the
  * same people. Its sessions are the day's as they stood when it was assigned.
+ *
+ * Or an event's: the survey the roster on one of its tracks fills in about one
+ * day of that track, with no stage or audience. Exactly one of `bootcampId`
+ * and `eventId` is set.
  */
 export const dailySurveys = pgTable(
   "daily_surveys",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    bootcampId: uuid("bootcamp_id")
-      .notNull()
-      .references(() => bootcamps.id, { onDelete: "cascade" }),
-    stage: text("stage").$type<IntakeFormId>().notNull(),
-    /** 1-based, as on the schedule. */
+    bootcampId: uuid("bootcamp_id").references(() => bootcamps.id, { onDelete: "cascade" }),
+    eventId: uuid("event_id").references((): AnyPgColumn => events.id, { onDelete: "cascade" }),
+    eventTrackId: uuid("event_track_id").references((): AnyPgColumn => eventTracks.id, { onDelete: "cascade" }),
+    /** A bootcamp's; null on an event's. */
+    stage: text("stage").$type<IntakeFormId>(),
+    /** 1-based, as on the schedule: of the bootcamp, or of the event's track. */
     day: integer("day").notNull(),
-    audience: text("audience").$type<SurveyAudience>().notNull(),
+    /** A bootcamp's; null on an event's. */
+    audience: text("audience").$type<SurveyAudience>(),
     sessions: jsonb("sessions").$type<SurveySession[]>().notNull().default([]),
     createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -3707,6 +3777,13 @@ export const dailySurveys = pgTable(
   },
   (t) => [
     uniqueIndex("daily_surveys_day_idx").on(t.bootcampId, t.stage, t.day, t.audience),
+    uniqueIndex("daily_surveys_event_day_idx").on(t.eventTrackId, t.day),
+    index("daily_surveys_event_idx").on(t.eventId),
+    check(
+      "daily_surveys_owner_check",
+      sql`(${t.bootcampId} is not null and ${t.eventId} is null and ${t.eventTrackId} is null and ${t.stage} is not null and ${t.audience} is not null)
+        or (${t.bootcampId} is null and ${t.eventId} is not null and ${t.eventTrackId} is not null and ${t.stage} is null and ${t.audience} is null)`,
+    ),
     check("daily_surveys_stage_check", sql`${t.stage} in ('bootcamp', 'intermediate')`),
     check("daily_surveys_audience_check", sql`${t.audience} in ('sales', 'engineer')`),
     check("daily_surveys_day_check", sql`${t.day} between 1 and 30`),
@@ -3780,15 +3857,16 @@ export const superlativeLists = pgTable(
 /**
  * A Bootcamp's superlatives survey, sent from its schedule: the whole class,
  * Sales and Engineers together, votes a classmate for each superlative. The
- * superlatives and the class are copied in when it is sent.
+ * superlatives and the class are copied in when it is sent. Or an event's,
+ * which its roster votes on among themselves. Exactly one of `bootcampId` and
+ * `eventId` is set.
  */
 export const superlativeSurveys = pgTable(
   "superlative_surveys",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    bootcampId: uuid("bootcamp_id")
-      .notNull()
-      .references(() => bootcamps.id, { onDelete: "cascade" }),
+    bootcampId: uuid("bootcamp_id").references(() => bootcamps.id, { onDelete: "cascade" }),
+    eventId: uuid("event_id").references((): AnyPgColumn => events.id, { onDelete: "cascade" }),
     superlatives: jsonb("superlatives").$type<Superlative[]>().notNull().default([]),
     nominees: jsonb("nominees").$type<SuperlativeNominee[]>().notNull().default([]),
     createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
@@ -3796,7 +3874,11 @@ export const superlativeSurveys = pgTable(
     /** Set while it is unassigned: hidden from the class, its votes kept for Survey Results. */
     unassignedAt: timestamp("unassigned_at", { withTimezone: true }),
   },
-  (t) => [uniqueIndex("superlative_surveys_bootcamp_idx").on(t.bootcampId)],
+  (t) => [
+    uniqueIndex("superlative_surveys_bootcamp_idx").on(t.bootcampId),
+    uniqueIndex("superlative_surveys_event_idx").on(t.eventId),
+    check("superlative_surveys_owner_check", sql`(${t.bootcampId} is null) <> (${t.eventId} is null)`),
+  ],
 );
 
 /** One person's copy of a superlatives survey, under their lowercased email, and their votes once given. */
@@ -3860,7 +3942,7 @@ export type GuestSpeakerRole = (typeof GUEST_SPEAKER_ROLES)[number];
  * Who taught, commentated or judged which session at a cohort kept outside
  * the Scheduler, such as those before it, entered by a Training
  * administrator on the Guest judges tab. A cohort run in the Scheduler keeps
- * its guest judges in `bootcamp_judges` instead.
+ * its Additional Staff in `additional_staff` instead.
  */
 export const guestSpeakerHistory = pgTable(
   "guest_speaker_history",
@@ -4199,11 +4281,14 @@ export const cohortAdditions = pgTable(
  * ------------------------------------------------------------------ */
 
 /**
- * What someone named on one event's Access controls may do there: `view`
+ * What someone named on one event's Additional Staff may do there: `view`
  * reads it, `edit` changes it, and `admin` also reads the answers to its
  * sensitive RSVP questions. Only an Events Administrator grants `admin`.
  */
 export const EVENT_ACCESS_LEVELS = ["view", "edit", "admin"] as const;
+/** Set by hand; any number of events may be active at once. The list leaves complete ones out unless asked. */
+export const EVENT_STATUSES = ["active", "complete"] as const;
+export type EventStatus = (typeof EVENT_STATUSES)[number];
 export type EventAccessLevel = (typeof EVENT_ACCESS_LEVELS)[number];
 
 /** An RSVP question: an intake question that may be marked sensitive, which only event admins read the answers to. */
@@ -4218,8 +4303,8 @@ export const EVENT_LIMITS = {
   trackDays: 30,
   /** How far from the event's start a track may begin, in days. */
   trackStart: 60,
-  /** People named on one event's Access controls. */
-  access: 200,
+  /** People named on one event's Additional Staff. */
+  staff: 200,
   /** People on one event's roster. */
   roster: 10_000,
   /** Rule groups, RSVP templates. */
@@ -4280,7 +4365,8 @@ export const eventRsvpTemplates = pgTable(
 
 /**
  * One event at one place. Its days are its tracks' days, counted from
- * `startDate`. Its roster follows `ruleGroupId` after every HiBob sync until
+ * `startDate`, which is the first day of its earliest track: `events.ts` sets
+ * it from the tracks' dates whenever they are saved. Its roster follows `ruleGroupId` after every HiBob sync until
  * `rosterLocked`; its RSVP form is its own copy, however it was started.
  */
 export const events = pgTable(
@@ -4292,12 +4378,17 @@ export const events = pgTable(
     location: text("location").notNull().default(""),
     /** The rooms its sessions pick from, if it is held at one of Scheduler settings' facilities. */
     facilityId: uuid("facility_id").references(() => facilities.id, { onDelete: "set null" }),
-    /** Day 1 of the event. */
+    /** Day 1 of the event: its earliest track's first day, never set on its own. */
     startDate: date("start_date", { mode: "string" }).notNull(),
+    status: text("status").$type<EventStatus>().notNull().default("active"),
     ruleGroupId: uuid("rule_group_id").references(() => eventRuleGroups.id, { onDelete: "set null" }),
     /** The roster stays as it is through HiBob syncs, apart from marking who has left. */
     rosterLocked: boolean("roster_locked").notNull().default(false),
     rsvpOpen: boolean("rsvp_open").notNull().default(false),
+    /** Its Slack tab's switch: Sync now does nothing while it is off. */
+    slackEnabled: boolean("slack_enabled").notNull().default(false),
+    /** Its Slack channel's name; blank for the one made from its own name (`eventChannelName`). */
+    slackChannel: text("slack_channel").notNull().default(""),
     rsvpIntroduction: text("rsvp_introduction").notNull().default(""),
     rsvpQuestions: jsonb("rsvp_questions").$type<EventQuestion[]>().notNull().default([]),
     /** The template its form was last started from; nothing follows from it afterwards. */
@@ -4307,14 +4398,20 @@ export const events = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("events_start_idx").on(t.startDate)],
+  (t) => [
+    index("events_start_idx").on(t.startDate),
+    index("events_status_idx").on(t.status, t.startDate),
+    check("events_status_check", sql`${t.status} in ('active', 'complete')`),
+    check("events_slack_channel_check", sql`${t.slackChannel} = '' or ${t.slackChannel} ~ '^[a-z0-9][a-z0-9_-]{0,79}$'`),
+  ],
 );
 
 /**
  * One track of an event, running `days` days from its `startDay`. Its
  * attendees need a hotel room from the night of `hotelFrom` to the night of
  * `hotelTo`, each a day of the event (0 is the night before day 1); null for
- * no hotel. With a rule group, only those of the roster matching it are on
+ * no hotel. Each is a date in the API and the dialog; `events.ts` turns them
+ * into these days from the event's day 1. With a rule group, only those of the roster matching it are on
  * the track; without one, everyone on the roster is.
  */
 export const eventTracks = pgTable(
@@ -4343,7 +4440,11 @@ export const eventTracks = pgTable(
   ],
 );
 
-/** Someone named on one event's Access controls: anyone at all, by email, employee or not. */
+/**
+ * No longer read or written: an event's Additional Staff is in
+ * `additionalStaff` now, where `20261203121347_additional_staff.sql` copied
+ * these. Kept until that copy has been checked in production.
+ */
 export const eventAccess = pgTable(
   "event_access",
   {
@@ -4362,6 +4463,50 @@ export const eventAccess = pgTable(
     check("event_access_level_check", sql`${t.level} in ('view', 'edit', 'admin')`),
   ],
 );
+
+/** Every level someone on Additional Staff can hold: `admin` only on an event. */
+export const ADDITIONAL_STAFF_LEVELS = ["view", "edit", "admin"] as const;
+export type AdditionalStaffLevel = (typeof ADDITIONAL_STAFF_LEVELS)[number];
+
+/**
+ * Additional Staff: someone named on one bootcamp's or one event's staff, at
+ * the level they hold there. Exactly one of `bootcampId` and `eventId` is set.
+ *
+ * On a bootcamp they are from the employee list, added by a Training
+ * administrator, at `view` or `edit`: at either they read the bootcamp's
+ * schedule and can run its sessions, and while it is active they score its
+ * attendees on the eVals page (`lib/scheduler/staff-access.ts`); at `edit` they
+ * change everything of it but who is on its staff.
+ *
+ * On an event they are anyone at all, by email, employee or not: `view` reads
+ * it, `edit` changes it, and `admin` also reads the answers to its sensitive
+ * RSVP questions and changes who is on its staff (`lib/events/access.ts`).
+ */
+export const additionalStaff = pgTable(
+  "additional_staff",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    bootcampId: uuid("bootcamp_id").references(() => bootcamps.id, { onDelete: "cascade" }),
+    eventId: uuid("event_id").references(() => events.id, { onDelete: "cascade" }),
+    /** Lowercased. */
+    email: text("email").notNull(),
+    level: text("level").$type<AdditionalStaffLevel>().notNull().default("view"),
+    addedBy: text("added_by").references(() => users.id, { onDelete: "set null" }),
+    addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("additional_staff_bootcamp_email_idx").on(t.bootcampId, t.email),
+    uniqueIndex("additional_staff_event_email_idx").on(t.eventId, t.email),
+    index("additional_staff_email_idx").on(t.email),
+    check("additional_staff_owner_check", sql`num_nonnulls(${t.bootcampId}, ${t.eventId}) = 1`),
+    check(
+      "additional_staff_level_check",
+      sql`${t.level} in ('view', 'edit', 'admin') and (${t.level} <> 'admin' or ${t.eventId} is not null)`,
+    ),
+  ],
+);
+
+export type AdditionalStaffRow = typeof additionalStaff.$inferSelect;
 
 /** How someone came to be on a roster: matched by the event's rules, or added by hand. */
 export const ROSTER_SOURCES = ["rule", "added"] as const;
@@ -4421,8 +4566,10 @@ export const eventRosterTracks = pgTable(
 );
 
 /**
- * One session on one day of one event track, laid out as a bootcamp's are
- * (`scheduleSessions`): lane 0 the main line, 1 and 2 beside it.
+ * No longer read or written. An event's sessions are in `scheduleSessions` now,
+ * where `20261202154818_schedule_sessions_for_events.sql` copied these; the
+ * table stays until that copy has been checked in production, and is kept
+ * here so a local `db:push` does not drop it first.
  */
 export const eventSessions = pgTable(
   "event_sessions",

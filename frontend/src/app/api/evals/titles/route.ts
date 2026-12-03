@@ -1,7 +1,7 @@
 /** The Sales, Engineer and Ignored title lists, a page at a time, and adding to them. */
 
 import { NextResponse } from "next/server";
-import { requireEvalsAdministrator } from "@/lib/api-auth";
+import { requirePeopleSourcesAdministrator } from "@/lib/api-auth";
 import { addTitles, addTitlesSchema, listTitles } from "@/lib/evals/titles";
 import { audited } from "@/lib/audit";
 import { EVALS_TITLE_LISTS } from "@/db/schema";
@@ -9,7 +9,7 @@ import { TITLE_LIST } from "@/lib/list-specs";
 import { parseListQuery } from "@/lib/paging";
 
 export async function GET(req: Request) {
-  const { error } = await requireEvalsAdministrator(req);
+  const { error } = await requirePeopleSourcesAdministrator(req);
   if (error) return error;
   const params = new URL(req.url).searchParams;
   const asked = params.get("list");
@@ -21,7 +21,7 @@ export async function GET(req: Request) {
 }
 
 export const POST = audited(async function POST(req: Request) {
-  const { error, user } = await requireEvalsAdministrator(req);
+  const { error, user } = await requirePeopleSourcesAdministrator(req);
   if (error) return error;
 
   const parsed = addTitlesSchema.safeParse(await req.json().catch(() => null));

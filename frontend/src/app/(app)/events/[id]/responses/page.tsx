@@ -1,10 +1,10 @@
-/** The RSVP responses tab: what the RSVPs add up to, and everyone's latest, a page at a time. */
+/** The RSVP responses tab: what the RSVPs add up to, their dietary needs among them, and everyone's latest, a page at a time. */
 
 import { notFound } from "next/navigation";
 import { getEvent } from "@/lib/events/events";
 import { atLeast } from "@/lib/events/levels";
 import { eventPageGate } from "@/lib/events/page-gate";
-import { visibleQuestions } from "@/lib/events/questions";
+import { visibleQuestions, withRsvpDietary } from "@/lib/events/questions";
 import { listRsvps, rsvpSummary } from "@/lib/events/rsvp";
 import { EVENT_RSVP_LIST } from "@/lib/list-specs";
 import { parseListQuery, read } from "@/lib/paging";
@@ -38,7 +38,7 @@ export default async function EventResponsesPage({
       attending={asked === "yes" || asked === "no" ? asked : null}
       summary={summary}
       page={page}
-      questions={visibleQuestions(event.rsvpQuestions, seesSensitive)}
+      questions={visibleQuestions(withRsvpDietary(event.rsvpQuestions), seesSensitive)}
       hidesSensitive={!seesSensitive && event.rsvpQuestions.some((q) => q.sensitive)}
     />
   );

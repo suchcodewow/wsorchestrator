@@ -1,5 +1,5 @@
 /**
- * Adding someone to the current cohort by hand, from the Cohorts page's Add
+ * Adding someone to the current cohort by hand, from the Cohort tab's Add
  * attendee: a one-off attendee the cohort's rules leave out. They are added
  * to Bootcamp or Intermediate on the Sales or Engineer track, and from then on
  * count as a candidate everywhere the cohort is drawn (`isCandidate`), as
@@ -94,7 +94,7 @@ export async function removeAttendee(email: string): Promise<{ removed: boolean;
   return { removed: true, fullName: person?.fullName ?? null };
 }
 
-/** Who added `emails` to the cohort and when, by lowercased email, for the Cohorts page to say so. */
+/** Who added `emails` to the cohort and when, by lowercased email, for the Cohort tab to say so. */
 export async function additionsOf(
   emails: readonly string[],
 ): Promise<Map<string, { stage: CandidateStage; addedAt: string; addedBy: string | null }>> {

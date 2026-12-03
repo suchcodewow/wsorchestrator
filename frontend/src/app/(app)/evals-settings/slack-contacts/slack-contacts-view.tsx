@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import type { SlackContactSort } from "@/lib/list-specs";
 import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
-import { formatWhen } from "../../cohort-settings/format";
+import { formatWhen } from "@/lib/format-values";
 
 export type SlackContactListing = {
   id: string;

@@ -15,9 +15,16 @@ import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
 import type { BootcampRow } from "@/lib/scheduler/bootcamps";
 import type { CopySource } from "@/lib/scheduler/schedule";
-import { formatDate } from "../cohort-settings/format";
+import { dayDate } from "@/lib/scheduler/timeline";
+import { formatDate } from "@/lib/format-values";
 import { BootcampDialog, STATUS_BADGES, STATUS_LABELS } from "./bootcamp-dialog";
 import { confirmDialog } from "@/components/ui/confirm";
+
+/** A class's days in the list: how many, and from which day when it starts later than the bootcamp; a dash for one it does not hold. */
+function classDays(startDate: string, days: number | null, startDay: number): string {
+  if (days === null) return "—";
+  return startDay > 1 ? `${days}, from ${formatDate(dayDate(startDate, startDay))}` : String(days);
+}
 
 export function SchedulerView({
   query,
@@ -150,8 +157,8 @@ export function SchedulerView({
                       <ChevronRight className="size-3.5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
                     </Link>
                   </td>
-                  <td className="px-5 py-2.5 tabular-nums">{row.btcDays}</td>
-                  <td className="px-5 py-2.5 tabular-nums">{row.intDays ?? "—"}</td>
+                  <td className="px-5 py-2.5 tabular-nums">{classDays(row.startDate, row.btcDays, row.btcStartDay)}</td>
+                  <td className="px-5 py-2.5 tabular-nums">{classDays(row.startDate, row.intDays, row.intStartDay)}</td>
                   <td className="px-5 py-2.5 text-muted-foreground">{row.facilityName ?? "—"}</td>
                   <td className="px-5 py-2.5">
                     <Badge variant={STATUS_BADGES[row.status]}>{STATUS_LABELS[row.status]}</Badge>

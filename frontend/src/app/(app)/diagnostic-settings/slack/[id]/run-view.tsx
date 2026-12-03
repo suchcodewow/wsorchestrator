@@ -11,7 +11,7 @@ import type { IrisReminderOutcome } from "@/db/schema";
 import type { IrisReminderMessageSort } from "@/lib/list-specs";
 import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
-import { SlackMessage } from "@/app/(app)/cohort-settings/slack/[id]/run-view";
+import { SlackMessage } from "@/app/(app)/scheduler/active/slack/[id]/run-view";
 import { RunResult, formatWhen, type ReminderRun } from "../slack-view";
 
 export type MessageListing = {

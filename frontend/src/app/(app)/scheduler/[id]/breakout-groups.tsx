@@ -34,12 +34,14 @@ import type { BreakoutAssessment, StaffRow } from "@/lib/scheduler/schedule";
 import { describeClash, stageOf, type Clash } from "@/lib/scheduler/timeline";
 import { cn } from "@/lib/utils";
 
-type Person = { email: string; fullName: string; title: string; track: GroupAttendee["track"] | null; inClass: boolean };
+type Person = { email: string; fullName: string; title: string; track: GroupAttendee["track"]; inClass: boolean };
+
+type AttendeeTrack = NonNullable<GroupAttendee["track"]>;
 
 const POOL = "pool";
-const TRACK_NAMES: Record<GroupAttendee["track"], string> = { sales: "Sales", engineer: "Engineer" };
+const TRACK_NAMES: Record<AttendeeTrack, string> = { sales: "Sales", engineer: "Engineer" };
 /** A name's color says which track they are on, in place of a tag. */
-const TRACK_TEXT: Record<GroupAttendee["track"], string> = {
+const TRACK_TEXT: Record<AttendeeTrack, string> = {
   sales: "text-blue-700 dark:text-blue-400",
   engineer: "text-orange-700 dark:text-orange-400",
 };
@@ -52,7 +54,8 @@ export function keptGroups(groups: GroupRow[], staff: StaffRow[], audience: Sess
 }
 
 type GroupsProps = {
-  bootcampId: string;
+  /** The schedule's API, without a trailing slash: a bootcamp's or an event's. */
+  api: string;
   /** Unset for a session not added yet, which has no groups. */
   sessionId: string | null;
   track: ScheduleTrack;
@@ -77,28 +80,39 @@ type GroupsProps = {
 export function BreakoutGroups({
   assessments,
   assessmentId,
+  noAssessment,
   onAssessment,
+  scored,
   ...rest
 }: GroupsProps & {
   assessments: BreakoutAssessment[];
   assessmentId: string | null;
-  onAssessment: (id: string | null) => void;
+  /** "No assessment" picked on purpose. */
+  noAssessment: boolean;
+  /** An assessment picked, or `none` for "No assessment", or null for neither. */
+  onAssessment: (picked: string | "none" | null) => void;
+  /** Whether its groups are scored in eVals: a bootcamp's are; an event's always have no assessment. */
+  scored: boolean;
 }) {
   return (
     <div className="grid gap-5">
       <AssessmentPick
         stage={stageOf(rest.track)}
-        assessments={assessments}
-        value={assessmentId}
+        assessments={scored ? assessments : []}
+        value={noAssessment ? "none" : assessmentId}
         onChange={onAssessment}
-        editable={rest.editable}
+        editable={rest.editable && scored}
       />
       <Groups {...rest} />
     </div>
   );
 }
 
-/** The assessment the instructors score their groups on, of the stage the track is taught to. */
+/**
+ * The assessment the instructors score their groups on, of the stage the
+ * track is taught to, or "No assessment", picked on purpose, which stops the
+ * schedule warning that none is picked.
+ */
 function AssessmentPick({
   stage,
   assessments,
@@ -108,8 +122,9 @@ function AssessmentPick({
 }: {
   stage: BreakoutAssessment["stage"];
   assessments: BreakoutAssessment[];
-  value: string | null;
-  onChange: (id: string | null) => void;
+  /** An assessment's id, `none` for "No assessment", or null for neither picked yet. */
+  value: string | "none" | null;
+  onChange: (picked: string | "none" | null) => void;
   editable: boolean;
 }) {
   const offered = assessments.filter((a) => a.stage === stage && (a.active || a.id === value));
@@ -119,7 +134,8 @@ function AssessmentPick({
   if (!editable) {
     return (
       <p className="text-sm">
-        <span className="font-medium">Assessment:</span> {picked ? name(picked) : <span className="text-muted-foreground">None</span>}
+        <span className="font-medium">Assessment:</span>{" "}
+        {picked ? name(picked) : <span className="text-muted-foreground">{value === "none" ? "No assessment" : "None"}</span>}
       </p>
     );
   }
@@ -131,13 +147,14 @@ function AssessmentPick({
       <select
         id="breakout-assessment"
         value={value ?? ""}
-        onChange={(e) => onChange(e.target.value || null)}
+        onChange={(e) => onChange(e.target.value === "none" ? "none" : e.target.value || null)}
         className={cn(
           "h-9 w-full rounded-md border border-input bg-transparent px-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30",
           !value && "text-muted-foreground",
         )}
       >
-        <option value="">{offered.length === 0 ? `No active ${STAGE_LABELS[stage]} assessments` : "None"}</option>
+        <option value="">{offered.length === 0 ? `No active ${STAGE_LABELS[stage]} assessments` : "Not picked"}</option>
+        <option value="none">No assessment</option>
         {offered.map((a) => (
           <option key={a.id} value={a.id}>
             {name(a)}
@@ -154,7 +171,7 @@ function AssessmentPick({
 }
 
 function Groups({
-  bootcampId,
+  api,
   sessionId,
   track,
   audience,
@@ -179,7 +196,7 @@ function Groups({
   useEffect(() => {
     if (!sessionId) return;
     let live = true;
-    fetch(`/api/scheduler/bootcamps/${bootcampId}/sessions/${sessionId}/groups`, { cache: "no-store" })
+    fetch(`${api}/sessions/${sessionId}/groups`, { cache: "no-store" })
       .then(async (res) => {
         const out = await res.json().catch(() => null);
         if (!live) return;
@@ -191,12 +208,12 @@ function Groups({
     return () => {
       live = false;
     };
-  }, [bootcampId, sessionId]);
+  }, [api, sessionId]);
 
   const classKey = `${track}|${audience}`;
   useEffect(() => {
     let live = true;
-    fetch(`/api/scheduler/bootcamps/${bootcampId}/attendees?track=${track}&audience=${audience}`, { cache: "no-store" })
+    fetch(`${api}/attendees?track=${track}&audience=${audience}`, { cache: "no-store" })
       .then(async (res) => {
         const out = await res.json().catch(() => null);
         if (!live) return;
@@ -207,7 +224,7 @@ function Groups({
     return () => {
       live = false;
     };
-  }, [bootcampId, track, audience, classKey]);
+  }, [api, track, audience, classKey]);
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor));
 
@@ -336,7 +353,9 @@ function Groups({
         {note && <p className="-mt-2 text-xs text-red-700 dark:text-red-400">{note}</p>}
         {!hasFacility && (
           <p className="-mt-2 text-xs text-muted-foreground">
-            Pick a facility for this bootcamp on the Scheduler to give each instructor a room.
+            {api.startsWith("/api/events/")
+              ? "Pick a facility for this event with Edit event to give each instructor a room."
+              : "Pick a facility for this bootcamp on the Scheduler to give each instructor a room."}
           </p>
         )}
 
@@ -474,7 +493,11 @@ function Chip({ person: p, lifted }: { person: Person; lifted?: boolean }) {
       )}
     >
       <span className="truncate">{p.fullName || p.email}</span>
-      {p.track ? <span className="sr-only">, {TRACK_NAMES[p.track]}</span> : <span className="ml-auto shrink-0 text-[10px]">Left</span>}
+      {!p.inClass ? (
+        <span className="ml-auto shrink-0 text-[10px]">Left</span>
+      ) : (
+        p.track && <span className="sr-only">, {TRACK_NAMES[p.track]}</span>
+      )}
     </span>
   );
 }

@@ -23,7 +23,7 @@ import type { ListQuery, Page } from "@/lib/paging";
 import type { ActiveBootcamp } from "@/lib/scheduler/bootcamps";
 import { formatClock } from "@/lib/scheduler/timeline";
 import { cn } from "@/lib/utils";
-import { formatScore } from "../../../cohort-settings/format";
+import { formatScore } from "@/lib/format-values";
 import { BootcampNotice } from "../../bootcamp-notice";
 
 const COLUMNS: { column: AssessmentAttendeeSort; label: string }[] = [

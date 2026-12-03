@@ -23,10 +23,10 @@ import { googlePhotoChosen, syncGoogleProfile } from "@/lib/google-profile";
 import { impersonationRefusal, impersonationTarget } from "@/lib/impersonation";
 import { REQUEST_PATH_HEADER, returnPath } from "@/lib/request-path";
 import { canImpersonate, type Access } from "@/lib/roles";
-import { isJudgingNow } from "@/lib/scheduler/judging";
+import { bootcampStaffNow, onActiveBootcampStaff } from "@/lib/scheduler/staff-access";
 import { isManagerNow } from "@/lib/evals/managers";
 import { isParticipantNow } from "@/lib/iris/participants";
-import { eventAccessNow, isEventGuest } from "@/lib/events/access";
+import { eventStaffNow, isEventGuest } from "@/lib/events/access";
 import { bootstrapAdminEmails, isBootstrapAdmin } from "@/lib/site-admins";
 
 /** The bootstrap administrators in SITE_ADMIN_EMAILS are platform administrators. */
@@ -55,10 +55,11 @@ async function accessOf(row: UserRow, email: string | null | undefined): Promise
     assessments: row.assessmentsRole ?? null,
     events: row.eventsRole ?? null,
     platform: row.isPlatformAdmin ?? false,
-    judging: await isJudgingNow(email),
+    activeBootcampStaff: await onActiveBootcampStaff(email),
+    bootcampStaff: await bootcampStaffNow(email),
     manager: await isManagerNow(email),
     participating: await isParticipantNow(email),
-    eventAccess: await eventAccessNow(email),
+    eventStaff: await eventStaffNow(email),
   };
 }
 

@@ -106,7 +106,7 @@ before(async () => {
   await scope.setUp();
   await db.delete(employees).where(like(employees.id, `${TEST_PREFIX}%`));
   admin = await scope.createUser("admin", PERSONAS.assessmentsAdmin);
-  judge = await scope.createUser("judge", PERSONAS.guestJudge);
+  judge = await scope.createUser("judge", PERSONAS.activeBootcampStaff);
   bootcampId = await scope.activeBootcamp(admin.id);
   sales = await candidate("a_sales", "sales");
   engineer = await candidate("a_engineer", "engineer");
@@ -284,7 +284,7 @@ describe("submissions", () => {
   });
 });
 
-describe("the Current tab", () => {
+describe("the Cohort tab", () => {
   test("lists a scored candidate without any score: those are eVals' and Reporting's", async () => {
     const forSales = await made({ name: `${TEST_PREFIX}Cohort A`, audience: "sales" });
     const saved = await saveSubmission(judge.id, forSales.id, sales.id, submission({ scores: scores(forSales.criteria, 3, 3) }));

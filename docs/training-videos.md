@@ -38,7 +38,7 @@ to be made next; the rest are proposed.
 | Persona | What they reach | Videos |
 | --- | --- | --- |
 | **Training Viewer** | Scheduler (every bootcamp), Cohorts, Logistics, Async Recordings, Survey Results | Reading a bootcamp's cohort · Logistics: guest judges, dietary needs, food orders · Reading the daily survey results |
-| **Training Administrator** (area admin) | Also Scheduler, Cohort, Logistics settings; training roles | Building a bootcamp schedule: sessions, drag and drop, issues · Breakouts: instructors, rooms and groups · Adding guest judges · Day checklists · Facilities, rooms and session types · Cohort Settings: employees, HiBob, titles, Slack channels · Making a bootcamp active, and what that changes · Giving someone a training role |
+| **Training Administrator** (area admin) | Also Scheduler settings, the active bootcamp's Slack and channel contacts, Logistics settings; training roles | Building a bootcamp schedule: sessions, drag and drop, issues · Breakouts: instructors, rooms and groups · Adding guest judges · Day checklists · Facilities, rooms and session types · The active bootcamp's Cohort, Additional Channel Contacts and Slack tabs · Making a bootcamp active, and what that changes · Giving someone a training role |
 
 ## Assessments
 
@@ -86,7 +86,7 @@ knowing before the next one:
   substrings: `role=radio[name="Bootcamp"]` also matches "SE Bootcamp"; add
   `s` for an exact match.
 - **Narrate what the app does, not what you expect.** Submit in eVals returns
-  to the full attendee list, not Assigned to me. A guest judge can open a
+  to the full attendee list, not Assigned to me. Someone on Additional Staff can open a
   session card even though it looks read-only.
 - **Hide what only a dev server shows.** The capture hides the environment
   badge (`span[title$="not production"]`) and Next's indicator

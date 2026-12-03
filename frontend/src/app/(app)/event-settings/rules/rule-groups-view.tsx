@@ -12,7 +12,7 @@ import type { RuleGroupRow } from "@/lib/events/rule-groups";
 import type { EventRuleGroupSort } from "@/lib/list-specs";
 import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
-import { formatWhen } from "../../cohort-settings/format";
+import { formatWhen } from "@/lib/format-values";
 
 export function RuleGroupsView({ query, page }: { query: ListQuery<EventRuleGroupSort>; page: Page<RuleGroupRow> }) {
   const rowLink = useRowLink();

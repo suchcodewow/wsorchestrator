@@ -196,7 +196,7 @@ export const ACCOUNT_GROUPS: EndpointGroup[] = [
         access: "signedIn",
         token: true,
         returns:
-          '{ id, email: string | null, access: { event, training: string | null, assessments: string | null, iris: string | null, platform: boolean, judging: boolean, manager: boolean }, preferences: { themePreference: "light" | "dark" | "system", calendarScope: "own" | "all", favoriteTabs: { href: string, label: string }[], videoLanguage: "en" | "es" }, preferredName: string | null, nameOnRecord: string | null }',
+          '{ id, email: string | null, access: { event, training: string | null, assessments: string | null, iris: string | null, platform: boolean, activeBootcampStaff: boolean, manager: boolean }, preferences: { themePreference: "light" | "dark" | "system", calendarScope: "own" | "all", favoriteTabs: { href: string, label: string }[], videoLanguage: "en" | "es" }, preferredName: string | null, nameOnRecord: string | null }',
         notes:
           "preferredName is the first name you chose, null if none; nameOnRecord is the full name the app shows for you, null if you are not an employee.",
       },
@@ -245,9 +245,9 @@ export const ACCOUNT_GROUPS: EndpointGroup[] = [
         access: "signedIn",
         token: true,
         notes:
-          "training is null below Training Viewer, and assessments below Assessments Viewer. attendees counts everyone on the Cohorts page's Current tab. sessions and issues are null with no bootcamp active; a track the active bootcamp does not hold has null sessions, and issues counts what the schedule page's warning button lists. In assessments, total is one for each attendee on each active assessment that applies to them and scored those with a submission at the active bootcamp; btc and int are sales attendees, btc_se and int_se engineers. feedback is null with no bootcamp active; each of its released values is when that class's scores were released to managers on Reporting → Live Sessions, or null until then.",
+          "training is null below Training Viewer, and assessments below Assessments Viewer. attendees counts everyone on the active bootcamp's Cohort tab. sessions and issues are null with no bootcamp active; a track the active bootcamp does not hold has null sessions, and issues counts what the schedule page's warning button lists. In assessments, total is one for each attendee on each active assessment that applies to them and scored those with a submission at the active bootcamp; btc and int are sales attendees, btc_se and int_se engineers. feedback is null with no bootcamp active; each of its released values is when that class's scores were released to managers on Reporting → Live Sessions, or null until then.",
         returns:
-          '{ training: { active: { id, startDate: "YYYY-MM-DD", btcDays: number, intDays: number | null } | null, attendees: { bootcamp: number, intermediate: number }, sessions: { btc, int, btc_se, int_se: number | null } | null, issues: number | null } | null, assessments: { btc, int, btc_se, int_se: { scored: number, total: number } } | null, feedback: { intermediate: boolean, released: { bootcamp: string | null, intermediate: string | null } } | null }',
+          '{ training: { active: { id, startDate: "YYYY-MM-DD", btcDays: number | null, intDays: number | null, btcStartDay: number, intStartDay: number } | null, attendees: { bootcamp: number, intermediate: number }, sessions: { btc, int, btc_se, int_se: number | null } | null, issues: number | null } | null, assessments: { btc, int, btc_se, int_se: { scored: number, total: number } } | null, feedback: { intermediate: boolean, released: { bootcamp: string | null, intermediate: string | null } } | null }',
       },
       {
         method: "GET",
@@ -257,8 +257,8 @@ export const ACCOUNT_GROUPS: EndpointGroup[] = [
         access: "signedIn",
         token: true,
         notes:
-          "At most 12. A bootcamp has ended once its last day is before today; its last day is the longer class's, since day N of Bootcamp and of Intermediate is the same calendar day. intDays is null for a bootcamp with no intermediate class.",
-        returns: '{ sessions: { id, startDate: "YYYY-MM-DD", endDate: "YYYY-MM-DD", intDays: number | null }[] }',
+          "At most 12. A bootcamp has ended once its last day is before today; its last day is where the later-ending of its classes ends. intDays is null for a bootcamp with no intermediate class.",
+        returns: '{ sessions: { id, startDate: "YYYY-MM-DD", endDate: "YYYY-MM-DD", btcDays: number | null, intDays: number | null }[] }',
       },
       {
         method: "GET",
@@ -438,7 +438,7 @@ export const ACCOUNT_GROUPS: EndpointGroup[] = [
           { name: "status", type: '"open" | "done" | "all"', note: "default open" },
           ...listQuery(MY_CHECKLIST_LIST.sorts, "the name or who wrote it"),
         ],
-        returns: `{ items: (${CHECKLIST_ITEM_ROW} & { bootcampId, bootcampStartDate, date })[], ${PAGE_FIELDS}, open: number }`,
+        returns: `{ items: (${CHECKLIST_ITEM_ROW} & { bootcampId: string | null, bootcampStartDate: string | null, eventId: string | null, eventName: string | null, trackName: string | null, date })[], ${PAGE_FIELDS}, open: number }`,
       },
       {
         method: "GET",

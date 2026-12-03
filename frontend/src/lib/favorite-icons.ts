@@ -2,14 +2,13 @@
 
 import type { LucideIcon } from "lucide-react";
 import { ADMIN_SETTINGS_TABS } from "@/app/(app)/admin-settings/tabs";
-import { COHORT_SETTINGS_TABS } from "@/app/(app)/cohort-settings/tabs";
-import { COHORTS_TABS } from "@/app/(app)/cohorts/tabs";
 import { EVALS_SETTINGS_TABS } from "@/app/(app)/evals-settings/tabs";
 import { EVALS_TABS } from "@/app/(app)/evals/tabs";
 import { DIAGNOSTIC_SETTINGS_TABS } from "@/app/(app)/diagnostic-settings/tabs";
 import { LOGISTICS_SETTINGS_TABS } from "@/app/(app)/logistics-settings/tabs";
 import { LOGISTICS_TABS } from "@/app/(app)/logistics/tabs";
 import { MY_SETTINGS_TABS } from "@/app/(app)/me/tabs";
+import { ACTIVE_BOOTCAMP_TABS } from "@/app/(app)/scheduler/active/tabs";
 import { MIMIR_SETTINGS_TABS } from "@/app/(app)/coach-canary-settings/tabs";
 import { MIMIR_TABS } from "@/app/(app)/coach-canary/tabs";
 import { REPORTING_SETTINGS_TABS } from "@/app/(app)/reporting-settings/tabs";
@@ -21,8 +20,7 @@ import { navItemAt } from "@/lib/nav";
 const TAB_ICONS = new Map<string, LucideIcon>(
   [
     ...ADMIN_SETTINGS_TABS,
-    ...COHORT_SETTINGS_TABS,
-    ...COHORTS_TABS,
+    ...ACTIVE_BOOTCAMP_TABS,
     ...EVALS_SETTINGS_TABS,
     ...EVALS_TABS,
     ...DIAGNOSTIC_SETTINGS_TABS,

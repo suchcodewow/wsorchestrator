@@ -2,7 +2,7 @@
  * eVals Settings → Google Meetings: the Revenue Enablement calendar meetings
  * picked for the cohort, a page at a time, saving and changing them, the
  * sync's live switch and log, administrators' word on attendance, where each
- * person stands with each meeting for the Cohorts page's Current tab, and the
+ * person stands with each meeting for the active bootcamp's Cohort tab, and the
  * Google account the sync acts as. Saving a meeting touches nothing outside
  * the app; `meeting-sync.ts` sends the invites when Sync Now is pressed.
  */
@@ -119,7 +119,7 @@ export async function meetingBootcamp(): Promise<MeetingBootcamp | null> {
     .limit(1);
   return {
     startDate: active.startDate,
-    lastDay: bootcampLastDay(active.startDate, active.btcDays, active.intDays),
+    lastDay: bootcampLastDay(active.startDate, active),
     nextIntermediate: next?.startDate ?? null,
   };
 }
@@ -450,7 +450,7 @@ export async function setAttendanceMark(
 }
 
 /* ------------------------------------------------------------------ */
-/* Where each person stands, for the Current tab                       */
+/* Where each person stands, for the Cohort tab                       */
 /* ------------------------------------------------------------------ */
 
 export type PersonMeetingStatus = {
@@ -518,7 +518,7 @@ type HeldInvite = {
  * occurrence also lists each one they hold and each the sync would add. An
  * invite they declined to a meeting taken one at a time is not the one they
  * hold. Each occurrence still to come is held to their working day in their own time zone.
- * Test-group invites and RSVPs are left out; the Current tab is the real cohort.
+ * Test-group invites and RSVPs are left out; the Cohort tab is the real cohort.
  *
  * `leaving` is `planMeeting` run for one person, so it says what the sync says:
  * only guests the sync added, and with no active bootcamp or with the test group

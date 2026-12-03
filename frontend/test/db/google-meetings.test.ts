@@ -5,7 +5,7 @@
  * machine.
  *
  * The sync works on the whole database: every picked meeting, the whole
- * Current tab and the active bootcamp. So the suite names its meetings with
+ * Cohort tab and the active bootcamp. So the suite names its meetings with
  * `TEST_PREFIX`, asserts only on its own candidates, keeps the test group off,
  * and moves the active bootcamp's start date out of the way if it must, putting
  * it back afterwards. The connections and the live setting are one row each;
@@ -492,7 +492,7 @@ describe("Sync Now", () => {
     );
   });
 
-  test("after a dry run the Current tab lists every occurrence of a meeting that invites to all of them, and a live run invites to the same ones", async () => {
+  test("after a dry run the Cohort tab lists every occurrence of a meeting that invites to all of them, and a live run invites to the same ones", async () => {
     await connect();
     const id = await pick("bootcamp", "sales", NAME, true);
     event("e1", 1);
@@ -532,7 +532,7 @@ describe("Sync Now", () => {
       .select({ btcDays: bootcamps.btcDays, intDays: bootcamps.intDays })
       .from(bootcamps)
       .where(eq(bootcamps.id, bootcamp.id));
-    const lastDay = new Date(`${bootcamp.startDate}T00:00:00Z`).getTime() + (Math.max(row!.btcDays, row!.intDays ?? 0, 1) - 1) * DAY;
+    const lastDay = new Date(`${bootcamp.startDate}T00:00:00Z`).getTime() + (Math.max(row!.btcDays ?? 0, row!.intDays ?? 0, 1) - 1) * DAY;
     const afterDays = Math.ceil((lastDay - Date.now()) / DAY) + 2;
     if (afterDays > 55) return t.skip("the active bootcamp ends past the calendar's 60 days");
     event("e1", afterDays);
@@ -592,7 +592,7 @@ describe("Sync Now", () => {
       .select({ btcDays: bootcamps.btcDays, intDays: bootcamps.intDays })
       .from(bootcamps)
       .where(eq(bootcamps.id, bootcamp.id));
-    const lastDay = new Date(`${bootcamp.startDate}T00:00:00Z`).getTime() + (Math.max(row!.btcDays, row!.intDays ?? 0, 1) - 1) * DAY;
+    const lastDay = new Date(`${bootcamp.startDate}T00:00:00Z`).getTime() + (Math.max(row!.btcDays ?? 0, row!.intDays ?? 0, 1) - 1) * DAY;
     const afterDays = Math.ceil((lastDay - Date.now()) / DAY) + 2;
     if (afterDays > 55) return t.skip("the active bootcamp ends past the calendar's 60 days");
     await connect();
@@ -621,7 +621,7 @@ describe("Sync Now", () => {
     }
   });
 
-  test("a guest's reply is read back, and shows on the Current tab", async () => {
+  test("a guest's reply is read back, and shows on the Cohort tab", async () => {
     await connect();
     const id = await pick();
     event("e1", 1);
@@ -682,7 +682,7 @@ describe("Sync Now", () => {
     assert.ok(!fake.guests("e2").includes(salesEmail), "the later invite was the spare one");
   });
 
-  test("declining the last occurrence leaves them on it, and the Current tab says none are left", async () => {
+  test("declining the last occurrence leaves them on it, and the Cohort tab says none are left", async () => {
     await connect();
     await pick();
     event("e1", 1);
@@ -696,7 +696,7 @@ describe("Sync Now", () => {
     assert.equal(status!.mark, "none_left");
   });
 
-  test("the Current tab gives someone not yet invited the occurrence the next sync would pick, and flags one outside 9 to 5", async () => {
+  test("the Cohort tab gives someone not yet invited the occurrence the next sync would pick, and flags one outside 9 to 5", async () => {
     await connect();
     const id = await pick();
     // 13:00 to 14:00 UTC two days out: before 9:00 in Chicago, mid-afternoon in London.
@@ -739,7 +739,7 @@ describe("Sync Now", () => {
     }
   });
 
-  test("the Current tab lists every occurrence of a meeting that invites to all of them, with how each stands", async () => {
+  test("the Cohort tab lists every occurrence of a meeting that invites to all of them, with how each stands", async () => {
     await connect();
     const id = await pick("bootcamp", "sales", NAME, true);
     await pastOccurrence(id, salesEmail);
@@ -817,7 +817,7 @@ describe("Sync Now", () => {
     assert.deepEqual([status!.mark, status!.marked], ["attended", true]);
   });
 
-  test("with no occurrence left before the bootcamp, no one is invited and the Current tab says so", async () => {
+  test("with no occurrence left before the bootcamp, no one is invited and the Cohort tab says so", async () => {
     await connect();
     const id = await pick();
     // On the bootcamp's first day: too late.
@@ -860,7 +860,7 @@ describe("Sync Now", () => {
     assert.ok(guests.includes(byHand), "but not someone added by hand");
   });
 
-  test("the Current tab shows who the next sync takes off a meeting no longer for them, until it has", async () => {
+  test("the Cohort tab shows who the next sync takes off a meeting no longer for them, until it has", async () => {
     await connect();
     const id = await pick("bootcamp", "both");
     event("e1", 1);
@@ -889,7 +889,7 @@ describe("Sync Now", () => {
     assert.equal(await status(), undefined);
   });
 
-  test("the Current tab shows the next sync taking someone marked complete off, then that they attended", async () => {
+  test("the Cohort tab shows the next sync taking someone marked complete off, then that they attended", async () => {
     await connect();
     const id = await pick();
     event("e1", 1);
@@ -905,7 +905,7 @@ describe("Sync Now", () => {
     assert.deepEqual([done.mark, done.leaving], ["attended", null]);
   });
 
-  test("the Current tab shows no removal for a guest the sync did not add, as it leaves them on the event", async () => {
+  test("the Cohort tab shows no removal for a guest the sync did not add, as it leaves them on the event", async () => {
     await connect();
     const id = await pick();
     event("e1", 1);
@@ -917,7 +917,7 @@ describe("Sync Now", () => {
     assert.deepEqual([status!.mark, status!.leaving], ["attended", null]);
   });
 
-  test("the Current tab marks each occurrence of a meeting that invites to all of them that the next sync takes someone off", async () => {
+  test("the Cohort tab marks each occurrence of a meeting that invites to all of them that the next sync takes someone off", async () => {
     await connect();
     const id = await pick("bootcamp", "sales", NAME, true);
     event("e1", 1);
@@ -934,7 +934,7 @@ describe("Sync Now", () => {
     assert.equal(status!.leaving?.occurrences.length, 2);
   });
 
-  test("the Current tab keeps the mark of the invite someone keeps when the next sync takes off only their extra one", async () => {
+  test("the Cohort tab keeps the mark of the invite someone keeps when the next sync takes off only their extra one", async () => {
     await connect();
     const id = await pick("bootcamp", "sales", NAME, true);
     event("e1", 1);

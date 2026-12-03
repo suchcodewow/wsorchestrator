@@ -21,7 +21,7 @@ process.env.AUTH_SECRET ||= "evals-settings-test-secret-evals-settings";
 
 import { db } from "@/db";
 import {
-  bootcampJudges,
+  additionalStaff,
   bootcampRegistrations,
   bootcamps,
   cohortAdditions,
@@ -56,7 +56,7 @@ import {
 import { addSlackContact, deleteSlackContact, listSlackContacts } from "@/lib/evals/slack-contacts";
 import { addTitles, deleteTitle, listTitles, updateTitle } from "@/lib/evals/titles";
 import { retrackOrg, setTrack, sortUndecidedTitle } from "@/lib/evals/tracks";
-import { judgePicks } from "@/lib/scheduler/judges";
+import { staffPicks } from "@/lib/scheduler/additional-staff";
 import { resolveSlackUsers } from "@/lib/cohorts/slack-sync";
 import type { SlackClient } from "@/lib/slack";
 import { getSession } from "@/lib/scheduler/schedule";
@@ -362,7 +362,7 @@ describe("HiBob sync", () => {
   }
 
   /**
-   * Pins each person exempt, as Cohorts → Current's track menu does, on a row
+   * Pins each person exempt, as the active bootcamp's Cohort tab's track menu does, on a row
    * of their own that the first sync to send them takes over.
    */
   async function pinExempt(names: string[]) {
@@ -547,7 +547,7 @@ describe("HiBob sync", () => {
       .values({ startDate: "2031-03-03", btcDays: 3, status: "scheduled", createdBy: admin.id })
       .returning({ id: bootcamps.id });
     try {
-      await db.insert(bootcampJudges).values([
+      await db.insert(additionalStaff).values([
         { bootcampId: camp!.id, email: judge },
         { bootcampId: camp!.id, email: trainer.email },
       ]);
@@ -590,7 +590,7 @@ describe("HiBob sync", () => {
           reportsToName: "Jo Judge",
         },
       );
-      const judges = await judgePicks(camp!.id);
+      const judges = await staffPicks(camp!.id);
       assert.deepEqual(judges.map((j) => j.fullName).sort(), ["Ann Trainer", "Jo Judge"]);
       const staff = (await getSession(camp!.id, session!.id))!.staff;
       // Anyone with an account goes by its name; anyone else as the employee list has them.
@@ -695,7 +695,7 @@ describe("HiBob sync", () => {
     });
   });
 
-  test("the Current tab lists candidates by stage, and sorting an undecided title retracks everyone with it", async () => {
+  test("the Cohort tab lists candidates by stage, and sorting an undecided title retracks everyone with it", async () => {
     configure();
     await withSettings({ orgLeaderEmail: email("root"), ...SHEET_CUTOFFS }, async () => {
       await addTitles(admin.id, "sales", [T("Cand AE")]);
@@ -753,7 +753,7 @@ describe("HiBob sync", () => {
       assert.ok(late.ok);
       assert.deepEqual([late.result.list, late.result.added], ["sales", false]);
 
-      // Ignored takes them off the Current tab. No one outside the org can be sorted.
+      // Ignored takes them off the Cohort tab. No one outside the org can be sorted.
       assert.ok((await sortUndecidedTitle(admin.id, email("c-odd"), "ignored")).ok);
       assert.deepEqual(await sortUndecidedTitle(admin.id, email("c-out"), "ignored"), {
         ok: false,
@@ -929,6 +929,18 @@ describe("HiBob sync", () => {
         assert.deepEqual(await listed({ stage: null, track: "deferred" }), ["d-after", "d-close", "d-mystery"]);
         assert.deepEqual(await listed({ stage: "bootcamp", track: "sales" }), ["d-early", "d-edge", "d-no-start"]);
         assert.deepEqual(await listed({ stage: "intermediate", track: "sales" }), []);
+        // Without a track the deferred are left out, and Show Deferred puts them back among everyone else.
+        assert.deepEqual(await listed({ stage: null, track: null }), ["d-early", "d-edge", "d-no-start"]);
+        assert.deepEqual(await listed({ stage: null, track: null, deferred: true }), [
+          "d-after",
+          "d-close",
+          "d-early",
+          "d-edge",
+          "d-mystery",
+          "d-no-start",
+        ]);
+        // A track picked still narrows to it alone.
+        assert.deepEqual(await listed({ stage: null, track: "sales", deferred: true }), ["d-early", "d-edge", "d-no-start"]);
         const summary = await currentCohortSummary();
         assert.deepEqual(summary.counts.bootcamp, { sales: 3, engineer: 0, other: 0, undecided: 0, deferred: 3 });
         assert.deepEqual(summary.deferral, { days: 14, bootcampStart: "2026-11-02" });
@@ -1086,7 +1098,7 @@ describe("bootcamps", () => {
     const first = await create({ startDate: "2031-03-03", btcDays: 4, intDays: 3, status: "scheduled" });
     const second = await create({ startDate: "2031-06-02", btcDays: 5, intDays: null, status: "active" });
     assert.ok(first.ok && second.ok);
-    const active = { id: second.id, startDate: "2031-06-02", btcDays: 5, intDays: null };
+    const active = { id: second.id, startDate: "2031-06-02", btcDays: 5, intDays: null, btcStartDay: 1, intStartDay: 1 };
     assert.deepEqual(await activeBootcamp(), active);
 
     assert.deepEqual(await create({ startDate: "2031-09-01", btcDays: 4, intDays: 3, status: "active" }), {
@@ -1102,7 +1114,14 @@ describe("bootcamps", () => {
 
     assert.deepEqual(await updateBootcamp(admin.id, second.id, { status: "scheduled" }), { ok: true });
     assert.deepEqual(await updateBootcamp(admin.id, first.id, { status: "active", intDays: null }), { ok: true });
-    assert.deepEqual(await activeBootcamp(), { id: first.id, startDate: "2031-03-03", btcDays: 4, intDays: null });
+    assert.deepEqual(await activeBootcamp(), {
+      id: first.id,
+      startDate: "2031-03-03",
+      btcDays: 4,
+      intDays: null,
+      btcStartDay: 1,
+      intStartDay: 1,
+    });
 
     const listed = (await listBootcamps({ ...BOOTCAMP_LIST, q: "", page: 1 })).rows.filter((b) => made.includes(b.id));
     assert.deepEqual(
@@ -1209,30 +1228,30 @@ describe("bootcamps", () => {
       btcDays: 4,
       intDays: 3,
       status: "scheduled",
-      judges: [` ${email("J-Ana").toUpperCase()}`, email("j-ana")],
+      staff: [` ${email("J-Ana").toUpperCase()}`, email("j-ana")],
     });
     assert.ok(made1.ok);
-    const names = async () => (await getBootcamp(made1.id))!.judges.map((j) => [j.email, j.fullName]);
+    const names = async () => (await getBootcamp(made1.id))!.staff.map((j) => [j.email, j.fullName]);
     assert.deepEqual(await names(), [[email("j-ana"), "Judge j-ana"]]);
 
-    assert.deepEqual(await updateBootcamp(admin.id, made1.id, { judges: [email("j-ben")] }), { ok: true });
+    assert.deepEqual(await updateBootcamp(admin.id, made1.id, { staff: [email("j-ben")] }), { ok: true });
     assert.deepEqual(await names(), [[email("j-ben"), "Judge j-ben"]]);
     // Left out, they stay.
     assert.deepEqual(await updateBootcamp(admin.id, made1.id, { btcDays: 5 }), { ok: true });
     assert.deepEqual(await names(), [[email("j-ben"), "Judge j-ben"]]);
 
-    assert.deepEqual(await updateBootcamp(admin.id, made1.id, { judges: [email("j-ben"), email("j-nobody")] }), {
+    assert.deepEqual(await updateBootcamp(admin.id, made1.id, { staff: [email("j-ben"), email("j-nobody")] }), {
       ok: false,
       error: "not_employee",
       email: email("j-nobody"),
     });
-    assert.deepEqual(await updateBootcamp(admin.id, made1.id, { judges: ["not an email"] }), {
+    assert.deepEqual(await updateBootcamp(admin.id, made1.id, { staff: ["not an email"] }), {
       ok: false,
       error: "invalid",
     });
     assert.deepEqual(await names(), [[email("j-ben"), "Judge j-ben"]]);
 
-    assert.deepEqual(await updateBootcamp(admin.id, made1.id, { judges: [] }), { ok: true });
+    assert.deepEqual(await updateBootcamp(admin.id, made1.id, { staff: [] }), { ok: true });
     assert.deepEqual(await names(), []);
   });
 

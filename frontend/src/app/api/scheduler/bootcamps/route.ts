@@ -1,4 +1,4 @@
-/** The bootcamps the Scheduler plans, a page at a time, and scheduling another with its judges. */
+/** The bootcamps the Scheduler plans, a page at a time, and scheduling another with its Additional Staff. */
 
 import { NextResponse } from "next/server";
 import { requireCaller } from "@/lib/api-auth";
@@ -13,11 +13,11 @@ export async function GET(req: Request) {
   if (error) return error;
 
   const params = new URL(req.url).searchParams;
-  // A guest judge sees only the bootcamp they judge, which is the active one.
+  // Someone on a bootcamp's Additional Staff, with no Training role, sees only the bootcamps they are on.
   const { rows, page, hasMore } = await listBootcamps(
     parseListQuery(params, BOOTCAMP_LIST),
     params.get("complete") !== "false",
-    !canUseTraining(user.access),
+    canUseTraining(user.access) ? null : (user.email ?? ""),
   );
   return NextResponse.json({ bootcamps: rows, page, hasMore });
 }

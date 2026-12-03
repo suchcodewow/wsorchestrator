@@ -34,7 +34,7 @@ import {
 } from "@/lib/evals/assessment-values";
 import { examAverage, examScore, type OverallSide, type ReleaseStage } from "@/lib/reporting/bootcamp-values";
 import { cn } from "@/lib/utils";
-import { formatDate, formatScore, formatWhen } from "../../../cohort-settings/format";
+import { formatDate, formatScore, formatWhen } from "@/lib/format-values";
 import { Field } from "../class-card";
 import type { ViewReview, ViewSubmission } from "./person-view";
 

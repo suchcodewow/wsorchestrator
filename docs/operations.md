@@ -76,8 +76,8 @@ revert a pipeline-deployed image. Verified: revisions share the same digest.
 scopes than the Sheet's had.** After each scheduled HiBob sync, and only while
 a bootcamp is active, `lib/cohorts/slack-sync.ts` keeps
 `sales-bootcamp-{mon}-{yyyy}`, `se-bootcamp-…` and the `-intermediate-` pair
-in step with Cohorts → Current and Cohort Settings → Additional Channel
-Contacts. It removes only people it invited itself (`slack_channel_members`),
+in step with the active bootcamp's Cohort and Additional Channel Contacts
+tabs. It removes only people it invited itself (`slack_channel_members`),
 never anyone added by hand. Every run is a dry run until a platform
 administrator sets Slack to *Live* on Admin Settings → External Connectors. The bot is the Slack app's: *Add to
 Slack* on that tab runs Slack's OAuth install with `SLACK_APP_CLIENT_ID` and
@@ -104,13 +104,13 @@ it alone; unarchive it or rename it.
 **The intake form's daily Slack reminder is off until someone turns it on,
 and is sent by the cohort Slack sync.** One run of the sync does everything
 the bot does: the channels above, and a direct message to everyone in the
-current cohort (Cohorts → Current, Sales and Engineer tracks) who has not
+current cohort (the active bootcamp's Cohort tab, Sales and Engineer tracks) who has not
 saved answers to their stage's form at /intake. The run that follows the
 3 AM HiBob sync does both, the channels and then the reminders, and so does
-*Sync Now* on Cohort Settings → Slack. A run whose channels use up its time
+*Sync Now* on Scheduler → Active bootcamp → Slack. A run whose channels use up its time
 stops there, and that day's reminders wait for the next run. Reminders go out only once a
 Training Administrator turns the *Daily reminder* on, under *Mode* on
-Cohort Settings → Slack, which also shows how many have answered each form,
+Scheduler → Active bootcamp → Slack, which also shows how many have answered each form,
 at most once per Eastern day however many runs there are, and never for a
 form with no questions. In dry run they are logged, each with its text and
 recipient, not sent; *Preview* on the Slack tab makes any run a dry run, and
@@ -321,7 +321,7 @@ it runs.
 Each run does the following for each picked meeting
 (`lib/evals/meeting-sync.ts`, with the rules in `lib/evals/meeting-plan.ts`):
 
-- **Invites.** Each person on the Cohorts → Current tab whom the meeting is
+- **Invites.** Each person on the the active bootcamp's Cohort tab tab whom the meeting is
   for is added to the next occurrence of it that falls before the active
   bootcamp's start date. So is every meeting facilitator, picked on the tab,
   on any occurrence that has a cohort member on it. They are a list of their
@@ -356,9 +356,9 @@ Each run does the following for each picked meeting
   - A guest Zoom has not listed stays unknown until 6 hours after the
     occurrence, then is counted as missing. They are invited to the
     next occurrence, while one is left before the bootcamp.
-  - An administrator's mark on the Current tab overrides Zoom either way.
+  - An administrator's mark on the Cohort tab overrides Zoom either way.
 
-The Current tab shows one icon per picked meeting beside each name:
+The Cohort tab shows one icon per picked meeting beside each name:
 
 | Icon                   | Meaning                                         |
 | ---------------------- | ----------------------------------------------- |
@@ -372,14 +372,14 @@ instead, in a rounded border, and any icon opens its attendance menu. With
 none left and none to show, it shows nothing. An occurrence still to come that
 runs outside 9 to 5 in the person's time zone is orange.
 
-**Dry run and the test group.** These work as they do on Cohort Settings →
-Slack.
+**Dry run and the test group.** These work as they do on the active bootcamp's
+Slack tab.
 
 - A new environment starts in **dry run**, until a platform administrator
   sets Google Meetings to *Live* on Admin Settings → External Connectors. The
   sync logs everything it would do, invites no one and writes nothing to
   Google or Zoom. It does store the
-  occurrences it read, so the Current tab can list them. *Preview* does the
+  occurrences it read, so the Cohort tab can list them. *Preview* does the
   same whatever the setting.
 - With the Cohorts test group on, the group is invited instead of the cohort,
   and no administrators are. Turning the group off takes it back off the
@@ -428,7 +428,7 @@ Setting it up in an environment:
      licensed user such as `svc_harnessevents@harness.io`). Zoom reports
      participants only for meetings that user hosts, and the sync moves each
      occurrence to a meeting that user hosts. An event with no Zoom link has no
-     attendance to read: mark it by hand on the Current tab.
+     attendance to read: mark it by hand on the Cohort tab.
    - A user connected under the old scopes must be reconnected after the
      app's scopes change, or Zoom refuses to report attendance.
    - Zoom rotates the refresh token on every use, and each sync saves the new

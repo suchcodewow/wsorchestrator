@@ -54,7 +54,7 @@ before(async () => {
   await scope.setUp();
   admin = await scope.createUser("admin", PERSONAS.trainingAdmin);
   // A guest judge of the active bootcamp only, so of neither bootcamp here.
-  judge = await scope.createUser("judge", PERSONAS.guestJudge);
+  judge = await scope.createUser("judge", PERSONAS.activeBootcampStaff);
 });
 
 after(async () => {

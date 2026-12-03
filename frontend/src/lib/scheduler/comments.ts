@@ -1,7 +1,7 @@
 /**
  * Notes on a schedule session, each kept with who wrote it and when. Any
  * Training administrator can add one; only its author can remove it. A note
- * can tag the bootcamp's administrators and guest judges with "@", and each
+ * can tag the schedule's administrators and Additional Staff with "@", and each
  * person tagged finds it in their inbox.
  */
 
@@ -17,7 +17,7 @@ import { pickMentions, taggerOf } from "@/lib/mention-store";
 import type { MentionPick } from "@/lib/mentions";
 import { pageWindow, toPage, type ListQuery, type Page } from "@/lib/paging";
 import { orderFor, searchAny } from "@/lib/paging-sql";
-import { instructorPool } from "@/lib/scheduler/schedule";
+import { instructorPool, type Instructor } from "@/lib/scheduler/schedule";
 
 export type CommentRow = {
   id: string;
@@ -81,9 +81,22 @@ export async function addComment(
   sessionId: string,
   input: z.infer<typeof commentInputSchema>,
 ): Promise<{ ok: true; comment: CommentRow } | { ok: false; error: "not_instructor"; email: string }> {
-  const picked = input.mentions?.length
-    ? pickMentions(await instructorPool(bootcampId), input.mentions)
-    : { ok: true as const, tagged: [] };
+  return addOwnedComment(actorId, { kind: "bootcamp", id: bootcampId }, () => instructorPool(bootcampId), sessionId, input);
+}
+
+/**
+ * `addComment` on any schedule: who can be tagged is `pool`, the people who
+ * can run a session there, and each mention names the bootcamp or event it is
+ * on, which is whose page the inbox links it to.
+ */
+export async function addOwnedComment(
+  actorId: string,
+  owner: { kind: "bootcamp" | "event"; id: string },
+  pool: () => Promise<Instructor[]>,
+  sessionId: string,
+  input: z.infer<typeof commentInputSchema>,
+): Promise<{ ok: true; comment: CommentRow } | { ok: false; error: "not_instructor"; email: string }> {
+  const picked = input.mentions?.length ? pickMentions(await pool(), input.mentions) : { ok: true as const, tagged: [] };
   if (!picked.ok) return { ok: false, error: "not_instructor", email: picked.email };
 
   const tagger = await taggerOf(actorId);
@@ -102,7 +115,7 @@ export async function addComment(
       await tx.insert(mentions).values(
         picked.tagged.map((m) => ({
           commentId: comment!.id,
-          bootcampId,
+          ...(owner.kind === "bootcamp" ? { bootcampId: owner.id } : { eventId: owner.id }),
           email: m.email,
           fullName: m.fullName,
           ...tagger,

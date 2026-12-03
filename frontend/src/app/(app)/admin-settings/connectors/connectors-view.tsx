@@ -17,7 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { riseChild, staggerParent } from "@/lib/motion";
 import { cn } from "@/lib/utils";
-import { formatWhen } from "../../cohort-settings/format";
+import { formatWhen } from "@/lib/format-values";
 import { confirmDialog } from "@/components/ui/confirm";
 
 type Person = { email: string; connectedBy: string | null; connectedAt: string };

@@ -53,9 +53,7 @@ export function ballotFor(nominees: readonly SuperlativeNominee[], voter: string
     .sort((a, b) => a.fullName.localeCompare(b.fullName) || a.email.localeCompare(b.email));
 }
 
-export const superlativeSubmissionSchema = z
-  .object({ votes: z.record(z.string().max(64), z.string().trim().min(1).max(320)) })
-  .strict();
+export const superlativeSubmissionSchema = z.object({ votes: z.record(z.string().max(64), z.string().trim().min(1).max(320)) }).strict();
 
 export type SuperlativeSubmission = z.infer<typeof superlativeSubmissionSchema>;
 
@@ -131,3 +129,6 @@ export function superlativesAnnouncementText(link: string): string {
 
 /** "Bootcamp Superlatives", as /intake and Survey Results name the survey. */
 export const SUPERLATIVES_TITLE = "Bootcamp Superlatives";
+
+/** "Event Superlatives", as /intake and the event's Surveys tab name an event's survey. */
+export const EVENT_SUPERLATIVES_TITLE = "Event Superlatives";

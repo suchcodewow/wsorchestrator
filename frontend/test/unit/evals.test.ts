@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 
 import { hibobAuthorization, nameFromEmail, toEmployeeRow } from "@/lib/evals/hibob-record";
 import { inScoreRange, isIsoDay, normalEmail, roundScore } from "@/lib/evals/history-values";
-import { formatScore } from "@/app/(app)/cohort-settings/format";
+import { formatScore } from "@/lib/format-values";
 import { chainsToTop, chainUpTo, managersFor, orgUnder, ORG_ROOT_EMAIL } from "@/lib/evals/org";
 import { cleanTitle, isDeferred, listForTitle, splitTitles, titleKey, trackFor } from "@/lib/evals/title-lists";
 

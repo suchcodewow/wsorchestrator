@@ -60,20 +60,20 @@ describe("times", () => {
   });
 
   test("a day says how long is left, or how far over it runs", () => {
-    assert.deepEqual(dayTotal([]), { end: 480, left: 540, over: 0 });
-    assert.deepEqual(dayTotal([{ start: 480, minutes: 480 }]), { end: 960, left: 60, over: 0 });
-    assert.deepEqual(dayTotal([{ start: 480, minutes: 540 }]), { end: 1020, left: 0, over: 0 });
+    assert.deepEqual(dayTotal([]), { end: 420, left: 600, over: 0 });
+    assert.deepEqual(dayTotal([{ start: 420, minutes: 480 }]), { end: 900, left: 120, over: 0 });
+    assert.deepEqual(dayTotal([{ start: 420, minutes: 600 }]), { end: 1020, left: 0, over: 0 });
     assert.deepEqual(
       dayTotal([
-        { start: 480, minutes: 300 },
-        { start: 780, minutes: 270 },
+        { start: 420, minutes: 300 },
+        { start: 720, minutes: 330 },
       ]),
       { end: 1050, left: 0, over: 30 },
     );
   });
 
   test("time between sessions counts as left, not just time after the last", () => {
-    assert.deepEqual(dayTotal([{ start: 600, minutes: 60 }]), { end: 660, left: 480, over: 0 });
+    assert.deepEqual(dayTotal([{ start: 600, minutes: 60 }]), { end: 660, left: 540, over: 0 });
   });
 
   test("the unscheduled time is before, between and after the sessions, as far as the end of the day", () => {
@@ -82,19 +82,19 @@ describe("times", () => {
       { start: 540, minutes: 60 },
     ]);
     assert.deepEqual(gaps, [
-      { start: 480, minutes: 60 },
+      { start: 420, minutes: 120 },
       { start: 600, minutes: 120 },
       { start: 780, minutes: 240 },
     ]);
-    assert.deepEqual(gapsOf([{ start: 480, minutes: 540 }]), []);
-    assert.deepEqual(gapsOf([]), [{ start: 480, minutes: 540 }]);
+    assert.deepEqual(gapsOf([{ start: 420, minutes: 600 }]), []);
+    assert.deepEqual(gapsOf([]), [{ start: 420, minutes: 600 }]);
   });
 
   test("the unscheduled time runs into the evening as far as the board goes", () => {
-    assert.deepEqual(gapsOf([], 1080), [{ start: 480, minutes: 600 }]);
-    assert.deepEqual(gapsOf([{ start: 480, minutes: 540 }], 1080), [{ start: 1020, minutes: 60 }]);
+    assert.deepEqual(gapsOf([], 1080), [{ start: 420, minutes: 660 }]);
+    assert.deepEqual(gapsOf([{ start: 420, minutes: 600 }], 1080), [{ start: 1020, minutes: 60 }]);
     assert.deepEqual(gapsOf([{ start: 1020, minutes: 60 }], 1140), [
-      { start: 480, minutes: 540 },
+      { start: 420, minutes: 600 },
       { start: 1080, minutes: 60 },
     ]);
   });
@@ -112,10 +112,10 @@ describe("times", () => {
     assert.equal(checklistDayLabel("btc", 0, "am"), "Prep Day · Day");
   });
 
-  test("a start snaps to the quarter hour, from 8 AM, and early enough to end by midnight", () => {
+  test("a start snaps to the quarter hour, from 7 AM, and early enough to end by midnight", () => {
     assert.equal(snapStart(547, 60), 540);
     assert.equal(snapStart(553, 60), 555);
-    assert.equal(snapStart(300, 60), 480);
+    assert.equal(snapStart(300, 60), 420);
     assert.equal(snapStart(1430, 120), 1320);
   });
 
@@ -291,8 +291,8 @@ describe("sessions side by side", () => {
   });
 
   test("time side by side counts once as scheduled", () => {
-    assert.equal(dayTotal([a, b]).left, 480);
-    assert.equal(dayTotal([session("late", { start: 1080 })]).left, 540);
+    assert.equal(dayTotal([a, b]).left, 540);
+    assert.equal(dayTotal([session("late", { start: 1080 })]).left, 600);
   });
 
   test("sessions side by side on one track never clash over attendees, but do over a person", () => {

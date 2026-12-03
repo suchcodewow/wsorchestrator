@@ -45,6 +45,7 @@ export function SessionLookFields({
   autoFocus,
   afterLength,
   maxMinutes = SCHEDULE_LIMITS.maxMinutes,
+  kinds = SESSION_KINDS,
 }: {
   /** Prefixes the inputs' ids. */
   id: string;
@@ -55,14 +56,16 @@ export function SessionLookFields({
   afterLength?: ReactNode;
   /** The longest it may be made; on the schedule, the time free before the next session. */
   maxMinutes?: number;
+  /** The kinds it may be; an event's sessions are never breakouts. */
+  kinds?: readonly SessionKind[];
 }) {
   const set = <K extends keyof SessionLook>(key: K, v: SessionLook[K]) => onChange({ ...value, [key]: v });
   const step = (by: number) => set("minutes", Math.min(maxMinutes, snapMinutes(value.minutes + by)));
 
   return (
     <div className="grid gap-4">
-      <div role="radiogroup" aria-label="Kind" className="grid gap-2 sm:grid-cols-3">
-        {SESSION_KINDS.map((k) => (
+      <div role="radiogroup" aria-label="Kind" className={cn("grid gap-2", kinds.length === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
+        {kinds.map((k) => (
           <button
             key={k}
             type="button"

@@ -3,13 +3,15 @@
 /**
  * A read-only look at the survey a track-day's "Assign Surveys" sends, as an
  * attendee would see it: each session of the day on the stage's tracks that
- * their group is taught, then the two questions about the day. Open to
- * anyone who can view the schedule; nothing in it can be answered or saved.
+ * their group is taught, or on an event every session of the track's day,
+ * then the two questions about the day. Open to anyone who can view the
+ * schedule; nothing in it can be answered or saved.
  */
 
 import { useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import type { SurveySession } from "@/db/schema";
 import { Feedback, Rating } from "@/app/intake/surveys/[id]/survey-form";
 import type { SessionRow } from "@/lib/scheduler/schedule";
 import { TRACK_LABELS, stageOf } from "@/lib/scheduler/timeline";
@@ -17,6 +19,7 @@ import {
   SURVEY_AUDIENCE_LABELS,
   SURVEY_QUESTIONS,
   SURVEY_STAGE_LABELS,
+  eventSurveySessions,
   surveyAudiencesOf,
   surveyDate,
   surveySessionLine,
@@ -26,15 +29,43 @@ import type { BoardColumn } from "./board";
 
 const noop = () => {};
 
+/** What a track-day's preview shows: the line under its title, and each group's survey, the sessions it asks about. */
+export type SurveyPreviewContent = { subtitle: string; groups: { key: string; label: string; asked: SurveySession[] }[] };
+
+/** The day's sessions with their leaders' names, as a survey copies them. */
+const withLeaders = (sessions: SessionRow[], day: number) =>
+  sessions.filter((s) => s.day === day).map((s) => ({ ...s, leader: s.staff.find((x) => x.leader)?.fullName }));
+
+/** A bootcamp track-day's surveys: one for each group its class teaches. */
+export function bootcampSurveyPreview(column: BoardColumn, sessions: SessionRow[]): SurveyPreviewContent {
+  const stage = stageOf(column.track);
+  return {
+    subtitle: `${SURVEY_STAGE_LABELS[stage]} · ${TRACK_LABELS[column.track]} · ${surveyDate(column.date)}`,
+    groups: surveyAudiencesOf(column.track).map((audience) => ({
+      key: audience,
+      label: SURVEY_AUDIENCE_LABELS[audience],
+      asked: surveySessions(withLeaders(sessions, column.day), stage, audience),
+    })),
+  };
+}
+
+/** An event track-day's survey: one, for everyone on the track. */
+export function eventSurveyPreview(column: BoardColumn, sessions: SessionRow[], trackName: string): SurveyPreviewContent {
+  return {
+    subtitle: `${trackName} · ${surveyDate(column.date)}`,
+    groups: [{ key: "all", label: trackName, asked: eventSurveySessions(withLeaders(sessions, column.day), column.track) }],
+  };
+}
+
 export function SurveyPreview({
   column,
-  sessions,
+  content,
   sent,
   onClose,
 }: {
   column: BoardColumn | null;
-  /** Every session on the schedule, of any track and day. */
-  sessions: SessionRow[];
+  /** What the column's surveys ask. */
+  content: SurveyPreviewContent | null;
   /** Whether this day's surveys have already gone out, with the sessions they were sent with. */
   sent: boolean;
   onClose: () => void;
@@ -42,48 +73,39 @@ export function SurveyPreview({
   return (
     <Dialog open={column !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="flex max-w-2xl flex-col overflow-hidden">
-        {column && <Body key={column.key} column={column} sessions={sessions} sent={sent} />}
+        {column && content && <Body key={column.key} day={column.day} content={content} sent={sent} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function Body({ column, sessions, sent }: { column: BoardColumn; sessions: SessionRow[]; sent: boolean }) {
-  const stage = stageOf(column.track);
-  const audiences = surveyAudiencesOf(column.track);
-  const [audience, setAudience] = useState(audiences[0]!);
-  const asked = surveySessions(
-    sessions.filter((s) => s.day === column.day).map((s) => ({ ...s, leader: s.staff.find((x) => x.leader)?.fullName })),
-    stage,
-    audience,
-  );
+function Body({ day, content, sent }: { day: number; content: SurveyPreviewContent; sent: boolean }) {
+  const [shown, setShown] = useState(content.groups[0]!.key);
+  const asked = (content.groups.find((g) => g.key === shown) ?? content.groups[0]!).asked;
 
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Day {column.day} survey preview</DialogTitle>
-        <DialogDescription>
-          {SURVEY_STAGE_LABELS[stage]} · {TRACK_LABELS[column.track]} · {surveyDate(column.date)}
-        </DialogDescription>
+        <DialogTitle>Day {day} survey preview</DialogTitle>
+        <DialogDescription>{content.subtitle}</DialogDescription>
       </DialogHeader>
 
-      {audiences.length > 1 && (
+      {content.groups.length > 1 && (
         <div className="flex gap-2" role="group" aria-label="Who the survey is for">
-          {audiences.map((a) => (
+          {content.groups.map((g) => (
             <Button
-              key={a}
+              key={g.key}
               type="button"
               size="sm"
-              variant={a === audience ? "default" : "outline"}
-              aria-pressed={a === audience}
-              onClick={() => setAudience(a)}
+              variant={g.key === shown ? "default" : "outline"}
+              aria-pressed={g.key === shown}
+              onClick={() => setShown(g.key)}
             >
-              {SURVEY_AUDIENCE_LABELS[a]}
+              {g.label}
             </Button>
           ))}
         </div>
       )}
-
       <div className="min-h-0 divide-y overflow-y-auto rounded-2xl border bg-card">
         {asked.map((s) => (
           <div key={s.id} className="space-y-4 px-5 py-4">

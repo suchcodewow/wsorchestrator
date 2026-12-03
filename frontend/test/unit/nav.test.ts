@@ -40,13 +40,10 @@ const TRAINING_ADMIN = [
   "[Training]",
   "Scheduler",
   "Scheduler settings",
-  "Cohorts",
-  "Cohort Settings",
   "Logistics",
   "Logistics settings",
   "Async Recordings",
   "Presentations",
-  "Survey Results",
   "Games",
   "Games settings",
 ];
@@ -58,18 +55,7 @@ const EXPECTED_SIDEBAR: Record<Persona, string[]> = {
   operator: [...HOME, ...WORKSHOPS_USER, ...MIMIR_ONLY, ...ACCOUNT],
   manager: [...HOME, ...WORKSHOPS_MANAGER, ...MIMIR_ONLY, ...ACCOUNT],
   workshopAdmin: [...HOME, ...WORKSHOPS_ADMIN, ...MIMIR_ONLY, ...ACCOUNT, "[Administration]", "Manage users"],
-  trainingViewer: [
-    ...HOME,
-    "[Training]",
-    "Scheduler",
-    "Cohorts",
-    "Logistics",
-    "Async Recordings",
-    "Presentations",
-    "Survey Results",
-    ...MIMIR_ONLY,
-    ...ACCOUNT,
-  ],
+  trainingViewer: [...HOME, "[Training]", "Scheduler", "Logistics", "Async Recordings", "Presentations", ...MIMIR_ONLY, ...ACCOUNT],
   trainingAdmin: [...HOME, ...TRAINING_ADMIN, ...MIMIR_ONLY, ...ACCOUNT, "[Administration]", "Manage users"],
   // Diagnostic is part of the assessments area: an administrator runs it, and only a Participant takes it;
   // an administrator still sees Diagnostic, since whoever sees an entry's settings sees the entry.
@@ -88,8 +74,8 @@ const EXPECTED_SIDEBAR: Record<Persona, string[]> = {
     "[Administration]",
     "Manage users",
   ],
-  // The Scheduler, for the active bootcamp's schedule alone, and Cohorts → Current to mark participation; the rest of Training stays a Training Viewer's.
-  guestJudge: [...HOME, "[Training]", "Scheduler", "Cohorts", "[Assessments]", "eVals", "Coach Canary", "Reporting", ...ACCOUNT],
+  // The Scheduler, for the active bootcamp's schedule alone, and the active bootcamp's Cohort tab to mark participation; the rest of Training stays a Training Viewer's.
+  activeBootcampStaff: [...HOME, "[Training]", "Scheduler", "[Assessments]", "eVals", "Coach Canary", "Reporting", ...ACCOUNT],
   // A Participant takes the Diagnostic's tests, and has nothing else beyond what everyone has.
   participant: [...HOME, "[Assessments]", "Diagnostic", "Coach Canary", "Reporting", ...ACCOUNT],
   // HiBob has people reporting to them: the Canary Wire as well as Bootcamp, under the Reporting everyone has.

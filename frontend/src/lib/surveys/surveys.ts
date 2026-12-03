@@ -8,6 +8,11 @@
  * sending a day again sends no one a second. A day can be unassigned, which
  * hides its surveys from attendees but keeps every answer; assigning it again
  * brings back the answers to sessions that are still on the day.
+ *
+ * An event's surveys are in the same tables, one for each day of each track,
+ * sent to the roster on that track (see `event-surveys.ts`); they are filled
+ * in and read back here like a bootcamp's, and kept off Training's Survey
+ * Results, which lists bootcamps' alone.
  */
 
 import "server-only";
@@ -20,6 +25,8 @@ import {
   bootcamps,
   dailySurveyAssignments,
   dailySurveys,
+  eventTracks,
+  events,
   scheduleSessions,
   type IntakeFormId,
   type ScheduleTrack,
@@ -33,9 +40,10 @@ import { PAGE_SIZE, pageWindow, toPage, type ListQuery, type Page } from "@/lib/
 import { orderFor, searchAny } from "@/lib/paging-sql";
 import { surveyAttendees } from "@/lib/scheduler/attendees";
 import { sessionLeaderName } from "@/lib/scheduler/schedule";
-import { TRACK_LABELS, dayDate, stageOf, trackDays } from "@/lib/scheduler/timeline";
+import { TRACK_LABELS, stageOf, trackDayDate, trackDays } from "@/lib/scheduler/timeline";
 import {
   STAGE_TRACKS,
+  SURVEY_STAGE_LABELS,
   checkSurveyAnswers,
   surveyAudiencesOf,
   surveyGroupLabel,
@@ -43,6 +51,7 @@ import {
   type SurveyAnswerProblem,
   type SurveyDayStatus,
   type SurveySubmission,
+  surveyMonth,
 } from "@/lib/surveys/survey-values";
 
 export type { SurveyDayStatus };
@@ -58,7 +67,8 @@ export const assignSurveysSchema = z.object({ track: surveyTrackSchema, day: sur
 export async function surveyDays(bootcampId: string): Promise<SurveyDayStatus[]> {
   const rows = await db
     .select({
-      stage: s.stage,
+      // A bootcamp's surveys all have a stage and an audience.
+      stage: sql<IntakeFormId>`${s.stage}`,
       day: s.day,
       audiences: sql<SurveyAudience[]>`array_agg(distinct ${s.audience})`,
       assigned: sql<number>`count(${a.id})::int`,
@@ -105,7 +115,13 @@ export async function assignDaySurveys(
   day: number,
 ): Promise<{ ok: true; value: AssignedSurvey[] } | { ok: false; error: AssignError }> {
   const [bootcamp] = await db
-    .select({ startDate: bootcamps.startDate, btcDays: bootcamps.btcDays, intDays: bootcamps.intDays })
+    .select({
+      startDate: bootcamps.startDate,
+      btcDays: bootcamps.btcDays,
+      intDays: bootcamps.intDays,
+      btcStartDay: bootcamps.btcStartDay,
+      intStartDay: bootcamps.intStartDay,
+    })
     .from(bootcamps)
     .where(eq(bootcamps.id, bootcampId));
   if (!bootcamp) return { ok: false, error: "not_found" };
@@ -172,7 +188,7 @@ export async function assignDaySurveys(
 
   noteAudit({
     target: bootcampId,
-    targetLabel: `Daily surveys: ${TRACK_LABELS[track]}, Day ${day} (${dayDate(bootcamp.startDate, day)})`,
+    targetLabel: `Daily surveys: ${TRACK_LABELS[track]}, Day ${day} (${trackDayDate(bootcamp.startDate, bootcamp, track, day)})`,
     detail: { track, day, surveys: value.map((v) => ({ group: surveyGroupLabel(stage, v.audience), sent: v.sent })) },
   });
   return { ok: true, value };
@@ -183,7 +199,7 @@ export async function assignDaySurveys(
  * `sessionIds`. A copy left with no answer to any session is reset as if never
  * answered; one that keeps some stays answered.
  */
-async function keepAnswersToSessions(tx: Pick<typeof db, "select" | "update">, surveyId: string, sessionIds: Set<string>) {
+export async function keepAnswersToSessions(tx: Pick<typeof db, "select" | "update">, surveyId: string, sessionIds: Set<string>) {
   const answered = await tx
     .select({ id: a.id, sessionAnswers: a.sessionAnswers })
     .from(a)
@@ -212,7 +228,10 @@ export async function unassignDaySurveys(
   track: ScheduleTrack,
   day: number,
 ): Promise<{ ok: true; value: { unassigned: number } } | { ok: false; error: AssignError }> {
-  const [bootcamp] = await db.select({ startDate: bootcamps.startDate }).from(bootcamps).where(eq(bootcamps.id, bootcampId));
+  const [bootcamp] = await db
+    .select({ startDate: bootcamps.startDate, btcStartDay: bootcamps.btcStartDay, intStartDay: bootcamps.intStartDay })
+    .from(bootcamps)
+    .where(eq(bootcamps.id, bootcampId));
   if (!bootcamp) return { ok: false, error: "not_found" };
   const stage = stageOf(track);
   const rows = await db
@@ -230,17 +249,46 @@ export async function unassignDaySurveys(
     .returning({ id: s.id });
   noteAudit({
     target: bootcampId,
-    targetLabel: `Daily surveys unassigned: ${TRACK_LABELS[track]}, Day ${day} (${dayDate(bootcamp.startDate, day)})`,
+    targetLabel: `Daily surveys unassigned: ${TRACK_LABELS[track]}, Day ${day} (${trackDayDate(bootcamp.startDate, bootcamp, track, day)})`,
     detail: { track, day, unassigned: rows.length },
   });
   return { ok: true, value: { unassigned: rows.length } };
 }
 
+/** The date a survey is about, YYYY-MM-DD: its bootcamp's day, or its event track's; needs the survey left-joined to `bootcamps`, `events` and `eventTracks`. */
+/** A bootcamp survey's date: day `day` of its stage's class, which starts on its own day of the bootcamp. */
+const bootcampSurveyDate = sql`(${bootcamps.startDate} + (case ${s.stage} when 'intermediate' then ${bootcamps.intStartDay} else ${bootcamps.btcStartDay} end) + ${s.day} - 2)`;
+const surveyDateSql = sql<string>`to_char(coalesce(${bootcampSurveyDate}, ${events.startDate} + ${eventTracks.startDay} + ${s.day} - 2), 'YYYY-MM-DD')`;
+
+/** What a survey's owner adds to it, read alongside: needs the survey left-joined to `bootcamps`, `events` and `eventTracks`. */
+const ownerColumns = {
+  bootcampId: s.bootcampId,
+  eventId: s.eventId,
+  eventName: events.name,
+  trackName: eventTracks.name,
+  /** The bootcamp's, or the event's day 1. */
+  startDate: sql<string>`coalesce(${bootcamps.startDate}, ${events.startDate})`,
+  date: surveyDateSql,
+};
+
+/** The group a survey went to: "Bootcamp Sales", or the event and its track. */
+function surveyGroupOf(r: { stage: IntakeFormId | null; audience: SurveyAudience | null; context: string }): string {
+  return r.stage && r.audience ? surveyGroupLabel(r.stage, r.audience) : r.context;
+}
+
+/** "Bootcamp", or the event and its track: "Kickoff 2027 · Partners". */
+function surveyContext(r: { stage: IntakeFormId | null; eventName: string | null; trackName: string | null }): string {
+  return r.stage ? SURVEY_STAGE_LABELS[r.stage] : `${r.eventName ?? "Event"} · ${r.trackName ?? "Track"}`;
+}
+
 /** One of someone's daily surveys, as their list of forms shows it. */
 export type MySurveyListing = {
   id: string;
-  stage: IntakeFormId;
-  audience: SurveyAudience;
+  /** A bootcamp's; null on an event's. */
+  stage: IntakeFormId | null;
+  audience: SurveyAudience | null;
+  /** "Bootcamp", or the event and its track. */
+  context: string;
   day: number;
   /** The day it is about, YYYY-MM-DD. */
   date: string;
@@ -257,20 +305,24 @@ export async function listMySurveys(email: string): Promise<MySurveyListing[]> {
       stage: s.stage,
       audience: s.audience,
       day: s.day,
-      startDate: bootcamps.startDate,
+      date: surveyDateSql,
+      eventName: events.name,
+      trackName: eventTracks.name,
       sessions: sql<number>`jsonb_array_length(${s.sessions})::int`,
       assignedAt: a.assignedAt,
       submittedAt: a.submittedAt,
     })
     .from(a)
     .innerJoin(s, eq(s.id, a.surveyId))
-    .innerJoin(bootcamps, eq(bootcamps.id, s.bootcampId))
+    .leftJoin(bootcamps, eq(bootcamps.id, s.bootcampId))
+    .leftJoin(events, eq(events.id, s.eventId))
+    .leftJoin(eventTracks, eq(eventTracks.id, s.eventTrackId))
     .where(and(eq(a.email, email.toLowerCase()), isNull(s.unassignedAt)))
-    .orderBy(sql`${a.submittedAt} is not null`, sql`${a.submittedAt} desc`, sql`${bootcamps.startDate} + ${s.day}`, s.stage)
+    .orderBy(sql`${a.submittedAt} is not null`, sql`${a.submittedAt} desc`, surveyDateSql, s.stage)
     .limit(PAGE_SIZE);
-  return rows.map(({ startDate, assignedAt, submittedAt, ...r }) => ({
+  return rows.map(({ eventName, trackName, assignedAt, submittedAt, ...r }) => ({
     ...r,
-    date: dayDate(startDate, r.day),
+    context: surveyContext({ stage: r.stage, eventName, trackName }),
     assignedAt: assignedAt.toISOString(),
     submittedAt: submittedAt?.toISOString() ?? null,
   }));
@@ -279,8 +331,11 @@ export async function listMySurveys(email: string): Promise<MySurveyListing[]> {
 /** Someone's own daily survey, with the answers they last saved; `answers` is null until they have. */
 export type MySurvey = {
   id: string;
-  stage: IntakeFormId;
-  audience: SurveyAudience;
+  /** A bootcamp's; null on an event's. */
+  stage: IntakeFormId | null;
+  audience: SurveyAudience | null;
+  /** "Bootcamp", or the event and its track. */
+  context: string;
   day: number;
   date: string;
   sessions: SurveySession[];
@@ -297,7 +352,9 @@ export async function getMySurvey(email: string, id: string): Promise<MySurvey |
       stage: s.stage,
       audience: s.audience,
       day: s.day,
-      startDate: bootcamps.startDate,
+      date: surveyDateSql,
+      eventName: events.name,
+      trackName: eventTracks.name,
       sessions: s.sessions,
       sessionAnswers: a.sessionAnswers,
       dayRating: a.dayRating,
@@ -306,15 +363,18 @@ export async function getMySurvey(email: string, id: string): Promise<MySurvey |
     })
     .from(a)
     .innerJoin(s, eq(s.id, a.surveyId))
-    .innerJoin(bootcamps, eq(bootcamps.id, s.bootcampId))
+    .leftJoin(bootcamps, eq(bootcamps.id, s.bootcampId))
+    .leftJoin(events, eq(events.id, s.eventId))
+    .leftJoin(eventTracks, eq(eventTracks.id, s.eventTrackId))
     .where(and(eq(a.id, id), eq(a.email, email.toLowerCase()), isNull(s.unassignedAt)));
   if (!row) return null;
   return {
     id: row.id,
     stage: row.stage,
     audience: row.audience,
+    context: surveyContext(row),
     day: row.day,
-    date: dayDate(row.startDate, row.day),
+    date: row.date,
     sessions: row.sessions,
     answers:
       row.sessionAnswers && row.dayRating !== null
@@ -348,7 +408,7 @@ export async function saveMySurvey(
     .returning({ submittedAt: a.submittedAt });
   noteAudit({
     target: id,
-    targetLabel: `${surveyGroupLabel(mine.stage, mine.audience)} survey, Day ${mine.day}: ${email.toLowerCase()}`,
+    targetLabel: `${surveyGroupOf(mine)} survey, Day ${mine.day}: ${email.toLowerCase()}`,
   });
   return {
     ok: true,
@@ -383,7 +443,7 @@ const average = sql<number>`avg(${a.dayRating})::float`;
 const resultText = sql`to_char(${bootcamps.startDate}, 'FMMonth YYYY') || ' ' || initcap(${s.stage}) || ' ' || case ${s.audience} when 'engineer' then 'Engineers' else 'Sales' end`;
 
 const RESULT_SORTS: Record<SurveyResultSort, ReturnType<typeof sql>> = {
-  date: sql`${bootcamps.startDate} + ${s.day}`,
+  date: bootcampSurveyDate,
   average,
   responses,
 };
@@ -394,11 +454,13 @@ export async function listSurveyResults(query: ListQuery<SurveyResultSort>, toda
   const rows = await db
     .select({
       id: s.id,
-      bootcampId: s.bootcampId,
+      // Joined to a bootcamp, so it has a stage and an audience.
+      bootcampId: sql<string>`${s.bootcampId}`,
       startDate: bootcamps.startDate,
-      stage: s.stage,
-      audience: s.audience,
+      stage: sql<IntakeFormId>`${s.stage}`,
+      audience: sql<SurveyAudience>`${s.audience}`,
       day: s.day,
+      surveyDate: sql<string>`to_char(${bootcampSurveyDate}, 'YYYY-MM-DD')`,
       sessions: sql<number>`jsonb_array_length(${s.sessions})::int`,
       assigned: sql<number>`count(${a.id})::int`,
       responses,
@@ -410,16 +472,16 @@ export async function listSurveyResults(query: ListQuery<SurveyResultSort>, toda
     .where(
       and(
         searchAny(query.q, [resultText]),
-        today ? sql`${bootcamps.startDate} + ${s.day} - 1 = ${new Date().toISOString().slice(0, 10)}::date` : undefined,
+        today ? sql`${bootcampSurveyDate} = ${new Date().toISOString().slice(0, 10)}::date` : undefined,
       ),
     )
-    .groupBy(s.id, bootcamps.startDate)
+    .groupBy(s.id, bootcamps.id)
     .having(sql`count(${a.submittedAt}) > 0`)
     .orderBy(...orderFor(RESULT_SORTS[query.sort], query.dir, sql`${bootcamps.startDate} desc`, s.day, s.stage, s.audience))
     .limit(limit)
     .offset(offset);
   return toPage(
-    rows.map((r) => ({ ...r, date: dayDate(r.startDate, r.day) })),
+    rows.map(({ surveyDate, ...r }) => ({ ...r, date: surveyDate })),
     query.page,
   );
 }
@@ -435,7 +497,25 @@ export type SessionSummary = SurveySession & {
   summary: string | null;
 };
 
-export type SurveyResult = Omit<SurveyResultCard, "average" | "sessions"> & {
+/** A daily survey's results, a bootcamp's or an event's. */
+export type SurveyResult = {
+  id: string;
+  /** Exactly one of these is set. */
+  bootcampId: string | null;
+  eventId: string | null;
+  /** The bootcamp's start, or the event's day 1. */
+  startDate: string;
+  /** A bootcamp's; null on an event's. */
+  stage: IntakeFormId | null;
+  audience: SurveyAudience | null;
+  day: number;
+  date: string;
+  /** Who it went to: "Bootcamp Sales", or the event and its track. */
+  group: string;
+  /** "November 2026 Bootcamp Sales, Day 2", or "Kickoff 2027 · Partners, Day 2". */
+  title: string;
+  assigned: number;
+  responses: number;
   average: number | null;
   sessions: SessionSummary[];
   /** When Generate AI Summary last ran on it; null before it has. */
@@ -448,8 +528,7 @@ export async function getSurveyResult(id: string): Promise<SurveyResult | null> 
   const [row] = await db
     .select({
       id: s.id,
-      bootcampId: s.bootcampId,
-      startDate: bootcamps.startDate,
+      ...ownerColumns,
       stage: s.stage,
       audience: s.audience,
       day: s.day,
@@ -461,10 +540,12 @@ export async function getSurveyResult(id: string): Promise<SurveyResult | null> 
       average: sql<number | null>`avg(${a.dayRating})::float`,
     })
     .from(s)
-    .innerJoin(bootcamps, eq(bootcamps.id, s.bootcampId))
+    .leftJoin(bootcamps, eq(bootcamps.id, s.bootcampId))
+    .leftJoin(events, eq(events.id, s.eventId))
+    .leftJoin(eventTracks, eq(eventTracks.id, s.eventTrackId))
     .leftJoin(a, eq(a.surveyId, s.id))
     .where(eq(s.id, id))
-    .groupBy(s.id, bootcamps.startDate);
+    .groupBy(s.id, bootcamps.id, events.id, eventTracks.id);
   if (!row) return null;
 
   // One row per session asked about, which a day caps at `SCHEDULE_LIMITS.sessionsPerDay` a track.
@@ -485,10 +566,13 @@ export async function getSurveyResult(id: string): Promise<SurveyResult | null> 
     .groupBy(sql`answer.key`);
   const byId = new Map(perSession.map((p) => [p.id, p]));
 
-  const { summaries, summarizedAt, ...rest } = row;
+  const { summaries, summarizedAt, eventName, trackName, ...rest } = row;
+  const context = surveyContext({ stage: row.stage, eventName, trackName });
+  const group = surveyGroupOf({ ...row, context });
   return {
     ...rest,
-    date: dayDate(row.startDate, row.day),
+    group,
+    title: `${row.stage ? `${surveyMonth(row.startDate)} ${group}` : group}, Day ${row.day}`,
     summarizedAt: summarizedAt?.toISOString() ?? null,
     sessions: row.sessions.map((x) => {
       const p = byId.get(x.id);

@@ -70,7 +70,7 @@ const STEPS: { label: string; Icon: LucideIcon; stages: Stage[] }[] = [
 ];
 
 /** A command in the "behind the scenes" terminal, and what git would print. */
-type LogLine = { cmd: string; out?: string };
+export type LogLine = { cmd: string; out?: string };
 
 const MAIN_HASH = fakeHash(START_CODE);
 
@@ -280,7 +280,7 @@ function Stepper({ stage }: { stage: Stage }) {
 }
 
 /** The card a step sits in: what the step is and why, anything that explains it further, then its controls. */
-function StepCard({
+export function StepCard({
   title,
   why,
   info,
@@ -521,7 +521,7 @@ function EditStep({
  * sandboxed. A frame goes blank while it loads new content, so a change loads
  * in a hidden second frame and the page shown swaps to it once it has loaded.
  */
-function BrowserFrame({ code, address, className }: { code: string; address: string; className?: string }) {
+export function BrowserFrame({ code, address, className }: { code: string; address: string; className?: string }) {
   const [frames, setFrames] = useState(() => [{ id: 0, code }]);
   const latest = frames.at(-1)!;
   if (latest.code !== code) setFrames(frames[0]!.code === code ? [frames[0]!] : [frames[0]!, { id: latest.id + 1, code }]);
@@ -771,7 +771,7 @@ function MergedStep({ code, onRestart }: { code: string; onRestart: () => void }
   );
 }
 
-function Terminal({ log }: { log: LogLine[] }) {
+export function Terminal({ log }: { log: LogLine[] }) {
   const [open, setOpen] = useState(false);
   if (log.length === 0) return null;
   return (

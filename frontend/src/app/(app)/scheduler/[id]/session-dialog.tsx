@@ -3,8 +3,8 @@
 /**
  * Adding or changing one session: what it is, who it is taught to, who leads
  * it and who else teaches, and which rooms it takes. Anyone or any room
- * already busy at that time is shown in red with what they are busy with; a
- * busy room cannot be added, a busy instructor can. Attendees taught something else beside it on their class
+ * already busy at that time, here or on any other bootcamp or event, is shown
+ * in red with what they are busy with, and can still be added. Attendees taught something else beside it on their class
  * or SE track are shown in red too, but it still saves, as a moved session
  * does. Its comments are on a tab of their own, and a breakout's assessment,
  * its groups and each instructor's room on a third. A viewer sees the same, without the
@@ -26,7 +26,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { SCHEDULE_LIMITS, SESSION_AUDIENCES, type ScheduleTrack, type SessionAudience } from "@/db/schema";
+import { SCHEDULE_LIMITS, type ScheduleTrack, type SessionAudience } from "@/db/schema";
 import type { RoomRow } from "@/lib/scheduler/facilities";
 import type { GroupRow } from "@/lib/scheduler/groups";
 import type { BreakoutAssessment, Instructor, SessionRow, StaffRow } from "@/lib/scheduler/schedule";
@@ -36,12 +36,9 @@ import {
   AUDIENCE_LABELS,
   GROUP_NAMES,
   KIND_LABELS,
-  TRACK_LABELS,
   audienceClashes,
   busyDuring,
-  dayDate,
   defaultAudience,
-  describeClash,
   formatClock,
   formatLength,
   nextStart,
@@ -50,10 +47,11 @@ import {
   type Placed,
 } from "@/lib/scheduler/timeline";
 import { cn } from "@/lib/utils";
-import { formatDate } from "../../cohort-settings/format";
+import { formatDate } from "@/lib/format-values";
 import { BreakoutGroups, keptGroups } from "./breakout-groups";
 import { Comments } from "./comments";
 import { dayOf, locate, type Days } from "./days";
+import { dateOf, describeOn, scheduleDay, trackLabel, type ScheduleHost } from "./host";
 import { confirmDialog, noticeDialog } from "@/components/ui/confirm";
 
 export type SessionTarget =
@@ -109,8 +107,7 @@ const lookOf = (s: SessionLook): SessionLook => ({
 export function SessionDialog({
   target,
   onClose,
-  bootcampId,
-  startDate,
+  host,
   days,
   placed,
   rooms,
@@ -126,8 +123,8 @@ export function SessionDialog({
 }: {
   target: SessionTarget | null;
   onClose: () => void;
-  bootcampId: string;
-  startDate: string;
+  /** The schedule it is on; see `host.ts`. */
+  host: ScheduleHost;
   days: Days;
   placed: Placed<SessionRow>[];
   rooms: RoomRow[];
@@ -150,6 +147,8 @@ export function SessionDialog({
   const [staff, setStaff] = useState<StaffRow[]>([]);
   const [roomId, setRoomId] = useState<string | null>(null);
   const [assessmentId, setAssessmentId] = useState<string | null>(null);
+  /** "No assessment" picked on purpose for a breakout. */
+  const [noAssessment, setNoAssessment] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [clashes, setClashes] = useState<Clash[]>([]);
@@ -170,10 +169,13 @@ export function SessionDialog({
       const s = target.mode === "edit" ? target.session : null;
       setLook(s ? lookOf(s) : target.mode === "new" && target.minutes ? { ...BLANK, minutes: target.minutes } : BLANK);
       setTypeId(s?.typeId ?? null);
-      setAudience(s?.audience ?? defaultAudience(target.mode === "new" ? target.track : target.session.track));
+      setAudience(
+        s?.audience ?? (host.kind === "event" ? "both" : defaultAudience(target.mode === "new" ? target.track : target.session.track)),
+      );
       setStaff(s?.staff ?? []);
       setRoomId(s?.roomId ?? null);
       setAssessmentId(s?.assessmentId ?? null);
+      setNoAssessment(s?.noAssessment ?? false);
       setError(null);
       setClashes([]);
       setCommented(false);
@@ -204,9 +206,14 @@ export function SessionDialog({
   const busy = useMemo(
     () =>
       where
-        ? busyDuring(placed, { day: where.day, start: where.start, end: where.start + minutes, excludeId: existing?.id })
+        ? busyDuring(placed, {
+            day: scheduleDay(host, where.track, where.day),
+            start: where.start,
+            end: where.start + minutes,
+            excludeId: existing?.id,
+          })
         : { people: new Map<string, Clash[]>(), rooms: new Map<string, Clash[]>() },
-    [placed, where, minutes, existing?.id],
+    [placed, where, minutes, existing?.id, host],
   );
 
   const taughtBeside = useMemo(
@@ -215,10 +222,10 @@ export function SessionDialog({
         ? audienceClashes(
             placed,
             { track: where.track, kind: look.kind, audience },
-            { day: where.day, start: where.start, end: where.start + minutes, excludeId: existing?.id },
+            { day: scheduleDay(host, where.track, where.day), start: where.start, end: where.start + minutes, excludeId: existing?.id },
           )
         : [],
-    [placed, where, look.kind, minutes, audience, existing?.id],
+    [placed, where, look.kind, minutes, audience, existing?.id, host],
   );
 
   const before = useMemo(() => {
@@ -258,7 +265,11 @@ export function SessionDialog({
   const roomName = (id: string) => rooms.find((r) => r.id === id)?.name ?? "A removed room";
   const end = where.start + minutes;
 
-  const tabs: Tab[] = ["session", ...(existing ? (["comments"] as const) : []), ...(look.kind === "breakout" ? (["groups"] as const) : [])];
+  const tabs: Tab[] = [
+    "session",
+    ...(existing && host.comments ? (["comments"] as const) : []),
+    ...(look.kind === "breakout" ? (["groups"] as const) : []),
+  ];
   const shown: Tab = tabs.includes(tab) ? tab : "session";
   const onTabKey = (e: KeyboardEvent) => {
     const by = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
@@ -290,37 +301,34 @@ export function SessionDialog({
         typeId,
         roomId: look.kind === "main" ? roomId : null,
         assessmentId: look.kind === "breakout" ? assessmentId : null,
+        noAssessment: look.kind === "breakout" && noAssessment,
         staff:
           look.kind === "unstructured"
             ? []
             : staff.map((s) => ({ email: s.email, leader: s.leader, roomId: look.kind === "breakout" ? s.roomId : null })),
       };
-      const res = await fetch(
-        existing ? `/api/scheduler/bootcamps/${bootcampId}/sessions/${existing.id}` : `/api/scheduler/bootcamps/${bootcampId}/sessions`,
-        {
-          method: existing ? "PATCH" : "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(
-            existing
-              ? fields
-              : {
-                  track: where!.track,
-                  day: where!.day,
-                  start: where!.start,
-                  lane: target?.mode === "new" ? target.lane : undefined,
-                  ...fields,
-                },
-          ),
-        },
-      );
+      const res = await fetch(existing ? `${host.api}/sessions/${existing.id}` : `${host.api}/sessions`, {
+        method: existing ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          existing
+            ? fields
+            : {
+                track: where!.track,
+                day: where!.day,
+                start: where!.start,
+                lane: target?.mode === "new" ? target.lane : undefined,
+                ...fields,
+              },
+        ),
+      });
       const out = await res.json().catch(() => null);
       if (!res.ok) {
         if (out?.error === "clash") {
           setClashes(out.clashes ?? []);
           return setError("Someone or a room you added is busy then.");
         }
-        if (out?.error === "not_instructor")
-          return setError(`${out.email} is not a Training administrator or a guest judge of this bootcamp.`);
+        if (out?.error === "not_instructor") return setError(`${out.email} is not ${host.poolNoun}.`);
         return setError(ERRORS[out?.error ?? ""] ?? `Could not save (${res.status}).`);
       }
       const grouped = look.kind === "breakout" && groups ? await saveGroups(out.id, groups) : null;
@@ -344,7 +352,7 @@ export function SessionDialog({
 
   /** Replaces the breakout's groups, leaving out any it can no longer keep; an error to show, or null. */
   async function saveGroups(sessionId: string, rows: GroupRow[]): Promise<string | null> {
-    const res = await fetch(`/api/scheduler/bootcamps/${bootcampId}/sessions/${sessionId}/groups`, {
+    const res = await fetch(`${host.api}/sessions/${sessionId}/groups`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -366,7 +374,7 @@ export function SessionDialog({
     setError(null);
     try {
       await flush();
-      const res = await fetch(`/api/scheduler/bootcamps/${bootcampId}/sessions/${existing.id}/slide`, { method: "POST" });
+      const res = await fetch(`${host.api}/sessions/${existing.id}/slide`, { method: "POST" });
       const body = (await res.json().catch(() => null)) as { url?: string; message?: string } | null;
       if (res.ok && body?.url) return setSlide({ making: false, url: body.url });
       setError(body?.message ?? `Could not make the slide (${res.status}).`);
@@ -391,7 +399,7 @@ export function SessionDialog({
     setError(null);
     try {
       await flush();
-      const res = await fetch(`/api/scheduler/bootcamps/${bootcampId}/sessions/${existing.id}`, { method: "DELETE" });
+      const res = await fetch(`${host.api}/sessions/${existing.id}`, { method: "DELETE" });
       if (!res.ok && res.status !== 404) return setError(`Could not remove it (${res.status}).`);
       await onChanged();
       onClose();
@@ -408,7 +416,7 @@ export function SessionDialog({
     onClose();
   };
 
-  const placeLine = `${TRACK_LABELS[where.track]} · Day ${where.day}, ${formatDate(dayDate(startDate, where.day))} · ${formatClock(where.start)}–${formatClock(end)}`;
+  const placeLine = `${trackLabel(host, where.track)} · Day ${where.day}, ${formatDate(dateOf(host, where.track, where.day))} · ${formatClock(where.start)}–${formatClock(end)}`;
 
   return (
     <Dialog open onOpenChange={(next) => !next && close()}>
@@ -476,30 +484,32 @@ export function SessionDialog({
               }}
               className="grid gap-6"
             >
-              {!existing && types.length > 0 && (
+              {!existing && types.some((t) => host.kinds.includes(t.kind)) && (
                 <div className="grid gap-1.5">
                   <span className="text-sm font-medium">Start from</span>
                   <div className="flex flex-wrap gap-1.5">
-                    {types.map((t) => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        aria-pressed={typeId === t.id}
-                        onClick={() => {
-                          setTypeId(t.id);
-                          setLook(lookOf(t));
-                        }}
-                        className={cn(
-                          "inline-flex items-center gap-1.5 rounded-md border border-l-4 px-2 py-1 text-sm transition-shadow",
-                          SESSION_STYLES[t.color].card,
-                          typeId === t.id && "ring-2 ring-brand/60",
-                        )}
-                      >
-                        {t.emoji && <span aria-hidden>{t.emoji}</span>}
-                        {t.name}
-                        <span className="text-xs text-muted-foreground">{formatLength(t.minutes)}</span>
-                      </button>
-                    ))}
+                    {types
+                      .filter((t) => host.kinds.includes(t.kind))
+                      .map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          aria-pressed={typeId === t.id}
+                          onClick={() => {
+                            setTypeId(t.id);
+                            setLook(lookOf(t));
+                          }}
+                          className={cn(
+                            "inline-flex items-center gap-1.5 rounded-md border border-l-4 px-2 py-1 text-sm transition-shadow",
+                            SESSION_STYLES[t.color].card,
+                            typeId === t.id && "ring-2 ring-brand/60",
+                          )}
+                        >
+                          {t.emoji && <span aria-hidden>{t.emoji}</span>}
+                          {t.name}
+                          <span className="text-xs text-muted-foreground">{formatLength(t.minutes)}</span>
+                        </button>
+                      ))}
                   </div>
                 </div>
               )}
@@ -508,11 +518,12 @@ export function SessionDialog({
                 id="session"
                 value={{ ...look, minutes }}
                 maxMinutes={where.room}
+                kinds={host.kinds}
                 onChange={setLook}
                 autoFocus={!existing}
                 afterLength={
                   look.kind !== "unstructured" && (
-                    <InstructorPicker pool={pool} staff={staff} busy={busy.people} onToggle={toggle} onLeader={makeLeader} />
+                    <InstructorPicker host={host} pool={pool} staff={staff} busy={busy.people} onToggle={toggle} onLeader={makeLeader} />
                   )
                 }
               />
@@ -523,54 +534,47 @@ export function SessionDialog({
                     Who attends this session
                   </span>
                   <div role="radiogroup" aria-labelledby="session-audience" className="inline-flex w-fit rounded-lg border p-0.5">
-                    {SESSION_AUDIENCES.map((a) => (
+                    {host.audiences.map(({ value: a, label }) => (
                       <button
                         key={a}
                         type="button"
                         role="radio"
                         aria-checked={audience === a}
-                        onClick={() => setAudience(a)}
+                        onClick={() => setAudience(a as SessionAudience)}
                         className={cn(
                           "rounded-md px-3 py-1 text-sm transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
                           audience === a ? "bg-brand/10 font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
                         )}
                       >
-                        {AUDIENCE_LABELS[a]}
+                        {label}
                       </button>
                     ))}
                   </div>
                   {taughtBeside.map((c, i) => (
                     <p key={i} className="text-xs text-red-700 dark:text-red-400">
-                      {c.what.kind === "audience" && GROUP_NAMES[c.what.group]} are also in {describeClash(c)}
+                      {c.what.kind === "audience" && GROUP_NAMES[c.what.group]} are also in {describeOn(host, c)}
                     </p>
                   ))}
                 </section>
               )}
 
               {look.kind === "main" && (
-                <RoomPicker
-                  hasFacility={hasFacility}
-                  rooms={rooms}
-                  value={roomId}
-                  busy={busy.rooms}
-                  before={before.rooms}
-                  onChange={setRoomId}
-                />
+                <RoomPicker host={host} hasFacility={hasFacility} rooms={rooms} value={roomId} busy={busy.rooms} onChange={setRoomId} />
               )}
             </form>
           ) : (
             existing && (
               <div role="tabpanel" id="session-panel-session" aria-labelledby="session-tab-session" hidden={shown !== "session"}>
-                <ReadOnly session={existing} roomName={roomName} />
+                <ReadOnly session={existing} roomName={roomName} host={host} />
               </div>
             )
           )}
 
-          {existing && (
+          {existing && host.comments && (
             <div role="tabpanel" id="session-panel-comments" aria-labelledby="session-tab-comments" hidden={shown !== "comments"}>
               <Comments
                 key={existing.id}
-                bootcampId={bootcampId}
+                api={host.api}
                 sessionId={existing.id}
                 canWrite={canManage}
                 viewerId={viewerId}
@@ -587,13 +591,18 @@ export function SessionDialog({
             <div role="tabpanel" id="session-panel-groups" aria-labelledby="session-tab-groups" hidden={shown !== "groups"}>
               <BreakoutGroups
                 key={existing?.id ?? "new"}
-                bootcampId={bootcampId}
+                api={host.api}
                 sessionId={existing?.id ?? null}
                 track={where.track}
                 audience={audience}
                 assessments={assessments}
                 assessmentId={assessmentId}
-                onAssessment={setAssessmentId}
+                noAssessment={noAssessment || host.kind === "event"}
+                scored={host.kind === "bootcamp"}
+                onAssessment={(picked) => {
+                  setNoAssessment(picked === "none");
+                  setAssessmentId(picked === "none" ? null : picked);
+                }}
                 staff={staff}
                 rooms={rooms}
                 busyRooms={busy.rooms}
@@ -632,7 +641,7 @@ export function SessionDialog({
                           : c.what.kind === "room"
                             ? roomName(c.what.roomId)
                             : GROUP_NAMES[c.what.group]}
-                        : {describeClash(c)}
+                        : {describeOn(host, c)}
                       </li>
                     ))}
                   </ul>
@@ -686,7 +695,11 @@ export function SessionDialog({
 
 type PoolPerson = { email: string; fullName: string; role: Instructor["role"] | "former" };
 
-const ROLE_LABELS: Record<PoolPerson["role"], string> = { administrator: "Admin", judge: "Guest judge", former: "No longer an instructor" };
+const ROLE_LABELS: Record<PoolPerson["role"], string> = {
+  administrator: "Admin",
+  staff: "Additional Staff",
+  former: "No longer an instructor",
+};
 
 /** A dropdown's button, drawn as an input, as `SessionLookFields` draws its own. */
 const TRIGGER =
@@ -700,12 +713,14 @@ const TRIGGER =
  * under it in red.
  */
 function InstructorPicker({
+  host,
   pool,
   staff,
   busy,
   onToggle,
   onLeader,
 }: {
+  host: ScheduleHost;
   pool: PoolPerson[];
   staff: StaffRow[];
   busy: Map<string, Clash[]>;
@@ -731,7 +746,7 @@ function InstructorPicker({
       <DropdownMenu onOpenChange={(open) => !open && setFilter("")}>
         <DropdownMenuTrigger aria-labelledby="session-instructors" disabled={pool.length === 0} className={TRIGGER}>
           {pool.length === 0 ? (
-            <span className="text-muted-foreground">No Training administrators or guest judges yet</span>
+            <span className="text-muted-foreground">No administrators or Additional Staff yet</span>
           ) : staff.length === 0 ? (
             <span className="text-muted-foreground">No leader yet</span>
           ) : (
@@ -800,7 +815,7 @@ function InstructorPicker({
                       </span>
                       {theirs.map((c) => (
                         <span key={c.sessionId} className="block truncate text-xs text-red-700 dark:text-red-400">
-                          Busy: {describeClash(c)}
+                          Busy: {describeOn(host, c)}
                         </span>
                       ))}
                     </span>
@@ -814,7 +829,7 @@ function InstructorPicker({
       {clashing.map((s) =>
         (busy.get(s.email) ?? []).map((c) => (
           <p key={`${s.email}-${c.sessionId}`} className="text-xs text-red-700 dark:text-red-400">
-            {s.fullName} is also in {describeClash(c)}
+            {s.fullName} is also in {describeOn(host, c)}
           </p>
         )),
       )}
@@ -829,18 +844,18 @@ function InstructorPicker({
  * had it, and a busy room it keeps is named under it in red.
  */
 function RoomPicker({
+  host,
   hasFacility,
   rooms,
   value,
   busy,
-  before,
   onChange,
 }: {
+  host: ScheduleHost;
   hasFacility: boolean;
   rooms: RoomRow[];
   value: string | null;
   busy: Map<string, Clash[]>;
-  before: Set<string | null>;
   onChange: (room: string | null) => void;
 }) {
   const [filter, setFilter] = useState("");
@@ -902,12 +917,7 @@ function RoomPicker({
             {shown.map((r) => {
               const theirs = busy.get(r.id) ?? [];
               return (
-                <DropdownMenuRadioItem
-                  key={r.id}
-                  value={r.id}
-                  disabled={theirs.length > 0 && !before.has(r.id) && r.id !== value}
-                  className="items-start"
-                >
+                <DropdownMenuRadioItem key={r.id} value={r.id} className="items-start">
                   <span className="min-w-0 flex-1">
                     <span
                       className={cn(
@@ -920,7 +930,7 @@ function RoomPicker({
                     </span>
                     {theirs.map((c) => (
                       <span key={c.sessionId} className="block truncate text-xs text-red-700 dark:text-red-400">
-                        Busy: {describeClash(c)}
+                        Busy: {describeOn(host, c)}
                       </span>
                     ))}
                   </span>
@@ -933,14 +943,14 @@ function RoomPicker({
       {picked &&
         clashes.map((c) => (
           <p key={c.sessionId} className="text-xs text-red-700 dark:text-red-400">
-            {picked.name} is also in {describeClash(c)}
+            {picked.name} is also in {describeOn(host, c)}
           </p>
         ))}
     </div>
   );
 }
 
-function ReadOnly({ session: s, roomName }: { session: SessionRow; roomName: (id: string) => string }) {
+function ReadOnly({ session: s, roomName, host }: { session: SessionRow; roomName: (id: string) => string; host: ScheduleHost }) {
   const rooms =
     s.kind === "main"
       ? s.roomId
@@ -956,7 +966,7 @@ function ReadOnly({ session: s, roomName }: { session: SessionRow; roomName: (id
       {s.kind !== "unstructured" && (
         <>
           <dt className="text-muted-foreground">Who attends</dt>
-          <dd>{AUDIENCE_LABELS[s.audience]}</dd>
+          <dd>{host.audiences.find((a) => a.value === s.audience)?.label ?? AUDIENCE_LABELS[s.audience]}</dd>
           <dt className="text-muted-foreground">Instructors</dt>
           <dd>{s.staff.length === 0 ? "No leader yet" : s.staff.map((p) => `${p.fullName}${p.leader ? " (leader)" : ""}`).join(", ")}</dd>
           <dt className="text-muted-foreground">Rooms</dt>

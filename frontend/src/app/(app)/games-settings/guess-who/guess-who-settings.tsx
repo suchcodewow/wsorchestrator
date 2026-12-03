@@ -16,7 +16,7 @@ import { Input } from "@/components/ui/input";
 import { GUESS_WHO_LIMITS, guessWhoConfigSchema, toolId, type GuessWhoConfig, type GuessWhoTool, type Team } from "@/lib/games/guess-who";
 import { riseChild, staggerParent } from "@/lib/motion";
 import { cn } from "@/lib/utils";
-import { formatWhen } from "../../cohort-settings/format";
+import { formatWhen } from "@/lib/format-values";
 import { ToolLogo } from "../../games/guess-who/tool-logo";
 
 const SELECT = cn(

@@ -18,7 +18,7 @@ import {
   WORKDAY_EMPLOYEE_LIST,
   WORKDAY_SYNC_LIST,
   HISTORY_STATUSES,
-  JUDGE_LIST,
+  STAFF_LIST,
   LIVE_SESSIONS_SHOWS,
   ORGANIZATION_LIST,
   PREVIOUS_SESSION_LIST,
@@ -66,10 +66,10 @@ import { ACCESS_LABELS, type Endpoint, type EndpointGroup, type Field } from "./
 
 type EndpointError = NonNullable<Endpoint["errors"]>[number];
 
-const JUDGES_FIELD: Field = {
-  name: "judges",
-  type: "string[]",
-  note: `every guest judge's email, up to ${BOOTCAMP_LIMITS.judges}, each in the employee list; replaces the set, and left out keeps it`,
+const STAFF_FIELD: Field = {
+  name: "staff",
+  type: '(string | { email, level: "view" | "edit" })[]',
+  note: `its whole Additional Staff, up to ${BOOTCAMP_LIMITS.staff}, each in the employee list: an email keeps their level (View when new), an object sets it; replaces the set, left out keeps it, and only a Training Administrator may send it. Still taken under its old name, judges`,
 };
 
 const COMPLETE_ACTIVE_FIELD: Field = {
@@ -111,9 +111,9 @@ const RECORDING_TRACK_SHAPE = `{ id, takeId, kind: "camera" | "screen", mimeType
 
 const MINUTES_NOTE = `a multiple of ${SCHEDULE_LIMITS.slot} from ${SCHEDULE_LIMITS.slot} to ${SCHEDULE_LIMITS.maxMinutes}`;
 
-const SESSION_SHAPE = `{ id, track: ${TRACK_TYPE}, day: number, start: number, minutes: number, lane: number, kind, audience: ${AUDIENCE_TYPE}, typeId: string | null, name, description, emoji, color, roomId: string | null, assessmentId: string | null, staff: { email, fullName, leader: boolean, roomId: string | null }[], comments: number, largestGroup: number, assigned: string[], updatedAt }`;
+const SESSION_SHAPE = `{ id, track: ${TRACK_TYPE}, day: number, start: number, minutes: number, lane: number, kind, audience: ${AUDIENCE_TYPE}, typeId: string | null, name, description, emoji, color, roomId: string | null, assessmentId: string | null, noAssessment: boolean, staff: { email, fullName, leader: boolean, roomId: string | null }[], comments: number, largestGroup: number, assigned: string[], updatedAt }`;
 
-const CLASH_SHAPE = `{ sessionId, name, track, day, start: number, end: number, what: { kind: "person", email, fullName } | { kind: "room", roomId } | { kind: "audience", group: "sales" | "engineers" } }`;
+const CLASH_SHAPE = `{ sessionId, name, track, day, start: number, end: number, what: { kind: "person", email, fullName } | { kind: "room", roomId } | { kind: "audience", group: "sales" | "engineers" }, where?: string }`;
 
 const GROUP_ATTENDEE_SHAPE = `{ email, fullName, title, track: "sales" | "engineer" }`;
 
@@ -149,9 +149,14 @@ const SESSION_STAFF_FIELDS: Field[] = [
     note: "a breakout's eVals assessment, of the stage its track is taught to: its instructors score their groups on it, and each finds theirs under mine on GET /api/evals/scoring/{assessmentId}. Ignored for any other kind",
   },
   {
+    name: "noAssessment",
+    type: "boolean",
+    note: "a breakout with No assessment picked on purpose: nothing is scored, and the schedule and eVals settings stop warning that it has none. An assessmentId given drops it; ignored for any other kind",
+  },
+  {
     name: "staff",
     type: "{ email, leader?: boolean, roomId?: string | null }[]",
-    note: `up to ${SCHEDULE_LIMITS.staff}, exactly one the leader; each a Training administrator or a guest judge of the bootcamp; roomId is a breakout instructor's room`,
+    note: `up to ${SCHEDULE_LIMITS.staff}, exactly one the leader; each a Training administrator or on the bootcamp's Additional Staff; roomId is a breakout instructor's room`,
   },
 ];
 
@@ -161,18 +166,13 @@ const SESSION_ERRORS: EndpointError[] = [
   {
     status: 400,
     error: "not_instructor",
-    when: "someone added is neither a Training administrator nor a guest judge of the bootcamp; email names them",
+    when: "someone added is neither a Training administrator nor on the bootcamp's Additional Staff; email names them",
   },
   { status: 400, error: "unknown_room", when: "a room is not one of the bootcamp's facility's" },
   { status: 400, error: "shared_room", when: "two breakout instructors are given the same room" },
   { status: 400, error: "unknown_type", when: "typeId names no session type" },
   { status: 400, error: "unknown_assessment", when: "assessmentId names no assessment, or one of the other stage" },
   { status: 404, error: "not_found", when: "no such bootcamp or session" },
-  {
-    status: 409,
-    error: "clash",
-    when: "a room added is in another session at the same time; clashes says which (a busy instructor is allowed)",
-  },
 ];
 
 const FILL_ERRORS: EndpointError[] = [
@@ -183,7 +183,7 @@ const FILL_ERRORS: EndpointError[] = [
 const NOT_EMPLOYEE_ERROR: EndpointError = {
   status: 400,
   error: "not_employee",
-  when: "a judge is not at Harness, in the employee list; email names them",
+  when: "someone on its Additional Staff is not at Harness, in the employee list; email names them",
 };
 
 const ACTIVE_EXISTS_ERROR: EndpointError = {
@@ -194,13 +194,13 @@ const ACTIVE_EXISTS_ERROR: EndpointError = {
 
 const SURVEY_DAY_SHAPE = `{ stage: "bootcamp" | "intermediate", day: number, audiences: ("sales" | "engineer")[], assigned: number, answered: number }`;
 const SURVEY_SESSION_SHAPE = `{ id, track: ${TRACK_TYPE}, name, emoji, start: number, minutes: number, leader?: string }`;
-const MY_SURVEY_SHAPE = `{ id, stage: "bootcamp" | "intermediate", audience: "sales" | "engineer", day: number, date, sessions: ${SURVEY_SESSION_SHAPE}[], answers: { sessions: Record<string, { rating: number, feedback }>, dayRating: number, dayChange } | null, submittedAt: string | null }`;
+const MY_SURVEY_SHAPE = `{ id, stage: "bootcamp" | "intermediate" | null, audience: "sales" | "engineer" | null, context, day: number, date, sessions: ${SURVEY_SESSION_SHAPE}[], answers: { sessions: Record<string, { rating: number, feedback }>, dayRating: number, dayChange } | null, submittedAt: string | null }`;
 const SURVEY_CARD_SHAPE = `{ id, bootcampId, startDate, stage: "bootcamp" | "intermediate", audience: "sales" | "engineer", day: number, date, sessions: number, assigned: number, responses: number, average: number }`;
 const SUPERLATIVE_SHAPE = "{ id, title }";
 const SUPERLATIVE_LIST_SHAPE = `{ superlatives: ${SUPERLATIVE_SHAPE}[], updatedAt: string | null }`;
 const SUPERLATIVE_STATUS_SHAPE = "{ assigned: number, answered: number } | null";
-const MY_SUPERLATIVES_SHAPE = `{ id, startDate, superlatives: ${SUPERLATIVE_SHAPE}[], ballot: { email, fullName }[], votes: Record<string, string> | null, submittedAt: string | null }`;
-const SURVEY_RESULT_SHAPE = `{ id, bootcampId, startDate, stage, audience, day: number, date, assigned: number, responses: number, average: number | null, summarizedAt: string | null, sessions: (${SURVEY_SESSION_SHAPE} & { average: number | null, ratings: number, comments: number, breakdown: [number, number, number, number, number], summary: string | null })[] }`;
+const MY_SUPERLATIVES_SHAPE = `{ id, startDate, title, context, superlatives: ${SUPERLATIVE_SHAPE}[], ballot: { email, fullName }[], votes: Record<string, string> | null, submittedAt: string | null }`;
+const SURVEY_RESULT_SHAPE = `{ id, bootcampId: string | null, eventId: string | null, startDate, stage: string | null, audience: string | null, day: number, date, group, title, assigned: number, responses: number, average: number | null, summarizedAt: string | null, sessions: (${SURVEY_SESSION_SHAPE} & { average: number | null, ratings: number, comments: number, breakdown: [number, number, number, number, number], summary: string | null })[] }`;
 
 const INTAKE_QUESTION_SHAPE = `{ id, kind: "short" | "paragraph" | "choice" | "checkboxes" | "dropdown", title, description, required: boolean, options: string[], other: boolean }`;
 
@@ -524,7 +524,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "platform",
         token: false,
         notes:
-          "Its address is generated on test-account.invalid, which no Google account can have, so nobody can sign in as it. With copyFrom it starts with the roles in each area, theme and calendar settings, and Diagnostic track of the account with that address, copied once; an employee who has never signed in has no account, so it starts with no roles, as they would. Their Diagnostic sittings, Coach Canary progress and Harness credentials are not copied, nor being a manager or a guest judge, which follow from their own address. Change its roles afterwards with PATCH /api/users/{id}, and delete it with DELETE /api/users/{id}.",
+          "Its address is generated on test-account.invalid, which no Google account can have, so nobody can sign in as it. With copyFrom it starts with the roles in each area, theme and calendar settings, and Diagnostic track of the account with that address, copied once; an employee who has never signed in has no account, so it starts with no roles, as they would. Their Diagnostic sittings, Coach Canary progress and Harness credentials are not copied, nor being a manager or on Additional Staff, which follow from their own address. Change its roles afterwards with PATCH /api/users/{id}, and delete it with DELETE /api/users/{id}.",
         body: {
           kind: "json",
           fields: [
@@ -575,18 +575,25 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "cohortReader",
         token: true,
         notes:
-          "A bootcamp candidate is anyone under the Organization Leader, on the sales, engineer or deferred track or on none, who has attended no BTC; an intermediate candidate has attended a BTC and no INT. Someone attended a class when they were assessed in it at a bootcamp whose class has since been released (POST /api/reporting/bootcamp/release). Either must also pass the date cutoffs in GET /api/evals/candidate-cutoffs, which cutoffs echoes. The ignored and exempt tracks are left out. A track is, first, one an administrator set by hand with PUT /api/cohorts/current/track, which overridden marks, exempt among them; then ignored for a title on the Ignored list; then deferred when their HiBob start date is fewer than deferral.days before deferral.bootcampStart, or after it; then the Sales or Engineer list their title is on. undecided is a title on no list. members never includes anyone deferred, and track cannot ask for them; they are on GET /api/cohorts/deferred. deferral echoes GET /api/evals/deferral-days. counts gives each stage on each track, deferred included; each stage's counts ignore the track filter, each track's ignore the stage filter, and neither depends on the search. unanswered is the same counts of only those who have not RSVP'd: registered for the next class of their stage by saving its registration form (with no class active or scheduled, saved any answers to it). Answers saved for an earlier class do not count. activeBootcamp is the one active bootcamp, or null. No scores are returned, to anyone; GET /api/reporting/bootcamp/people/{key} and the eVals routes have them. meetings lists where each member stands with each Google meeting picked for their stage and track (GET /api/evals/google-meetings): attended, by Zoom or an administrator's mark; accepted or pending on the invite they hold, startsAt and endsAt being when it runs (on a meeting without allOccurrences, one they declined is not the invite they hold); uninvited until the next sync invites them, startsAt and endsAt then being the occurrence it would pick, as the sync picks it, with predicted true (null on a meeting with nothing to offer yet); or none_left with no occurrence left in their window: before the active bootcamp, or, for an Intermediate meeting they will take after it, from the day after its last day to the next intermediate class; or finished in place of none_left on a meeting with allOccurrences, where having none left needs nothing more. marked is an administrator's mark, or null when Zoom decides. timezone is the member's own, or null when the app has none. outOfHours is true when that occurrence is still to come and, in their time zone, starts before 9:00, ends after 17:00 or ends on a later day; it is false for anyone with no time zone. instances is null unless the meeting invites to every occurrence; then it lists, soonest first, each occurrence they hold an invite to, attended or missed once Zoom has been read and accepted or pending before, leaving when the next sync would take them off it, and each the next sync would add them to, uninvited, and outOfHours is true when any of them is. leaving is null unless the next sync would take them off an invite it added; then occurrences lists those, soonest first, why says they attended, the meeting is no longer for them (not_for_them, the one case where a meeting not picked for their stage and track is listed), or it is one more invite than they should hold (extra), and dryRun is true while the sync only logs what it would do. It is null with no active bootcamp or with the test group on, when no sync changes these invites. mark is leaving when that leaves them with no invite still to come. recordKey is the key of their page on GET /api/reporting/bootcamp/people/{key} once they have attended a BTC, and null before. btcDate is the day of the latest BTC they attended.",
+          "A bootcamp candidate is anyone under the Organization Leader, on the sales, engineer or deferred track or on none, who has attended no BTC; an intermediate candidate has attended a BTC and no INT. Someone attended a class when they were assessed in it at a bootcamp whose class has since been released (POST /api/reporting/bootcamp/release). Either must also pass the date cutoffs in GET /api/evals/candidate-cutoffs, which cutoffs echoes. The ignored and exempt tracks are left out. A track is, first, one an administrator set by hand with PUT /api/cohorts/current/track, which overridden marks, exempt among them; then ignored for a title on the Ignored list; then deferred when their HiBob start date is fewer than deferral.days before deferral.bootcampStart, or after it; then the Sales or Engineer list their title is on. undecided is a title on no list. members includes anyone deferred only with deferred=show, which only a Training Viewer or above may ask for (403 otherwise), and track cannot ask for them alone; GET /api/cohorts/deferred lists them alone. deferral echoes GET /api/evals/deferral-days. counts gives each stage on each track, deferred included; each stage's counts ignore the track filter, each track's ignore the stage filter, and neither depends on the search. unanswered is the same counts of only those who have not RSVP'd: registered for the next class of their stage by saving its registration form (with no class active or scheduled, saved any answers to it). Answers saved for an earlier class do not count. activeBootcamp is the one active bootcamp, or null. No scores are returned, to anyone; GET /api/reporting/bootcamp/people/{key} and the eVals routes have them. meetings lists where each member stands with each Google meeting picked for their stage and track (GET /api/evals/google-meetings): attended, by Zoom or an administrator's mark; accepted or pending on the invite they hold, startsAt and endsAt being when it runs (on a meeting without allOccurrences, one they declined is not the invite they hold); uninvited until the next sync invites them, startsAt and endsAt then being the occurrence it would pick, as the sync picks it, with predicted true (null on a meeting with nothing to offer yet); or none_left with no occurrence left in their window: before the active bootcamp, or, for an Intermediate meeting they will take after it, from the day after its last day to the next intermediate class; or finished in place of none_left on a meeting with allOccurrences, where having none left needs nothing more. marked is an administrator's mark, or null when Zoom decides. timezone is the member's own, or null when the app has none. outOfHours is true when that occurrence is still to come and, in their time zone, starts before 9:00, ends after 17:00 or ends on a later day; it is false for anyone with no time zone. instances is null unless the meeting invites to every occurrence; then it lists, soonest first, each occurrence they hold an invite to, attended or missed once Zoom has been read and accepted or pending before, leaving when the next sync would take them off it, and each the next sync would add them to, uninvited, and outOfHours is true when any of them is. leaving is null unless the next sync would take them off an invite it added; then occurrences lists those, soonest first, why says they attended, the meeting is no longer for them (not_for_them, the one case where a meeting not picked for their stage and track is listed), or it is one more invite than they should hold (extra), and dryRun is true while the sync only logs what it would do. It is null with no active bootcamp or with the test group on, when no sync changes these invites. mark is leaving when that leaves them with no invite still to come. recordKey is the key of their page on GET /api/reporting/bootcamp/people/{key} once they have attended a BTC, and null before. btcDate is the day of the latest BTC they attended.",
         query: [
           { name: "stage", type: `"bootcamp" | "intermediate"`, note: "only that stage; both if omitted" },
           { name: "track", type: `"sales" | "engineer" | "undecided"`, note: "only that track; all three if omitted" },
           { name: "rsvp", type: `"none"`, note: "only those not registered for the next class of their stage" },
+          { name: "deferred", type: `"show"`, note: "the deferred too, when no track is given; a Training Viewer or above only" },
           ...listQuery(CURRENT_COHORT_LIST.sorts, "the name, email, title or track"),
         ],
-        returns: `{ stage: string | null, track: string | null, rsvp: "none" | null, members: { id, email, fullName, title, department, site, reportsToEmail, reportsToName, startDate: "YYYY-MM-DD" | null, activeEffectiveDate: "YYYY-MM-DD" | null, track: "sales" | "engineer" | "other" | "undecided", overridden: boolean, added: boolean, stage: "bootcamp" | "intermediate", recordKey: string | null, btcDate: "YYYY-MM-DD" | null, meetings: { meetingId, name, mark: "leaving" | "attended" | "accepted" | "pending" | "uninvited" | "none_left" | "finished", marked: boolean | null, startsAt: ISO 8601 string | null, endsAt: ISO 8601 string | null, predicted: boolean, timezone: string | null, outOfHours: boolean, instances: { startsAt: ISO 8601 string, endsAt: ISO 8601 string, mark: "attended" | "missed" | "accepted" | "pending" | "uninvited" | "leaving", outOfHours: boolean }[] | null, leaving: { why: "attended" | "not_for_them" | "extra", dryRun: boolean, occurrences: { startsAt: ISO 8601 string, endsAt: ISO 8601 string }[] } | null }[] }[], ${PAGE_FIELDS}, counts: Record<"bootcamp" | "intermediate", { sales: number, engineer: number, undecided: number, deferred: number }>, unanswered: the same as counts, syncedAt: ISO 8601 string | null, cutoffs: { startDateOnOrAfter: "YYYY-MM-DD" | null, activeEffectiveDateAfter: "YYYY-MM-DD" | null }, deferral: { days: number, bootcampStart: "YYYY-MM-DD" | null }, activeBootcamp: { id, startDate, btcDays, intDays } | null }`,
+        returns: `{ stage: string | null, track: string | null, rsvp: "none" | null, deferred: boolean, members: { id, email, fullName, title, department, site, reportsToEmail, reportsToName, startDate: "YYYY-MM-DD" | null, activeEffectiveDate: "YYYY-MM-DD" | null, track: "sales" | "engineer" | "other" | "undecided", overridden: boolean, added: boolean, stage: "bootcamp" | "intermediate", recordKey: string | null, btcDate: "YYYY-MM-DD" | null, meetings: { meetingId, name, mark: "leaving" | "attended" | "accepted" | "pending" | "uninvited" | "none_left" | "finished", marked: boolean | null, startsAt: ISO 8601 string | null, endsAt: ISO 8601 string | null, predicted: boolean, timezone: string | null, outOfHours: boolean, instances: { startsAt: ISO 8601 string, endsAt: ISO 8601 string, mark: "attended" | "missed" | "accepted" | "pending" | "uninvited" | "leaving", outOfHours: boolean }[] | null, leaving: { why: "attended" | "not_for_them" | "extra", dryRun: boolean, occurrences: { startsAt: ISO 8601 string, endsAt: ISO 8601 string }[] } | null }[] }[], ${PAGE_FIELDS}, counts: Record<"bootcamp" | "intermediate", { sales: number, engineer: number, undecided: number, deferred: number }>, unanswered: the same as counts, syncedAt: ISO 8601 string | null, cutoffs: { startDateOnOrAfter: "YYYY-MM-DD" | null, activeEffectiveDateAfter: "YYYY-MM-DD" | null }, deferral: { days: number, bootcampStart: "YYYY-MM-DD" | null }, activeBootcamp: { id, startDate, btcDays, intDays } | null }`,
         errors: [
           { status: 400, error: "invalid_stage", when: "stage is neither bootcamp nor intermediate" },
           { status: 400, error: "invalid_track", when: "track is not sales, engineer or undecided" },
           { status: 400, error: "invalid_rsvp", when: "rsvp is given and is not none" },
+          { status: 400, error: "invalid_deferred", when: "deferred is given and is not show" },
+          {
+            status: 403,
+            error: "forbidden",
+            when: "deferred=show from someone below Training Viewer, such as the active bootcamp's Additional Staff",
+          },
         ],
       },
       {
@@ -597,18 +604,25 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "cohortReader",
         token: true,
         notes:
-          "Takes stage, track, rsvp and q as GET /api/cohorts/current does, and draws the same people, so the list matches the table however many pages it has. emails is in the table's default name order, one address per person, with no names or other fields. The Current tab's copy button calls it.",
+          "Takes stage, track, rsvp, deferred and q as GET /api/cohorts/current does, and draws the same people, so the list matches the table however many pages it has. emails is in the table's default name order, one address per person, with no names or other fields. The Cohort tab's copy button calls it.",
         query: [
           { name: "stage", type: `"bootcamp" | "intermediate"`, note: "only that stage; both if omitted" },
           { name: "track", type: `"sales" | "engineer" | "undecided"`, note: "only that track; all three if omitted" },
           { name: "rsvp", type: `"none"`, note: "only those not registered for the next class of their stage" },
+          { name: "deferred", type: `"show"`, note: "the deferred too, when no track is given; a Training Viewer or above only" },
           { name: "q", type: "string", note: "only those whose name, email, title or track matches" },
         ],
-        returns: `{ stage: string | null, track: string | null, rsvp: "none" | null, emails: string[] }`,
+        returns: `{ stage: string | null, track: string | null, rsvp: "none" | null, deferred: boolean, emails: string[] }`,
         errors: [
           { status: 400, error: "invalid_stage", when: "stage is neither bootcamp nor intermediate" },
           { status: 400, error: "invalid_track", when: "track is not sales, engineer or undecided" },
           { status: 400, error: "invalid_rsvp", when: "rsvp is given and is not none" },
+          { status: 400, error: "invalid_deferred", when: "deferred is given and is not show" },
+          {
+            status: 403,
+            error: "forbidden",
+            when: "deferred=show from someone below Training Viewer, such as the active bootcamp's Additional Staff",
+          },
         ],
       },
       {
@@ -671,7 +685,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "trainingAdmin",
         token: true,
         notes:
-          "sales, engineer and ignored put the person's title on that list, moving it off another list if it is on one, and re-track everyone in the org who holds it, compared as the lists compare titles; title says where it went, and is null when it was on that list already or the person has no title. Anyone else with the title whose track was set by hand keeps it. The person is also pinned to the choice where the rules still give them something else, such as a late start, and always when they have no title. undecided, deferred and exempt pin just this person; deferred moves them from the Current tab to the Deferred tab. A pin holds through every later sync, title-list change and bootcamp change, until automatic hands the person back to the rules; a Deferred pin also ends when the active bootcamp is marked complete. ignored and exempt take people off the Current tab. Someone added to the cohort by hand (POST /api/cohorts/current/attendees), inside the org or not, is pinned to every choice with no title moved, and automatic gives them back the track they were added on. track in the response is the one the person has now, overridden whether they are pinned, and retracked how many people's tracks changed, the person included.",
+          "sales, engineer and ignored put the person's title on that list, moving it off another list if it is on one, and re-track everyone in the org who holds it, compared as the lists compare titles; title says where it went, and is null when it was on that list already or the person has no title. Anyone else with the title whose track was set by hand keeps it. The person is also pinned to the choice where the rules still give them something else, such as a late start, and always when they have no title. undecided, deferred and exempt pin just this person; deferred takes them off the Cohort tab unless Show Deferred is on. A pin holds through every later sync, title-list change and bootcamp change, until automatic hands the person back to the rules; a Deferred pin also ends when the active bootcamp is marked complete. ignored and exempt take people off the Cohort tab. Someone added to the cohort by hand (POST /api/cohorts/current/attendees), inside the org or not, is pinned to every choice with no title moved, and automatic gives them back the track they were added on. track in the response is the one the person has now, overridden whether they are pinned, and retracked how many people's tracks changed, the person included.",
         body: {
           kind: "json",
           fields: [
@@ -729,7 +743,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "trainingAdmin",
         token: true,
         notes:
-          "The same direct message the daily reminder sends, worded as an invitation, and logged on Cohort Settings → Slack as a run of its own. The daily reminder then follows each day they have not answered. Sent only where the reminders would be: to someone in the cohort whose stage's form asks something and who has not answered it, while the Slack sync is live and the cohort test group is off. In dry run, as QA is, it is logged rather than sent, and reason says not_live.",
+          "The same direct message the daily reminder sends, worded as an invitation, and logged on Scheduler → Active bootcamp → Slack as a run of its own. The daily reminder then follows each day they have not answered. Sent only where the reminders would be: to someone in the cohort whose stage's form asks something and who has not answered it, while the Slack sync is live and the cohort test group is off. In dry run, as QA is, it is logged rather than sent, and reason says not_live.",
         body: { kind: "json", fields: [{ name: "email", type: "string", required: true }] },
         returns:
           '{ sent: true } | { sent: false, reason: "not_in_cohort" | "no_questions" | "answered" | "test_group" | "not_live" | "not_configured" | "missing_scopes" | "not_in_slack" | "busy" | "slack_error", detail?: string }',
@@ -754,7 +768,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "trainingAdmin",
         token: true,
         notes:
-          "The Current tab uses PUT instead, which also moves a title that is already on another list. Everyone in the org who holds the same title, compared as the lists compare titles, has their track reset at once rather than at the next sync; on the ignored list, they leave the Current tab. A title already on a list stays where it is, and that list decides.",
+          "The Cohort tab uses PUT instead, which also moves a title that is already on another list. Everyone in the org who holds the same title, compared as the lists compare titles, has their track reset at once rather than at the next sync; on the ignored list, they leave the Cohort tab. A title already on a list stays where it is, and that list decides.",
         body: {
           kind: "json",
           fields: [
@@ -826,7 +840,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "assessmentsAdmin",
         token: true,
         notes:
-          "A picked meeting is a name on the calendar, matched to its events whatever their case or spacing, and whom in the Cohorts page's Current tab it is for: a stage (bootcamp or intermediate) and a track (sales, engineer or both), and optionally a range of UTC offsets, timezoneFrom to timezoneTo in whole hours (both null for every time zone), and minDaysAfterStart, how many days after a person's start date the meeting suits them: the sync invites each person to the first occurrence in their window on or after their start date plus that many days, or to the last one in it when none is. A person's window is before the active bootcamp starts. An intermediate meeting is also for bootcamp candidates registered for the next Bootcamp class (by saving its registration form), and for intermediate candidates whose latest BTC is the active bootcamp's; their window runs from the day after the bootcamp's last day (its start plus the longer of its BTC and INT days) until the next scheduled bootcamp with an intermediate class starts, with no end when none is scheduled. allOccurrences false invites each person to one occurrence, and to the next one only after they miss it; true invites them to that first occurrence and every one after it in their window, until they attend. syncedAt is when a live sync last read its events, or null before one has; nextStartsAt and upcoming are as of the last sync, live or dry, and invited and attended as of the last live one: when the next occurrence starts, how many are still to start, how many of the cohort are on one still to start, and how many attended one, by Zoom or by an administrator's mark. connection and zoom.connection are null until each is connected, and never include a token. facilitators are the people added to every occurrence a cohort member is on (GET /api/evals/google-meetings/facilitators). live says whether a sync changes the calendar (PUT /api/settings/google-meetings-mode). testGroup is the Cohorts page's test group (GET /api/cohorts/test-group). cutoff is the active bootcamp's start date, before which each person is invited, or null with none active. legacyMeetings counts the old create-a-meeting invites the next live sync cancels. meetingCount is every picked meeting, whatever the search.",
+          "A picked meeting is a name on the calendar, matched to its events whatever their case or spacing, and whom in the active bootcamp's Cohort tab it is for: a stage (bootcamp or intermediate) and a track (sales, engineer or both), and optionally a range of UTC offsets, timezoneFrom to timezoneTo in whole hours (both null for every time zone), and minDaysAfterStart, how many days after a person's start date the meeting suits them: the sync invites each person to the first occurrence in their window on or after their start date plus that many days, or to the last one in it when none is. A person's window is before the active bootcamp starts. An intermediate meeting is also for bootcamp candidates registered for the next Bootcamp class (by saving its registration form), and for intermediate candidates whose latest BTC is the active bootcamp's; their window runs from the day after the bootcamp's last day (its start plus the longer of its BTC and INT days) until the next scheduled bootcamp with an intermediate class starts, with no end when none is scheduled. allOccurrences false invites each person to one occurrence, and to the next one only after they miss it; true invites them to that first occurrence and every one after it in their window, until they attend. syncedAt is when a live sync last read its events, or null before one has; nextStartsAt and upcoming are as of the last sync, live or dry, and invited and attended as of the last live one: when the next occurrence starts, how many are still to start, how many of the cohort are on one still to start, and how many attended one, by Zoom or by an administrator's mark. connection and zoom.connection are null until each is connected, and never include a token. facilitators are the people added to every occurrence a cohort member is on (GET /api/evals/google-meetings/facilitators). live says whether a sync changes the calendar (PUT /api/settings/google-meetings-mode). testGroup is the Cohorts page's test group (GET /api/cohorts/test-group). cutoff is the active bootcamp's start date, before which each person is invited, or null with none active. legacyMeetings counts the old create-a-meeting invites the next live sync cancels. meetingCount is every picked meeting, whatever the search.",
         query: listQuery(MEETING_SELECTION_LIST.sorts, "the name"),
         returns: `{ meetings: { id, name, stage: "bootcamp" | "intermediate", track: "sales" | "engineer" | "both", timezoneFrom: number | null, timezoneTo: number | null, minDaysAfterStart: number, allOccurrences: boolean, syncedAt: string | null, nextStartsAt: string | null, upcoming: number, invited: number, attended: number, addedBy: string | null, createdAt }[], ${PAGE_FIELDS}, connection: { email, connectedAt, connectedBy: string | null } | null, zoom: { configured: boolean, connection: { email, connectedAt, connectedBy: string | null } | null }, facilitators: { email, fullName }[], live: boolean, running: boolean, testGroup: { on: boolean, suffix: string, members: number }, cutoff: "YYYY-MM-DD" | null, lastLiveSync: { finishedAt, status: "running" | "succeeded" | "skipped" | "failed", error: string | null } | null, legacyMeetings: number, meetingCount: number }`,
       },
@@ -957,7 +971,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         token: true,
         params: [{ name: "id", type: "string", required: true, note: "UUID" }],
         notes:
-          "attended true counts them as done with the meeting: the next sync takes them off any upcoming occurrence of it. false counts every occurrence of it they were on that has begun as missed, so the next sync invites them to the next one in their window. null goes back to what Zoom says. The Current tab shows the result beside their name.",
+          "attended true counts them as done with the meeting: the next sync takes them off any upcoming occurrence of it. false counts every occurrence of it they were on that has begun as missed, so the next sync invites them to the next one in their window. null goes back to what Zoom says. The Cohort tab shows the result beside their name.",
         body: {
           kind: "json",
           fields: [
@@ -978,7 +992,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "assessmentsAdmin",
         token: true,
         notes:
-          "Counts the Current tab's Sales and Engineer candidates in that stage and on that track, by the whole-hour UTC offset their time zone on record has at `at` (default now); half hours round toward the east. people has their names under the same offsets, sorted by name. unknown is those with no time zone on record, who a time zone range leaves out.",
+          "Counts the Cohort tab's Sales and Engineer candidates in that stage and on that track, by the whole-hour UTC offset their time zone on record has at `at` (default now); half hours round toward the east. people has their names under the same offsets, sorted by name. unknown is those with no time zone on record, who a time zone range leaves out.",
         query: [
           { name: "stage", type: `"bootcamp" | "intermediate"`, required: true },
           { name: "track", type: `"sales" | "engineer" | "both"`, required: true },
@@ -1051,7 +1065,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "assessmentsAdmin",
         token: true,
         notes:
-          "Runs as the connected Google account, in one logged run. It reads the calendar's next 60 days and stores each event of each picked meeting's name as an occurrence, with its guests' replies and the Zoom meeting in its link. For each occurrence over for 15 minutes whose attendance is not known, it asks the connected Zoom user's past-meeting report who joined, matching by email and then by full name, and marks those it lists attended; whoever it does not list is asked about again by each later run, and marked missed only once the occurrence has been over for 6 hours; one with no Zoom link, or no Zoom user connected, waits for an administrator's mark (PUT /api/evals/google-meetings/{id}/attendance). Then each person on the Current tab a meeting is for is invited to its next occurrence in their window (as GET /api/evals/google-meetings describes: before the active bootcamp, or after it for an intermediate meeting's bootcamp candidates registered for the next Bootcamp class and the bootcamp's own graduates); anyone who missed theirs is invited to the next one after it, and anyone with none left is logged as none_left and not invited. Someone who declines the occurrence they hold is invited to the next one after it in the same way, without waiting for it to pass, and stays on the event as a declined guest, so it is not offered to them again; if they then accept it, the later invite is taken off as one too many. A meeting with allOccurrences logs no one as none_left, and invites them to every occurrence in their window from the first that suits them, so a decline changes nothing there. Anyone holding more invites than the meeting's setting allows is taken off the extra ones. Someone who attended is taken off any later occurrence, as is anyone the meeting is no longer for. Every person on GET /api/evals/google-meetings/facilitators is added to each occurrence a cohort member is on, and taken off once they leave that list or no cohort member is left on it. The sync takes off only guests it added; an invite already right is left alone. Every change is sent to Google with sendUpdates=none, so no guest is emailed about an invite, a removal or a cancellation. With the test group on, its members stand in for the cohort and no facilitators are added. The first live run also cancels, once, the upcoming invites and Zoom meetings the old create-a-meeting flow made. With preview, or while the sync is not live, it is a dry run that logs what it would do. The run's changes are on GET /api/evals/google-meetings/sync/{id}. Allows 300 seconds.",
+          "Runs as the connected Google account, in one logged run. It reads the calendar's next 60 days and stores each event of each picked meeting's name as an occurrence, with its guests' replies and the Zoom meeting in its link. For each occurrence over for 15 minutes whose attendance is not known, it asks the connected Zoom user's past-meeting report who joined, matching by email and then by full name, and marks those it lists attended; whoever it does not list is asked about again by each later run, and marked missed only once the occurrence has been over for 6 hours; one with no Zoom link, or no Zoom user connected, waits for an administrator's mark (PUT /api/evals/google-meetings/{id}/attendance). Then each person on the Cohort tab a meeting is for is invited to its next occurrence in their window (as GET /api/evals/google-meetings describes: before the active bootcamp, or after it for an intermediate meeting's bootcamp candidates registered for the next Bootcamp class and the bootcamp's own graduates); anyone who missed theirs is invited to the next one after it, and anyone with none left is logged as none_left and not invited. Someone who declines the occurrence they hold is invited to the next one after it in the same way, without waiting for it to pass, and stays on the event as a declined guest, so it is not offered to them again; if they then accept it, the later invite is taken off as one too many. A meeting with allOccurrences logs no one as none_left, and invites them to every occurrence in their window from the first that suits them, so a decline changes nothing there. Anyone holding more invites than the meeting's setting allows is taken off the extra ones. Someone who attended is taken off any later occurrence, as is anyone the meeting is no longer for. Every person on GET /api/evals/google-meetings/facilitators is added to each occurrence a cohort member is on, and taken off once they leave that list or no cohort member is left on it. The sync takes off only guests it added; an invite already right is left alone. Every change is sent to Google with sendUpdates=none, so no guest is emailed about an invite, a removal or a cancellation. With the test group on, its members stand in for the cohort and no facilitators are added. The first live run also cancels, once, the upcoming invites and Zoom meetings the old create-a-meeting flow made. With preview, or while the sync is not live, it is a dry run that logs what it would do. The run's changes are on GET /api/evals/google-meetings/sync/{id}. Allows 300 seconds.",
         body: {
           kind: "json",
           fields: [{ name: "preview", type: "boolean", note: "a dry run whether or not the sync is live; an empty body is a sync" }],
@@ -1117,14 +1131,14 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "trainingAdmin",
         token: true,
         notes:
-          "A run that has said running for over 10 minutes is shown as failed. scope says what a run set out to do: channels, the intake form reminders, or all of it. notes says why a part of it did nothing, such as no active bootcamp or reminders turned off. running says whether a sync is under way, whichever page is asked for; live whether syncs change Slack or are dry runs; configured whether there is a bot token to sync with, from the Slack app's install or the deployment's SLACK_BOT_TOKEN, which is never returned. active is null when no bootcamp is active; a channel's slackChannelId is null until a live sync has found or created it. reminders says whether the intake form's daily reminder is on, whether today's have gone out, and for each form how many in the current cohort are in its stage (asked), how many of them have answered, and how many questions it has; a form with none sends no reminders.",
+          "An event's syncs are left out: GET /api/events/{id}/slack/runs lists them. A run that has said running for over 10 minutes is shown as failed. scope says what a run set out to do: channels, the intake form reminders, or all of it. notes says why a part of it did nothing, such as no active bootcamp or reminders turned off. running says whether a sync is under way, whichever page is asked for; live whether syncs change Slack or are dry runs; configured whether there is a bot token to sync with, from the Slack app's install or the deployment's SLACK_BOT_TOKEN, which is never returned. active is null when no bootcamp is active; a channel's slackChannelId is null until a live sync has found or created it. reminders says whether the intake form's daily reminder is on, whether today's have gone out, and for each form how many in the current cohort are in its stage (asked), how many of them have answered, and how many questions it has; a form with none sends no reminders.",
         query: listQuery(SLACK_SYNC_LIST.sorts, "who started it, the trigger, the status or the error", "desc"),
-        returns: `{ runs: { id, trigger: "schedule" | "manual", scope: "all" | "channels" | "reminders", triggeredBy: string | null, status: "running" | "succeeded" | "skipped" | "failed", dryRun: boolean, startedAt, finishedAt, invited, removed, messaged, notInSlack, failures: number, unfinished: boolean, error: string | null, notes: string[] }[], ${PAGE_FIELDS}, running: boolean, live: boolean, configured: boolean, active: { bootcampId, startDate: "YYYY-MM-DD", channels: { kind: "sales_bootcamp" | "se_bootcamp" | "sales_intermediate" | "se_intermediate", name, slackChannelId: string | null, created: boolean }[] } | null, reminders: { on: boolean, sentToday: boolean, counts: Record<"bootcamp" | "intermediate", { asked: number, answered: number, questions: number }> } }`,
+        returns: `{ runs: { id, eventId: null, trigger: "schedule" | "manual", scope: "all" | "channels" | "reminders", triggeredBy: string | null, status: "running" | "succeeded" | "skipped" | "failed", dryRun: boolean, startedAt, finishedAt, invited, removed, messaged, notInSlack, failures: number, unfinished: boolean, error: string | null, notes: string[] }[], ${PAGE_FIELDS}, running: boolean, live: boolean, configured: boolean, active: { bootcampId, startDate: "YYYY-MM-DD", channels: { kind: "sales_bootcamp" | "se_bootcamp" | "sales_intermediate" | "se_intermediate", name, slackChannelId: string | null, created: boolean }[] } | null, reminders: { on: boolean, sentToday: boolean, counts: Record<"bootcamp" | "intermediate", { asked: number, answered: number, questions: number }> } }`,
       },
       {
         method: "POST",
         path: "/api/cohorts/slack/sync",
-        summary: "Syncs the active bootcamp's Slack channels with the Current tab now, and sends the intake form reminders that are due.",
+        summary: "Syncs the active bootcamp's Slack channels with the Cohort tab now, and sends the intake form reminders that are due.",
         access: "trainingAdmin",
         token: true,
         body: {
@@ -1138,7 +1152,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
           ],
         },
         notes:
-          "Its channels also run after each scheduled HiBob sync, and its reminders once a day on their own. Channels: with no bootcamp active, none are synced. Otherwise it finds or creates the public channels sales-bootcamp-{mon}-{yyyy} and se-bootcamp-{mon}-{yyyy}, and the -intermediate- pair when the bootcamp holds an intermediate class, from its start date; joins each; invites the Current tab's Sales and Engineers at that stage, and the Bootcamp Contacts, to the sales- channel, and its Engineers and the Engineer Contacts to the se- one; and removes anyone it invited earlier who no longer belongs. Undecided people are left out, and no one it did not invite is ever removed. Reminders: while the daily reminder is on (PUT /api/cohorts/slack/settings) and today's have not gone out, a direct message, with a link to /intake, to everyone in the current cohort who has not answered their stage's intake form; a form with no questions sends nothing, and an app missing chat:write or im:write sends nothing and says so in notes. A run with nothing to do in any part is skipped. In dry run (see PUT /api/settings/slack-mode), or with preview, it changes and sends nothing, and the counts and GET /api/cohorts/slack/sync/{id} say what it would do and send, and to whom. A dry run works with Slack not connected too: unable to see who is already anywhere, it lists every channel not yet created as one to create, everyone each should hold as one to add, and a message to everyone due a reminder, and says so in notes. Slack's rate limits can stop a run part-way, when unfinished is true and the next run carries on. Allows 300 seconds; every attempt is logged.",
+          "Its channels also run after each scheduled HiBob sync, and its reminders once a day on their own. Channels: with no bootcamp active, none are synced. Otherwise it finds or creates the public channels sales-bootcamp-{mon}-{yyyy} and se-bootcamp-{mon}-{yyyy}, and the -intermediate- pair when the bootcamp holds an intermediate class, from its start date; joins each; invites the Cohort tab's Sales and Engineers at that stage, and the Bootcamp Contacts, to the sales- channel, and its Engineers and the Engineer Contacts to the se- one; and removes anyone it invited earlier who no longer belongs. Undecided people are left out, and no one it did not invite is ever removed. Reminders: while the daily reminder is on (PUT /api/cohorts/slack/settings) and today's have not gone out, a direct message, with a link to /intake, to everyone in the current cohort who has not answered their stage's intake form; a form with no questions sends nothing, and an app missing chat:write or im:write sends nothing and says so in notes. A run with nothing to do in any part is skipped. In dry run (see PUT /api/settings/slack-mode), or with preview, it changes and sends nothing, and the counts and GET /api/cohorts/slack/sync/{id} say what it would do and send, and to whom. A dry run works with Slack not connected too: unable to see who is already anywhere, it lists every channel not yet created as one to create, everyone each should hold as one to add, and a message to everyone due a reminder, and says so in notes. Slack's rate limits can stop a run part-way, when unfinished is true and the next run carries on. Allows 300 seconds; every attempt is logged.",
         returns: `{ ok: true, runId, status: "succeeded" | "skipped", dryRun: boolean, invited, removed, messaged, notInSlack, failures: number, unfinished: boolean, notes: string[] }`,
         errors: [
           { status: 400, error: "invalid", when: "the body is not that shape" },
@@ -1256,7 +1270,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "platform",
         token: true,
         notes:
-          "On Admin Settings → External Connectors, beside the Google account, and a dry run until someone turns it live. A dry run reads the calendar and Zoom and logs whom it would invite and take off, but changes no invite and writes nothing to either, cancelling none of the old form's meetings; it stores only the occurrences it read, for the Current tab. QA shares production's Google Workspace, so it stays in dry run there.",
+          "On Admin Settings → External Connectors, beside the Google account, and a dry run until someone turns it live. A dry run reads the calendar and Zoom and logs whom it would invite and take off, but changes no invite and writes nothing to either, cancelling none of the old form's meetings; it stores only the occurrences it read, for the Cohort tab. QA shares production's Google Workspace, so it stays in dry run there.",
         body: {
           kind: "json",
           fields: [{ name: "live", type: "boolean", required: true, note: "true to change invites, false for a dry run" }],
@@ -1382,17 +1396,17 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "scheduleReader",
         token: true,
         notes:
-          "intDays is null for a bootcamp with no intermediate class. At most one bootcamp is active; complete is one that has run. A guest judge with no training role is shown only the active bootcamp, the one they judge, and is refused every other bootcamp's routes with 403.",
+          "intDays is null for a bootcamp with no intermediate class, btcDays for one that runs its intermediate alone. Each class starts on its own day of the bootcamp, btcStartDay and intStartDay, counting startDate, the earlier class's first day, as 1. At most one bootcamp is active; complete is one that has run. Someone on a bootcamp's Additional Staff with no training role is shown only the bootcamps whose Additional Staff they are on, and is refused every other bootcamp's routes with 403.",
         query: [
           ...listQuery(BOOTCAMP_LIST.sorts, "the status, the facility, or who created it"),
           { name: "complete", type: '"true" | "false"', note: "false leaves out bootcamps with status complete. Default true." },
         ],
-        returns: `{ bootcamps: { id, startDate: "YYYY-MM-DD", btcDays: number, intDays: number | null, status: "scheduled" | "active" | "complete", facilityId: string | null, facilityName: string | null, createdBy: string | null, createdAt: ISO 8601 string }[], ${PAGE_FIELDS} }`,
+        returns: `{ bootcamps: { id, startDate: "YYYY-MM-DD", btcDays: number | null, intDays: number | null, btcStartDay: number, intStartDay: number, status: "scheduled" | "active" | "complete", facilityId: string | null, facilityName: string | null, createdBy: string | null, createdAt: ISO 8601 string }[], ${PAGE_FIELDS} }`,
       },
       {
         method: "POST",
         path: "/api/scheduler/bootcamps",
-        summary: "Schedules a bootcamp, with its guest judges.",
+        summary: "Schedules a bootcamp, with its Additional Staff.",
         access: "trainingAdmin",
         token: true,
         notes:
@@ -1401,17 +1415,33 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
           kind: "json",
           fields: [
             { name: "startDate", type: `"YYYY-MM-DD"`, required: true },
-            { name: "btcDays", type: "number", required: true, note: "a whole number from 1 to 30" },
-            { name: "intDays", type: "number | null", required: true, note: "1 to 30, or null for no intermediate class" },
+            {
+              name: "btcDays",
+              type: "number | null",
+              required: true,
+              note: "1 to 30, or null for no Bootcamp class, to run the intermediate alone",
+            },
+            {
+              name: "intDays",
+              type: "number | null",
+              required: true,
+              note: "1 to 30, or null for no intermediate class; one of btcDays and intDays must be set",
+            },
+            {
+              name: "btcStartDay",
+              type: "number",
+              note: "the bootcamp's day the Bootcamp class starts on, counting startDate as 1; default 1. startDate is moved to the earlier class's first day, so that class starts on 1",
+            },
+            { name: "intStartDay", type: "number", note: "the same for the intermediate class; default 1" },
             { name: "status", type: `"scheduled" | "active" | "complete"`, required: true },
             FACILITY_FIELD,
-            JUDGES_FIELD,
+            STAFF_FIELD,
             COMPLETE_ACTIVE_FIELD,
           ],
         },
         returns: "201 { id }",
         errors: [
-          { status: 400, error: "invalid", when: "the body is not that shape, or a judge's email is not an email address" },
+          { status: 400, error: "invalid", when: "the body is not that shape, or an Additional Staff email is not an email address" },
           NOT_EMPLOYEE_ERROR,
           UNKNOWN_FACILITY_ERROR,
           ACTIVE_EXISTS_ERROR,
@@ -1420,40 +1450,43 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
       {
         method: "GET",
         path: "/api/scheduler/bootcamps/{id}",
-        summary: "Reads one bootcamp and its guest judges.",
+        summary: "Reads one bootcamp and its Additional Staff.",
         access: "scheduleReader",
         token: true,
-        notes: `judges is every guest judge by name, up to ${BOOTCAMP_LIMITS.judges}; fullName is their name in the employee list, as of when they were added or the last HiBob sync since.`,
+        notes: `staff is everyone on its Additional Staff by name, with their level, up to ${BOOTCAMP_LIMITS.staff}; fullName is their name in the employee list, as of when they were added or the last HiBob sync since.`,
         params: [{ name: "id", type: "string", required: true, note: "the bootcamp's id" }],
-        returns: `{ id, startDate: "YYYY-MM-DD", btcDays: number, intDays: number | null, status: "scheduled" | "active" | "complete", facilityId: string | null, facilityName: string | null, createdBy: string | null, createdAt: ISO 8601 string, judges: { email, fullName }[] }`,
+        returns: `{ id, startDate: "YYYY-MM-DD", btcDays: number | null, intDays: number | null, btcStartDay: number, intStartDay: number, status: "scheduled" | "active" | "complete", facilityId: string | null, facilityName: string | null, createdBy: string | null, createdAt: ISO 8601 string, staff: { email, fullName, level: "view" | "edit" }[] }`,
         errors: [{ status: 404, error: "not_found", when: "no such bootcamp" }],
       },
       {
         method: "PATCH",
         path: "/api/scheduler/bootcamps/{id}",
-        summary: "Changes a bootcamp's dates, length, status, facility or guest judges.",
-        access: "trainingAdmin",
+        summary: "Changes a bootcamp's dates, length, status, facility or Additional Staff.",
+        access: "scheduleEditor",
         token: true,
         notes:
-          "Takes any of POST's fields and changes only those. judges replaces the whole set: anyone left out is removed, and anyone kept keeps when and by whom they were added. Changing the active bootcamp's status to complete, or completing it through completeActive, hands everyone pinned to Deferred back to the rules, as POST does.",
+          "Takes any of POST's fields and changes only those. Someone at Edit on its Additional Staff may change all of them but staff, which is a Training Administrator's. staff replaces the whole set: anyone left out is removed, and anyone kept keeps when and by whom they were added. Changing the active bootcamp's status to complete, or completing it through completeActive, hands everyone pinned to Deferred back to the rules, as POST does.",
         params: [{ name: "id", type: "string", required: true, note: "the bootcamp's id" }],
         body: {
           kind: "json",
           fields: [
             { name: "startDate", type: `"YYYY-MM-DD"` },
-            { name: "btcDays", type: "number" },
+            { name: "btcDays", type: "number | null" },
             { name: "intDays", type: "number | null" },
+            { name: "btcStartDay", type: "number" },
+            { name: "intStartDay", type: "number" },
             { name: "status", type: `"scheduled" | "active" | "complete"` },
             FACILITY_FIELD,
-            JUDGES_FIELD,
+            STAFF_FIELD,
             COMPLETE_ACTIVE_FIELD,
           ],
         },
         returns: "{ ok: true }",
         errors: [
-          { status: 400, error: "invalid", when: "the body is not that shape, or a judge's email is not an email address" },
+          { status: 400, error: "invalid", when: "the body is not that shape, or an Additional Staff email is not an email address" },
           NOT_EMPLOYEE_ERROR,
           UNKNOWN_FACILITY_ERROR,
+          { status: 403, error: "admin_only", when: "staff is sent by someone who is not a Training Administrator" },
           { status: 404, error: "not_found", when: "no such bootcamp" },
           ACTIVE_EXISTS_ERROR,
         ],
@@ -1464,7 +1497,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         summary: "Removes a bootcamp.",
         access: "trainingAdmin",
         token: true,
-        notes: "Its guest judges and its schedule go with it. A bootcamp anyone has been scored at is kept.",
+        notes: "Its Additional Staff and its schedule go with it. A bootcamp anyone has been scored at is kept.",
         params: [{ name: "id", type: "string", required: true, note: "the bootcamp's id" }],
         returns: "{ ok: true }",
         errors: [
@@ -1474,50 +1507,70 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
       },
       {
         method: "GET",
-        path: "/api/scheduler/bootcamps/{id}/judges",
-        summary: "Lists one bootcamp's guest judges, a page at a time.",
-        access: "trainingViewer",
+        path: "/api/scheduler/bootcamps/{id}/staff",
+        summary: "Lists one bootcamp's Additional Staff, a page at a time.",
+        access: "scheduleReader",
         token: true,
         notes:
-          "While the bootcamp is active, each judge can see and submit assessments on the eVals page, whatever other access they have. fullName is their name in the employee list, as of when they were added or the last HiBob sync since. total counts every judge, whatever the search.",
+          "At either level they read the bootcamp's schedule and can run its sessions; at edit they change everything of it but its staff. While the bootcamp is active, each can see and submit assessments on the eVals page, whatever other access they have. fullName is their name in the employee list, as of when they were added or the last HiBob sync since. total counts all of them, whatever the search.",
         params: [{ name: "id", type: "string", required: true, note: "the bootcamp's id" }],
-        query: listQuery(JUDGE_LIST.sorts, "the name, the email or who added them"),
-        returns: `{ judges: { id, email, fullName, addedAt, addedBy: string | null }[], ${PAGE_FIELDS}, total: number }`,
+        query: listQuery(STAFF_LIST.sorts, "the name, the email or who added them"),
+        returns: `{ staff: { id, email, fullName, level: "view" | "edit", addedAt, addedBy: string | null }[], ${PAGE_FIELDS}, total: number }`,
         errors: [{ status: 404, error: "not_found", when: "no such bootcamp" }],
       },
       {
         method: "POST",
-        path: "/api/scheduler/bootcamps/{id}/judges",
-        summary: "Adds an employee as a guest judge on one bootcamp.",
+        path: "/api/scheduler/bootcamps/{id}/staff",
+        summary: "Adds an employee to one bootcamp's Additional Staff.",
         access: "trainingAdmin",
         token: true,
         notes: "The email is lowercased and must belong to someone in the employee list from the last HiBob sync.",
         params: [{ name: "id", type: "string", required: true, note: "the bootcamp's id" }],
         body: {
           kind: "json",
-          fields: [{ name: "email", type: "string", required: true, note: "up to 320 characters" }],
+          fields: [
+            { name: "email", type: "string", required: true, note: "up to 320 characters" },
+            { name: "level", type: '"view" | "edit"', note: "default view" },
+          ],
         },
-        returns: "{ id, email, fullName }",
+        returns: '{ id, email, fullName, level: "view" | "edit" }',
         errors: [
           { status: 400, error: "invalid", when: "the body does not parse, or email is not an email address" },
           { status: 400, error: "not_employee", when: "nobody at Harness in the employee list has that email" },
           { status: 404, error: "not_found", when: "no such bootcamp" },
-          { status: 409, error: "duplicate", when: "they are already a judge on it" },
+          { status: 409, error: "duplicate", when: "they are already on its Additional Staff" },
+        ],
+      },
+      {
+        method: "PATCH",
+        path: "/api/scheduler/bootcamps/{id}/staff/{staffId}",
+        summary: "Changes what one of a bootcamp's Additional Staff may do there.",
+        access: "trainingAdmin",
+        token: true,
+        params: [
+          { name: "id", type: "string", required: true, note: "the bootcamp's id" },
+          { name: "staffId", type: "string", required: true, note: "UUID" },
+        ],
+        body: { kind: "json", fields: [{ name: "level", type: '"view" | "edit"', required: true }] },
+        returns: '{ ok: true, level: "view" | "edit" }',
+        errors: [
+          { status: 400, error: "invalid", when: "the body is not that shape" },
+          { status: 404, error: "not_found", when: "either id is not a UUID, or no such person on that bootcamp's staff" },
         ],
       },
       {
         method: "DELETE",
-        path: "/api/scheduler/bootcamps/{id}/judges/{judgeId}",
-        summary: "Removes one guest judge from a bootcamp.",
+        path: "/api/scheduler/bootcamps/{id}/staff/{staffId}",
+        summary: "Takes one person off a bootcamp's Additional Staff.",
         access: "trainingAdmin",
         token: true,
         notes: "Scores they have already submitted are kept.",
         params: [
           { name: "id", type: "string", required: true, note: "the bootcamp's id" },
-          { name: "judgeId", type: "string", required: true, note: "UUID" },
+          { name: "staffId", type: "string", required: true, note: "UUID" },
         ],
         returns: "{ ok: true }",
-        errors: [{ status: 404, error: "not_found", when: "either id is not a UUID, or no such judge on that bootcamp" }],
+        errors: [{ status: 404, error: "not_found", when: "either id is not a UUID, or no such person on that bootcamp's staff" }],
       },
       {
         method: "GET",
@@ -1526,16 +1579,16 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
           "Reads one bootcamp's whole schedule: every day of its four tracks, its rooms, who can run a session, and the assessments a breakout can be scored on.",
         access: "scheduleReader",
         token: true,
-        notes: `days.btc[0] is day 1 of Bootcamp; each day's sessions are in start order, at most ${SCHEDULE_LIMITS.sessionsPerDay}. start is minutes after midnight, on the quarter hour, from 480 (8:00 AM); a session ends by midnight. lane is 0 for the track-day's main line, and 1 or 2 for a session run beside the ones it overlaps in the lanes before it; no two in one lane of a track-day overlap. Time nothing is scheduled in is unscheduled. The SE tracks run as many days as the class they break out of, and a track the bootcamp does not hold has no days. Day N of every track is the same calendar day. instructors is every Training administrator and every guest judge of the bootcamp. assessments is every active assessment, and any inactive one a session here still names, at most 100. classes lists, by email, who each class is now on each track (at most ${SCHEDULE_LIMITS.groupPeople} each), and a session's assigned is everyone in its breakout groups, so a breakout can be checked for anyone it leaves out.`,
+        notes: `days.btc[0] is day 1 of Bootcamp; each day's sessions are in start order, at most ${SCHEDULE_LIMITS.sessionsPerDay}. start is minutes after midnight, on the quarter hour, from 420 (7:00 AM); a session ends by midnight. lane is 0 for the track-day's main line, and 1 or 2 for a session run beside the ones it overlaps in the lanes before it; no two in one lane of a track-day overlap. Time nothing is scheduled in is unscheduled. The SE tracks run as many days as the class they break out of, and a track the bootcamp does not hold has no days. Day N of every track is the same calendar day. instructors is every Training administrator and everyone on the bootcamp's Additional Staff. outside is every other bootcamp's and event's session, on a day this one runs, that one of its instructors leads or instructs in or that takes a room of its facility, at most 500: day is this bootcamp's day it falls on, where names its bootcamp or event, and it is only for clashes, never one of this bootcamp's. assessments is every active assessment, and any inactive one a session here still names, at most 100. classes lists, by email, who each class is now on each track (at most ${SCHEDULE_LIMITS.groupPeople} each), and a session's assigned is everyone in its breakout groups, so a breakout can be checked for anyone it leaves out.`,
         params: [BOOTCAMP_ID],
-        returns: `{ bootcamp: { id, startDate, btcDays, intDays, status, facilityId, facilityName }, rooms: { id, name, capacity }[], instructors: { email, fullName, role: "administrator" | "judge" }[], assessments: { id, name, stage: "bootcamp" | "intermediate", active: boolean }[], days: { btc, int, btc_se, int_se: ${SESSION_SHAPE}[][] }, classes: { bootcamp, intermediate: { sales: string[], engineer: string[] } } }`,
+        returns: `{ bootcamp: { id, startDate, btcDays, intDays, btcStartDay, intStartDay, status, facilityId, facilityName }, rooms: { id, name, capacity }[], instructors: { email, fullName, role: "administrator" | "staff" }[], assessments: { id, name, stage: "bootcamp" | "intermediate", active: boolean }[], days: { btc, int, btc_se, int_se: ${SESSION_SHAPE}[][] }, classes: { bootcamp, intermediate: { sales: string[], engineer: string[] } }, outside: { id, track, day: number, start: number, minutes: number, kind, audience, name, roomId: string | null, staff: { email, fullName, leader: boolean, roomId: string | null }[], where: string }[] }`,
         errors: [{ status: 404, error: "not_found", when: "no such bootcamp" }],
       },
       {
         method: "PUT",
         path: "/api/scheduler/bootcamps/{id}/schedule/layout",
         summary: "Saves when the sessions on the track-days that changed start, and how long they run.",
-        access: "trainingAdmin",
+        access: "scheduleEditor",
         token: true,
         notes:
           "List each changed track-day with every session it now holds. A session moved to another track or day is listed in its new one, and the one it left must be listed too. Clashes this creates are saved and shown in red; only adding someone or a room is refused for a clash.",
@@ -1568,41 +1621,48 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "GET",
         path: "/api/scheduler/bootcamps/{id}/schedule/copy",
         summary: "Lists the bootcamps whose schedule this one can be started from, latest first.",
-        access: "trainingViewer",
+        access: "scheduleEditor",
         token: true,
         notes: "Only bootcamps that have at least one session, up to 20.",
         params: [BOOTCAMP_ID],
-        returns: `{ sources: { id, startDate: "YYYY-MM-DD", sessions: number }[] }`,
+        returns: `{ sources: { id, startDate: "YYYY-MM-DD", sessions: number, name?: string }[] }`,
         errors: [{ status: 404, error: "not_found", when: "no such bootcamp" }],
       },
       {
         method: "POST",
         path: "/api/scheduler/bootcamps/{id}/schedule/copy",
         summary: "Makes a bootcamp's schedule a copy of another's.",
-        access: "trainingAdmin",
+        access: "scheduleEditor",
         token: true,
         notes:
-          "Copies every session, who runs it and the assessment a breakout is scored on, but not comments or breakout groups. Rooms come too only when both bootcamps are at the same facility. Days past the end of a track here are left out; notes says what was. The checklists of the days it copies, and Prep Day's, are added to this bootcamp's, every item to do; replace leaves its own items alone, and an item whose half-day (Day or Evening) here already has one of the same name is not added again. An owner or a tag who is not an administrator or guest judge of this bootcamp is left off, and notes names them.",
+          "Copies every session, who runs it and the assessment a breakout is scored on, but not comments or breakout groups. Rooms come too only when both bootcamps are at the same facility. Days past the end of a track here are left out; notes says what was. The checklists of the days it copies, and Prep Day's, are added to this bootcamp's, every item to do; replace leaves its own items alone, and an item whose half-day (Day or Evening) here already has one of the same name is not added again. An owner or a tag who is neither an administrator nor on this bootcamp's Additional Staff is left off, and notes names them.",
         params: [BOOTCAMP_ID],
         body: {
           kind: "json",
           fields: [
             { name: "from", type: "string", required: true, note: "the bootcamp to copy" },
             { name: "replace", type: "boolean", note: "true to replace the sessions it has" },
+            {
+              name: "parts",
+              type: "{ sessions?: boolean, staff?: boolean, rooms?: boolean, assessments?: boolean, checklists?: boolean }",
+              note: "sessions, staff, rooms, assessments and checklists, each true unless false: what comes across. staff, rooms and assessments are the sessions' own, so they need sessions; without sessions this one's are kept and replace is not needed",
+            },
           ],
         },
         returns: "{ sessions: number, checklistItems: number, notes: string[] }",
         errors: [
           { status: 400, error: "invalid", when: "the body is not that shape" },
           { status: 400, error: "same_bootcamp", when: "from is this bootcamp" },
+          { status: 400, error: "nothing_picked", when: "parts leaves out both sessions and checklists" },
           ...FILL_ERRORS,
         ],
       },
       {
         method: "GET",
         path: "/api/scheduler/bootcamps/{id}/availability",
-        summary: "Says who and which rooms are busy during a stretch of one day, across the bootcamp's four tracks.",
-        access: "trainingViewer",
+        summary:
+          "Says who and which rooms are busy during a stretch of one day, across the bootcamp's four tracks and any other bootcamp or event that day.",
+        access: "scheduleReader",
         token: true,
         notes:
           "Each person, by email, and each room, by id, that is in a session overlapping the stretch, with the sessions. Unstructured sessions take no one and no room.",
@@ -1641,7 +1701,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "POST",
         path: "/api/scheduler/bootcamps/{id}/sessions",
         summary: "Adds a session to one day of one of a bootcamp's tracks.",
-        access: "trainingAdmin",
+        access: "scheduleEditor",
         token: true,
         notes:
           "It must fit in the unscheduled time where it lands: one that would run into the next session in its lane is refused rather than pushing it later. Given a lane of 1 or 2, it runs beside the sessions it overlaps; one that overlaps nothing in a lane before it is put in the first such lane. Sessions side by side on one track split its class, so they never clash over attendees, only over a person or a room. An unstructured session keeps no staff or room; a main one keeps no rooms on its staff; a breakout keeps no room of its own.",
@@ -1686,7 +1746,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "PATCH",
         path: "/api/scheduler/bootcamps/{id}/sessions/{sessionId}",
         summary: "Changes a session's details, length, staff or rooms.",
-        access: "trainingAdmin",
+        access: "scheduleEditor",
         token: true,
         notes:
           "Takes any of POST's fields but track, day and start; moving a session is the layout's job. It can be made only as long as the unscheduled time before the next session in its lane; nothing is pushed. staff replaces the whole set. Someone already on it stays even if no longer an instructor; only people and rooms new to it are checked for clashes. Anyone taken off the staff takes their breakout group with them, an audience narrowed to one track drops the attendees on the other, and a session that stops being a breakout loses all its groups; the attendees are then unassigned.",
@@ -1706,7 +1766,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "DELETE",
         path: "/api/scheduler/bootcamps/{id}/sessions/{sessionId}",
         summary: "Removes a session; its time becomes unscheduled, and nothing else moves.",
-        access: "trainingAdmin",
+        access: "scheduleEditor",
         token: true,
         notes: "Its comments and breakout groups go with it.",
         params: [BOOTCAMP_ID, SESSION_ID],
@@ -1730,7 +1790,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "POST",
         path: "/api/scheduler/bootcamps/{id}/sessions/{sessionId}/comments",
         summary: "Comments on a session, tagging anyone named in mentions.",
-        access: "trainingAdmin",
+        access: "scheduleEditor",
         token: true,
         notes:
           'Each person tagged sees the comment in their inbox (GET /api/me/mentions). Write "@" and their name in the body where they are tagged, as the schedule page does; the body is not checked for it.',
@@ -1742,7 +1802,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
             {
               name: "mentions",
               type: "string[]",
-              note: `emails of the bootcamp's Training administrators or guest judges to tag; up to ${SCHEDULE_LIMITS.mentions}, each once`,
+              note: `emails of the bootcamp's Training administrators or Additional Staff to tag; up to ${SCHEDULE_LIMITS.mentions}, each once`,
             },
           ],
         },
@@ -1752,7 +1812,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
           {
             status: 400,
             error: "not_instructor",
-            when: "a mention is not an administrator or guest judge of the bootcamp; email names it",
+            when: "a mention is not an administrator or on the Additional Staff of the bootcamp; email names it",
           },
           { status: 404, error: "not_found", when: "no such bootcamp or session" },
         ],
@@ -1761,7 +1821,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "DELETE",
         path: "/api/scheduler/bootcamps/{id}/sessions/{sessionId}/comments/{commentId}",
         summary: "Removes a comment you wrote.",
-        access: "trainingAdmin",
+        access: "scheduleEditor",
         token: true,
         params: [BOOTCAMP_ID, SESSION_ID, { name: "commentId", type: "string", required: true, note: "UUID" }],
         returns: "{ ok: true }",
@@ -1786,7 +1846,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         path: "/api/scheduler/bootcamps/{id}/sessions/{sessionId}/slide",
         summary:
           "Makes a one-slide Google Slides deck for a breakout: its name over a card for each instructor with their room and the attendees assigned to them. It is saved in the thank-you slide's shared Drive folder and shared with the caller.",
-        access: "trainingAdmin",
+        access: "scheduleEditor",
         token: true,
         notes:
           "Takes no body, and draws the breakout as saved. The leader's card comes first, then the other instructors' in order, each giving the instructor's name, their room (No room when they have none), and their group as GET /api/scheduler/bootcamps/{id}/sessions/{sessionId}/groups lists it. It is made as POST /api/logistics/guest-judges/thank-you makes its slide, by the Google account connected for Google Meetings; a slide already in the folder with the title Breakout - plus the session's name is trashed first.",
@@ -1807,7 +1867,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "PUT",
         path: "/api/scheduler/bootcamps/{id}/sessions/{sessionId}/groups",
         summary: "Replaces a breakout's groups.",
-        access: "trainingAdmin",
+        access: "scheduleEditor",
         token: true,
         notes:
           "groups is every attendee assigned, in order; anyone left out is not assigned. Each instructorEmail must be on the session's staff, and each email an attendee it is taught to (GET /api/scheduler/bootcamps/{id}/attendees with its track and audience) or already in one of its groups.",
@@ -1865,7 +1925,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "POST",
         path: "/api/scheduler/bootcamps/{id}/checklist/{track}/{day}",
         summary: "Adds an item to the Day or Evening half of one track-day's checklist, recording you as who wrote it.",
-        access: "trainingAdmin",
+        access: "scheduleEditor",
         token: true,
         notes: "It goes last in its half; PATCH it with position to move it up.",
         params: CHECKLIST_DAY_PARAMS,
@@ -1879,11 +1939,15 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
               type: "number | null",
               note: "when it is due, in minutes after midnight (0 to 1439); omit for none. The schedule marks it at that time only in the Day half of a class-day; elsewhere it is kept, unused",
             },
-            { name: "ownerEmail", type: "string | null", note: "a Training administrator or guest judge of the bootcamp; omit for nobody" },
+            {
+              name: "ownerEmail",
+              type: "string | null",
+              note: "a Training administrator or on the bootcamp's Additional Staff; omit for nobody",
+            },
             {
               name: "mentions",
               type: "string[]",
-              note: `the emails of the people name tags with "@", up to ${SCHEDULE_LIMITS.mentions}; each an administrator or guest judge of the bootcamp`,
+              note: `the emails of the people name tags with "@", up to ${SCHEDULE_LIMITS.mentions}; each an administrator or on the bootcamp's Additional Staff`,
             },
           ],
         },
@@ -1898,7 +1962,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
           {
             status: 400,
             error: "not_instructor",
-            when: "ownerEmail or a mention is not an administrator or guest judge of the bootcamp; email names it",
+            when: "ownerEmail or a mention is neither an administrator nor on the bootcamp's Additional Staff; email names it",
           },
           { status: 404, error: "not_found", when: "no such bootcamp, or track or day is not one" },
           { status: 409, error: "full", when: `the day already has ${CHECKLIST_LIMITS.itemsPerDay} items` },
@@ -1931,7 +1995,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
             {
               name: "ownerEmail",
               type: "string | null",
-              note: "a Training administrator or guest judge of the bootcamp; null or blank for nobody",
+              note: "a Training administrator or on the bootcamp's Additional Staff; null or blank for nobody",
             },
             {
               name: "mentions",
@@ -1951,7 +2015,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
           {
             status: 400,
             error: "not_instructor",
-            when: "ownerEmail or a mention is not an administrator or guest judge of the bootcamp; email names it",
+            when: "ownerEmail or a mention is neither an administrator nor on the bootcamp's Additional Staff; email names it",
           },
           {
             status: 403,
@@ -1967,7 +2031,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "DELETE",
         path: "/api/scheduler/bootcamps/{id}/checklist/items/{itemId}",
         summary: "Removes a checklist item.",
-        access: "trainingAdmin",
+        access: "scheduleEditor",
         token: true,
         params: [BOOTCAMP_ID, CHECKLIST_ITEM_ID],
         returns: "{ ok: true }",
@@ -2450,7 +2514,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "trainingViewer",
         token: true,
         notes:
-          "Reads both forms, Pre-Bootcamp and Pre-Intermediate, as one list, since both groups are there at once, for the current cohort only (the Cohorts page's Current tab, Sales and Engineer tracks), and the test group's members while it is on: each person's latest response to either, and the stage they are in now, so a returning intermediate who has only answered bootcamp still counts. stage narrows everything to one group; anything but bootcamp or intermediate is everyone. counts.critical lists each checklist item someone marked Critical with how many did, the most first; counts.notCritical the same for items checked without Critical. Both are short, the checklist's own length, and not paged. criticalWriteIns lists who checked Other, marked it Critical and wrote in what it is; otherWriteIns who did so without Critical. Each is a page at a time under its own prefix. unregistered lists everyone in the current cohort who has sent neither form, and counts.notRegistered how many. Answers given before the checklist existed are not counted.",
+          "Reads both forms, Pre-Bootcamp and Pre-Intermediate, as one list, since both groups are there at once, for the current cohort only (the active bootcamp's Cohort tab, Sales and Engineer tracks), and the test group's members while it is on: each person's latest response to either, and the stage they are in now, so a returning intermediate who has only answered bootcamp still counts. stage narrows everything to one group; anything but bootcamp or intermediate is everyone. counts.critical lists each checklist item someone marked Critical with how many did, the most first; counts.notCritical the same for items checked without Critical. Both are short, the checklist's own length, and not paged. criticalWriteIns lists who checked Other, marked it Critical and wrote in what it is; otherWriteIns who did so without Critical. Each is a page at a time under its own prefix. unregistered lists everyone in the current cohort who has sent neither form, and counts.notRegistered how many. Answers given before the checklist existed are not counted.",
         query: [
           { name: "stage", type: `"all" | "bootcamp" | "intermediate"`, note: "who to count; left out, everyone" },
           {
@@ -2668,7 +2732,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "signedIn",
         token: true,
         notes:
-          "The form is the one for the caller's stage of the current cohort (the Cohorts page's Current tab, Sales and Engineer tracks): bootcamp, headed Bootcamp Registration, for a bootcamp candidate, and intermediate, Intermediate Registration, for an intermediate one. answers is empty and savedAt null until they have saved any. savedAt is set only once they are registered for the next class of the form's stage (the active bootcamp, else the soonest scheduled; with neither, any answers saved count). Answers saved for an earlier class they did not attend are returned as a starting point with savedAt null, and carriedFrom names that form and when they were saved. On intermediate, someone who never answered it but answered bootcamp before starts from their bootcamp dietary answers, with carriedFrom form bootcamp. name is the first name of the preferred name they have chosen, which the preferred-name question starts from until they answer it; null if they have none, and the question then starts blank. On both forms, questions open with the automatic preferred-name and timezone questions, then the form's own, and an earlier answer saved as a full name starts from its first name. introduction opens with the line \"Bootcamp takes place from **8:00AM {first day}** to **12:00PM {last day}**.\" from the next bootcamp's dates (the active one, else the soonest scheduled) for bootcamp, or \"Intermediate takes place from ...\" from the next intermediate class's dates (the active bootcamp's if it holds one, else the soonest scheduled that does; it runs for its own number of days from the bootcamp's first day) for intermediate, then the introduction saved in Logistics settings; the times and days are wrapped in ** to show in bold. canDefer is true on both, and the page asks them to sign up or defer (POST /api/intake/defer) before it shows the questions. While the cohort test group is on (PUT /api/cohorts/test-group), a person in it gets the form for the stage they were given there; one given both picks with ?form=bootcamp or ?form=intermediate (bootcamp by default), and testForms lists the two. Their answers are marked as test answers and deleted when the group is turned off, and never change their name.",
+          "The form is the one for the caller's stage of the current cohort (the active bootcamp's Cohort tab, Sales and Engineer tracks): bootcamp, headed Bootcamp Registration, for a bootcamp candidate, and intermediate, Intermediate Registration, for an intermediate one. answers is empty and savedAt null until they have saved any. savedAt is set only once they are registered for the next class of the form's stage (the active bootcamp, else the soonest scheduled; with neither, any answers saved count). Answers saved for an earlier class they did not attend are returned as a starting point with savedAt null, and carriedFrom names that form and when they were saved. On intermediate, someone who never answered it but answered bootcamp before starts from their bootcamp dietary answers, with carriedFrom form bootcamp. name is the first name of the preferred name they have chosen, which the preferred-name question starts from until they answer it; null if they have none, and the question then starts blank. On both forms, questions open with the automatic preferred-name and timezone questions, then the form's own, and an earlier answer saved as a full name starts from its first name. introduction opens with the line \"Bootcamp takes place from **8:00AM {first day}** to **12:00PM {last day}**.\" from the next bootcamp's dates (the active one, else the soonest scheduled) for bootcamp, or \"Intermediate takes place from ...\" from the next intermediate class's dates (the active bootcamp's if it holds one, else the soonest scheduled that does; it runs for its own number of days from the bootcamp's first day) for intermediate, then the introduction saved in Logistics settings; the times and days are wrapped in ** to show in bold. canDefer is true on both, and the page asks them to sign up or defer (POST /api/intake/defer) before it shows the questions. While the cohort test group is on (PUT /api/cohorts/test-group), a person in it gets the form for the stage they were given there; one given both picks with ?form=bootcamp or ?form=intermediate (bootcamp by default), and testForms lists the two. Their answers are marked as test answers and deleted when the group is turned off, and never change their name.",
         query: [
           {
             name: "form",
@@ -2723,7 +2787,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "signedIn",
         token: true,
         notes:
-          "It is the Defer button on /intake/registration, after the caller confirms. Their track becomes Deferred, the same change as choosing it on the Employees page, which takes them off the Current tab and out of the form; it stays until an administrator sets the track back to automatic. The page then tells them to look out for a message about the next session. A test group member (see PUT /api/cohorts/test-group) is not deferred: nothing changes, and deferred is false. A test group member in both stages names the form with ?form=bootcamp. Audited as the track change, or, for a test group member, as a test defer.",
+          "It is the Defer button on /intake/registration, after the caller confirms. Their track becomes Deferred, the same change as choosing it on the Employees page, which takes them off the Cohort tab and out of the form; it stays until an administrator sets the track back to automatic. The page then tells them to look out for a message about the next session. A test group member (see PUT /api/cohorts/test-group) is not deferred: nothing changes, and deferred is false. A test group member in both stages names the form with ?form=bootcamp. Audited as the track change, or, for a test group member, as a test defer.",
         query: [
           {
             name: "form",
@@ -2732,6 +2796,24 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
           },
         ],
         returns: "{ deferred: boolean }",
+        errors: [{ status: 404, error: "not_in_cohort", when: "the caller is not in the current cohort" }],
+      },
+      {
+        method: "POST",
+        path: "/api/intake/attend",
+        summary: "Registers the caller for the next class of their stage, as Yes, I will attend does before the form is filled in.",
+        access: "signedIn",
+        token: true,
+        notes:
+          "It is the Yes, I will attend button on /intake/registration. The caller is registered for the next Bootcamp or Intermediate class as saving the form (PUT /api/intake) registers them, so they count as having RSVP'd from then on: off the Undecided count and the reminders. Their answers are saved by PUT /api/intake as before. registered is false when no class is active or scheduled, when nothing is saved. A test group member's registration is the test group's. A test group member in both stages names the form with ?form=bootcamp.",
+        query: [
+          {
+            name: "form",
+            type: "bootcamp | intermediate",
+            note: "which form, for a test group member in both stages; ignored for anyone else",
+          },
+        ],
+        returns: '{ form: "bootcamp" | "intermediate", registered: boolean }',
         errors: [{ status: 404, error: "not_in_cohort", when: "the caller is not in the current cohort" }],
       },
     ],
@@ -2758,7 +2840,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "POST",
         path: "/api/scheduler/bootcamps/{id}/surveys",
         summary: "Sends one track-day's surveys to everyone that track teaches.",
-        access: "trainingAdmin",
+        access: "scheduleEditor",
         token: true,
         notes: `On a class (btc, int) it sends the sales and the engineer survey; on an SE track (btc_se, int_se), the engineer survey. Each asks about every session that day on the class and its SE track that is taught to its audience, in start order, leaving out unstructured ones; the sessions are copied in when the survey is first made, and a later change to the schedule does not reach it. A survey already made for that day is reused, and anyone already sent it is not sent it again, so repeating the call sends only to people who have joined the class since. A survey with no sessions to ask about is made but sent to no one. Each goes to at most ${SURVEY_LIMITS.people} people; hasMore says there were more. Attendees are the class's current candidates, as the scheduler's class lists count them. When the call makes a survey and sends it to someone, it announces the day in the class's cohort channel with a link to /intake: sales-<stage>-<mon>-<yyyy> for a class, which holds its Engineers too, se-<stage>-<mon>-<yyyy> for an SE track, with the test group's suffix while it is on. slack is null when nothing was announced; otherwise its status is posted, dry_run (the Slack sync is not live, and nothing is posted), no_channel (the sync has not made the channel), not_connected (no Slack token) or failed (with Slack's error). The surveys are sent whatever happens in Slack.`,
         params: [BOOTCAMP_ID],
@@ -2780,7 +2862,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "DELETE",
         path: "/api/scheduler/bootcamps/{id}/surveys",
         summary: "Unassigns one track-day's surveys, keeping every answer given.",
-        access: "trainingAdmin",
+        access: "scheduleEditor",
         token: true,
         notes:
           "The day's surveys disappear from attendees' forms and from the scheduler's sent days, and their answers stay on Survey Results. Sending the day again with POST brings the surveys back with the day's sessions as they now stand: a person's answer to a session still on the day is kept and shown again, and an answer to a session no longer there is deleted (a person left with no answer to any session is reset as unanswered). unassigned is how many surveys this call took back; repeating the call returns 0.",
@@ -2802,7 +2884,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "GET",
         path: "/api/me/forms",
         summary:
-          "Lists everything the caller has been asked to fill in, as /intake shows it: their registration form, their daily surveys and their Bootcamp's superlatives.",
+          "Lists everything the caller has been asked to fill in, as /intake shows it: their registration form, their daily surveys, a bootcamp's or an event's, and the superlatives of their Bootcamp or an event they are on the roster of.",
         access: "signedIn",
         token: true,
         notes: `The ones still to answer come first: the registration form, then surveys by day, then superlatives. Those answered follow, most recently answered first. The registration form is listed only for someone in the current cohort (see GET /api/intake) whose form has questions; a test group member in both stages has both. At most ${PAGE_SIZE} surveys are listed.`,
@@ -2814,7 +2896,8 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         summary: "Reads one of the caller's own daily surveys, with the answers they last saved.",
         access: "signedIn",
         token: true,
-        notes: "id is the caller's copy of the survey, as GET /api/me/forms lists it. answers is null until they have answered.",
+        notes:
+          'id is the caller\'s copy of the survey, as GET /api/me/forms lists it. answers is null until they have answered. A bootcamp\'s survey has a stage and an audience; an event\'s has neither, and is for one day of one of its tracks. context names it: the stage ("Bootcamp"), or the event and its track ("Kickoff 2027 · Partners"). date is the day it is about.',
         params: [{ name: "id", type: "string", required: true, note: "the caller's survey" }],
         returns: `${MY_SURVEY_SHAPE}`,
         errors: [{ status: 404, error: "not_found", when: "no such survey, or it was not sent to the caller" }],
@@ -2871,7 +2954,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "trainingViewer",
         token: true,
         notes:
-          "survey.sessions are the sessions it asks about, each with its leader's name when it had one as the survey was assigned, its mean rating, how many rated it, how many left feedback on it, breakdown (how many rated it 1, 2, 3, 4 and 5), and summary, Claude's summary of it from the last POST /api/survey-results/{id}/summary (null before one). responses are the people who have answered, with every answer they gave.",
+          'A bootcamp\'s survey takes the access shown; an event\'s takes View on that event instead (GET /api/events/{id}/survey-results lists them). title and group name it: "November 2026 Bootcamp Sales, Day 2" and "Bootcamp Sales", or "Kickoff 2027 · Partners, Day 2" and "Kickoff 2027 · Partners". survey.sessions are the sessions it asks about, each with its leader\'s name when it had one as the survey was assigned, its mean rating, how many rated it, how many left feedback on it, breakdown (how many rated it 1, 2, 3, 4 and 5), and summary, Claude\'s summary of it from the last POST /api/survey-results/{id}/summary (null before one). responses are the people who have answered, with every answer they gave.',
         params: [{ name: "id", type: "string", required: true, note: "the survey's id, as GET /api/survey-results lists it" }],
         query: listQuery(SURVEY_RESPONSE_LIST.sorts, "the name or email", "desc"),
         returns: `{ survey: ${SURVEY_RESULT_SHAPE}, responses: { id, email, fullName, submittedAt, dayRating: number, dayChange, sessions: Record<string, { rating: number, feedback }> }[], ${PAGE_FIELDS} }`,
@@ -2884,7 +2967,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
           "Lists the comments left on one session of a daily survey, with who left each, as Survey Results' session accordion shows them.",
         access: "trainingViewer",
         token: true,
-        notes: `Only answers with feedback are listed, the lowest ratings first, then by name. At most ${PAGE_SIZE} are returned; hasMore says there were more. A session the survey does not ask about has no comments.`,
+        notes: `An event's survey takes View on that event instead. Only answers with feedback are listed, the lowest ratings first, then by name. At most ${PAGE_SIZE} are returned; hasMore says there were more. A session the survey does not ask about has no comments.`,
         params: [
           { name: "id", type: "string", required: true, note: "the survey's id, as GET /api/survey-results lists it" },
           { name: "sessionId", type: "string", required: true, note: "one of survey.sessions' ids" },
@@ -2899,7 +2982,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "trainingAdmin",
         token: true,
         notes:
-          "Each session anyone has rated gets two to four sentences on how it was received and what its feedback says. Claude is sent each session's name, leader, ratings and feedback; no attendee's name or email. The summaries replace those from before, except that a session Claude leaves blank keeps its old one. Takes up to about two minutes.",
+          "An event's survey takes Edit on that event instead. Each session anyone has rated gets two to four sentences on how it was received and what its feedback says. Claude is sent each session's name, leader, ratings and feedback; no attendee's name or email. The summaries replace those from before, except that a session Claude leaves blank keeps its old one. Takes up to about two minutes.",
         params: [{ name: "id", type: "string", required: true, note: "the survey's id, as GET /api/survey-results lists it" }],
         returns: "{ summaries: Record<string, string>, summarizedAt: string }",
         errors: [
@@ -2914,13 +2997,13 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
   {
     id: "superlatives",
     title: "Bootcamp superlatives",
-    intro: `The survey a Bootcamp's whole class, Sales and Engineers together, fills in once: for each superlative on the standing list ("Most likely to…"), one classmate, never themselves. Training Administrators edit the standing list on Logistics settings → Superlatives and send it from the Bootcamp's schedule; it is answered at /intake beside the daily surveys, and its votes are counted on Survey Results. A Bootcamp has at most one. Sending it copies the list and the class in, so a later change to either does not reach a survey already out.`,
+    intro: `The survey a Bootcamp's whole class, Sales and Engineers together, fills in once: for each superlative on the standing list ("Most likely to…"), one classmate, never themselves. Training Administrators edit the standing list on the Superlatives tab of the active bootcamp or of any event, and it is sent from that tab; it is answered at /intake beside the daily surveys, and its votes are counted on Survey Results. A Bootcamp has at most one. Sending it copies the list and the class in, so a later change to either does not reach a survey already out.`,
     endpoints: [
       {
         method: "GET",
         path: "/api/logistics/superlatives",
         summary: "Reads the standing list of superlatives.",
-        access: "trainingAdmin",
+        access: "signedIn",
         token: true,
         notes: "superlatives are in the order the survey asks them. updatedAt is null before the list has been saved, when it is empty.",
         returns: SUPERLATIVE_LIST_SHAPE,
@@ -2950,7 +3033,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
       {
         method: "GET",
         path: "/api/scheduler/bootcamps/{id}/superlatives",
-        summary: "Says whether a Bootcamp's superlatives are out, as its schedule's Send Superlatives button reads it.",
+        summary: "Says whether a Bootcamp's superlatives are out, as its Superlatives tab's Send Superlatives button reads it.",
         access: "scheduleReader",
         token: true,
         notes:
@@ -2963,7 +3046,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "POST",
         path: "/api/scheduler/bootcamps/{id}/superlatives",
         summary: "Sends a Bootcamp's superlatives survey to its whole class.",
-        access: "trainingAdmin",
+        access: "scheduleEditor",
         token: true,
         notes: `It asks the standing list, of the Bootcamp class's current candidates on the Sales and Engineer tracks, as the scheduler's class lists count them, at most ${SURVEY_LIMITS.people} of them; hasMore says there were more. Once out, repeating the call sends it to anyone who has joined the class since, and they can be voted for too; the list stays as it was sent. A survey that was unassigned is brought back with the list and the class as they now stand: each vote for a superlative and classmate still on it is kept, and someone left short of a vote is asked again. When the call makes or brings back the survey and sends it to someone, it announces it in the class's sales-bootcamp-<mon>-<yyyy> channel, which holds its Engineers too, with a link to /intake; slack is as for POST /api/scheduler/bootcamps/{id}/surveys.`,
         params: [BOOTCAMP_ID],
@@ -2978,7 +3061,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "DELETE",
         path: "/api/scheduler/bootcamps/{id}/superlatives",
         summary: "Unassigns a Bootcamp's superlatives survey, keeping every vote given.",
-        access: "trainingAdmin",
+        access: "scheduleEditor",
         token: true,
         notes:
           "The survey disappears from the class's forms, and its votes stay on Survey Results. unassigned is 1 when this call took it back, 0 when it was not out.",
@@ -3043,14 +3126,14 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
       {
         method: "GET",
         path: "/api/survey-results/superlatives/{id}",
-        summary: "Reads one Bootcamp superlatives survey's results: the votes on each superlative.",
+        summary: "Reads one superlatives survey's results, a Bootcamp's or an event's: the votes on each superlative.",
         access: "trainingViewer",
         token: true,
         notes:
-          "superlatives are in the order the survey asks them, each with votes (how many voted on it) and standings: everyone voted for, the most votes first, then by name. Only the votes of people who have submitted count. unassigned says it is hidden from the class now.",
+          'An event\'s takes View on that event instead. Exactly one of bootcampId and eventId is set; title names it ("November 2026 Bootcamp Superlatives", or "Kickoff 2027 Superlatives"). superlatives are in the order the survey asks them, each with votes (how many voted on it) and standings: everyone voted for, the most votes first, then by name. Only the votes of people who have submitted count. unassigned says it is hidden from the class now.',
         params: [{ name: "id", type: "string", required: true, note: "the survey's id, as GET /api/survey-results/superlatives lists it" }],
         returns:
-          "{ survey: { id, bootcampId, startDate, assigned: number, responses: number, unassigned: boolean, superlatives: { id, title, votes: number, standings: { email, fullName, votes: number }[] }[] } }",
+          "{ survey: { id, bootcampId: string | null, eventId: string | null, startDate, title, assigned: number, responses: number, unassigned: boolean, superlatives: { id, title, votes: number, standings: { email, fullName, votes: number }[] }[] } }",
         errors: [{ status: 404, error: "not_found", when: "no such survey" }],
       },
     ],
@@ -3070,7 +3153,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         notes:
           "bootcamp is the active one, or null when none is, or, for intermediate, when the active one holds no intermediate class; nothing can be scored then.",
         query: [{ name: "stage", type: `"bootcamp" | "intermediate"`, required: true }, ...listQuery(ASSESSMENT_LIST.sorts, "the name")],
-        returns: `{ stage, bootcamp: { id, startDate, btcDays, intDays } | null, assessments: { id, name, stage, audience, active: true, updatedAt, criteria: number, submissions: number }[], ${PAGE_FIELDS} }`,
+        returns: `{ stage, bootcamp: { id, startDate, btcDays, intDays, btcStartDay, intStartDay } | null, assessments: { id, name, stage, audience, active: true, updatedAt, criteria: number, submissions: number }[], ${PAGE_FIELDS} }`,
         errors: [{ status: 400, error: "invalid", when: "stage is missing or not one of those" }],
       },
       {
@@ -3086,7 +3169,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
           ...listQuery(ASSESSMENT_ATTENDEE_LIST.sorts, "the name, email or title"),
           { name: "mine", type: `"1"`, note: "only the attendees the caller is assigned in a breakout, as mine counts them" },
         ],
-        returns: `{ assessment: { id, name, stage, audience }, bootcamp: { id, startDate, btcDays, intDays } | null, attendees: number, scored: number, mine: number, rooms: { roomName, sessionName, track, day, start }[], people: { id, email, fullName, title, track: "sales" | "engineer", averageScore: number | null, needsRescoring: boolean }[], ${PAGE_FIELDS} }`,
+        returns: `{ assessment: { id, name, stage, audience }, bootcamp: { id, startDate, btcDays, intDays, btcStartDay, intStartDay } | null, attendees: number, scored: number, mine: number, rooms: { roomName, sessionName, track, day, start }[], people: { id, email, fullName, title, track: "sales" | "engineer", averageScore: number | null, needsRescoring: boolean }[], ${PAGE_FIELDS} }`,
         errors: [
           { status: 400, error: "invalid", when: "mine is anything but 1" },
           { status: 404, error: "not_found", when: "assessmentId is not a UUID, or no such active assessment" },
@@ -3104,7 +3187,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
           { name: "assessmentId", type: "string", required: true, note: "UUID" },
           { name: "employeeId", type: "string", required: true, note: "the employee's HiBob id" },
         ],
-        returns: `{ assessment: { id, name, stage, audience }, criteria: { id, name, description }[], attendee: { id, email, fullName, title, track }, submission: { id, averageScore, positiveFeedback, constructiveFeedback, ownerId, ownerName, updatedAt, scores: Record<string, { score, comment, mentions: { email, fullName }[] }> } | null, people: { email, fullName }[], transcripts: { id, recordingId, recordedAt, durationMs, recordedByName: string | null, text }[], bootcamp: { id, startDate, btcDays, intDays } | null }`,
+        returns: `{ assessment: { id, name, stage, audience }, criteria: { id, name, description }[], attendee: { id, email, fullName, title, track }, submission: { id, averageScore, positiveFeedback, constructiveFeedback, ownerId, ownerName, updatedAt, scores: Record<string, { score, comment, mentions: { email, fullName }[] }> } | null, people: { email, fullName }[], transcripts: { id, recordingId, recordedAt, durationMs, recordedByName: string | null, text }[], bootcamp: { id, startDate, btcDays, intDays, btcStartDay, intStartDay } | null }`,
         errors: [{ status: 404, error: "not_found", when: "no such active assessment, or the attendee is not one it applies to" }],
       },
       {
@@ -3438,7 +3521,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "assessmentsAdmin",
         token: true,
         notes:
-          'From then on, managers see that class\'s results for the people in their org. Everyone scored in the class has attended it from then on: a BTC class moves on to Intermediate on Cohorts → Current, and an INT class leaves it. written counts the people scored in it. Releasing also clears who has opened the card of each of them on Reporting → Live Sessions, so the eye beside their name returns only once someone opens it again. A class cannot be released while anyone in it is waiting on a score for an assessment, an exit exam, or overall positive and constructive feedback (PUT /api/reporting/bootcamp/people/{key}/review); GET /api/reporting/bootcamp/participation names who. A release cannot be taken back; releasing a class already released changes nothing, writes nothing, tells no one, and returns when it was, with notice null. Otherwise everyone in the management chain of anyone scored in the class (their manager up to the Organization Leader, from the HiBob sync), and everyone on the Additional Slack Contacts (GET /api/evals/slack-contacts) whoever they manage, gets a Slack direct message, "Feedback has been released for November 2026 Bootcamp! Click here to view results for your attendees" (Intermediate for an INT class), linking to Reporting → Live Sessions. With the test group on, its members for that class get it instead. The messages go out after the response, one at a time; notice.runId is the run, which GET /api/reporting/release-notices/{id} shows as it goes. notice.dryRun is true while Slack is in dry run (PUT /api/settings/slack-mode), when nothing is sent and the run logs what would have been. notice is null when no one was scored, or the run could not start. Nothing about the message fails the release.',
+          "From then on, managers see that class's results for the people in their org. Everyone scored in the class has attended it from then on: a BTC class moves on to Intermediate on the active bootcamp's Cohort tab, and an INT class leaves it. written counts the people scored in it. Releasing also clears who has opened the card of each of them on Reporting → Live Sessions, so the eye beside their name returns only once someone opens it again. A class cannot be released while anyone in it is waiting on a score for an assessment, an exit exam, or overall positive and constructive feedback (PUT /api/reporting/bootcamp/people/{key}/review); GET /api/reporting/bootcamp/participation names who. A release cannot be taken back; releasing a class already released changes nothing, writes nothing, tells no one, and returns when it was, with notice null. Otherwise everyone in the management chain of anyone scored in the class (their manager up to the Organization Leader, from the HiBob sync), and everyone on the Additional Slack Contacts (GET /api/evals/slack-contacts) whoever they manage, gets a Slack direct message, \"Feedback has been released for November 2026 Bootcamp! Click here to view results for your attendees\" (Intermediate for an INT class), linking to Reporting → Live Sessions. With the test group on, its members for that class get it instead. The messages go out after the response, one at a time; notice.runId is the run, which GET /api/reporting/release-notices/{id} shows as it goes. notice.dryRun is true while Slack is in dry run (PUT /api/settings/slack-mode), when nothing is sent and the run logs what would have been. notice is null when no one was scored, or the run could not start. Nothing about the message fails the release.",
         body: { kind: "json", fields: [{ name: "stage", type: '"bootcamp" | "intermediate"', required: true }] },
         returns: "{ ok: true, stage, bootcamp: { id, startDate }, releasedAt, written: number, notice: { runId, dryRun: boolean } | null }",
         errors: [
@@ -3677,7 +3760,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "canaryWire",
         token: true,
         notes:
-          "Built from the newest pull and today's exemptions, so a past month counts whoever was accountable then. A rep is pre-bootcamp, and counted in no rate, until the month after the first BTC they attended (a released class they were assessed in); someone pinned to the exempt track on Cohorts → Current counts in every month. With no BTC, someone whose HiBob start date is before the first BTC on record counts in every month, since the records don't go back far enough to have them; anyone else with none counts in none. None of this applies to SDRs, who never attend bootcamp: they count from their first full month at Harness by HiBob's start date (starting October 2 counts from November, October 1 from October), and in every month with no start date. Names, titles and managers are the HiBob sync's (the employee list), matched by email, with Mindtickle's for anyone HiBob doesn't have; an IC is someone nobody in HiBob reports to. Rates are percentages to one place, null when nothing is owed. A role's and the totals' rates are in people: of the learners who owe something this month, the share who finished everything they owe. A team's and a rep's are in modules. A cell is keyed by module label: accountable cells are counted, exempt ones are pre-bootcamp work and off-role ones (neither) are another edition's module, shown but not counted. atPt is the workshop's moment in Pacific, empty when only the day is known. lastActivity is the newest completion in the month's content. hasSnapshot is false until the first pull from Mindtickle has finished, and every list is then empty. With format=csv, the same month as a CSV download, one row per rep.",
+          "Built from the newest pull and today's exemptions, so a past month counts whoever was accountable then. A rep is pre-bootcamp, and counted in no rate, until the month after the first BTC they attended (a released class they were assessed in); someone pinned to the exempt track on the active bootcamp's Cohort tab counts in every month. With no BTC, someone whose HiBob start date is before the first BTC on record counts in every month, since the records don't go back far enough to have them; anyone else with none counts in none. None of this applies to SDRs, who never attend bootcamp: they count from their first full month at Harness by HiBob's start date (starting October 2 counts from November, October 1 from October), and in every month with no start date. Names, titles and managers are the HiBob sync's (the employee list), matched by email, with Mindtickle's for anyone HiBob doesn't have; an IC is someone nobody in HiBob reports to. Rates are percentages to one place, null when nothing is owed. A role's and the totals' rates are in people: of the learners who owe something this month, the share who finished everything they owe. A team's and a rep's are in modules. A cell is keyed by module label: accountable cells are counted, exempt ones are pre-bootcamp work and off-role ones (neither) are another edition's module, shown but not counted. atPt is the workshop's moment in Pacific, empty when only the day is known. lastActivity is the newest completion in the month's content. hasSnapshot is false until the first pull from Mindtickle has finished, and every list is then empty. With format=csv, the same month as a CSV download, one row per rep.",
         query: [
           {
             name: "month",
@@ -3771,7 +3854,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "employeeSearch",
         token: true,
         notes:
-          "Training administrators read it to pick a bootcamp's guest judges. fullName and reportsToName are first and last name as the person's email spells them (first.last@), using HiBob's spelling of each word it has, with the first name replaced by the preferred first name the person gave on the Pre-Bootcamp form, when nameChosen is true (their official name is not changed); HiBob's full name is kept only for an email that is not first.last. total counts every stored employee, whatever the search.",
+          "Training administrators read it to pick a bootcamp's Additional Staff. fullName and reportsToName are first and last name as the person's email spells them (first.last@), using HiBob's spelling of each word it has, with the first name replaced by the preferred first name the person gave on the Pre-Bootcamp form, when nameChosen is true (their official name is not changed); HiBob's full name is kept only for an email that is not first.last. total counts every stored employee, whatever the search.",
         query: [
           {
             name: "match",
@@ -3787,7 +3870,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "GET",
         path: "/api/evals/organization",
         summary: "Lists who the last HiBob sync found reporting up to the Organization Leader, a page at a time.",
-        access: "assessmentsAdmin",
+        access: "platform",
         token: true,
         notes:
           "depth counts the links between a person and the leader, the leader included. managementChain is the emails of their managers, from the direct one up to and including the leader, joined with semicolons and no spaces. track is the one an administrator set by hand, if any; otherwise ignored for a title on the Ignored list, deferred when they started too close to the next bootcamp (see GET /api/evals/deferral-days), or else the Sales or Engineer list their title is on, or null for a title on no list. btcDate and intDate are the day of the latest BTC and INT they attended (a released class they were assessed in), null where there is none; btcScore and intScore are the mean of their assessments there, from 1 (poor) to 4 (outstanding), to one decimal place. The list is as of the last sync; current is false once a different leader has been set since, until the next sync runs. total counts everyone listed, whatever the search.",
@@ -3798,7 +3881,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "GET",
         path: "/api/evals/titles",
         summary: "Lists the titles on the Sales, Engineer and Ignored lists, a page at a time.",
-        access: "assessmentsAdmin",
+        access: "platform",
         token: true,
         query: [
           { name: "list", type: `"sales" | "engineer" | "ignored"`, note: "One list only. Default every list." },
@@ -3811,7 +3894,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "POST",
         path: "/api/evals/titles",
         summary: "Adds titles to one list.",
-        access: "assessmentsAdmin",
+        access: "platform",
         token: true,
         notes:
           "Titles are compared case-insensitively after collapsing whitespace. A title already on any list is reported in existing and not moved. Blank titles are dropped.",
@@ -3829,7 +3912,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "PATCH",
         path: "/api/evals/titles/{id}",
         summary: "Renames a listed title, or moves it to another list.",
-        access: "assessmentsAdmin",
+        access: "platform",
         token: true,
         params: [{ name: "id", type: "string", required: true, note: "UUID" }],
         body: {
@@ -3850,7 +3933,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "DELETE",
         path: "/api/evals/titles/{id}",
         summary: "Removes a title from its list.",
-        access: "assessmentsAdmin",
+        access: "platform",
         token: true,
         params: [{ name: "id", type: "string", required: true, note: "UUID" }],
         returns: "{ ok: true }",
@@ -4001,7 +4084,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "GET",
         path: "/api/evals/hibob/sync",
         summary: "Lists the HiBob sync log a page at a time, newest first.",
-        access: "assessmentsAdmin",
+        access: "platform",
         token: true,
         notes:
           "A run that has said running for over 10 minutes is shown as failed, and running is false for it. running says whether a sync is under way, whichever page is asked for. The HiBob token itself is never returned.",
@@ -4012,7 +4095,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "POST",
         path: "/api/evals/hibob/sync",
         summary: "Syncs every active employee from HiBob now.",
-        access: "assessmentsAdmin",
+        access: "platform",
         token: true,
         notes:
           "Calls HiBob and replaces the whole employees table in one transaction, so a failed sync leaves the previous one in place. Can take several seconds; the route allows 180. Every attempt, failed or not, is logged in the sync history.",
@@ -4029,7 +4112,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "GET",
         path: "/api/evals/workday/sync",
         summary: "Lists the Workday sync log a page at a time, newest first.",
-        access: "assessmentsAdmin",
+        access: "platform",
         token: true,
         notes:
           "A run that has said running for over 10 minutes is shown as failed, and running is false for it. running says whether a sync is under way, whichever page is asked for. clientId is the Workday API client the deployment syncs with, or null when Workday is not configured; its secret and refresh token are never returned.",
@@ -4040,7 +4123,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "POST",
         path: "/api/evals/workday/sync",
         summary: "Syncs every worker in Workday's Sales Bootcamp report now.",
-        access: "assessmentsAdmin",
+        access: "platform",
         token: true,
         notes:
           "Exchanges the deployment's refresh token for an access token, reads the report, and updates the stored workers in one transaction, so a failed sync leaves the previous one in place. Nothing else in the app reads them yet: HiBob is still the source of truth. Can take several seconds; the route allows 180. Every attempt, failed or not, is logged in the sync history.",
@@ -4057,7 +4140,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "GET",
         path: "/api/evals/workday/employees",
         summary: "Lists the workers stored by the last Workday sync, a page at a time.",
-        access: "assessmentsAdmin",
+        access: "platform",
         token: true,
         notes:
           "Only workers still in the report are listed. managerEmail is empty for someone who reports to nobody. workerType is Employee or Contingent Worker; employeeType is empty for a contingent worker. total counts every listed worker, whatever the search.",
@@ -4068,7 +4151,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "PUT",
         path: "/api/evals/org-leader",
         summary: "Sets the Organization Leader whose reports eVals draws attendees from.",
-        access: "assessmentsAdmin",
+        access: "platform",
         token: true,
         body: {
           kind: "json",
@@ -4084,7 +4167,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "GET",
         path: "/api/evals/candidate-cutoffs",
         summary: "Gets the date cutoffs on who in the org counts as a bootcamp or intermediate candidate.",
-        access: "assessmentsAdmin",
+        access: "platform",
         token: true,
         notes:
           "A candidate's HiBob start date must be on or after startDateOnOrAfter, or blank; their HiBob active effective date must be after activeEffectiveDateAfter, and not blank. null means that cutoff is off. Until one is saved, each is the Google Sheet's: 2025-04-01 and 2026-01-01.",
@@ -4094,9 +4177,9 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "PUT",
         path: "/api/evals/candidate-cutoffs",
         summary: "Sets either or both candidate date cutoffs.",
-        access: "assessmentsAdmin",
+        access: "platform",
         token: true,
-        notes: "A field left out keeps its value. The Current tab uses the new cutoffs at once; no sync is needed.",
+        notes: "A field left out keeps its value. The Cohort tab uses the new cutoffs at once; no sync is needed.",
         body: {
           kind: "json",
           fields: [
@@ -4117,7 +4200,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "GET",
         path: "/api/evals/deferral-days",
         summary: "Gets the deferral window: how close to the next bootcamp someone can start and still be put in it.",
-        access: "assessmentsAdmin",
+        access: "platform",
         token: true,
         notes:
           "Someone whose HiBob start date is fewer than days before bootcampStart, or after it, is on the deferred track rather than their title list's; an ignored title or a track set by hand still comes first. A blank start date is never deferred. 0 turns deferral off. Until one is saved, days is the Google Sheet's 14. bootcampStart is the active bootcamp's start, else the soonest scheduled one starting today or later, or null when there is none, which also leaves no one deferred.",
@@ -4127,7 +4210,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "PUT",
         path: "/api/evals/deferral-days",
         summary: "Sets the deferral window, and retracks the org by it at once.",
-        access: "assessmentsAdmin",
+        access: "platform",
         token: true,
         notes:
           "Every org member's track is worked out again rather than at the next sync; retracked counts those whose track changed. Creating, editing or deleting a bootcamp does the same.",

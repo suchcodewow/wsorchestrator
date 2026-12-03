@@ -16,7 +16,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { STAGE_LABELS } from "@/lib/evals/assessment-values";
 import type { ReleaseBlockers, Waiting } from "@/lib/reporting/bootcamp";
 import { RELEASE_LABELS, type ReleaseStage } from "@/lib/reporting/bootcamp-values";
-import { formatDate } from "../../cohort-settings/format";
+import { formatDate } from "@/lib/format-values";
 import { Hint } from "./hint";
 
 const ERRORS: Record<string, string> = {

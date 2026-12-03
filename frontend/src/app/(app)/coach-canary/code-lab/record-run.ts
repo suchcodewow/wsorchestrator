@@ -5,7 +5,7 @@
  */
 
 type Run =
-  | { experience: "developer" }
+  | { experience: "developer" | "enterprise-developer" }
   | { experience: "security"; score: number }
   | { experience: "slide-review"; seed: number; found: number; wrongClicks: number };
 

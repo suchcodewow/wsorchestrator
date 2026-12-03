@@ -1,5 +1,5 @@
 /**
- * A tent card for everyone on Cohorts → Current, to print on letter paper and
+ * A tent card for everyone on the active bootcamp's Cohort tab, to print on letter paper and
  * fold down the middle: bootcamp first, then intermediate, by name. It sits
  * outside the app's shell so only the cards print.
  */
@@ -35,7 +35,7 @@ export default async function NameCardsPage() {
         {people.length > 0 && <PrintButton />}
       </header>
       {people.length === 0 ? (
-        <p className="mx-auto max-w-[8.5in] px-4 text-sm text-neutral-600">No one is on the Current tab.</p>
+        <p className="mx-auto max-w-[8.5in] px-4 text-sm text-neutral-600">No one is on the Cohort tab.</p>
       ) : (
         <div className="flex flex-col items-center gap-6 pb-10 print:block print:gap-0 print:pb-0">
           {people.map((p, i) => (

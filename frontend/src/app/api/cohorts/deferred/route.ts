@@ -1,5 +1,5 @@
 /**
- * The Deferred tab's candidates, a page at a time, narrowed to a stage, with
+ * The deferred candidates, which Show Deferred adds to the Cohort tab, a page at a time, narrowed to a stage, with
  * each stage's count, the deferral window and the active bootcamp.
  */
 

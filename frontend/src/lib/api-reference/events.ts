@@ -1,21 +1,43 @@
-import { EVENT_LIMITS, INTAKE_LIMITS, SCHEDULE_LIMITS } from "@/db/schema";
+import { CHECKLIST_LIMITS, EVENT_LIMITS, INTAKE_LIMITS, SCHEDULE_LIMITS, SURVEY_LIMITS } from "@/db/schema";
 import { EVENT_FIELDS, OPERATORS } from "@/lib/events/fields";
-import { EVENT_LIST, EVENT_ROSTER_LIST, EVENT_RSVP_LIST, EVENT_RULE_GROUP_LIST, EVENT_TEMPLATE_LIST } from "@/lib/list-specs";
+import {
+  SLACK_SYNC_CHANGE_LIST,
+  SLACK_SYNC_LIST,
+  EVENT_LIST,
+  EVENT_ROSTER_LIST,
+  EVENT_RSVP_LIST,
+  EVENT_RULE_GROUP_LIST,
+  EVENT_TEMPLATE_LIST,
+  SESSION_COMMENT_LIST,
+} from "@/lib/list-specs";
+import { PAGE_SIZE } from "@/lib/paging";
+import { CHECKLIST_ITEM_ROW } from "./account";
 import { PAGE_FIELDS, listQuery } from "./paging";
 import type { EndpointGroup, Field } from "./types";
 
 const EVENT_ID: Field = { name: "id", type: "string", required: true, note: "the event's id" };
+const SESSION_ID: Field = { name: "sessionId", type: "string", required: true, note: "the session's id" };
 
 const TRACK_SHAPE =
-  "{ id, name, startDay: number, days: number, hotelFrom: number | null, hotelTo: number | null, ruleGroupId: string | null, sessions: number }";
-const ACCESS_SHAPE = '{ email, level: "view" | "edit" | "admin", name: string | null }';
+  "{ id, name, startDate, endDate, startDay: number, days: number, hotelFrom: string | null, hotelTo: string | null, ruleGroupId: string | null, sessions: number }";
+const STAFF_SHAPE = '{ email, level: "view" | "edit" | "admin", name: string | null }';
 const QUESTION_SHAPE =
   '{ id, kind: "short" | "paragraph" | "choice" | "checkboxes" | "dropdown", title, description, required: boolean, options: string[], other: boolean, sensitive: boolean }';
+/** A session as the Training scheduler holds it; on an event, `track` is the event track's id and there are no breakouts. */
 const SESSION_SHAPE =
-  "{ id, trackId, day: number, start: number, minutes: number, lane: number, name, description, emoji, color, roomId: string | null, presenter, updatedAt }";
+  '{ id, track: string, day: number, start: number, minutes: number, lane: number, kind: "main" | "breakout" | "unstructured", audience: "both" | "general", typeId: string | null, name, description, emoji, color, roomId: string | null, assessmentId: null, noAssessment: boolean, staff: { email, fullName, leader: boolean, roomId: string | null }[], comments: number, largestGroup: number, assigned: string[], updatedAt }';
+const COMMENT_SHAPE = "{ id, body, authorId: string | null, authorName, authorEmail, createdAt, mentions: { email, fullName }[] }";
+const CLASH_SHAPE =
+  '{ sessionId, name, track: string, day: number, start: number, end: number, what: { kind: "person", email, fullName } | { kind: "room", roomId } | { kind: "audience", group }, where?: string }';
 const ROSTER_SHAPE =
   '{ id, email: string | null, external: boolean, name, firstName, lastName, role, department, site, source: "rule" | "added", excluded: boolean, left: boolean, tracks: string[], tracksPinned: boolean, notes, rsvp: boolean | null, addedAt }';
 const RULE_SHAPE = "{ id, field, operator, values: string[] }";
+const CHECKLIST_DAY: Field[] = [
+  EVENT_ID,
+  { name: "track", type: "string", required: true, note: "one of the event's track ids" },
+  { name: "day", type: "number", required: true, note: "the day of that track, from 1" },
+];
+const EVENT_SURVEY_DAY_SHAPE = "{ track, day: number, assigned: number, answered: number }";
 
 const fieldList = Object.entries(EVENT_FIELDS)
   .map(([id, f]) => `${id} (${f.kind}: ${OPERATORS[f.kind].map((o) => o.id).join(", ")})`)
@@ -24,31 +46,33 @@ const fieldList = Object.entries(EVENT_FIELDS)
 const EVENT_BODY: Field[] = [
   { name: "name", type: "string", required: true, note: `up to ${EVENT_LIMITS.name} characters` },
   { name: "location", type: "string", note: `where it is held, up to ${EVENT_LIMITS.location} characters` },
-  { name: "startDate", type: "string", required: true, note: "YYYY-MM-DD, day 1 of the event" },
+  { name: "status", type: '"active" | "complete"', note: "set by hand, any number active at once; default active" },
   { name: "facilityId", type: "string | null", note: "a Scheduler settings facility, whose rooms its sessions use" },
   { name: "ruleGroupId", type: "string | null", note: "the rule group its roster follows" },
   { name: "rosterLocked", type: "boolean", note: "true keeps the roster as it is through HiBob syncs, apart from marking leavers" },
   {
     name: "tracks",
-    type: "{ id?, name, startDay, days, hotelFrom, hotelTo, ruleGroupId, copyFrom? }[]",
+    type: "{ id?, name, startDate, endDate, hotelFrom, hotelTo, ruleGroupId, copyFrom? }[]",
     required: true,
     note:
       `1 to ${EVENT_LIMITS.tracks}, in order. Give a track's id to keep it, its schedule and who is on it; a track left out is removed with its schedule. ` +
-      `startDay is the event day it begins, 1 to ${EVENT_LIMITS.trackStart}; days is 1 to ${EVENT_LIMITS.trackDays}. hotelFrom and hotelTo are the event days whose nights its attendees need a room, 0 being the night before day 1, both null for none. ` +
+      `startDate and endDate are YYYY-MM-DD, its first and last days, at most ${EVENT_LIMITS.trackDays} days apart; the event has no dates of its own and runs from its earliest track's first day, which every track starts within ${EVENT_LIMITS.trackStart} days of. ` +
+      "A track's sessions keep their day of the track, so moving its dates moves its schedule; days a shorter track no longer has lose their sessions. " +
+      "hotelFrom and hotelTo are YYYY-MM-DD, the first and last nights its attendees need a room, each the night of that date, from the night before the event's first day; both null for none. " +
       "ruleGroupId narrows the track to those of the roster that group matches. copyFrom, on a new track, is another event's track whose sessions it starts with.",
   },
   {
-    name: "access",
+    name: "staff",
     type: '{ email, level: "view" | "edit" | "admin" }[]',
-    note: `Access controls, up to ${EVENT_LIMITS.access}: anyone at all, employee or not, by email. It replaces the whole list. Only an Events Administrator adds or removes someone at admin.`,
+    note: `its Additional Staff, up to ${EVENT_LIMITS.staff}: anyone at all, employee or not, by email. It replaces the whole list. Only an Events Administrator adds or removes someone at admin. Still taken under its old name, access`,
   },
 ];
 
 const EVENT_ERRORS = [
-  { status: 400, error: "invalid", when: "the body is not that shape" },
+  { status: 400, error: "invalid", when: "the body is not that shape, or the tracks' dates are out of order or out of range" },
   { status: 400, error: "unknown_track", when: "a track id is not one of this event's, or copyFrom names a track you cannot open" },
   { status: 400, error: "unknown_reference", when: "the facility or a rule group does not exist" },
-  { status: 400, error: "duplicate_access", when: "an email appears twice in access" },
+  { status: 400, error: "duplicate_staff", when: "an email appears twice in staff" },
 ];
 
 const RULE_GROUP_BODY: Field[] = [
@@ -79,7 +103,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
     title: "Events",
     intro:
       "An event is one gathering at one place, with any number of tracks, a roster, a schedule and an RSVP. " +
-      "Events Viewers and above read every event and Events Administrators change any of them; anyone else reaches an event only through its Access controls, at view, edit or admin. " +
+      "Events Viewers and above read every event and Events Administrators change any of them; anyone else reaches an event only through its Additional Staff, at view, edit or admin. " +
       "Admin is edit plus the answers to sensitive RSVP questions. On the /api/events/{id} routes an event you cannot open is a 404, never a 403.",
     endpoints: [
       {
@@ -88,17 +112,17 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         summary: "Lists events, a page at a time.",
         access: "eventsUser",
         token: true,
-        notes: "Everyone below Events Viewer sees only the events they are named on. Events that have ended are left out unless past=1.",
+        notes: "Everyone below Events Viewer sees only the events they are named on. Complete events are left out unless complete=1.",
         query: [
           ...listQuery(EVENT_LIST.sorts, "the name or location", "desc"),
-          { name: "past", type: '"1"', note: "include events that have ended" },
+          { name: "complete", type: '"1"', note: "include complete events" },
         ],
-        returns: `{ events: { id, name, location, startDate, endDate, tracks: number, roster: number, ruleGroupName: string | null }[], ${PAGE_FIELDS} }`,
+        returns: `{ events: { id, name, location, startDate, endDate, status: "active" | "complete", tracks: number, roster: number, ruleGroupName: string | null }[], ${PAGE_FIELDS} }`,
       },
       {
         method: "POST",
         path: "/api/events",
-        summary: "Creates an event with its tracks and Access controls, and fills its roster from its rule group.",
+        summary: "Creates an event with its tracks and Additional Staff, and fills its roster from its rule group.",
         access: "eventsAdmin",
         token: true,
         body: { kind: "json", fields: EVENT_BODY },
@@ -117,26 +141,31 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
       {
         method: "GET",
         path: "/api/events/{id}",
-        summary: "Reads one event, with its tracks, Access controls and RSVP form, and your level on it.",
+        summary: "Reads one event, with its tracks, Additional Staff and RSVP form, and your level on it.",
         access: "eventReader",
         token: true,
         params: [EVENT_ID],
-        returns: `{ id, name, location, startDate, endDate, facilityId, facilityName, ruleGroupId, ruleGroupName, rosterLocked, rosterRefreshedAt, rsvpOpen, rsvpIntroduction, rsvpQuestions: ${QUESTION_SHAPE}[], rsvpTemplateId, tracks: ${TRACK_SHAPE}[], access: ${ACCESS_SHAPE}[], level }`,
+        returns: `{ id, name, location, startDate, endDate, status: "active" | "complete", facilityId, facilityName, ruleGroupId, ruleGroupName, rosterLocked, rosterRefreshedAt, rsvpOpen, rsvpIntroduction, rsvpQuestions: ${QUESTION_SHAPE}[], rsvpTemplateId, tracks: ${TRACK_SHAPE}[], staff: ${STAFF_SHAPE}[], level }`,
         errors: [{ status: 404, error: "not_found", when: "no such event, or one you cannot open" }],
       },
       {
         method: "PATCH",
         path: "/api/events/{id}",
-        summary: "Changes an event: any of its fields, its tracks or its Access controls.",
+        summary: "Changes an event: any of its fields, its tracks or its Additional Staff.",
         access: "eventEditor",
         token: true,
-        notes: "Changing its tracks or rule group, or unlocking its roster, refreshes the roster.",
+        notes:
+          "Changing its tracks or rule group, or unlocking its roster, refreshes the roster. Someone at Edit changes everything but staff, its Additional Staff, which is an admin's on the event.",
         params: [EVENT_ID],
         body: { kind: "json", fields: EVENT_BODY.map((f) => ({ ...f, required: false })) },
         returns: "{ ok: true }",
         errors: [
           ...EVENT_ERRORS,
-          { status: 403, error: "admin_only", when: "access adds or removes someone at admin, and you are not an Events Administrator" },
+          {
+            status: 403,
+            error: "admin_only",
+            when: "staff is sent by someone below admin on the event, or adds or removes someone at admin and you are not an Events Administrator",
+          },
           { status: 404, error: "not_found", when: "no such event, or one you cannot open" },
         ],
       },
@@ -153,11 +182,15 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
       {
         method: "GET",
         path: "/api/events/{id}/schedule",
-        summary: "Reads the event's schedule: each track's days and their sessions, and the rooms of its facility.",
+        summary: "Reads the event's schedule: each track's days and their sessions, the rooms of its facility, and who can run a session.",
         access: "eventReader",
         token: true,
         params: [EVENT_ID],
-        returns: `{ startDate, rooms: { id, name, capacity }[], tracks: { id, name, startDay, days, sessions: ${SESSION_SHAPE}[][] }[] }`,
+        notes:
+          "Who can run a session is every Events Administrator and everyone on the event's Additional Staff, at any level. " +
+          "`day` in `days[trackId][d]` is d + 1 of that track; the track's `startDay` is the day of the event its day 1 falls on. " +
+          "`outside` is every other bootcamp's and event's session, on a day this event runs, that one of its people leads or instructs in or that takes a room of its facility, at most 500: its `day` is the event's day it falls on, `where` names its bootcamp or event, and it is only for clashes.",
+        returns: `{ event: { id, name, startDate, facilityId: string | null, facilityName: string | null, tracks: { id, name, startDay, days }[] }, rooms: { id, name, capacity }[], instructors: { email, fullName, role: "administrator" | "staff" }[], days: Record<trackId, ${SESSION_SHAPE}[][]>, outside: { id, track, day: number, start: number, minutes: number, kind, audience, name, roomId: string | null, staff: { email, fullName, leader: boolean, roomId: string | null }[], where: string }[] }`,
         errors: [{ status: 404, error: "not_found", when: "no such event, or one you cannot open" }],
       },
       {
@@ -172,7 +205,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           fields: [
             {
               name: "days",
-              type: "{ trackId, day, sessions: { id, start, minutes, lane? }[] }[]",
+              type: "{ track, day, sessions: { id, start, minutes, lane? }[] }[]",
               required: true,
               note: `each track-day that changed, with every session it now holds, up to ${SCHEDULE_LIMITS.sessionsPerDay}`,
             },
@@ -181,62 +214,130 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         returns: "{ ok: true }",
         errors: [
           { status: 400, error: "invalid", when: "a day or a session is named twice" },
-          { status: 400, error: "no_day", when: "a day is past its track's last" },
+          { status: 400, error: "no_day", when: "a day is past its track's last, or the track is not this event's" },
           { status: 400, error: "overlap", when: "two sessions of one lane overlap, or one runs past midnight" },
           { status: 409, error: "stale", when: "a day named no longer holds exactly those sessions" },
         ],
       },
       {
+        method: "GET",
+        path: "/api/events/{id}/availability",
+        summary:
+          "Who and which rooms are busy during a stretch of one track-day, on every track of the event running that day and on any other bootcamp or event then, and with what.",
+        access: "eventReader",
+        token: true,
+        params: [EVENT_ID],
+        query: [
+          { name: "track", type: "string", required: true, note: "the event track's id" },
+          { name: "day", type: "number", required: true, note: "1-based within the track" },
+          { name: "start", type: "number", required: true, note: "minutes after midnight" },
+          { name: "minutes", type: "number", required: true, note: `${SCHEDULE_LIMITS.slot} to ${SCHEDULE_LIMITS.maxMinutes}` },
+          { name: "exclude", type: "string", note: "a session to leave out: the one being edited" },
+        ],
+        returns: `{ day, start, end, people: Record<email, ${CLASH_SHAPE}[]>, rooms: Record<roomId, ${CLASH_SHAPE}[]> }`,
+        errors: [
+          { status: 400, error: "invalid", when: "a field is missing or out of range" },
+          { status: 404, error: "not_found", when: "no such event, or no such track on it" },
+        ],
+      },
+      {
         method: "POST",
         path: "/api/events/{id}/sessions",
-        summary: "Adds a session to one day of one track.",
+        summary: "Adds a session to one day of one track, as the Training scheduler does.",
         access: "eventEditor",
         token: true,
         params: [EVENT_ID],
+        notes:
+          "It must fit in the time free there: a new session never pushes another later. Someone or a room busy then, here or on another bootcamp or event that day, can be added and is shown as a clash.",
         body: {
           kind: "json",
           fields: [
-            { name: "trackId", type: "string", required: true },
+            { name: "track", type: "string", required: true, note: "the event track's id" },
             { name: "day", type: "number", required: true, note: "1-based within the track" },
             { name: "start", type: "number", note: "minutes after midnight; left out, after the day's last session" },
             { name: "lane", type: "number", note: "0 for the main line, 1 or 2 beside it" },
+            {
+              name: "kind",
+              type: '"main" | "breakout" | "unstructured"',
+              required: true,
+              note: "an unstructured session has no staff and no room; a breakout splits the track's roster among its instructors, each with a room, and has noAssessment true",
+            },
+            {
+              name: "audience",
+              type: '"both" | "general"',
+              note: "default both, shown as All; general is the roster's general group, for now everyone",
+            },
             { name: "name", type: "string", required: true },
             { name: "minutes", type: "number", required: true, note: "15 to 600, on the quarter hour" },
             { name: "description", type: "string" },
             { name: "emoji", type: "string" },
             { name: "color", type: "string" },
-            { name: "roomId", type: "string | null", note: "one of the event's facility's rooms" },
-            { name: "presenter", type: "string", note: `up to ${EVENT_LIMITS.presenter} characters` },
+            { name: "typeId", type: "string | null", note: "the session type it was started from" },
+            { name: "roomId", type: "string | null", note: "a main session's room, one of the event's facility's" },
+            {
+              name: "staff",
+              type: "{ email, leader: boolean }[]",
+              note: `up to ${SCHEDULE_LIMITS.staff}, exactly one leader when there are any; each an Events Administrator or on the event's Additional Staff`,
+            },
           ],
         },
-        returns: `201 { session: ${SESSION_SHAPE} }`,
+        returns: `201 ${SESSION_SHAPE}`,
         errors: [
-          { status: 400, error: "no_day", when: "the day is past the track's last" },
+          { status: 400, error: "invalid", when: "the body fails validation" },
+          { status: 400, error: "no_day", when: "the day is past the track's last, or the track is not this event's" },
+          { status: 400, error: "no_leader", when: "staff is given without exactly one leader" },
+          { status: 400, error: "not_instructor", when: "someone on the staff cannot run a session here; `email` names them" },
           { status: 400, error: "unknown_room", when: "the room is not one of the event's facility's" },
-          { status: 404, error: "not_found", when: "no such track on this event" },
+          { status: 400, error: "unknown_type", when: "no such session type" },
+          { status: 404, error: "not_found", when: "no such event" },
           { status: 409, error: "day_full", when: `the day already has ${SCHEDULE_LIMITS.sessionsPerDay} sessions` },
           { status: 409, error: "no_room", when: "it would push another session later" },
           { status: 409, error: "past_midnight", when: "it would run past midnight" },
         ],
       },
       {
+        method: "GET",
+        path: "/api/events/{id}/sessions/{sessionId}",
+        summary: "Reads one session, with what it clashes with on every track running that day.",
+        access: "eventReader",
+        token: true,
+        params: [EVENT_ID, { name: "sessionId", type: "string", required: true }],
+        returns: `${SESSION_SHAPE.slice(0, -2)}, clashes: ${CLASH_SHAPE}[] }`,
+        errors: [{ status: 404, error: "not_found", when: "no such session on this event" }],
+      },
+      {
         method: "PATCH",
         path: "/api/events/{id}/sessions/{sessionId}",
-        summary: "Changes a session's name, look, length, room or presenter.",
+        summary: "Changes a session's kind, audience, name, look, length, room or staff; moving it is the layout's job.",
         access: "eventEditor",
         token: true,
         params: [EVENT_ID, { name: "sessionId", type: "string", required: true }],
+        notes:
+          "Only the fields given change. Someone already on its staff stays even if they have since left the event's Additional Staff.",
         body: {
           kind: "json",
-          fields: ["name", "emoji", "color", "minutes", "description", "roomId", "presenter"].map((name) => ({
-            name,
-            type: name === "minutes" ? "number" : "string",
-          })),
+          fields: [
+            { name: "kind", type: '"main" | "breakout" | "unstructured"' },
+            { name: "audience", type: '"both" | "general"' },
+            { name: "name", type: "string" },
+            { name: "emoji", type: "string" },
+            { name: "color", type: "string" },
+            { name: "minutes", type: "number" },
+            { name: "description", type: "string" },
+            { name: "typeId", type: "string | null" },
+            { name: "roomId", type: "string | null" },
+            { name: "staff", type: "{ email, leader: boolean }[]" },
+          ],
         },
-        returns: `{ session: ${SESSION_SHAPE} }`,
+        returns: SESSION_SHAPE,
         errors: [
+          { status: 400, error: "invalid", when: "the body fails validation" },
+          { status: 400, error: "no_leader", when: "staff is given without exactly one leader" },
+          { status: 400, error: "not_instructor", when: "someone added to the staff cannot run a session here; `email` names them" },
+          { status: 400, error: "unknown_room", when: "the room is not one of the event's facility's" },
           { status: 404, error: "not_found", when: "no such session on this event" },
           { status: 409, error: "no_room", when: "made longer, it would push another session later" },
+          { status: 409, error: "past_midnight", when: "made longer, it would run past midnight" },
         ],
       },
       {
@@ -248,6 +349,63 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         params: [EVENT_ID, { name: "sessionId", type: "string", required: true }],
         returns: "{ ok: true }",
         errors: [{ status: 404, error: "not_found", when: "no such session on this event" }],
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/sessions/{sessionId}/comments",
+        summary: "Lists an event session's comments, a page at a time, newest first.",
+        access: "eventReader",
+        token: true,
+        notes:
+          'authorName and authorEmail are as they were when it was written. mentions are the people it tags; the body spells each as "@" and their fullName.',
+        params: [EVENT_ID, { name: "sessionId", type: "string", required: true }],
+        query: listQuery(SESSION_COMMENT_LIST.sorts, "the text or the author"),
+        returns: `{ comments: ${COMMENT_SHAPE}[], ${PAGE_FIELDS} }`,
+        errors: [{ status: 404, error: "not_found", when: "no such event or session on it, or an event you cannot open" }],
+      },
+      {
+        method: "POST",
+        path: "/api/events/{id}/sessions/{sessionId}/comments",
+        summary: "Comments on an event session, tagging anyone named in mentions.",
+        access: "eventEditor",
+        token: true,
+        notes:
+          'Each person tagged sees the comment in their inbox (GET /api/me/mentions), which opens the session. Write "@" and their name in the body where they are tagged; the body is not checked for it.',
+        params: [EVENT_ID, { name: "sessionId", type: "string", required: true }],
+        body: {
+          kind: "json",
+          fields: [
+            { name: "body", type: "string", required: true, note: `up to ${SCHEDULE_LIMITS.comment} characters` },
+            {
+              name: "mentions",
+              type: "string[]",
+              note: `emails of Events Administrators or the event's Additional Staff to tag; up to ${SCHEDULE_LIMITS.mentions}, each once`,
+            },
+          ],
+        },
+        returns: `201 ${COMMENT_SHAPE}`,
+        errors: [
+          { status: 400, error: "invalid", when: `body is empty or too long, or more than ${SCHEDULE_LIMITS.mentions} mentions` },
+          {
+            status: 400,
+            error: "not_instructor",
+            when: "a mention is not an Events Administrator or on the event's Additional Staff; email names it",
+          },
+          { status: 404, error: "not_found", when: "no such event or session on it" },
+        ],
+      },
+      {
+        method: "DELETE",
+        path: "/api/events/{id}/sessions/{sessionId}/comments/{commentId}",
+        summary: "Removes a comment on an event session; only the person who wrote it can.",
+        access: "eventEditor",
+        token: true,
+        params: [EVENT_ID, { name: "sessionId", type: "string", required: true }, { name: "commentId", type: "string", required: true }],
+        returns: "{ ok: true }",
+        errors: [
+          { status: 403, error: "not_author", when: "someone else wrote it" },
+          { status: 404, error: "not_found", when: "no such comment on that session of this event" },
+        ],
       },
       {
         method: "GET",
@@ -435,9 +593,11 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         summary: "Counts the RSVPs: who has answered, who is coming, and each question's answers.",
         access: "eventReader",
         token: true,
-        notes: "Sensitive questions are left out below admin.",
+        notes:
+          "Sensitive questions are left out below admin. The dietary checklist every RSVP asks comes first, titled Dietary needs: only the needs someone coming has, each with critical, how many marked it Critical, and each write-in as Other: what they wrote.",
         params: [EVENT_ID],
-        returns: "{ invited, responded, attending, declined, questions: { id, title, kind, answered, options: { option, count }[] }[] }",
+        returns:
+          "{ invited, responded, attending, declined, questions: { id, title, kind, answered, options: { option, count, critical? }[] }[] }",
       },
       {
         method: "GET",
@@ -470,6 +630,412 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           { status: 404, error: "not_on_roster", when: "you are not on the roster" },
           { status: 409, error: "closed", when: "the RSVP is not open" },
         ],
+      },
+      {
+        method: "PATCH",
+        path: "/api/events/{id}/rsvp/me",
+        summary: "Saves only whether you are coming, as the form's Yes, I will attend and No, I can't attend buttons do before the rest.",
+        access: "rosterMember",
+        token: true,
+        notes:
+          "A new row like PUT's, with no answers checked. Coming keeps the answers you last saved, for the form to start from; not coming keeps none. Answer the rest with PUT.",
+        params: [EVENT_ID],
+        body: { kind: "json", fields: [{ name: "attending", type: "boolean", required: true }] },
+        returns: "{ ok: true }",
+        errors: [
+          { status: 400, error: "invalid", when: "the body is not that shape" },
+          { status: 404, error: "not_on_roster", when: "no such event, or you are not on its roster" },
+          { status: 409, error: "closed", when: "the RSVP is not open" },
+        ],
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/slack",
+        summary: "Reads the event's Slack tab: whether it is on, its channel's name, and where Slack stands.",
+        access: "eventReader",
+        token: true,
+        notes:
+          "channel is blank while the event uses defaultChannel, the name made from its own (lowercased, with each run of anything but letters and digits made a hyphen). live is whether the Slack sync is live (PUT /api/settings/slack-mode); in dry run, Sync now only logs what it would do. connected is whether Slack is connected; running whether one of this event's syncs is under way.",
+        params: [EVENT_ID],
+        returns: "{ enabled: boolean, channel, defaultChannel, live: boolean, connected: boolean, running: boolean }",
+      },
+      {
+        method: "PATCH",
+        path: "/api/events/{id}/slack",
+        summary: "Turns the event's Slack channel on or off, or names it.",
+        access: "eventEditor",
+        token: true,
+        params: [EVENT_ID],
+        body: {
+          kind: "json",
+          fields: [
+            { name: "enabled", type: "boolean", note: "off until turned on; Sync now does nothing while it is off" },
+            {
+              name: "channel",
+              type: "string",
+              note: "the channel's name, as Slack takes it: lowercase letters, digits, hyphens and underscores, starting with a letter or digit, up to 80; blank for the one made from the event's name",
+            },
+          ],
+        },
+        returns: "{ enabled: boolean, channel, defaultChannel, live: boolean, connected: boolean, running: boolean }",
+        errors: [{ status: 400, error: "invalid", when: "neither field is given, or channel is not a name Slack takes" }],
+      },
+      {
+        method: "POST",
+        path: "/api/events/{id}/slack/sync",
+        summary: "Sync now: makes the event's Slack channel if there is none, and invites everyone on the roster not yet in it.",
+        access: "eventEditor",
+        token: true,
+        notes:
+          "Everyone on the roster with an email is invited, but the excluded and those who have left; anyone Slack has no account for is logged as not_in_slack, outside guests among them. No one is ever removed. The channel is public. The run is logged, and GET /api/events/{id}/slack/runs/{runId} says what it did, and to whom. In dry run, or with preview, it changes nothing and logs what it would do; a dry run with Slack not connected lists everyone as one to invite. With preview it runs whether or not the event's switch is on. Allows 300 seconds; Slack's rate limits can stop it part-way, when unfinished is true.",
+        params: [EVENT_ID],
+        body: { kind: "json", fields: [{ name: "preview", type: "boolean", note: "true for a dry run whether or not the sync is live" }] },
+        returns:
+          '{ ok: true, runId, status: "succeeded", dryRun: boolean, unfinished: boolean, notes: string[], invited, removed, messaged, notInSlack, failures: number }',
+        errors: [
+          { status: 400, error: "invalid", when: "the body is not that shape" },
+          { status: 409, error: "off", when: "the event's Slack switch is off, and it is not a preview" },
+          { status: 409, error: "already_running", when: "one of this event's syncs is under way" },
+          { status: 409, error: "not_configured", when: "Slack is not connected, and the sync is live" },
+          { status: 502, error: "slack_error", when: "Slack refused the sync; detail has its answer" },
+        ],
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/slack/runs",
+        summary: "Lists the event's Slack syncs and previews, newest first, a page at a time.",
+        access: "eventReader",
+        token: true,
+        notes: "A run that has said running for over 10 minutes is shown as failed.",
+        params: [EVENT_ID],
+        query: listQuery(SLACK_SYNC_LIST.sorts, "who started it, the trigger, the status or the error", "desc"),
+        returns: `{ runs: { id, eventId, trigger: "manual", scope: "event", triggeredBy: string | null, status: "running" | "succeeded" | "failed", dryRun: boolean, startedAt, finishedAt, invited, removed, messaged, notInSlack, failures: number, unfinished: boolean, error: string | null, notes: string[] }[], ${PAGE_FIELDS} }`,
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/slack/runs/{runId}",
+        summary: "One of the event's Slack syncs, how many of its changes are of each kind, and a page of what it did, and to whom.",
+        access: "eventReader",
+        token: true,
+        notes: "As GET /api/cohorts/slack/sync/{id}, for one of this event's runs.",
+        params: [EVENT_ID, { name: "runId", type: "string", required: true, note: "the run's id" }],
+        query: [
+          {
+            name: "kind",
+            type: '"channels" | "messages" | "problems"',
+            note: "only changes to the channel; only messages; or only refusals and emails with no Slack account",
+          },
+          ...listQuery(SLACK_SYNC_CHANGE_LIST.sorts, "the channel, the action, the email, the name or the detail"),
+        ],
+        returns: `{ run: { id, eventId, trigger: "manual", scope: "event", triggeredBy: string | null, status: "running" | "succeeded" | "failed", dryRun: boolean, startedAt, finishedAt, invited, removed, messaged, notInSlack, failures: number, unfinished: boolean, error: string | null, notes: string[] }, counts: { all, channels, messages, problems: number }, changes: { id, channelName, action, email, fullName: string | null, detail: string | null, at }[], ${PAGE_FIELDS} }`,
+        errors: [{ status: 404, error: "not_found", when: "no such run of this event" }],
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/attendees",
+        summary: "Lists who a session on one of the event's tracks is taught to, as its breakout groups are made from.",
+        access: "eventReader",
+        token: true,
+        notes: `Everyone on the roster attending the track with an email, but the excluded, those who have left and anyone whose latest RSVP says they are not coming. title is an employee's title or a guest's role; track is null, since an event's sessions are taught to everyone on the track. Sorted by name; at most ${SCHEDULE_LIMITS.groupPeople}, with hasMore when there are more.`,
+        params: [EVENT_ID],
+        query: [{ name: "track", type: "string", required: true, note: "one of the event's track ids" }],
+        returns: "{ track, attendees: { email, fullName, title, track: null }[], hasMore: boolean }",
+        errors: [
+          { status: 400, error: "invalid", when: "track is missing or not an id" },
+          { status: 404, error: "not_found", when: "the track is not the event's" },
+        ],
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/sessions/{sessionId}/groups",
+        summary: "Reads a breakout's groups: which instructor each attendee goes with.",
+        access: "eventReader",
+        token: true,
+        notes: `As GET /api/scheduler/bootcamps/{id}/sessions/{sessionId}/groups. At most ${SCHEDULE_LIMITS.groupPeople}.`,
+        params: [EVENT_ID, SESSION_ID],
+        returns: "{ groups: { email, fullName, instructorEmail, track: string | null }[] }",
+        errors: [{ status: 404, error: "not_found", when: "no such session on this event" }],
+      },
+      {
+        method: "PUT",
+        path: "/api/events/{id}/sessions/{sessionId}/groups",
+        summary: "Replaces a breakout's groups.",
+        access: "eventEditor",
+        token: true,
+        notes:
+          "As PUT /api/scheduler/bootcamps/{id}/sessions/{sessionId}/groups: each instructorEmail on the session's staff, and each email someone GET /api/events/{id}/attendees lists for its track, or already in one of its groups. The schedule's Auto-assign shares out whoever is not assigned, each to the smallest group then, and saves them this way.",
+        params: [EVENT_ID, SESSION_ID],
+        body: {
+          kind: "json",
+          fields: [
+            {
+              name: "groups",
+              type: "{ email, instructorEmail }[]",
+              required: true,
+              note: `up to ${SCHEDULE_LIMITS.groupPeople}, each attendee once`,
+            },
+          ],
+        },
+        returns: "{ groups: { email, fullName, instructorEmail, track: string | null }[] }",
+        errors: [
+          { status: 400, error: "invalid", when: "the body is not that shape, or an attendee is named twice" },
+          { status: 400, error: "not_staff", when: "an instructorEmail is not on the session's staff; email names it" },
+          { status: 400, error: "not_attendee", when: "an email is not on the track; email names it" },
+          { status: 404, error: "not_found", when: "no such session on this event" },
+          { status: 409, error: "not_breakout", when: "the session is not a breakout" },
+        ],
+      },
+      {
+        method: "POST",
+        path: "/api/events/{id}/sessions/{sessionId}/slide",
+        summary:
+          "Makes a one-slide Google Slides deck for a breakout, as POST /api/scheduler/bootcamps/{id}/sessions/{sessionId}/slide does.",
+        access: "eventEditor",
+        token: true,
+        notes: "Takes no body, and draws the breakout as saved: a card for each instructor, the leader first, with their room and group.",
+        params: [EVENT_ID, SESSION_ID],
+        returns: "201 { url: string, instructors: number, attendees: number }",
+        errors: [
+          { status: 404, error: "not_found", when: "no such session on this event" },
+          { status: 409, error: "not_breakout", when: "the session is not a breakout" },
+          {
+            status: 409,
+            error: "google_not_configured | google_not_connected | google_reconnect | no_email",
+            when: "Google is not set up for it, or the Google account needs connecting again; message says which",
+          },
+          { status: 502, error: "failed", when: "Google refused or could not be reached" },
+        ],
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/schedule/copy",
+        summary: "Lists the earlier events whose schedule this one can be started from, latest first.",
+        access: "eventEditor",
+        token: true,
+        notes: "Only events with at least one session, up to 20.",
+        params: [EVENT_ID],
+        returns: `{ sources: { id, startDate: "YYYY-MM-DD", sessions: number, name }[] }`,
+      },
+      {
+        method: "POST",
+        path: "/api/events/{id}/schedule/copy",
+        summary: "Makes an event's schedule a copy of another event's.",
+        access: "eventEditor",
+        token: true,
+        notes:
+          "As POST /api/scheduler/bootcamps/{id}/schedule/copy, between two events. Each of this event's tracks is filled from the other's track of the same name, or else from the one in the same place; a track of the other with nowhere to go is left out, and notes says so. Sessions keep their day of their track. Checklists come with the days copied; an event has no Prep Day.",
+        params: [EVENT_ID],
+        body: {
+          kind: "json",
+          fields: [
+            { name: "from", type: "string", required: true, note: "the event to copy" },
+            { name: "replace", type: "boolean", note: "true to replace the sessions it has" },
+            {
+              name: "parts",
+              type: "{ sessions?: boolean, staff?: boolean, rooms?: boolean, assessments?: boolean, checklists?: boolean }",
+              note: "as for a bootcamp; assessments does nothing here, an event's breakout keeping No assessment",
+            },
+          ],
+        },
+        returns: "{ sessions: number, checklistItems: number, notes: string[] }",
+        errors: [
+          { status: 400, error: "invalid", when: "the body is not that shape" },
+          { status: 400, error: "same_bootcamp", when: "from is this event" },
+          { status: 400, error: "nothing_picked", when: "parts leaves out both sessions and checklists" },
+          { status: 404, error: "not_found", when: "from is not an event" },
+          { status: 409, error: "has_sessions", when: "it has sessions and replace is not true" },
+        ],
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/checklist",
+        summary:
+          "Counts the checklist items of each half of each track-day, and how many are done, and lists those the schedule marks at their time.",
+        access: "eventReader",
+        token: true,
+        notes:
+          "As GET /api/scheduler/bootcamps/{id}/checklist, on the event's tracks by id. An event has no Prep Day: every item is on day 1 or later of its track.",
+        params: [EVENT_ID],
+        returns:
+          '{ days: { track, day: number, period: "am" | "pm", total: number, done: number }[], marks: { id, track, day: number, alarm: number, name, ownerEmail: string | null, ownerName, mentions: { email, fullName }[] }[] }',
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/checklist/{track}/{day}",
+        summary: "Lists what is to be done on one day of one of the event's tracks, Day and Evening together.",
+        access: "eventReader",
+        token: true,
+        notes: `As GET /api/scheduler/bootcamps/{id}/checklist/{track}/{day}. Whole: a track-day holds at most ${CHECKLIST_LIMITS.itemsPerDay} items.`,
+        params: CHECKLIST_DAY,
+        returns: `{ items: ${CHECKLIST_ITEM_ROW}[] }`,
+        errors: [{ status: 404, error: "not_found", when: "track is not an id, or day is not 0 to 30" }],
+      },
+      {
+        method: "POST",
+        path: "/api/events/{id}/checklist/{track}/{day}",
+        summary: "Adds an item to the Day or Evening half of one track-day's checklist, recording you as who wrote it.",
+        access: "eventEditor",
+        token: true,
+        notes:
+          "The body and answers are those of POST /api/scheduler/bootcamps/{id}/checklist/{track}/{day}; the owner and anyone tagged must be on the event's staff: an Events Administrator or on its Additional Staff.",
+        params: CHECKLIST_DAY,
+        body: {
+          kind: "json",
+          fields: [
+            { name: "name", type: "string", required: true, note: `up to ${CHECKLIST_LIMITS.name} characters` },
+            { name: "period", type: `"am" | "pm"`, note: "am is Day, pm is Evening; am when omitted" },
+            { name: "alarm", type: "number | null", note: "when it is due, in minutes after midnight (0 to 1439)" },
+            { name: "ownerEmail", type: "string | null", note: "someone on the event's staff; omit for nobody" },
+            { name: "mentions", type: "string[]", note: `the emails its name tags with "@", up to ${SCHEDULE_LIMITS.mentions}` },
+          ],
+        },
+        returns: `201 ${CHECKLIST_ITEM_ROW}`,
+        errors: [
+          { status: 400, error: "invalid", when: "name is empty or too long, or period is neither am nor pm" },
+          { status: 400, error: "no_day", when: "the track is not the event's, or does not run that day" },
+          { status: 400, error: "not_instructor", when: "ownerEmail or a mention is not on the event's staff; email names it" },
+          { status: 404, error: "not_found", when: "track is not an id, or day is not 0 to 30" },
+          { status: 409, error: "full", when: `the day already has ${CHECKLIST_LIMITS.itemsPerDay} items` },
+        ],
+      },
+      {
+        method: "PATCH",
+        path: "/api/events/{id}/checklist/items/{itemId}",
+        summary: "Ticks a checklist item done or back to do, changes its name, owner or time, or moves it.",
+        access: "eventReader",
+        token: true,
+        notes:
+          "As PATCH /api/scheduler/bootcamps/{id}/checklist/items/{itemId}, with Edit on the event in place of a Training Administrator: anyone at View ticks only an item they own; changing or moving one takes Edit. track is one of the event's track ids.",
+        params: [EVENT_ID, { name: "itemId", type: "string", required: true, note: "the item's id" }],
+        body: {
+          kind: "json",
+          fields: [
+            { name: "done", type: "boolean" },
+            { name: "track", type: "string", note: "one of the event's track ids, to move it there" },
+            { name: "day", type: "number", note: "to move it to another day of the track, from 1" },
+            { name: "period", type: `"am" | "pm"` },
+            { name: "position", type: "number", note: `its place in the half-day, first at 0; 0 to ${CHECKLIST_LIMITS.itemsPerDay}` },
+            { name: "name", type: "string" },
+            { name: "alarm", type: "number | null" },
+            { name: "ownerEmail", type: "string | null" },
+            { name: "mentions", type: "string[]", note: "with name" },
+          ],
+        },
+        returns: CHECKLIST_ITEM_ROW,
+        errors: [
+          { status: 400, error: "invalid", when: "nothing to change is given, or a field is the wrong type" },
+          { status: 400, error: "no_day", when: "the track is not the event's, or does not run that day" },
+          { status: 400, error: "not_instructor", when: "ownerEmail or a mention is not on the event's staff" },
+          { status: 403, error: "forbidden", when: "you are at View and name, alarm, ownerEmail, track, day, period or position is given" },
+          { status: 403, error: "not_owner", when: "you are at View and it is not yours" },
+          { status: 404, error: "not_found", when: "no such item on this event" },
+          { status: 409, error: "full", when: `the day it is moved to already has ${CHECKLIST_LIMITS.itemsPerDay} items` },
+        ],
+      },
+      {
+        method: "DELETE",
+        path: "/api/events/{id}/checklist/items/{itemId}",
+        summary: "Removes a checklist item.",
+        access: "eventEditor",
+        token: true,
+        params: [EVENT_ID, { name: "itemId", type: "string", required: true, note: "the item's id" }],
+        returns: "{ ok: true }",
+        errors: [{ status: 404, error: "not_found", when: "no such item on this event" }],
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/surveys",
+        summary: "Lists the track-days that have a daily survey out, as the schedule's Assign Surveys buttons read them.",
+        access: "eventReader",
+        token: true,
+        notes: "An unassigned survey is left out. assigned is how many people were sent it, answered how many have answered.",
+        params: [EVENT_ID],
+        returns: `{ days: ${EVENT_SURVEY_DAY_SHAPE}[] }`,
+      },
+      {
+        method: "POST",
+        path: "/api/events/{id}/surveys",
+        summary: "Sends one day of one track's daily survey to everyone on the roster attending that track.",
+        access: "eventEditor",
+        token: true,
+        notes: `It asks about every session of that track's day but the unstructured, in the order they start, as they stand now, and goes to everyone on the roster on that track but the excluded, those who have left, outside guests and anyone whose latest RSVP says they are not coming, at most ${SURVEY_LIMITS.people} of them; hasMore says there were more. Each person has one copy: calling it again sends it to anyone on the track since, and nobody twice, with the sessions it was first sent with. One that was unassigned is brought back with the day's sessions as they now stand, keeping the answers to those still on it. A day with no sessions to ask about makes the survey and sends it to no one. Nothing is posted in Slack; the roster finds it at /intake (GET /api/me/forms).`,
+        params: [EVENT_ID],
+        body: {
+          kind: "json",
+          fields: [
+            { name: "track", type: "string", required: true, note: "one of the event's track ids" },
+            { name: "day", type: "integer", required: true, note: "the day of that track, from 1" },
+          ],
+        },
+        returns: `{ surveys: { id, sessions: number, created: boolean, sent: number, hasMore: boolean }[], slack: null, days: ${EVENT_SURVEY_DAY_SHAPE}[] }`,
+        errors: [
+          { status: 400, error: "invalid", when: "the body is not that shape" },
+          { status: 404, error: "no_such_day", when: "the track is not the event's, or does not run that day" },
+        ],
+      },
+      {
+        method: "DELETE",
+        path: "/api/events/{id}/surveys",
+        summary: "Unassigns one day of one track's daily survey, keeping every answer given.",
+        access: "eventEditor",
+        token: true,
+        notes:
+          "The roster no longer sees it; its results stay on the event's Surveys tab. unassigned is how many surveys were taken back, 0 or 1.",
+        params: [EVENT_ID],
+        body: {
+          kind: "json",
+          fields: [
+            { name: "track", type: "string", required: true, note: "one of the event's track ids" },
+            { name: "day", type: "integer", required: true, note: "the day of that track, from 1" },
+          ],
+        },
+        returns: `{ unassigned: number, days: ${EVENT_SURVEY_DAY_SHAPE}[] }`,
+        errors: [{ status: 400, error: "invalid", when: "the body is not that shape" }],
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/superlatives",
+        summary: "Says whether the event's superlatives are out, as its Superlatives tab's Send Superlatives button reads it.",
+        access: "eventReader",
+        token: true,
+        notes: "status is null while they are not out.",
+        params: [EVENT_ID],
+        returns: "{ status: { assigned: number, answered: number } | null }",
+      },
+      {
+        method: "POST",
+        path: "/api/events/{id}/superlatives",
+        summary: "Sends the event's superlatives survey to its roster, to vote for one another.",
+        access: "eventEditor",
+        token: true,
+        notes: `It asks the standing list of superlatives, edited on Logistics settings (PUT /api/logistics/superlatives), of everyone on the roster a daily survey would go to, on any track, at most ${SURVEY_LIMITS.people}; hasMore says there were more. An event has at most one. Once out, calling it again sends it to anyone on the roster since, and they can be voted for too. One that was unassigned is brought back with the list and the roster as they now stand, keeping each vote that still fits. Nothing is posted in Slack.`,
+        params: [EVENT_ID],
+        returns:
+          "{ survey: { id, created: boolean, sent: number, hasMore: boolean, superlatives: number }, slack: null, status: { assigned: number, answered: number } | null }",
+        errors: [
+          { status: 409, error: "no_superlatives", when: "the standing list is empty" },
+          { status: 409, error: "no_class", when: "fewer than two people on the roster can answer" },
+        ],
+      },
+      {
+        method: "DELETE",
+        path: "/api/events/{id}/superlatives",
+        summary: "Unassigns the event's superlatives survey, keeping every vote given.",
+        access: "eventEditor",
+        token: true,
+        params: [EVENT_ID],
+        returns: "{ unassigned: number, status: null }",
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/survey-results",
+        summary: "Lists the event's daily surveys and its superlatives, as its Surveys tab shows them.",
+        access: "eventReader",
+        token: true,
+        notes: `Every daily survey sent to anyone, unassigned ones included, by the day of the event it is about and then by track, at most ${PAGE_SIZE}. average is the mean of the day-overall ratings, null before anyone has answered. superlatives is null until they have been sent. Read each survey's results with GET /api/survey-results/{id} and GET /api/survey-results/superlatives/{id}, which take View on the event for an event's.`,
+        params: [EVENT_ID],
+        returns:
+          "{ surveys: { id, trackId, trackName, day: number, date, sessions: number, assigned: number, responses: number, average: number | null, unassigned: boolean }[], superlatives: { id, superlatives: number, assigned: number, responses: number, unassigned: boolean } | null }",
       },
     ],
   },

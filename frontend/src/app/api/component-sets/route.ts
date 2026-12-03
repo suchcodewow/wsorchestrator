@@ -5,7 +5,7 @@ import { sessionOrToken } from "@/lib/api-auth";
 import { canContributeComponents, canPublishComponents } from "@/lib/roles";
 import { createComponentSet, listComponentSets } from "@/lib/components/catalog";
 import { validateSet } from "@/lib/components/validate";
-import { createScheduledRun } from "@/lib/runs";
+import { createScheduledRun, startNowScheduledStart } from "@/lib/runs";
 import { startRunNow } from "@/lib/trigger";
 import type { ComponentSetStatus } from "@/db/schema";
 import { audited } from "@/lib/audit";
@@ -70,7 +70,7 @@ export const POST = audited(async function POST(req: Request) {
     userCount: 1,
     clouds: [],
     userId: viewer.id,
-    scheduledStart: new Date(),
+    scheduledStart: startNowScheduledStart(),
     ttlSeconds: SANDBOX_TTL_SECONDS,
     startNow: true,
     harnessOnly: true,

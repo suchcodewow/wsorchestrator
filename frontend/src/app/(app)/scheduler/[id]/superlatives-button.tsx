@@ -8,6 +8,9 @@
  * "Superlatives Sent" once it is out; both say how many have voted on hover.
  * The server announces it in the class's Slack channel; the manager is told
  * only when that did not happen.
+ *
+ * An event's schedule has the same button, sending the standing list to its
+ * roster to vote among themselves; `of` says which.
  */
 
 import { useState } from "react";
@@ -19,10 +22,28 @@ import type { SurveySlackOutcome } from "@/lib/surveys/survey-values";
 
 const ERRORS: Record<string, string> = {
   impersonating: "You are viewing the app as someone else, so the superlatives cannot be sent.",
-  no_superlatives: "There are no superlatives to send. Add them in Logistics settings → Superlatives first.",
-  no_class: "The Bootcamp class has fewer than two people, so there is no one to vote for.",
-  not_found: "This bootcamp no longer exists.",
+  no_superlatives: "There are no superlatives to send. Add them to the list on this tab first.",
 };
+
+/** What differs between a Bootcamp's and an event's. */
+const KINDS = {
+  bootcamp: {
+    endpoint: (id: string) => `/api/scheduler/bootcamps/${id}/superlatives`,
+    no_class: "The Bootcamp class has fewer than two people, so there is no one to vote for.",
+    not_found: "This bootcamp no longer exists.",
+    sentTo: "the whole Bootcamp class, Sales and Engineers together, to vote for their classmates",
+    leftOut: "The class has more people than a survey takes; some were not sent the superlatives.",
+    from: "The class",
+  },
+  event: {
+    endpoint: (id: string) => `/api/events/${id}/superlatives`,
+    no_class: "Fewer than two people on the roster can answer, so there is no one to vote for.",
+    not_found: "This event no longer exists.",
+    sentTo: "everyone on the roster, to vote for one another",
+    leftOut: "The roster has more people than a survey takes; some were not sent the superlatives.",
+    from: "The roster",
+  },
+} as const;
 
 /** Why the channel was not pinged, when it was not. */
 function slackNotice({ channel, status, error }: SurveySlackOutcome): string | null {
@@ -41,13 +62,14 @@ function slackNotice({ channel, status, error }: SurveySlackOutcome): string | n
 }
 
 export function SuperlativesButton({
-  bootcampId,
+  of,
   initial,
   listed,
   canManage,
   onNotice,
 }: {
-  bootcampId: string;
+  /** The Bootcamp's or the event's. */
+  of: { kind: keyof typeof KINDS; id: string };
   /** Whether they are out, and how many have voted; null while they are not. */
   initial: SuperlativeStatus | null;
   /** How many superlatives the standing list has, which a send asks. */
@@ -63,21 +85,20 @@ export function SuperlativesButton({
     setStatus(initial);
   }
   const [busy, setBusy] = useState(false);
+  const kind = KINDS[of.kind];
+  const errors: Record<string, string> = { ...ERRORS, no_class: kind.no_class, not_found: kind.not_found };
 
   async function call(method: "POST" | "DELETE") {
     setBusy(true);
     try {
-      const res = await fetch(`/api/scheduler/bootcamps/${bootcampId}/superlatives`, { method });
+      const res = await fetch(kind.endpoint(of.id), { method });
       const body = await res.json().catch(() => null);
       if (!res.ok) {
-        onNotice(ERRORS[body?.error ?? ""] ?? `Could not ${method === "POST" ? "send" : "unassign"} the superlatives (${res.status}).`);
+        onNotice(errors[body?.error ?? ""] ?? `Could not ${method === "POST" ? "send" : "unassign"} the superlatives (${res.status}).`);
         return;
       }
       setStatus(body.status);
-      const notices = [
-        body.survey?.hasMore ? "The class has more people than a survey takes; some were not sent the superlatives." : null,
-        body.slack ? slackNotice(body.slack) : null,
-      ].filter(Boolean);
+      const notices = [body.survey?.hasMore ? kind.leftOut : null, body.slack ? slackNotice(body.slack) : null].filter(Boolean);
       if (notices.length > 0) onNotice(notices.join(" "));
     } catch {
       onNotice("Could not reach the server.");
@@ -88,12 +109,12 @@ export function SuperlativesButton({
 
   async function send() {
     if (listed === 0) {
-      onNotice(ERRORS.no_superlatives!);
+      onNotice(errors.no_superlatives!);
       return;
     }
     const confirmed = await confirmDialog({
       title: "Send the superlatives now?",
-      description: `The ${listed} ${listed === 1 ? "superlative" : "superlatives"} on the standing list will be sent to the whole Bootcamp class, Sales and Engineers together, to vote for their classmates.`,
+      description: `The ${listed} ${listed === 1 ? "superlative" : "superlatives"} on the standing list will be sent to ${kind.sentTo}.`,
       confirmLabel: "Send",
     });
     if (confirmed) await call("POST");
@@ -102,7 +123,7 @@ export function SuperlativesButton({
   async function unassign() {
     const confirmed = await confirmDialog({
       title: "Unassign the superlatives?",
-      description: "The class will no longer see the superlatives survey. Votes already given are kept.",
+      description: `${kind.from} will no longer see the superlatives survey. Votes already given are kept.`,
       confirmLabel: "Unassign",
       destructive: true,
     });

@@ -14,7 +14,7 @@ import { confirmDialog } from "@/components/ui/confirm";
 import { Input } from "@/components/ui/input";
 import { EVENT_LIMITS, INTAKE_LIMITS, type EventQuestion } from "@/db/schema";
 import { riseChild, staggerParent } from "@/lib/motion";
-import { formatWhen } from "../../../cohort-settings/format";
+import { formatWhen } from "@/lib/format-values";
 
 const ERRORS: Record<string, string> = {
   invalid: "Give every question a title, and every list question at least one option, with none repeated.",

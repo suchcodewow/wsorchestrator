@@ -156,7 +156,7 @@ async function bootcampAttendee(
     .from(employees)
     .where(eq(employees.id, employeeId));
   if (!row?.eligible) return { ok: false, error: "not_found" };
-  if (row.stage === "intermediate" && bootcamp.intDays === null) return { ok: false, error: "no_class" };
+  if ((row.stage === "intermediate" ? bootcamp.intDays : bootcamp.btcDays) === null) return { ok: false, error: "no_class" };
   const { id, email, fullName, title, stage } = row;
   return { ok: true, bootcamp, attendee: { id, email, fullName, title, stage } };
 }

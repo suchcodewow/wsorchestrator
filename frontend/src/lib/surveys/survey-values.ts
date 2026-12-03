@@ -152,6 +152,29 @@ export function surveySessions(sessions: readonly DaySession[], stage: IntakeFor
     }));
 }
 
+/**
+ * The sessions of one day of an event's track that its survey asks about:
+ * every one on the track but the unstructured, in the order they start. An
+ * event's sessions are taught to everyone on the track, whichever group.
+ */
+export function eventSurveySessions(sessions: readonly Omit<DaySession, "audience">[], trackId: string): SurveySession[] {
+  return sessions
+    .filter((s) => s.track === trackId && s.kind !== "unstructured")
+    .sort((a, b) => a.start - b.start)
+    .map(({ id, track, name, emoji, start, minutes, leader }) => ({
+      id,
+      track,
+      name,
+      emoji,
+      start,
+      minutes,
+      ...(leader ? { leader } : {}),
+    }));
+}
+
+/** One day of an event's track as its schedule shows it: how many were sent its survey, and how many have answered. */
+export type EventSurveyDayStatus = { track: string; day: number; assigned: number; answered: number };
+
 /** What a survey shows under a session's name: "9:00 AM · Led by Ana Ruiz". */
 export function surveySessionLine(session: Pick<SurveySession, "start" | "leader">): string {
   return session.leader ? `${formatClock(session.start)} · Led by ${session.leader}` : formatClock(session.start);

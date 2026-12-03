@@ -24,11 +24,10 @@ after(() => scope.tearDown());
 async function eventWithHotel(actorId: string) {
   const input = eventInputSchema.parse({
     name: "Hotel nights",
-    startDate: "2026-12-15",
     tracks: [
-      { name: "Main", startDay: 1, days: 3, hotelFrom: 0, hotelTo: 2 },
-      { name: "Partners", startDay: 2, days: 1, hotelFrom: 1, hotelTo: 1 },
-      { name: "Day trip", startDay: 1, days: 1 },
+      { name: "Main", startDate: "2026-12-15", endDate: "2026-12-17", hotelFrom: "2026-12-14", hotelTo: "2026-12-16" },
+      { name: "Partners", startDate: "2026-12-16", endDate: "2026-12-16", hotelFrom: "2026-12-15", hotelTo: "2026-12-15" },
+      { name: "Day trip", startDate: "2026-12-15", endDate: "2026-12-15" },
     ],
   });
   const created = await createEvent(actorId, input);

@@ -11,7 +11,7 @@ import type { TemplateRow } from "@/lib/events/templates";
 import type { EventTemplateSort } from "@/lib/list-specs";
 import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
-import { formatWhen } from "../../cohort-settings/format";
+import { formatWhen } from "@/lib/format-values";
 
 export function TemplatesView({ query, page }: { query: ListQuery<EventTemplateSort>; page: Page<TemplateRow> }) {
   const rowLink = useRowLink();

@@ -2,14 +2,14 @@
 
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireEvalsAdministrator } from "@/lib/api-auth";
+import { requirePeopleSourcesAdministrator } from "@/lib/api-auth";
 import { setOrgLeaderEmail } from "@/lib/evals/settings";
 import { audited } from "@/lib/audit";
 
 const bodySchema = z.object({ email: z.string().email() });
 
 export const PUT = audited(async function PUT(req: Request) {
-  const { error, user } = await requireEvalsAdministrator(req);
+  const { error, user } = await requirePeopleSourcesAdministrator(req);
   if (error) return error;
 
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));

@@ -13,7 +13,7 @@ import { CheckCircle2 } from "lucide-react";
 import type { StagePending } from "@/lib/evals/participation";
 import { RELEASE_STAGES, type ReleaseStage } from "@/lib/reporting/bootcamp-values";
 import { STAGE_LABELS } from "@/lib/evals/assessment-values";
-import { formatDate, formatWhen } from "../../cohort-settings/format";
+import { formatDate, formatWhen } from "@/lib/format-values";
 import type { ViewBootcamp } from "../../reporting/bootcamp/bootcamp-view";
 import { GenerateButton } from "./generate-button";
 import { PreviewButton } from "./preview-button";

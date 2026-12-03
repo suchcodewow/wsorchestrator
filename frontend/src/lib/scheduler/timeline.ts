@@ -75,9 +75,53 @@ export function stageOf(track: ScheduleTrack): "bootcamp" | "intermediate" {
   return track === "btc" || track === "btc_se" ? "bootcamp" : "intermediate";
 }
 
+/** A bootcamp's two classes: how many days each runs, null for one it does not hold, and the bootcamp's day each starts on. */
+export type BootcampClasses = { btcDays: number | null; intDays: number | null; btcStartDay: number; intStartDay: number };
+
 /** How many days a track runs: the SE tracks follow the class they break out of. Null when the bootcamp has no such class. */
-export function trackDays(track: ScheduleTrack, bootcamp: { btcDays: number; intDays: number | null }): number | null {
-  return track === "btc" || track === "btc_se" ? bootcamp.btcDays : bootcamp.intDays;
+export function trackDays(track: ScheduleTrack, bootcamp: Pick<BootcampClasses, "btcDays" | "intDays">): number | null {
+  return stageOf(track) === "bootcamp" ? bootcamp.btcDays : bootcamp.intDays;
+}
+
+/** The day of the bootcamp a track's day 1 falls on: its class's first day, which an SE track shares. */
+export function trackFirstDay(track: ScheduleTrack, bootcamp: Pick<BootcampClasses, "btcStartDay" | "intStartDay">): number {
+  return stageOf(track) === "bootcamp" ? bootcamp.btcStartDay : bootcamp.intStartDay;
+}
+
+/** The date day `day` of `track` falls on, YYYY-MM-DD. */
+export function trackDayDate(
+  startDate: string,
+  bootcamp: Pick<BootcampClasses, "btcStartDay" | "intStartDay">,
+  track: ScheduleTrack,
+  day: number,
+): string {
+  return dayDate(startDate, trackFirstDay(track, bootcamp) + day - 1);
+}
+
+/** A bootcamp's last day, counted from its first: where the later-ending of its classes ends. */
+export function bootcampDayCount(bootcamp: BootcampClasses): number {
+  return Math.max(
+    bootcamp.btcDays === null ? 0 : bootcamp.btcStartDay + bootcamp.btcDays - 1,
+    bootcamp.intDays === null ? 0 : bootcamp.intStartDay + bootcamp.intDays - 1,
+    1,
+  );
+}
+
+/** Which of its two classes a bootcamp holds. */
+export function heldClasses(bootcamp: Pick<BootcampClasses, "btcDays" | "intDays">): { bootcamp: boolean; intermediate: boolean } {
+  return { bootcamp: bootcamp.btcDays !== null, intermediate: bootcamp.intDays !== null };
+}
+
+/** "Bootcamp", "Intermediate" or "Bootcamp and Intermediate": the classes a bootcamp holds. */
+export function classesLabel(bootcamp: Pick<BootcampClasses, "btcDays" | "intDays">): string {
+  if (bootcamp.btcDays === null) return "Intermediate";
+  return bootcamp.intDays === null ? "Bootcamp" : "Bootcamp and Intermediate";
+}
+
+/** The date a stage's class starts on, or null when the bootcamp does not hold it. */
+export function classStartDate(startDate: string, bootcamp: BootcampClasses, stage: "bootcamp" | "intermediate"): string | null {
+  const days = stage === "bootcamp" ? bootcamp.btcDays : bootcamp.intDays;
+  return days === null ? null : dayDate(startDate, stage === "bootcamp" ? bootcamp.btcStartDay : bootcamp.intStartDay);
 }
 
 /**
@@ -94,7 +138,7 @@ export function attendeeCount(classes: ClassLists, track: ScheduleTrack): { coun
 }
 
 /** Whether a track-day can hold checklist items: one the track runs, or Bootcamp's Prep Day. */
-export function checklistDayExists(track: ScheduleTrack, day: number, bootcamp: { btcDays: number; intDays: number | null }): boolean {
+export function checklistDayExists(track: ScheduleTrack, day: number, bootcamp: Pick<BootcampClasses, "btcDays" | "intDays">): boolean {
   if (day === CHECKLIST_PREP_DAY.day) return track === CHECKLIST_PREP_DAY.track;
   return day >= 1 && day <= (trackDays(track, bootcamp) ?? 0);
 }
@@ -373,6 +417,8 @@ export type ClashSession = {
   name: string;
   roomId: string | null;
   staff: readonly { email: string; fullName: string; roomId: string | null }[];
+  /** On another bootcamp's or event's schedule, that schedule's name; left out for one of this schedule's own. */
+  where?: string;
 };
 
 /** The groups a session is taught to. An unstructured one teaches no one, whatever it was saved with. */
@@ -411,6 +457,8 @@ export type Clash = {
   end: number;
   /** The person, room or attendees the two share. */
   what: { kind: "person"; email: string; fullName: string } | { kind: "room"; roomId: string } | { kind: "audience"; group: AudienceGroup };
+  /** The other session's schedule, when it is another bootcamp's or event's. */
+  where?: string;
 };
 
 const overlaps = (a: { start: number; end: number }, b: { start: number; end: number }) => a.start < b.end && b.start < a.end;
@@ -424,6 +472,7 @@ function clashOf(other: Placed, what: Clash["what"]): Clash {
     start: other.start,
     end: other.end,
     what,
+    ...(other.where ? { where: other.where } : {}),
   };
 }
 
@@ -521,5 +570,6 @@ export function busyDuring(placed: readonly Placed[], slot: Slot): { people: Map
 
 /** "Command of the Message · Bootcamp, Day 2, 12:00 PM–2:00 PM". */
 export function describeClash(c: Omit<Clash, "what">): string {
+  if (c.where) return `${c.name} · ${c.where}, Day ${c.day}, ${formatClock(c.start)}–${formatClock(c.end)}`;
   return `${c.name} · ${TRACK_LABELS[c.track]}, Day ${c.day}, ${formatClock(c.start)}–${formatClock(c.end)}`;
 }

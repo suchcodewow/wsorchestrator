@@ -20,7 +20,7 @@ import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
 import { repeatedRooms, sameRoomName } from "@/lib/scheduler/room-names";
 import { cn } from "@/lib/utils";
-import { formatWhen } from "../../cohort-settings/format";
+import { formatWhen } from "@/lib/format-values";
 import { confirmDialog } from "@/components/ui/confirm";
 
 export type FacilityListing = {

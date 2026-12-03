@@ -22,7 +22,7 @@ import type { EventRosterSort } from "@/lib/list-specs";
 import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
 import { cn } from "@/lib/utils";
-import { formatWhen } from "../../../cohort-settings/format";
+import { formatWhen } from "@/lib/format-values";
 import { nightLabel } from "../../format";
 import { ChangesDialog } from "./changes-dialog";
 import { GuestDialog } from "./guest-dialog";

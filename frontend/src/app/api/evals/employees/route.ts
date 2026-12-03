@@ -1,7 +1,7 @@
 /**
  * The employees stored from the last HiBob sync, a page at a time. eVals
  * administrators read it for their settings; Training administrators search
- * it to add a bootcamp's judges.
+ * it to add to a bootcamp's Additional Staff.
  */
 
 import { NextResponse } from "next/server";

@@ -11,7 +11,7 @@ import { PAGE_FIELDS, listQuery } from "./paging";
 import type { EndpointGroup, Field } from "./types";
 
 const EXPERIENCE_TYPE = EXPERIENCE_IDS.map((k) => `"${k}"`).join(" | ");
-const EXPERIENCE_PROGRESS_SHAPE = `{ userId, experience: "developer" | "security", attempts: number, bestScore: number | null, firstCompletedAt, lastCompletedAt }`;
+const EXPERIENCE_PROGRESS_SHAPE = `{ userId, experience: "developer" | "enterprise-developer" | "security", attempts: number, bestScore: number | null, firstCompletedAt, lastCompletedAt }`;
 const SLIDE_RUN_SHAPE = "{ id, userId, seed: number, theme, found: number, total: number, wrongClicks: number, score: number, createdAt }";
 const SLIDE_FEEDBACK_SHAPE = `{ id, seed: number, theme, rating: "up" | "down", comment: string | null, createdAt, user: { name, email } | null }`;
 const MESSAGE_SHAPE = `{ seq, role: "user" | "assistant", text, html: string | null, at }`;
@@ -58,11 +58,11 @@ export const MIMIR_GROUPS: EndpointGroup[] = [
         method: "GET",
         path: "/api/mimir/experiences",
         summary:
-          "Returns your finished runs of the hands-on experiences: the Developer and Enterprise Security Team experiences, and your latest slides of the slide review.",
+          "Returns your finished runs of the hands-on experiences: the Developer, Enterprise Developer and Enterprise Security Team experiences, and your latest slides of the slide review.",
         access: "signedIn",
         token: true,
         notes:
-          "An experience you have never finished has no row in progress. bestScore is null for the Developer experience, which keeps only that it was finished. slides is your latest 100 slides of the slide review, newest first; a slide's seed rebuilds it exactly.",
+          "An experience you have never finished has no row in progress. bestScore is null for the Developer and Enterprise Developer experiences, which keep only that they were finished. slides is your latest 100 slides of the slide review, newest first; a slide's seed rebuilds it exactly.",
         returns: `{ progress: ${EXPERIENCE_PROGRESS_SHAPE}[], slides: ${SLIDE_RUN_SHAPE}[] }`,
       },
       {
@@ -71,7 +71,7 @@ export const MIMIR_GROUPS: EndpointGroup[] = [
         summary: "Records one finished run of a hands-on experience, or one finished slide of the slide review.",
         access: "signedIn",
         token: true,
-        notes: `The experiences run in the browser and send this when a run ends. developer takes nothing more, and adds an attempt. security takes its run's total as score, 0 to ${SECURITY_MAX}, and keeps the best. slide-review takes the slide's seed, how many of its mistakes were found and how many wrong clicks there were; the server rebuilds the slide from the seed for its theme and its number of mistakes, and works out the score itself, so found can't be more than the slide had. Each slide-review call adds a slide, even for a seed played before.`,
+        notes: `The experiences run in the browser and send this when a run ends. developer and enterprise-developer take nothing more, and add an attempt. security takes its run's total as score, 0 to ${SECURITY_MAX}, and keeps the best. slide-review takes the slide's seed, how many of its mistakes were found and how many wrong clicks there were; the server rebuilds the slide from the seed for its theme and its number of mistakes, and works out the score itself, so found can't be more than the slide had. Each slide-review call adds a slide, even for a seed played before.`,
         body: {
           kind: "json",
           fields: [
@@ -82,7 +82,7 @@ export const MIMIR_GROUPS: EndpointGroup[] = [
             { name: "wrongClicks", type: "integer", note: `slide-review only: 0 to ${WRONG_CLICKS_MAX}` },
           ],
         },
-        returns: `{ progress: ${EXPERIENCE_PROGRESS_SHAPE} } for developer and security; { slide: ${SLIDE_RUN_SHAPE} } for slide-review`,
+        returns: `{ progress: ${EXPERIENCE_PROGRESS_SHAPE} } for developer, enterprise-developer and security; { slide: ${SLIDE_RUN_SHAPE} } for slide-review`,
         errors: [{ status: 400, error: "invalid", when: "the body is not a run that experience can report" }],
       },
       {
@@ -92,9 +92,9 @@ export const MIMIR_GROUPS: EndpointGroup[] = [
           "Lists everyone with an account, with their concept videos watched to the end, the concepts the coach has marked them as knowing, and their hands-on experiences, a page at a time.",
         access: "assessmentsAdmin",
         token: true,
-        notes: `videos counts concept videos watched to the end, and mastered the concepts the coach in Chat has marked as known. developerCompletedAt is when they first finished the Developer experience, or null. securityAttempts and securityBest are their finished runs of the Enterprise Security Team and the best total of them. slidesDone is how many slides of the slide review they have finished, slidesScore their points on all of them, and slidesFound and slidesTotal the mistakes they found out of how many there were. recentSlides is their latest ${RECENT_SLIDES} slides, newest first, each with the seed that rebuilds it. Sorting by security sorts by securityBest, by developer by developerCompletedAt, and by slides by slidesDone.`,
+        notes: `videos counts concept videos watched to the end, and mastered the concepts the coach in Chat has marked as known. developerCompletedAt is when they first finished the Developer experience, or null, and enterpriseDeveloperCompletedAt the same for the Enterprise Developer. securityAttempts and securityBest are their finished runs of the Enterprise Security Team and the best total of them. slidesDone is how many slides of the slide review they have finished, slidesScore their points on all of them, and slidesFound and slidesTotal the mistakes they found out of how many there were. recentSlides is their latest ${RECENT_SLIDES} slides, newest first, each with the seed that rebuilds it. Sorting by security sorts by securityBest, by developer by developerCompletedAt, by enterpriseDeveloper by enterpriseDeveloperCompletedAt, and by slides by slidesDone.`,
         query: listQuery(EXPERIENCE_REPORT_LIST.sorts, "the person's name or email"),
-        returns: `{ people: { userId, name, email, videos: number, mastered: number, developerCompletedAt: string | null, securityAttempts: number, securityBest: number | null, slidesDone: number, slidesScore: number, slidesFound: number, slidesTotal: number, recentSlides: { seed: number, theme, found: number, total: number, wrongClicks: number, score: number, at }[] }[], ${PAGE_FIELDS} }`,
+        returns: `{ people: { userId, name, email, videos: number, mastered: number, developerCompletedAt: string | null, enterpriseDeveloperCompletedAt: string | null, securityAttempts: number, securityBest: number | null, slidesDone: number, slidesScore: number, slidesFound: number, slidesTotal: number, recentSlides: { seed: number, theme, found: number, total: number, wrongClicks: number, score: number, at }[] }[], ${PAGE_FIELDS} }`,
       },
       {
         method: "GET",

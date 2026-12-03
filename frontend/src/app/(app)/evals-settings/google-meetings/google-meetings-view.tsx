@@ -38,7 +38,7 @@ import type { MeetingSelectionSort, MeetingSyncSort } from "@/lib/list-specs";
 import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
 import { cn } from "@/lib/utils";
-import { formatDate, formatWhen } from "../../cohort-settings/format";
+import { formatDate, formatWhen } from "@/lib/format-values";
 import { FacilitatorsSection } from "./facilitators-section";
 import { MeetingDialog, type EditableMeeting } from "./meeting-dialog";
 import { confirmDialog } from "@/components/ui/confirm";
@@ -316,7 +316,7 @@ export function GoogleMeetingsView({ overview, list }: { overview: Overview; lis
           <span>
             The test group is on, so each sync invites its {plural(testGroup.members, "person", "people")} (
             <span className="font-mono">-{testGroup.suffix}</span>) instead of the cohort, and no facilitators. Turn it off on the Cohorts
-            page&apos;s Current tab, which takes its invites back.
+            page&apos;s Cohort tab, which takes its invites back.
           </span>
         </motion.div>
       )}
@@ -341,8 +341,8 @@ export function GoogleMeetingsView({ overview, list }: { overview: Overview; lis
             </p>
             <p className="text-muted-foreground">
               {zoom.configured
-                ? "None yet, so attendance is only what administrators mark on the Cohorts page's Current tab. A platform administrator connects one under Admin Settings → External Connectors."
-                : "Zoom is not set up here, so attendance is only what administrators mark on the Cohorts page's Current tab."}
+                ? "None yet, so attendance is only what administrators mark on the active bootcamp's Cohort tab. A platform administrator connects one under Admin Settings → External Connectors."
+                : "Zoom is not set up here, so attendance is only what administrators mark on the active bootcamp's Cohort tab."}
             </p>
           </div>
         )}
@@ -351,7 +351,7 @@ export function GoogleMeetingsView({ overview, list }: { overview: Overview; lis
           <p className="font-medium">Invite window</p>
           <p className="text-muted-foreground">
             {cutoff
-              ? `Occurrences before ${formatDate(cutoff)}, when the active bootcamp starts. Anyone who misses one is invited to the next; with none left, the Current tab shows a red mark.`
+              ? `Occurrences before ${formatDate(cutoff)}, when the active bootcamp starts. Anyone who misses one is invited to the next; with none left, the Cohort tab shows a red mark.`
               : "No bootcamp is active in the Scheduler, so each sync skips itself."}
           </p>
         </div>
@@ -438,7 +438,7 @@ export function GoogleMeetingsView({ overview, list }: { overview: Overview; lis
             <DialogTitle>Delete “{deleting?.name}”?</DialogTitle>
             <DialogDescription className="leading-relaxed">
               {deleting?.syncedAt
-                ? "Everyone the sync added to its upcoming occurrences is taken off, and Google tells them. The calendar event itself stays, and so does anyone else on it. Its attendance marks on the Current tab go."
+                ? "Everyone the sync added to its upcoming occurrences is taken off, and Google tells them. The calendar event itself stays, and so does anyone else on it. Its attendance marks on the Cohort tab go."
                 : "No sync has invited anyone to it, so nobody is told."}
             </DialogDescription>
           </DialogHeader>

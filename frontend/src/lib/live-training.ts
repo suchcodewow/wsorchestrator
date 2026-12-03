@@ -25,7 +25,7 @@ export type LiveTraining = {
   /** Null without Training access. */
   training: {
     active: ActiveBootcamp | null;
-    /** Everyone on the Cohorts page's Current tab, by stage. */
+    /** Everyone on the active bootcamp's Cohort tab, by stage. */
     attendees: Record<CandidateStage, number>;
     /** The active bootcamp's sessions on each track; null for a track it does not hold. Null with no active bootcamp. */
     sessions: Record<ScheduleTrack, number | null> | null;

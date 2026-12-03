@@ -9,11 +9,11 @@ import { WideView } from "@/components/wide-view";
 import type { EventQuestion } from "@/db/schema";
 import type { RsvpRow, RsvpSummary } from "@/lib/events/rsvp";
 import type { EventRsvpSort } from "@/lib/list-specs";
-import { HAS_OPTIONS } from "@/lib/logistics/intake-values";
+import { DIETARY_KEYS, DIETARY_OTHER, HAS_OPTIONS, isDietaryQuestion, type IntakeAnswers } from "@/lib/logistics/intake-values";
 import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
 import { cn } from "@/lib/utils";
-import { formatWhen } from "../../../cohort-settings/format";
+import { formatWhen } from "@/lib/format-values";
 
 const SHOWN: { id: "yes" | "no" | null; label: string }[] = [
   { id: null, label: "Everyone" },
@@ -70,7 +70,12 @@ export function ResponsesView({
                     <div aria-hidden className="absolute inset-y-0 left-0 bg-brand/10" style={{ width: `${(o.count / top) * 100}%` }} />
                     <div className="relative flex items-center justify-between gap-3">
                       <span className="truncate">{o.option}</span>
-                      <span className="tabular-nums">{o.count.toLocaleString()}</span>
+                      <span className="flex shrink-0 items-center gap-2 tabular-nums">
+                        {o.critical ? (
+                          <span className="text-xs font-medium text-destructive">{o.critical.toLocaleString()} critical</span>
+                        ) : null}
+                        {o.count.toLocaleString()}
+                      </span>
                     </div>
                   </div>
                 ))}
@@ -134,6 +139,24 @@ export function ResponsesView({
                     </td>
                     <td className="px-5 py-2.5">{r.attending ? "Yes" : "No"}</td>
                     {questions.map((q) => {
+                      if (isDietaryQuestion(q)) {
+                        const needs = dietaryNeeds(r.answers);
+                        return (
+                          <td key={q.id} className="max-w-60 px-5 py-2.5 align-top wrap-break-word">
+                            {needs.length === 0 ? (
+                              <span className="text-muted-foreground">—</span>
+                            ) : (
+                              needs.map((n, i) => (
+                                <span key={n.label}>
+                                  {i > 0 && ", "}
+                                  {n.label}
+                                  {n.critical && <span className="font-medium text-destructive"> (critical)</span>}
+                                </span>
+                              ))
+                            )}
+                          </td>
+                        );
+                      }
                       const a = r.answers[q.id];
                       return (
                         <td key={q.id} className="max-w-60 px-5 py-2.5 align-top wrap-break-word">
@@ -178,4 +201,18 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
       <span className="font-medium tabular-nums">{value}</span>
     </div>
   );
+}
+
+/** Someone's dietary needs as the table lists them: each one checked, "Other" as what they wrote, and which are critical. */
+function dietaryNeeds(answers: IntakeAnswers): { label: string; critical: boolean }[] {
+  const list = (key: string) => {
+    const held = answers[key];
+    return Array.isArray(held) ? held : [];
+  };
+  const critical = new Set(list(DIETARY_KEYS.critical));
+  const other = answers[DIETARY_KEYS.other];
+  return list(DIETARY_KEYS.restrictions).map((item) => ({
+    label: item === DIETARY_OTHER && typeof other === "string" ? `Other: ${other}` : item,
+    critical: critical.has(item),
+  }));
 }

@@ -8,7 +8,7 @@ import { eventPageGate } from "@/lib/events/page-gate";
 import { ruleGroupPicks } from "@/lib/events/rule-groups";
 import { canManageEvents } from "@/lib/roles";
 import { facilityPicks } from "@/lib/scheduler/facilities";
-import { formatDays } from "../format";
+import { EVENT_STATUS_LABELS, formatDays } from "../format";
 import { EditEventButton, EventTabs } from "./event-header";
 
 export const metadata: Metadata = { title: "Event" };
@@ -30,12 +30,25 @@ export default async function EventLayout({ children, params }: { children: Reac
         <div className="space-y-1">
           <h1 className="text-3xl font-medium tracking-tight">{event.name}</h1>
           <p className="text-sm text-muted-foreground">
-            {[formatDays(event.startDate, event.endDate), event.location, `${ACCESS_LEVEL_LABELS[level]} access`]
+            {[
+              formatDays(event.startDate, event.endDate),
+              event.location,
+              event.status === "complete" && EVENT_STATUS_LABELS.complete,
+              `${ACCESS_LEVEL_LABELS[level]} access`,
+            ]
               .filter(Boolean)
               .join(" · ")}
           </p>
         </div>
-        {canEdit && <EditEventButton id={id} grantsAdmin={canManageEvents(user.access)} facilities={facilities} ruleGroups={ruleGroups} />}
+        {canEdit && (
+          <EditEventButton
+            id={id}
+            grantsAdmin={canManageEvents(user.access)}
+            managesStaff={atLeast(level, "admin")}
+            facilities={facilities}
+            ruleGroups={ruleGroups}
+          />
+        )}
       </div>
 
       <EventTabs id={id} />

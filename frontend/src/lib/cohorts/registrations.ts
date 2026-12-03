@@ -12,7 +12,7 @@
 
 import "server-only";
 
-import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { eq, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { bootcampRegistrations, bootcamps, employees, intakeResponses, type IntakeFormId } from "@/db/schema";
 import { nextBootcamp, nextIntermediate } from "@/lib/evals/tracks";
@@ -74,10 +74,12 @@ export function registeredFor(bootcampId: string | SQL, stages: SQL): SQL {
  * `nextClassOf` as a subquery, null when none is active or scheduled.
  */
 function nextClassSql(stage: SQL): SQL {
+  // The class's own first day: a bootcamp's classes can start on different days of it.
+  const classStart = sql`(nb.start_date + (case when ${stage} = 'bootcamp' then nb.btc_start_day else nb.int_start_day end) - 1)`;
   return sql`(select nb.id from ${bootcamps} nb
-     where (nb.status = 'active' or (nb.status = 'scheduled' and nb.start_date >= current_date))
-       and (${stage} = 'bootcamp' or nb.int_days is not null)
-     order by (nb.status = 'active') desc, nb.start_date
+     where (nb.status = 'active' or (nb.status = 'scheduled' and ${classStart} >= current_date))
+       and (case when ${stage} = 'bootcamp' then nb.btc_days else nb.int_days end) is not null
+     order by (nb.status = 'active') desc, ${classStart}
      limit 1)`;
 }
 
@@ -100,20 +102,18 @@ export function registeredForNext(stage: SQL, email: SQL, test?: boolean): SQL<b
 
 /**
  * Which of `emails`, lowercased, have answered `stage`'s form for the next
- * class (`registeredForNext`); with `test`, counting only the test group's
- * registrations, or only the real cohort's.
+ * class (`registeredForNext`): registered for it, by saving the form or by
+ * pressing "Yes, I will attend" before it; with `test`, counting only the test
+ * group's registrations, or only the real cohort's.
  */
 export async function registeredForNextOf(stage: IntakeFormId, emails: string[], test?: boolean): Promise<Set<string>> {
   if (emails.length === 0) return new Set();
-  const rows = await db
-    .selectDistinct({ email: intakeResponses.email })
-    .from(intakeResponses)
-    .where(
-      and(
-        eq(intakeResponses.form, stage),
-        inArray(intakeResponses.email, emails),
-        registeredForNext(sql`${stage}`, sql`${intakeResponses.email}`, test),
-      ),
-    );
+  const listed = sql.join(
+    emails.map((e) => sql`${e}`),
+    sql`, `,
+  );
+  const { rows } = await db.execute<{ email: string }>(sql`
+    select x.email from unnest(array[${listed}]::text[]) as x(email)
+     where ${registeredForNext(sql`${stage}`, sql`x.email`, test)}`);
   return new Set(rows.map((r) => r.email));
 }

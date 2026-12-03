@@ -1,8 +1,10 @@
 "use client";
 
 /**
- * Creates or changes an event: where and when, the rules its roster follows,
- * its tracks, and its Access controls. Saving sends the whole of it.
+ * Creates or changes an event: where, whether it is active, the rules its
+ * roster follows, its tracks with their dates, and its Additional Staff. The
+ * event has no dates of its own; it runs from its earliest track's first day. Saving sends the whole of it; someone
+ * at Edit sees the staff but cannot change them, and their save leaves them be.
  */
 
 import { useEffect, useState } from "react";
@@ -13,22 +15,25 @@ import { QUESTION_SELECT } from "@/components/question-list-editor";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { EVENT_ACCESS_LEVELS, EVENT_LIMITS, type EventAccessLevel } from "@/db/schema";
-import type { EventDetail, TrackSource } from "@/lib/events/events";
+import { EVENT_ACCESS_LEVELS, EVENT_LIMITS, EVENT_STATUSES, type EventAccessLevel, type EventStatus } from "@/db/schema";
+import type { EventDetail, TrackRow, TrackSource } from "@/lib/events/events";
 import { ACCESS_LEVEL_LABELS } from "@/lib/events/levels";
+import { daysFrom, shiftDay, trackDaysOf } from "@/lib/events/track-dates";
 import { riseChild, staggerParent } from "@/lib/motion";
 import { cn } from "@/lib/utils";
-import { formatDays } from "./format";
+import { EVENT_STATUS_LABELS, formatDays } from "./format";
 
 type TrackDraft = {
   key: string;
   id?: string;
   name: string;
-  startDay: number;
-  days: number;
+  /** `YYYY-MM-DD`, or empty until picked. */
+  startDate: string;
+  endDate: string;
   hotel: boolean;
-  hotelFrom: number;
-  hotelTo: number;
+  /** The first and last nights of its hotel, each the night of that date. */
+  hotelFrom: string;
+  hotelTo: string;
   ruleGroupId: string | null;
   copyFrom?: string;
   /** What copyFrom names, to show. */
@@ -36,39 +41,85 @@ type TrackDraft = {
   sessions: number;
 };
 
-type AccessDraft = { email: string; name: string | null; level: EventAccessLevel };
+type StaffDraft = { email: string; name: string | null; level: EventAccessLevel };
 
 const ERRORS: Record<string, string> = {
-  invalid: "Check the name, the start date and every track: each needs a name, and hotel nights that run forwards.",
+  invalid: "Check the name and every track: each needs a name and dates, and hotel nights that run forwards.",
+  invalid_dates: "Check the tracks' dates.",
   unknown_track: "A track it copies from is no longer there; pick another.",
   unknown_reference: "The facility or a rule group was removed; pick another.",
-  duplicate_access: "Someone is on the Access controls twice.",
+  duplicate_staff: "Someone is on the Additional Staff twice.",
   admin_only: "Only an Events Administrator adds or removes someone at Admin.",
   not_found: "Someone removed this event.",
 };
 
 const key = () => crypto.randomUUID();
 
-const newTrack = (n: number): TrackDraft => ({
+/** A new track, on the dates of the first of `list` if it has one. */
+const newTrack = (list: TrackDraft[]): TrackDraft => ({
   key: key(),
-  name: n === 0 ? "Main" : `Track ${n + 1}`,
-  startDay: 1,
-  days: 1,
+  name: list.length === 0 ? "Main" : `Track ${list.length + 1}`,
+  startDate: list[0]?.startDate ?? "",
+  endDate: list[0]?.endDate ?? "",
   hotel: false,
-  hotelFrom: 0,
-  hotelTo: 0,
+  hotelFrom: "",
+  hotelTo: "",
   ruleGroupId: null,
   sessions: 0,
 });
+
+/** A saved track as the form holds it. */
+const draftOf = (t: TrackRow): Omit<TrackDraft, "key"> => ({
+  name: t.name,
+  startDate: t.startDate,
+  endDate: t.endDate,
+  hotel: t.hotelFrom !== null,
+  hotelFrom: t.hotelFrom ?? "",
+  hotelTo: t.hotelTo ?? "",
+  ruleGroupId: t.ruleGroupId,
+  sessions: t.sessions,
+});
+
+/** Today in the browser's time zone, `YYYY-MM-DD`. */
+function today(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** Moves a track to start on `startDate`, keeping its length and its hotel nights where they fall against it. */
+function movedTo(t: TrackDraft, startDate: string): Partial<TrackDraft> {
+  if (!startDate || !t.startDate) return { startDate, endDate: t.endDate || startDate };
+  const by = daysFrom(t.startDate, startDate);
+  return {
+    startDate,
+    endDate: t.endDate ? shiftDay(t.endDate, by) : startDate,
+    ...(t.hotel && t.hotelFrom && t.hotelTo && { hotelFrom: shiftDay(t.hotelFrom, by), hotelTo: shiftDay(t.hotelTo, by) }),
+  };
+}
+
+/** The tracks' dates as the server will take them, or why not; null while one is still missing a date. */
+function countedDates(tracks: TrackDraft[]): ReturnType<typeof trackDaysOf> | null {
+  if (tracks.some((t) => !t.startDate || !t.endDate || (t.hotel && (!t.hotelFrom || !t.hotelTo)))) return null;
+  return trackDaysOf(
+    tracks.map((t) => ({
+      startDate: t.startDate,
+      endDate: t.endDate,
+      hotelFrom: t.hotel ? t.hotelFrom : null,
+      hotelTo: t.hotel ? t.hotelTo : null,
+    })),
+  );
+}
 
 export function EventDialog({
   open,
   onOpenChange,
   eventId,
   grantsAdmin,
+  managesStaff = true,
   facilities,
   ruleGroups,
   onSaved,
+  onCopySchedule,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -76,9 +127,13 @@ export function EventDialog({
   eventId: string | null;
   /** Whether the person saving may add or remove someone at Admin. */
   grantsAdmin: boolean;
+  /** Whether they may change who is on its Additional Staff at all: an admin on the event. */
+  managesStaff?: boolean;
   facilities: { id: string; name: string }[];
   ruleGroups: { id: string; name: string }[];
   onSaved: (id: string) => void;
+  /** Opens the copy of an earlier event's schedule into this one's; only on an event being changed. */
+  onCopySchedule?: () => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -87,9 +142,11 @@ export function EventDialog({
           key={eventId ?? "new"}
           eventId={eventId}
           grantsAdmin={grantsAdmin}
+          managesStaff={managesStaff}
           facilities={facilities}
           ruleGroups={ruleGroups}
           onClose={() => onOpenChange(false)}
+          onCopySchedule={onCopySchedule}
           onSaved={(id) => {
             onOpenChange(false);
             onSaved(id);
@@ -103,27 +160,31 @@ export function EventDialog({
 function EventForm({
   eventId,
   grantsAdmin,
+  managesStaff,
   facilities,
   ruleGroups,
   onClose,
   onSaved,
+  onCopySchedule,
 }: {
   eventId: string | null;
   grantsAdmin: boolean;
+  managesStaff: boolean;
   facilities: { id: string; name: string }[];
   ruleGroups: { id: string; name: string }[];
   onClose: () => void;
   onSaved: (id: string) => void;
+  onCopySchedule?: () => void;
 }) {
   const [loaded, setLoaded] = useState(eventId === null);
   const [name, setName] = useState("");
   const [location, setLocation] = useState("");
-  const [startDate, setStartDate] = useState("");
+  const [status, setStatus] = useState<EventStatus>("active");
   const [facilityId, setFacilityId] = useState<string | null>(null);
   const [ruleGroupId, setRuleGroupId] = useState<string | null>(null);
   const [rosterLocked, setRosterLocked] = useState(false);
-  const [tracks, setTracks] = useState<TrackDraft[]>(() => [newTrack(0)]);
-  const [access, setAccess] = useState<AccessDraft[]>([]);
+  const [tracks, setTracks] = useState<TrackDraft[]>(() => [newTrack([])]);
+  const [staff, setStaff] = useState<StaffDraft[]>([]);
   const [sources, setSources] = useState<TrackSource[]>([]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -145,25 +206,12 @@ function EventForm({
           const e = (await eventRes.json()) as EventDetail;
           setName(e.name);
           setLocation(e.location);
-          setStartDate(e.startDate);
+          setStatus(e.status);
           setFacilityId(e.facilityId);
           setRuleGroupId(e.ruleGroupId);
           setRosterLocked(e.rosterLocked);
-          setTracks(
-            e.tracks.map((t) => ({
-              key: t.id,
-              id: t.id,
-              name: t.name,
-              startDay: t.startDay,
-              days: t.days,
-              hotel: t.hotelFrom !== null,
-              hotelFrom: t.hotelFrom ?? 0,
-              hotelTo: t.hotelTo ?? 0,
-              ruleGroupId: t.ruleGroupId,
-              sessions: t.sessions,
-            })),
-          );
-          setAccess(e.access.map((a) => ({ email: a.email, name: a.name, level: a.level })));
+          setTracks(e.tracks.map((t) => ({ key: t.id, id: t.id, ...draftOf(t) })));
+          setStaff(e.staff.map((a) => ({ email: a.email, name: a.name, level: a.level })));
           setLoaded(true);
         }
       } catch {
@@ -181,19 +229,25 @@ function EventForm({
     setTracks((list) => {
       // A lone untouched first track gives way to the copies.
       const keep = list.length === 1 && !list[0]!.id && list[0]!.name === "Main" && list[0]!.sessions === 0 ? [] : list;
-      const copies = source.tracks.map((t) => ({
-        key: key(),
-        name: t.name,
-        startDay: t.startDay,
-        days: t.days,
-        hotel: t.hotelFrom !== null,
-        hotelFrom: t.hotelFrom ?? 0,
-        hotelTo: t.hotelTo ?? 0,
-        ruleGroupId: t.ruleGroupId,
-        copyFrom: t.id,
-        copyLabel: `${source.eventName}: ${t.name}`,
-        sessions: t.sessions,
-      }));
+      // The copies keep their dates against one another, starting from this
+      // event's first day, or today while it has none yet.
+      const starts = keep.map((t) => t.startDate).filter(Boolean);
+      const from = starts.length > 0 ? starts.reduce((a, b) => (b < a ? b : a)) : today();
+      const by = daysFrom(source.startDate, from);
+      const shift = (d: string) => (d ? shiftDay(d, by) : d);
+      const copies = source.tracks.map((t) => {
+        const draft = draftOf(t);
+        return {
+          ...draft,
+          key: key(),
+          startDate: shift(draft.startDate),
+          endDate: shift(draft.endDate),
+          hotelFrom: shift(draft.hotelFrom),
+          hotelTo: shift(draft.hotelTo),
+          copyFrom: t.id,
+          copyLabel: `${source.eventName}: ${t.name}`,
+        };
+      });
       return [...keep, ...copies].slice(0, EVENT_LIMITS.tracks);
     });
   }
@@ -204,21 +258,21 @@ function EventForm({
     const body = {
       name,
       location,
-      startDate,
+      status,
       facilityId,
       ruleGroupId,
       rosterLocked,
       tracks: tracks.map((t) => ({
         ...(t.id ? { id: t.id } : {}),
         name: t.name,
-        startDay: t.startDay,
-        days: t.days,
+        startDate: t.startDate,
+        endDate: t.endDate,
         hotelFrom: t.hotel ? t.hotelFrom : null,
         hotelTo: t.hotel ? t.hotelTo : null,
         ruleGroupId: t.ruleGroupId,
         ...(!t.id && t.copyFrom ? { copyFrom: t.copyFrom } : {}),
       })),
-      access: access.map(({ email, level }) => ({ email, level })),
+      ...(managesStaff && { staff: staff.map(({ email, level }) => ({ email, level })) }),
     };
     try {
       const res = await fetch(eventId ? `/api/events/${eventId}` : "/api/events", {
@@ -240,14 +294,16 @@ function EventForm({
   }
 
   const levels = EVENT_ACCESS_LEVELS.filter((l) => grantsAdmin || l !== "admin");
+  const counted = countedDates(tracks);
+  const datesError = counted && "error" in counted ? counted.error : null;
 
   return (
     <DialogContent className="sm:max-w-3xl">
       <DialogHeader>
         <DialogTitle>{eventId ? name || "Event" : "New event"}</DialogTitle>
-        {startDate && tracks.length > 0 && (
+        {counted && "startDate" in counted && (
           <DialogDescription>
-            {formatDays(startDate, lastDayDate(startDate, tracks))}, {tracks.length} {tracks.length === 1 ? "track" : "tracks"}
+            {formatDays(counted.startDate, lastDate(tracks))}, {tracks.length} {tracks.length === 1 ? "track" : "tracks"}
           </DialogDescription>
         )}
       </DialogHeader>
@@ -288,9 +344,6 @@ function EventForm({
                   onChange={(e) => setLocation(e.target.value)}
                 />
               </Field>
-              <Field id="ev-start" label="Day 1">
-                <Input id="ev-start" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required />
-              </Field>
               <Field id="ev-facility" label="Facility">
                 <select
                   id="ev-facility"
@@ -321,6 +374,32 @@ function EventForm({
                   ))}
                 </select>
               </Field>
+              {eventId && (
+                <div className="grid gap-1.5">
+                  <span id="ev-status" className="text-sm font-medium">
+                    Status
+                  </span>
+                  <div role="radiogroup" aria-labelledby="ev-status" className="flex w-fit overflow-hidden rounded-md border">
+                    {EVENT_STATUSES.map((value) => (
+                      <button
+                        key={value}
+                        type="button"
+                        role="radio"
+                        aria-checked={status === value}
+                        className={cn(
+                          "px-4 py-1.5 text-sm transition-colors",
+                          status === value
+                            ? "bg-secondary text-secondary-foreground"
+                            : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+                        )}
+                        onClick={() => setStatus(value)}
+                      >
+                        {EVENT_STATUS_LABELS[value]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               <label className="flex items-center gap-2 self-end pb-2 text-sm">
                 <input
                   type="checkbox"
@@ -358,7 +437,7 @@ function EventForm({
                 {tracks.map((t, i) => (
                   <div key={t.key} className="grid gap-2 px-3 py-2.5">
                     <div className="flex flex-wrap items-end gap-2">
-                      <Field id={`tr-name-${t.key}`} label="Name" className="min-w-40 flex-1">
+                      <Field id={`tr-name-${t.key}`} label="Name" className="min-w-32 flex-1">
                         <Input
                           id={`tr-name-${t.key}`}
                           value={t.name}
@@ -366,26 +445,25 @@ function EventForm({
                           onChange={(e) => change(t.key, { name: e.target.value })}
                         />
                       </Field>
-                      <Field id={`tr-start-${t.key}`} label="From day">
+                      <Field id={`tr-start-${t.key}`} label="Start date">
                         <Input
                           id={`tr-start-${t.key}`}
-                          type="number"
-                          min={1}
-                          max={EVENT_LIMITS.trackStart}
-                          value={t.startDay}
-                          onChange={(e) => change(t.key, { startDay: Number(e.target.value) || 1 })}
-                          className="w-20 tabular-nums"
+                          type="date"
+                          value={t.startDate}
+                          required
+                          onChange={(e) => change(t.key, movedTo(t, e.target.value))}
+                          className="w-36 tabular-nums"
                         />
                       </Field>
-                      <Field id={`tr-days-${t.key}`} label="Days">
+                      <Field id={`tr-end-${t.key}`} label="End date">
                         <Input
-                          id={`tr-days-${t.key}`}
-                          type="number"
-                          min={1}
-                          max={EVENT_LIMITS.trackDays}
-                          value={t.days}
-                          onChange={(e) => change(t.key, { days: Number(e.target.value) || 1 })}
-                          className="w-20 tabular-nums"
+                          id={`tr-end-${t.key}`}
+                          type="date"
+                          value={t.endDate}
+                          min={t.startDate || undefined}
+                          required
+                          onChange={(e) => change(t.key, { endDate: e.target.value })}
+                          className="w-36 tabular-nums"
                         />
                       </Field>
                       <Field id={`tr-rules-${t.key}`} label="Who">
@@ -393,7 +471,7 @@ function EventForm({
                           id={`tr-rules-${t.key}`}
                           value={t.ruleGroupId ?? ""}
                           onChange={(e) => change(t.key, { ruleGroupId: e.target.value || null })}
-                          className={cn(QUESTION_SELECT, "w-44")}
+                          className={cn(QUESTION_SELECT, "w-40")}
                         >
                           <option value="">Whole roster</option>
                           {ruleGroups.map((g) => (
@@ -423,8 +501,9 @@ function EventForm({
                           onChange={(e) =>
                             change(t.key, {
                               hotel: e.target.checked,
-                              hotelFrom: Math.max(0, t.startDay - 1),
-                              hotelTo: t.startDay + t.days - 2,
+                              // The night before its first day to the night before its last.
+                              hotelFrom: t.startDate ? shiftDay(t.startDate, -1) : "",
+                              hotelTo: t.endDate ? shiftDay(t.endDate, -1) : "",
                             })
                           }
                           className="size-3.5 accent-brand"
@@ -433,27 +512,25 @@ function EventForm({
                       </label>
                       {t.hotel && (
                         <span className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
-                          nights of day
+                          nights of
                           <Input
-                            type="number"
+                            type="date"
                             aria-label={`${t.name} first hotel night`}
-                            min={0}
-                            max={90}
                             value={t.hotelFrom}
-                            onChange={(e) => change(t.key, { hotelFrom: Number(e.target.value) || 0 })}
-                            className="h-8 w-16 tabular-nums"
+                            required
+                            onChange={(e) => change(t.key, { hotelFrom: e.target.value })}
+                            className="h-8 w-40 tabular-nums"
                           />
                           to
                           <Input
-                            type="number"
+                            type="date"
                             aria-label={`${t.name} last hotel night`}
-                            min={0}
-                            max={90}
                             value={t.hotelTo}
-                            onChange={(e) => change(t.key, { hotelTo: Number(e.target.value) || 0 })}
-                            className="h-8 w-16 tabular-nums"
+                            min={t.hotelFrom || undefined}
+                            required
+                            onChange={(e) => change(t.key, { hotelTo: e.target.value })}
+                            className="h-8 w-40 tabular-nums"
                           />
-                          <span className="text-xs">(0 is the night before day 1)</span>
                         </span>
                       )}
                       {t.copyLabel && !t.id && (
@@ -484,34 +561,41 @@ function EventForm({
                 variant="outline"
                 className="w-fit"
                 disabled={tracks.length >= EVENT_LIMITS.tracks}
-                onClick={() => setTracks((list) => [...list, newTrack(list.length)])}
+                onClick={() => setTracks((list) => [...list, newTrack(list)])}
               >
                 <Plus />
                 Add track
               </Button>
+              {datesError && (
+                <p role="alert" className="text-sm text-destructive">
+                  {datesError}
+                </p>
+              )}
             </motion.section>
 
             <motion.section variants={riseChild} className="grid gap-2">
               <h3 className="text-sm font-medium">
-                Access controls <span className="font-normal text-muted-foreground">(optional)</span>
+                Additional Staff <span className="font-normal text-muted-foreground">(optional)</span>
               </h3>
-              <EmployeePicker
-                id="ev-access"
-                label="Add someone"
-                placeholder="Name, or any email address"
-                busy={false}
-                allowAnyEmail
-                onAdd={async (email, fullName) => {
-                  const address = email.trim().toLowerCase();
-                  if (access.some((a) => a.email === address)) return true;
-                  setAccess((list) => [...list, { email: address, name: fullName ?? null, level: "view" }]);
-                  return true;
-                }}
-              />
-              {access.length > 0 && (
+              {managesStaff && (
+                <EmployeePicker
+                  id="ev-staff"
+                  label="Add someone"
+                  placeholder="Name, or any email address"
+                  busy={false}
+                  allowAnyEmail
+                  onAdd={async (email, fullName) => {
+                    const address = email.trim().toLowerCase();
+                    if (staff.some((a) => a.email === address)) return true;
+                    setStaff((list) => [...list, { email: address, name: fullName ?? null, level: "view" }]);
+                    return true;
+                  }}
+                />
+              )}
+              {staff.length > 0 && (
                 <ul className="max-h-56 divide-y overflow-y-auto rounded-lg border">
-                  {access.map((a) => {
-                    const fixed = a.level === "admin" && !grantsAdmin;
+                  {staff.map((a) => {
+                    const fixed = !managesStaff || (a.level === "admin" && !grantsAdmin);
                     return (
                       <li key={a.email} className="flex items-center gap-3 px-3 py-1.5 text-sm">
                         <div className="min-w-0 flex-1">
@@ -519,11 +603,11 @@ function EventForm({
                           {a.name && <div className="truncate text-xs text-muted-foreground">{a.email}</div>}
                         </div>
                         <select
-                          aria-label={`${a.name || a.email}'s access`}
+                          aria-label={`${a.name || a.email}'s level`}
                           value={a.level}
                           disabled={fixed}
                           onChange={(e) =>
-                            setAccess((list) =>
+                            setStaff((list) =>
                               list.map((x) => (x.email === a.email ? { ...x, level: e.target.value as EventAccessLevel } : x)),
                             )
                           }
@@ -542,7 +626,7 @@ function EventForm({
                           aria-label={`Remove ${a.name || a.email}`}
                           disabled={fixed}
                           className="size-7 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                          onClick={() => setAccess((list) => list.filter((x) => x.email !== a.email))}
+                          onClick={() => setStaff((list) => list.filter((x) => x.email !== a.email))}
                         >
                           <X className="size-3.5" />
                         </Button>
@@ -561,10 +645,20 @@ function EventForm({
           )}
 
           <DialogFooter>
+            {eventId && onCopySchedule && (
+              <Button type="button" variant="outline" className="sm:mr-auto" disabled={pending} onClick={onCopySchedule}>
+                <Copy />
+                Copy a schedule
+              </Button>
+            )}
             <Button type="button" variant="ghost" disabled={pending} onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" variant="brand" disabled={pending || !name.trim() || !startDate || tracks.some((t) => !t.name.trim())}>
+            <Button
+              type="submit"
+              variant="brand"
+              disabled={pending || !name.trim() || !counted || datesError !== null || tracks.some((t) => !t.name.trim())}
+            >
               {pending && <Loader2 className="animate-spin" />}
               {eventId ? "Save" : "Create event"}
             </Button>
@@ -586,10 +680,7 @@ function Field({ id, label, className, children }: { id: string; label: string; 
   );
 }
 
-/** The date of the event's last day, from its tracks. */
-function lastDayDate(start: string, tracks: TrackDraft[]): string {
-  const last = Math.max(1, ...tracks.map((t) => t.startDay + t.days - 1));
-  const d = new Date(`${start}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + last - 1);
-  return d.toISOString().slice(0, 10);
+/** The event's last day: the latest of its tracks' end dates. */
+function lastDate(tracks: TrackDraft[]): string {
+  return tracks.map((t) => t.endDate).reduce((a, b) => (b > a ? b : a));
 }

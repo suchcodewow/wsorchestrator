@@ -2,8 +2,8 @@
 
 /**
  * Everyone's progress through Coach Canary, a row each: concept videos watched
- * to the end, concepts mastered in chat, and the three hands-on experiences.
- * The Developer experience shows when it was first finished; the Enterprise
+ * to the end, concepts mastered in chat, and the hands-on experiences.
+ * The Developer and Enterprise Developer experiences show when each was first finished; the Enterprise
  * Security Team its best total and how many runs; the slide review how many
  * slides they have finished, their points and the share of mistakes they
  * found. A row opens to their latest slides, each of which opens to the slide
@@ -33,6 +33,7 @@ const COLUMNS: { column: ExperienceReportSort; label: string; className?: string
   { column: "videos", label: "Videos completed", className: "text-right" },
   { column: "mastered", label: "Topics mastered", className: "text-right" },
   { column: "developer", label: "Developer" },
+  { column: "enterpriseDeveloper", label: "Enterprise Developer" },
   { column: "security", label: "Security Team" },
   { column: "slides", label: "Slide review" },
 ];
@@ -93,15 +94,8 @@ export function ReportingView({ query, page }: { query: ListQuery<ExperienceRepo
                       </td>
                       <Count n={r.videos} />
                       <Count n={r.mastered} />
-                      <td className="px-5 py-3">
-                        {r.developerCompletedAt ? (
-                          <span className="whitespace-nowrap" title={new Date(r.developerCompletedAt).toLocaleString()}>
-                            <Done /> {DAY.format(new Date(r.developerCompletedAt))}
-                          </span>
-                        ) : (
-                          <None />
-                        )}
-                      </td>
+                      <Finished at={r.developerCompletedAt} />
+                      <Finished at={r.enterpriseDeveloperCompletedAt} />
                       <td className="px-5 py-3">
                         {r.securityAttempts ? <Scored best={r.securityBest} max={SECURITY_MAX} attempts={r.securityAttempts} /> : <None />}
                       </td>
@@ -179,6 +173,21 @@ function Scored({ best, max, attempts }: { best: number | null; max: number; att
 
 function Count({ n }: { n: number }) {
   return <td className={cn("px-5 py-3 text-right tabular-nums", n === 0 && "text-muted-foreground")}>{n}</td>;
+}
+
+/** The day an experience kept as finished or not was first finished, or a dash. */
+function Finished({ at }: { at: string | null }) {
+  return (
+    <td className="px-5 py-3">
+      {at ? (
+        <span className="whitespace-nowrap" title={new Date(at).toLocaleString()}>
+          <Done /> {DAY.format(new Date(at))}
+        </span>
+      ) : (
+        <None />
+      )}
+    </td>
+  );
 }
 
 function Done() {

@@ -1,4 +1,4 @@
-/** Events, a page at a time, and creating one with its tracks and Access controls. */
+/** Events, a page at a time, and creating one with its tracks and Additional Staff. */
 
 import { NextResponse } from "next/server";
 import { requireCaller } from "@/lib/api-auth";
@@ -17,7 +17,7 @@ export async function GET(req: Request) {
   const { rows, page, hasMore } = await listEvents(
     parseListQuery(params, EVENT_LIST),
     { all: canSeeAllEvents(user.access), email: user.email },
-    params.get("past") === "1",
+    params.get("complete") === "1",
   );
   return NextResponse.json({ events: rows, page, hasMore });
 }

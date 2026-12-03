@@ -9,6 +9,9 @@
  * server announces them in the class's Slack channel; the manager is told
  * only when that did not happen. An eye beside each, for everyone who can
  * see the schedule, previews the survey it sends.
+ *
+ * An event's schedule has the same buttons, sending a track-day's survey to
+ * everyone on the roster attending that track; `kind` says which.
  */
 
 import { useState, type ReactNode } from "react";
@@ -18,15 +21,31 @@ import { confirmDialog } from "@/components/ui/confirm";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import type { SessionRow } from "@/lib/scheduler/schedule";
 import { TRACK_LABELS, stageOf } from "@/lib/scheduler/timeline";
-import { trackDaySent, type SurveyDayStatus, type SurveySlackOutcome } from "@/lib/surveys/survey-values";
+import { trackDaySent, type EventSurveyDayStatus, type SurveyDayStatus, type SurveySlackOutcome } from "@/lib/surveys/survey-values";
 import type { BoardColumn } from "./board";
-import { SurveyPreview } from "./survey-preview";
+import { SurveyPreview, bootcampSurveyPreview, eventSurveyPreview } from "./survey-preview";
 
 const ERRORS: Record<string, string> = {
   impersonating: "You are viewing the app as someone else, so surveys cannot be sent.",
   no_such_day: "That track no longer runs that day. Refresh the page.",
-  not_found: "This bootcamp no longer exists.",
 };
+
+/** Whose schedule the buttons are on, and what each one's surveys are. */
+export type SurveyButtonsKind =
+  | { kind: "bootcamp"; bootcampId: string; days: SurveyDayStatus[] }
+  | { kind: "event"; eventId: string; days: EventSurveyDayStatus[]; trackNames: Record<string, string> };
+
+/** How many a column's surveys went to and how many answered; null while the column has none out. */
+function statusOf(
+  of: SurveyButtonsKind,
+  days: SurveyButtonsKind["days"],
+  column: BoardColumn,
+): { assigned: number; answered: number } | null {
+  if (of.kind === "event") return (days as EventSurveyDayStatus[]).find((d) => d.track === column.track && d.day === column.day) ?? null;
+  const bootcampDays = days as SurveyDayStatus[];
+  if (!trackDaySent(bootcampDays, column.track, column.day)) return null;
+  return bootcampDays.find((d) => d.day === column.day && d.stage === stageOf(column.track)) ?? null;
+}
 
 /** Why the channel was not pinged, when it was not. */
 function slackNotice({ channel, status, error }: SurveySlackOutcome): string | null {
@@ -45,20 +64,26 @@ function slackNotice({ channel, status, error }: SurveySlackOutcome): string | n
 }
 
 export function useSurveyButtons({
-  bootcampId,
-  days,
+  of,
   sessions,
   canManage,
   onNotice,
 }: {
-  bootcampId: string;
-  days: SurveyDayStatus[];
+  of: SurveyButtonsKind;
   /** Every session on the schedule, as it now stands, for the preview. */
   sessions: SessionRow[];
   canManage: boolean;
   onNotice: (message: string) => void;
 }): { dayButton: (column: BoardColumn) => ReactNode; preview: ReactNode } {
-  const [sent, setSent] = useState(days);
+  const { days } = of;
+  const endpoint = of.kind === "bootcamp" ? `/api/scheduler/bootcamps/${of.bootcampId}/surveys` : `/api/events/${of.eventId}/surveys`;
+  const trackLabel = (column: BoardColumn) =>
+    of.kind === "bootcamp" ? TRACK_LABELS[column.track] : (of.trackNames[column.track] ?? "Track");
+  const errors: Record<string, string> = {
+    ...ERRORS,
+    not_found: of.kind === "bootcamp" ? "This bootcamp no longer exists." : "This event no longer exists.",
+  };
+  const [sent, setSent] = useState<SurveyButtonsKind["days"]>(days);
   // A refresh of the page brings days that replace what was kept here.
   const [seen, setSeen] = useState(days);
   if (seen !== days) {
@@ -69,7 +94,7 @@ export function useSurveyButtons({
   const [previewing, setPreviewing] = useState<BoardColumn | null>(null);
 
   async function unassign(column: BoardColumn) {
-    const label = `${TRACK_LABELS[column.track]}, Day ${column.day}`;
+    const label = `${trackLabel(column)}, Day ${column.day}`;
     const confirmed = await confirmDialog({
       title: "Unassign these surveys?",
       description: `Attendees will no longer see the surveys for ${label}. Answers already given are kept.`,
@@ -79,14 +104,14 @@ export function useSurveyButtons({
     if (!confirmed) return;
     setBusy(column.key);
     try {
-      const res = await fetch(`/api/scheduler/bootcamps/${bootcampId}/surveys`, {
+      const res = await fetch(endpoint, {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ track: column.track, day: column.day }),
       });
       const body = await res.json().catch(() => null);
       if (!res.ok) {
-        onNotice(ERRORS[body?.error ?? ""] ?? `Could not unassign the surveys (${res.status}).`);
+        onNotice(errors[body?.error ?? ""] ?? `Could not unassign the surveys (${res.status}).`);
         return;
       }
       setSent(body.days);
@@ -100,26 +125,29 @@ export function useSurveyButtons({
   async function assign(column: BoardColumn) {
     const confirmed = await confirmDialog({
       title: "Do you want to assign this now?",
-      description: `The surveys for ${TRACK_LABELS[column.track]}, Day ${column.day} will be sent to the class.`,
+      description:
+        of.kind === "bootcamp"
+          ? `The surveys for ${trackLabel(column)}, Day ${column.day} will be sent to the class.`
+          : `The survey for ${trackLabel(column)}, Day ${column.day} will be sent to everyone on the roster attending ${trackLabel(column)}.`,
       confirmLabel: "Assign",
     });
     if (!confirmed) return;
     setBusy(column.key);
     try {
-      const res = await fetch(`/api/scheduler/bootcamps/${bootcampId}/surveys`, {
+      const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ track: column.track, day: column.day }),
       });
       const body = await res.json().catch(() => null);
       if (!res.ok) {
-        onNotice(ERRORS[body?.error ?? ""] ?? `Could not send the surveys (${res.status}).`);
+        onNotice(errors[body?.error ?? ""] ?? `Could not send the surveys (${res.status}).`);
         return;
       }
       setSent(body.days);
       const notices = [
         body.surveys.some((s: { hasMore: boolean }) => s.hasMore)
-          ? `${TRACK_LABELS[column.track]} has more attendees than a survey takes; some were not sent one.`
+          ? `${trackLabel(column)} has more attendees than a survey takes; some were not sent one.`
           : null,
         body.slack ? slackNotice(body.slack) : null,
       ].filter(Boolean);
@@ -154,16 +182,21 @@ export function useSurveyButtons({
     preview: (
       <SurveyPreview
         column={previewing}
-        sessions={sessions}
-        sent={previewing ? trackDaySent(sent, previewing.track, previewing.day) : false}
+        content={
+          previewing &&
+          (of.kind === "bootcamp"
+            ? bootcampSurveyPreview(previewing, sessions)
+            : eventSurveyPreview(previewing, sessions, trackLabel(previewing)))
+        }
+        sent={previewing ? statusOf(of, sent, previewing) !== null : false}
         onClose={() => setPreviewing(null)}
       />
     ),
     dayButton: (column) => {
-      const label = `${TRACK_LABELS[column.track]}, Day ${column.day}`;
-      if (trackDaySent(sent, column.track, column.day)) {
-        const status = sent.find((d) => d.day === column.day && d.stage === stageOf(column.track));
-        const answered = status ? `${status.answered} of ${status.assigned} answered` : undefined;
+      const label = `${trackLabel(column)}, Day ${column.day}`;
+      const status = statusOf(of, sent, column);
+      if (status) {
+        const answered = `${status.answered} of ${status.assigned} answered`;
         return (
           <span className="flex items-center gap-1.5">
             {canManage ? (

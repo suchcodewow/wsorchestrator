@@ -18,7 +18,7 @@ import { Input } from "@/components/ui/input";
 import { EVENT_LIMITS, RULE_MATCHES, type EventRule, type RuleMatch } from "@/db/schema";
 import { EVENT_FIELDS, FIELD_IDS, fieldOf, operatorsFor } from "@/lib/events/fields";
 import { riseChild, staggerParent } from "@/lib/motion";
-import { formatWhen } from "../../../cohort-settings/format";
+import { formatWhen } from "@/lib/format-values";
 import { RuleValues } from "./rule-values";
 
 const ERRORS: Record<string, string> = {

@@ -10,7 +10,7 @@
  * else's. The user signs in once through Zoom's consent
  * screen; the refresh token that returns is what every later sync acts with
  * (`lib/zoom-connection.ts` stores it). Unset, or with no user connected,
- * attendance is only what an administrator marks on the Current tab.
+ * attendance is only what an administrator marks on the Cohort tab.
  */
 
 import "server-only";

@@ -4,7 +4,8 @@
  * of their group. Who can be in one is in `attendees.ts`. Someone already in
  * a group stays in it after leaving the class, as an instructor stays on a
  * session after leaving the pool, so a past bootcamp's groups survive the
- * next sync.
+ * next sync. At an event, a breakout is taught to everyone on the roster
+ * attending its track (`trackAttendees`), and its groups are made the same way.
  */
 
 import "server-only";
@@ -16,8 +17,10 @@ import { EVALS_SLACK_CONTACT_LIMITS, SCHEDULE_LIMITS, scheduleSessionGroups } fr
 import { noteAudit } from "@/lib/audit-context";
 import { normalEmail } from "@/lib/evals/history-values";
 import { employeeNameOf } from "@/lib/evals/roster";
+import { trackAttendees } from "@/lib/events/roster";
 import { classAttendees } from "@/lib/scheduler/attendees";
-import { getSession } from "@/lib/scheduler/schedule";
+import { getOwnedSession } from "@/lib/scheduler/schedule";
+import { refOf, type ScheduleRef } from "@/lib/scheduler/schedules";
 
 export type { GroupAttendee } from "@/lib/scheduler/attendees";
 
@@ -69,11 +72,12 @@ export const GROUPS_STATUS_FOR: Record<GroupsError, number> = {
  * attendee named twice is refused as `invalid`.
  */
 export async function saveGroups(
-  bootcampId: string,
+  schedule: ScheduleRef | string,
   sessionId: string,
   input: z.infer<typeof groupsInputSchema>,
 ): Promise<{ ok: true; groups: GroupRow[] } | { ok: false; error: GroupsError; email?: string }> {
-  const session = await getSession(bootcampId, sessionId);
+  const ref = refOf(schedule);
+  const session = await getOwnedSession(ref, sessionId);
   if (!session) return { ok: false, error: "not_found" };
   noteAudit({ target: sessionId, targetLabel: `Breakout groups of ${session.name}` });
   if (session.kind !== "breakout") return { ok: false, error: "not_breakout" };
@@ -90,7 +94,10 @@ export async function saveGroups(
     rows.push({ email: who, instructorEmail: instructor });
   }
 
-  const [{ attendees }, before] = await Promise.all([classAttendees(session.track, session.audience), groupsOf(sessionId)]);
+  const [{ attendees }, before] = await Promise.all([
+    ref.kind === "bootcamp" ? classAttendees(session.track, session.audience) : trackAttendees(ref.id, session.track),
+    groupsOf(sessionId),
+  ]);
   // Someone already in a group may stay in it after leaving the class.
   const allowed = new Set([...before.map((g) => g.email), ...attendees.map((a) => a.email)]);
   const outsider = rows.find((r) => !allowed.has(r.email));

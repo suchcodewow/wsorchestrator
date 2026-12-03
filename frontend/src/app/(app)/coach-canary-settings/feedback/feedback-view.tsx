@@ -27,7 +27,7 @@ import type { ListQuery, Page } from "@/lib/paging";
 import { formatDuration } from "@/lib/recording/format";
 import type { VideoFeedbackRow, VideoFeedbackSummaryRow } from "@/lib/video-feedback";
 import { cn } from "@/lib/utils";
-import { formatWhen } from "../../cohort-settings/format";
+import { formatWhen } from "@/lib/format-values";
 import { FeedbackVideoDialog } from "./feedback-video-dialog";
 import { jobActive, RegenerateButton } from "./regenerate-button";
 

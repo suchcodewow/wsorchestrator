@@ -15,7 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { SURVEY_LIMITS } from "@/db/schema";
 import { riseChild, staggerParent } from "@/lib/motion";
 import type { MySurvey } from "@/lib/surveys/surveys";
-import { RATINGS, RATING_LABELS, SURVEY_QUESTIONS, SURVEY_STAGE_LABELS, surveyDate, surveySessionLine } from "@/lib/surveys/survey-values";
+import { RATINGS, RATING_LABELS, SURVEY_QUESTIONS, surveyDate, surveySessionLine } from "@/lib/surveys/survey-values";
 import { cn } from "@/lib/utils";
 
 /** Where the day's own questions are held, beside the sessions' ids. */
@@ -98,7 +98,7 @@ export function SurveyFiller({ survey }: { survey: MySurvey }) {
       <motion.div variants={riseChild} className="space-y-2">
         <h1 className="text-3xl font-medium tracking-tight">Day {survey.day} Survey</h1>
         <p className="text-sm text-muted-foreground">
-          {SURVEY_STAGE_LABELS[survey.stage]} · {surveyDate(survey.date)}
+          {survey.context} · {surveyDate(survey.date)}
           {submittedAt && <> · answered {new Date(submittedAt).toLocaleString()}</>}
         </p>
       </motion.div>

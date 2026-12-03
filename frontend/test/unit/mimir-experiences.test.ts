@@ -23,6 +23,16 @@ describe("a run of the Developer experience", () => {
   });
 });
 
+describe("a run of the Enterprise Developer experience", () => {
+  test("is only that it was finished", () => {
+    assert.deepEqual(parseExperienceRun({ experience: "enterprise-developer" }), { experience: "enterprise-developer", score: null });
+  });
+
+  test("takes no score", () => {
+    assert.equal(parseExperienceRun({ experience: "enterprise-developer", score: 1 }), null);
+  });
+});
+
 describe("a run of the Enterprise Security Team", () => {
   test("reports its total, from 0 to the game's maximum", () => {
     assert.deepEqual(parseExperienceRun({ experience: "security", score: 0 }), { experience: "security", score: 0 });
@@ -81,6 +91,6 @@ describe("anything else", () => {
   });
 
   test("names the experiences the schema allows", () => {
-    assert.deepEqual([...EXPERIENCE_IDS], ["developer", "security", "slide-review"]);
+    assert.deepEqual([...EXPERIENCE_IDS], ["developer", "enterprise-developer", "security", "slide-review"]);
   });
 });

@@ -19,7 +19,7 @@ import { bootcamps, slackChannels, type ScheduleTrack } from "@/db/schema";
 import { cohortChannels, type CohortChannelKind } from "@/lib/cohorts/slack-plan";
 import { getSlackSyncLive } from "@/lib/cohorts/slack-sync";
 import { getTestGroup } from "@/lib/cohorts/test-group";
-import { dayDate } from "@/lib/scheduler/timeline";
+import { heldClasses, trackDayDate, type BootcampClasses } from "@/lib/scheduler/timeline";
 import { SlackError, SlackOutOfTime, slackClient, slackToken } from "@/lib/slack";
 import { SUPERLATIVES_CHANNEL_KIND, superlativesAnnouncementText } from "@/lib/surveys/superlative-values";
 import { surveyAnnouncementText, surveyChannelKind, type SurveySlackOutcome } from "@/lib/surveys/survey-values";
@@ -34,8 +34,8 @@ export async function announceDaySurveys(
   day: number,
   intakeUrl: string,
 ): Promise<SurveySlackOutcome | null> {
-  return postInClassChannel(bootcampId, surveyChannelKind(track), (startDate) =>
-    surveyAnnouncementText(day, dayDate(startDate, day), intakeUrl),
+  return postInClassChannel(bootcampId, surveyChannelKind(track), (bootcamp) =>
+    surveyAnnouncementText(day, trackDayDate(bootcamp.startDate, bootcamp, track, day), intakeUrl),
   );
 }
 
@@ -44,22 +44,26 @@ export async function announceSuperlatives(bootcampId: string, intakeUrl: string
   return postInClassChannel(bootcampId, SUPERLATIVES_CHANNEL_KIND, () => superlativesAnnouncementText(intakeUrl));
 }
 
-/** Posts `text`, made from the bootcamp's start date, in its `kind` cohort channel. */
+/** Posts `text`, made from the bootcamp's dates, in its `kind` cohort channel. */
 async function postInClassChannel(
   bootcampId: string,
   kind: CohortChannelKind,
-  text: (startDate: string) => string,
+  text: (bootcamp: BootcampClasses & { startDate: string }) => string,
 ): Promise<SurveySlackOutcome | null> {
   const [bootcamp] = await db
-    .select({ startDate: bootcamps.startDate, intDays: bootcamps.intDays })
+    .select({
+      startDate: bootcamps.startDate,
+      btcDays: bootcamps.btcDays,
+      intDays: bootcamps.intDays,
+      btcStartDay: bootcamps.btcStartDay,
+      intStartDay: bootcamps.intStartDay,
+    })
     .from(bootcamps)
     .where(eq(bootcamps.id, bootcampId));
   if (!bootcamp) return null;
 
   const group = await getTestGroup();
-  const channel = cohortChannels(bootcamp.startDate, bootcamp.intDays !== null, group.on ? group.suffix : null).find(
-    (c) => c.kind === kind,
-  );
+  const channel = cohortChannels(bootcamp.startDate, heldClasses(bootcamp), group.on ? group.suffix : null).find((c) => c.kind === kind);
   if (!channel) return null;
   const name = channel.name;
 
@@ -72,7 +76,7 @@ async function postInClassChannel(
   try {
     await slackClient(token, Date.now() + DEADLINE_MS).call("chat.postMessage", {
       channel: stored.id,
-      text: text(bootcamp.startDate),
+      text: text(bootcamp),
       unfurl_links: "false",
     });
     return { channel: name, status: "posted" };

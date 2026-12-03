@@ -24,7 +24,7 @@ import type { IrisFeedbackSort } from "@/lib/list-specs";
 import { riseChild } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
 import { cn } from "@/lib/utils";
-import { formatWhen } from "../../cohort-settings/format";
+import { formatWhen } from "@/lib/format-values";
 
 const LETTERS = ["A", "B", "C", "D"];
 

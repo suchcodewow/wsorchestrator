@@ -1,4 +1,4 @@
-/** One event, with its tracks and Access controls: reading, changing or removing it. */
+/** One event, with its tracks and Additional Staff: reading, changing or removing it. */
 
 import { NextResponse } from "next/server";
 import { audited } from "@/lib/audit";
@@ -26,7 +26,8 @@ export const PATCH = audited(async function PATCH(req: Request, { params }: IdPa
     return NextResponse.json({ error: "unknown_track" }, { status: 400 });
   }
 
-  const result = await updateEvent(gate.eventId, gate.user.id, parsed.data, canManageEvents(gate.user.access));
+  // Someone at Edit changes everything of an event but who is on its Additional Staff.
+  const result = await updateEvent(gate.eventId, gate.user.id, parsed.data, canManageEvents(gate.user.access), gate.level === "admin");
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: EVENT_STATUS_FOR[result.error] });
   return NextResponse.json({ ok: true });
 });

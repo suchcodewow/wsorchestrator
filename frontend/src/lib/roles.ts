@@ -8,6 +8,7 @@ import {
   type AssessmentsRole,
   type EventAccessLevel,
   type EventsRole,
+  type StaffLevel,
   type WorkshopRole,
   type TrainingRole,
 } from "@/db/schema";
@@ -26,11 +27,16 @@ export type Access = {
   events: EventsRole | null;
   platform: boolean;
   /**
-   * A guest judge on the active bootcamp. Not a role: the Scheduler grants it
-   * per bootcamp, and it lets them score assessments and read that bootcamp's
-   * schedule, and nothing else.
+   * On the active bootcamp's Additional Staff, at either level. Not a role:
+   * the Scheduler grants it per bootcamp, and it lets them score assessments.
    */
-  judging: boolean;
+  activeBootcampStaff: boolean;
+  /**
+   * The most they may do on any one bootcamp's Additional Staff, whatever its
+   * status. Not a role either: each bootcamp grants it, and it opens the
+   * Scheduler with those bootcamps in it and nothing else.
+   */
+  bootcampStaff: StaffLevel | null;
   /**
    * Someone the HiBob sync has anyone reporting to. Not a role either: HiBob
    * decides it (`lib/evals/managers.ts`), and it opens Reporting → Canary Wire.
@@ -43,11 +49,11 @@ export type Access = {
    */
   participating: boolean;
   /**
-   * The most they may do on any one event they are named on in its Access
-   * controls. Not a role either: each event grants it, and it opens Events
+   * The most they may do on any one event's Additional Staff. Not a role
+   * either: each event grants it, and it opens Events
    * with those events in it and nothing else.
    */
-  eventAccess: EventAccessLevel | null;
+  eventStaff: EventAccessLevel | null;
 };
 
 /** An area whose roles are granted by that area's own administrators. */
@@ -173,18 +179,18 @@ export const canUseTraining = (access: Access) => trainingAtLeast(access, "viewe
 export const canManageTrainingSettings = (access: Access) => trainingAtLeast(access, "administrator");
 
 /**
- * The Scheduler: a Training Viewer or above, and the active bootcamp's guest
- * judges, who see that one bootcamp's schedule and nothing else in it (see
- * `mayReadBootcamp` in `lib/scheduler/judging.ts`).
+ * The Scheduler: a Training Viewer or above, and anyone on a bootcamp's
+ * Additional Staff, who sees the bootcamps they are on and nothing else in it
+ * (see `mayReadBootcamp` in `lib/scheduler/staff-access.ts`).
  */
-export const canSeeScheduler = (access: Access) => canUseTraining(access) || access.judging;
+export const canSeeScheduler = (access: Access) => canUseTraining(access) || access.activeBootcampStaff || access.bootcampStaff !== null;
 
 /**
- * Cohorts → Current: a Training Viewer or above, and the active bootcamp's
- * guest judges, who read it and mark participation from it but change nothing
+ * the active bootcamp's Cohort tab: a Training Viewer or above, and the active bootcamp's
+ * Additional Staff, who read it and mark participation from it but change nothing
  * else on it and see none of Cohorts' other tabs.
  */
-export const canSeeCurrentCohort = (access: Access) => canUseTraining(access) || access.judging;
+export const canSeeCurrentCohort = (access: Access) => canUseTraining(access) || access.activeBootcampStaff;
 
 /** Mimir's library and coach are for everyone who can sign in, whatever their roles. */
 export const canUseMimir: (access: Access) => boolean = () => true;
@@ -223,26 +229,26 @@ export const canManageBootcampRecords = (access: Access) => canManageEvalsSettin
 /** The Reporting section: anyone who can see one of its tabs, which with Bootcamp is everyone. */
 export const canSeeReporting = (access: Access) => canSeeBootcampRecords(access) || canSeeCanaryWire(access);
 
-/** Reads the eVals pages and every submission on them: anyone in eVals, and the active bootcamp's guest judges. */
-export const canSeeEvals = (access: Access) => canUseEvals(access) || access.judging;
+/** Reads the eVals pages and every submission on them: anyone in eVals, and the active bootcamp's Additional Staff. */
+export const canSeeEvals = (access: Access) => canUseEvals(access) || access.activeBootcampStaff;
 
 /**
  * Submits scores, records and transcribes, and moves participation marks on
  * the eVals page: an Assessments Administrator and the active bootcamp's guest
  * judges. An Assessments Viewer reads them and changes nothing.
  */
-export const canScoreAssessments = (access: Access) => canManageEvalsSettings(access) || access.judging;
+export const canScoreAssessments = (access: Access) => canManageEvalsSettings(access) || access.activeBootcampStaff;
 
 /**
  * Searches the employee list: eVals administrators for their settings, Training administrators to add judges,
- * and Events administrators and anyone who can change an event, to add people to its roster and Access controls.
+ * and Events administrators and anyone who can change an event, to add people to its roster and Additional Staff.
  */
 export const canSearchEmployees = (access: Access) =>
   canManageEvalsSettings(access) ||
   canManageTrainingSettings(access) ||
   canManageEvents(access) ||
-  access.eventAccess === "edit" ||
-  access.eventAccess === "admin";
+  access.eventStaff === "edit" ||
+  access.eventStaff === "admin";
 
 /**
  * Mimir Studio: uploads a new slide deck for a new concept map, and makes a
@@ -271,7 +277,7 @@ export const canManageIris = (access: Access) => assessmentsAtLeast(access, "adm
 // The events area. What someone may do on one event is `eventLevelFor` in `lib/events/access.ts`.
 
 /** Opens Events: an Events Viewer or above, who sees every event, and anyone named on one, who sees those. */
-export const canUseEvents = (access: Access) => eventsAtLeast(access, "viewer") || access.eventAccess !== null;
+export const canUseEvents = (access: Access) => eventsAtLeast(access, "viewer") || access.eventStaff !== null;
 
 /** Sees every event, whether or not they are named on it. */
 export const canSeeAllEvents = (access: Access) => eventsAtLeast(access, "viewer");
@@ -296,6 +302,12 @@ export const canManageConnectors = (access: Access) => access.platform;
 
 /** Admin Settings → Timed Jobs: switching a scheduled job off stops it for everyone, so only a platform administrator may. */
 export const canManageTimedJobs = (access: Access) => access.platform;
+
+/**
+ * Admin Settings → HiBob, Employees, Workday, Workday Employees, Automation and Organization: where the
+ * employee list comes from and how its people are sorted into cohorts, which every area reads.
+ */
+export const canManagePeopleSources = (access: Access) => access.platform;
 
 /** The cohort test group sends real Slack and calendar traffic, so only a platform administrator turns it on or off. */
 export const canManageTestGroup = (access: Access) => access.platform;
@@ -352,7 +364,7 @@ export function accessBadges(access: Access): string[] {
 
 /**
  * No role in any area — someone who has signed in and been given nothing. A
- * guest judge, or someone named on an event, may still have nothing by this
+ * someone on the active bootcamp's Additional Staff, or someone named on an event, may still have nothing by this
  * measure: neither is a role.
  */
 export const hasNoAccess = (access: Access) =>

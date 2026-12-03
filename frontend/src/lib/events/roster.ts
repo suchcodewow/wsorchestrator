@@ -17,6 +17,8 @@ import { and, eq, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import {
   EVENT_LIMITS,
+  SCHEDULE_LIMITS,
+  SURVEY_LIMITS,
   employees,
   eventRoster,
   eventRosterTracks,
@@ -157,6 +159,68 @@ export async function listRoster(
 export async function getRosterEntry(eventId: string, id: string): Promise<RosterRow | null> {
   const { rows } = await db.execute<RawRow>(sql`select * from (${rosterSelect(eventId)}) x where x.id = ${id}`);
   return rows[0] ? toRow(rows[0]) : null;
+}
+
+/**
+ * Who an event's surveys go to, by name: everyone on its roster who can sign
+ * in to answer, so not the excluded, those who have left, outside guests or
+ * anyone who has said they are not coming; on `trackId` alone when given. At
+ * most `SURVEY_LIMITS.people`; `hasMore` when there are more.
+ */
+export async function rosterSurveyPeople(
+  eventId: string,
+  trackId: string | null,
+): Promise<{ attendees: { email: string; fullName: string }[]; hasMore: boolean }> {
+  const { rows } = await db.execute<{ email: string; name: string }>(sql`
+    select lower(x.email) as email, x.name from (${rosterSelect(eventId)}) x
+     where not x.excluded and not x."left" and not x.external and x.email is not null and x.rsvp is not false
+       ${trackId ? sql`and ${trackId} = any(x.tracks)` : sql``}
+     order by lower(x.name), lower(x.email)
+     limit ${SURVEY_LIMITS.people + 1}`);
+  return {
+    attendees: rows.slice(0, SURVEY_LIMITS.people).map((r) => ({ email: r.email, fullName: r.name })),
+    hasMore: rows.length > SURVEY_LIMITS.people,
+  };
+}
+
+/**
+ * Who a breakout on event track `trackId` is taught to, by name, as its
+ * groups are made from: everyone on the roster attending the track with an
+ * email, but the excluded, those who have left and anyone who has said they
+ * are not coming. At most `SCHEDULE_LIMITS.groupPeople`; `hasMore` when there
+ * are more.
+ */
+export async function trackAttendees(
+  eventId: string,
+  trackId: string,
+): Promise<{ attendees: { email: string; fullName: string; title: string; track: null }[]; hasMore: boolean }> {
+  const { rows } = await db.execute<{ email: string; name: string; role: string }>(sql`
+    select lower(x.email) as email, x.name, x.role from (${rosterSelect(eventId)}) x
+     where not x.excluded and not x."left" and x.email is not null and x.rsvp is not false and ${trackId} = any(x.tracks)
+     order by lower(x.name), lower(x.email)
+     limit ${SCHEDULE_LIMITS.groupPeople + 1}`);
+  return {
+    attendees: rows.slice(0, SCHEDULE_LIMITS.groupPeople).map((r) => ({ email: r.email, fullName: r.name, title: r.role, track: null })),
+    hasMore: rows.length > SCHEDULE_LIMITS.groupPeople,
+  };
+}
+
+/** Everyone on the roster with an email, but the excluded and those who have left: whom its Slack channel holds. */
+export async function rosterEmails(eventId: string): Promise<string[]> {
+  const rows = await db
+    .select({ email: eventRoster.email })
+    .from(eventRoster)
+    .where(
+      and(
+        eq(eventRoster.eventId, eventId),
+        eq(eventRoster.excluded, false),
+        eq(eventRoster.left, false),
+        sql`${eventRoster.email} is not null`,
+      ),
+    )
+    .orderBy(eventRoster.email)
+    .limit(EVENT_LIMITS.roster);
+  return [...new Set(rows.map((r) => r.email!.toLowerCase()))];
 }
 
 export type RosterCounts = {

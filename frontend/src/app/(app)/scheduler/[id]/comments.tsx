@@ -3,7 +3,7 @@
 /**
  * A session's comments, newest first, each with who wrote it and when.
  * Loaded a page at a time; a manager can add one, tagging administrators and
- * the bootcamp's guest judges with "@", and remove their own.
+ * the bootcamp's Additional Staff with "@", and remove their own.
  */
 
 import { useEffect, useState } from "react";
@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { SCHEDULE_LIMITS } from "@/db/schema";
 import { mentionsIn, type MentionPick } from "@/lib/mentions";
 import type { CommentRow } from "@/lib/scheduler/comments";
-import { formatWhen } from "../../cohort-settings/format";
+import { formatWhen } from "@/lib/format-values";
 import { confirmDialog } from "@/components/ui/confirm";
 
 type Loaded = { rows: CommentRow[]; page: number; hasMore: boolean };
@@ -33,14 +33,15 @@ async function fetchPage(base: string, page: number): Promise<Loaded | string> {
 }
 
 export function Comments({
-  bootcampId,
+  api,
   sessionId,
   canWrite,
   viewerId,
   people,
   onChange,
 }: {
-  bootcampId: string;
+  /** The schedule's API, a bootcamp's or an event's. */
+  api: string;
   sessionId: string;
   canWrite: boolean;
   viewerId: string;
@@ -49,7 +50,7 @@ export function Comments({
   /** After one is added (1) or removed (-1). */
   onChange: (delta: number) => void;
 }) {
-  const base = `/api/scheduler/bootcamps/${bootcampId}/sessions/${sessionId}/comments`;
+  const base = `${api}/sessions/${sessionId}/comments`;
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [draft, setDraft] = useState("");
   const [picks, setPicks] = useState<MentionPick[]>([]);
@@ -92,7 +93,7 @@ export function Comments({
       if (!res.ok) {
         return setError(
           out?.error === "not_instructor"
-            ? `${out.email} is no longer an administrator or guest judge here, so cannot be tagged.`
+            ? `${out.email} is no longer an administrator or on the Additional Staff here, so cannot be tagged.`
             : `Could not add it (${res.status}).`,
         );
       }

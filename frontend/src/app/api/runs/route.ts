@@ -16,7 +16,7 @@ import {
 } from "@/db/schema";
 import { canCreateWorkshops, canUseWorkshops } from "@/lib/roles";
 import { withClusterScenario } from "@/lib/scenario-catalog";
-import { createScheduledRun, listRunsForUser } from "@/lib/runs";
+import { createScheduledRun, listRunsForUser, startNowScheduledStart } from "@/lib/runs";
 import { startRunNow } from "@/lib/trigger";
 import { audited } from "@/lib/audit";
 import { usableFlagGroupIds } from "@/lib/feature-flag-groups";
@@ -157,7 +157,7 @@ export const POST = audited(async function POST(req: Request) {
       templateSourceIds,
     },
     userId: caller.id,
-    scheduledStart: startNow ? new Date() : new Date(scheduledStart!),
+    scheduledStart: startNow ? startNowScheduledStart() : new Date(scheduledStart!),
     startNow,
   });
 

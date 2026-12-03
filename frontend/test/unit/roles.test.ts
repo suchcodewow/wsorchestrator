@@ -30,6 +30,7 @@ import assert from "node:assert/strict";
 import {
   ASSESSMENTS_ROLES,
   EVENT_ACCESS_LEVELS,
+  STAFF_LEVELS,
   EVENTS_ROLES,
   WORKSHOP_ROLES,
   TRAINING_ROLES,
@@ -87,9 +88,12 @@ const POLICY: Record<string, { actual: Check; expected: Check }> = {
     expected: training("administrator"),
   },
   // The active bootcamp's guest judges see its schedule, and no other bootcamp's.
-  canSeeScheduler: { actual: roles.canSeeScheduler, expected: (a) => training("viewer")(a) || a.judging },
-  // The active bootcamp's guest judges read Cohorts → Current, to mark participation from it.
-  canSeeCurrentCohort: { actual: roles.canSeeCurrentCohort, expected: (a) => training("viewer")(a) || a.judging },
+  canSeeScheduler: {
+    actual: roles.canSeeScheduler,
+    expected: (a) => training("viewer")(a) || a.activeBootcampStaff || a.bootcampStaff !== null,
+  },
+  // The active bootcamp's guest judges read the active bootcamp's Cohort tab, to mark participation from it.
+  canSeeCurrentCohort: { actual: roles.canSeeCurrentCohort, expected: (a) => training("viewer")(a) || a.activeBootcampStaff },
   // Mimir is for everyone signed in, with or without a role anywhere.
   canUseMimir: { actual: roles.canUseMimir, expected: () => true },
   // Coach Canary sits in Assessments, so its settings are an Assessments Administrator's.
@@ -106,16 +110,16 @@ const POLICY: Record<string, { actual: Check; expected: Check }> = {
   canManageBootcampRecords: { actual: roles.canManageBootcampRecords, expected: evals("administrator") },
   canSeeReporting: { actual: roles.canSeeReporting, expected: () => true },
   // An Assessments Viewer reads eVals; only an administrator or a guest judge scores in it.
-  canSeeEvals: { actual: roles.canSeeEvals, expected: (a) => evals("viewer")(a) || a.judging },
-  canScoreAssessments: { actual: roles.canScoreAssessments, expected: (a) => evals("administrator")(a) || a.judging },
+  canSeeEvals: { actual: roles.canSeeEvals, expected: (a) => evals("viewer")(a) || a.activeBootcampStaff },
+  canScoreAssessments: { actual: roles.canScoreAssessments, expected: (a) => evals("administrator")(a) || a.activeBootcampStaff },
   canSearchEmployees: {
     actual: roles.canSearchEmployees,
     expected: (a) =>
       evals("administrator")(a) ||
       training("administrator")(a) ||
       events("administrator")(a) ||
-      a.eventAccess === "edit" ||
-      a.eventAccess === "admin",
+      a.eventStaff === "edit" ||
+      a.eventStaff === "admin",
   },
   canRunMimirStudio: { actual: roles.canRunMimirStudio, expected: evals("administrator") },
 
@@ -127,7 +131,7 @@ const POLICY: Record<string, { actual: Check; expected: Check }> = {
   canManageIris: { actual: roles.canManageIris, expected: evals("administrator") },
 
   // Anyone named on an event opens Events, to see the events they are on.
-  canUseEvents: { actual: roles.canUseEvents, expected: (a) => events("viewer")(a) || a.eventAccess !== null },
+  canUseEvents: { actual: roles.canUseEvents, expected: (a) => events("viewer")(a) || a.eventStaff !== null },
   canSeeAllEvents: { actual: roles.canSeeAllEvents, expected: events("viewer") },
   canManageEvents: { actual: roles.canManageEvents, expected: events("administrator") },
   canManageEventSettings: { actual: roles.canManageEventSettings, expected: events("administrator") },
@@ -137,6 +141,7 @@ const POLICY: Record<string, { actual: Check; expected: Check }> = {
   canManageConnectors: { actual: roles.canManageConnectors, expected: platformOnly },
   canManageTestGroup: { actual: roles.canManageTestGroup, expected: platformOnly },
   canManageTimedJobs: { actual: roles.canManageTimedJobs, expected: platformOnly },
+  canManagePeopleSources: { actual: roles.canManagePeopleSources, expected: platformOnly },
   canViewAuditTrail: { actual: roles.canViewAuditTrail, expected: platformOnly },
   canImpersonate: { actual: roles.canImpersonate, expected: platformOnly },
   canSearchTestAccounts: {
@@ -173,8 +178,9 @@ const POLICY: Record<string, { actual: Check; expected: Check }> = {
 };
 
 test("the combinations cover every role", () => {
-  // 5 workshop × (none + 2 training) × (none + 2 assessments) × (none + 2 events) × platform on/off × judging or not
-  // × managing or not × a Diagnostic Participant or not × (not named + 3 levels on an event).
+  // 5 workshop × (none + 2 training) × (none + 2 assessments) × (none + 2 events) × platform on/off × judging or not,
+  // with its Additional Staff levels (2 when judging, none + 2 when not) × managing or not × a Diagnostic Participant or
+  // not × (not named + 3 levels on an event).
   assert.equal(
     EVERY_ACCESS.length,
     WORKSHOP_ROLES.length *
@@ -182,7 +188,7 @@ test("the combinations cover every role", () => {
       (ASSESSMENTS_ROLES.length + 1) *
       (EVENTS_ROLES.length + 1) *
       2 *
-      2 *
+      (STAFF_LEVELS.length + (STAFF_LEVELS.length + 1)) *
       2 *
       2 *
       (EVENT_ACCESS_LEVELS.length + 1),
@@ -274,7 +280,7 @@ describe("the areas are independent", () => {
       "platform",
       "workshopAdmin",
       "trainingAdmin",
-      "guestJudge",
+      "activeBootcampStaff",
       "peopleManager",
     ] as const) {
       assert.equal(roles.canTakeIris(PERSONAS[p]), false, p);
@@ -313,11 +319,11 @@ describe("homePath", () => {
         ? "/workshops"
         : training("viewer")(a)
           ? "/scheduler"
-          : evals("viewer")(a) || a.judging
+          : evals("viewer")(a) || a.activeBootcampStaff
             ? "/evals"
             : a.manager
               ? "/reporting/canary-wire"
-              : events("viewer")(a) || a.eventAccess !== null
+              : events("viewer")(a) || a.eventStaff !== null
                 ? "/events"
                 : "/welcome";
       assert.equal(roles.homePath(a), want, describeAccess(a));
@@ -329,7 +335,7 @@ describe("homePath", () => {
   });
 
   test("sends a guest judge with no role to eVals, where they score", () => {
-    assert.equal(roles.homePath(PERSONAS.guestJudge), "/evals");
+    assert.equal(roles.homePath(PERSONAS.activeBootcampStaff), "/evals");
   });
 });
 
@@ -352,11 +358,12 @@ describe("accessBadges", () => {
         training: "viewer",
         assessments: "viewer",
         platform: false,
-        judging: false,
+        activeBootcampStaff: false,
         manager: false,
         participating: false,
         events: null,
-        eventAccess: null,
+        eventStaff: null,
+        bootcampStaff: null,
       }),
       ["Workshop Manager", "Training Viewer", "Assessments Viewer"],
     );

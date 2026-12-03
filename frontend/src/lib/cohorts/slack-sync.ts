@@ -3,7 +3,7 @@
  * run:
  *
  * - Channels: while a bootcamp is active in the Scheduler, puts everyone on
- *   the Cohorts page's Current tab, and the Additional Channel Contacts, in
+ *   the active bootcamp's Cohort tab, and the Additional Channel Contacts, in
  *   that bootcamp's channels (see `slack-plan.ts` for which), and takes out
  *   anyone it invited who no longer belongs. Someone it did not invite is
  *   never removed.
@@ -11,7 +11,7 @@
  *   to each person (see `lib/logistics/intake-reminders.ts` for whom, and when).
  *
  * Both run after each scheduled HiBob sync, the channels first and then the
- * reminders, and both with Sync Now on Cohort Settings' Slack tab.
+ * reminders, and both with Sync Now on the active bootcamp's Slack tab.
  *
  * Until an administrator turns it live, every run is a dry run: it reads
  * Slack and logs what it would do and send, and to whom, but invites,
@@ -26,7 +26,7 @@
 
 import "server-only";
 
-import { and, desc, eq, inArray, lt, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, ne, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import {
   EVALS_SETTINGS_KEYS,
@@ -36,6 +36,7 @@ import {
   slackSyncChanges,
   slackSyncRuns,
   employees,
+  events,
   users,
   type SlackSyncAction,
   type SlackSyncScope,
@@ -58,6 +59,9 @@ import { forgetTestArtifact, getTestGroup, outboundCohort, recordTestArtifact, t
 import type { SlackSyncChangeSort, SlackSyncSort } from "@/lib/list-specs";
 import { pageWindow, toPage, type ListQuery, type Page } from "@/lib/paging";
 import { orderFor, searchAny } from "@/lib/paging-sql";
+import { rosterEmails } from "@/lib/events/roster";
+import { eventChannelName } from "@/lib/events/slack-values";
+import { heldClasses } from "@/lib/scheduler/timeline";
 import { nextBootcamp } from "@/lib/evals/tracks";
 import { activeBootcamp } from "@/lib/scheduler/bootcamps";
 import { SlackError, SlackOutOfTime, slackClient, slackToken, type SlackClient } from "@/lib/slack";
@@ -106,7 +110,7 @@ export const STATUS_FOR: Record<SlackSyncError, number> = {
 };
 
 const LOGGED: Record<Exclude<SlackSyncError, "already_running">, string> = {
-  not_configured: "Slack is not connected — add the app to Slack on Cohort Settings → Slack.",
+  not_configured: "Slack is not connected — add the app to Slack on Scheduler → Active bootcamp → Slack.",
   slack_error: "Slack refused the sync.",
 };
 
@@ -117,12 +121,21 @@ async function closeStaleRuns(): Promise<void> {
     .where(and(eq(slackSyncRuns.status, "running"), lt(slackSyncRuns.startedAt, new Date(Date.now() - STALE_MS))));
 }
 
-/** Opens a run, or null if one is already running — the partial unique index allows one. */
-async function startRun(trigger: SlackSyncTrigger, actorId: string | null, dryRun: boolean, scope: SlackSyncScope): Promise<string | null> {
+/**
+ * Opens a run, or null if one is already running — the partial unique index
+ * allows one for the cohort, and one for each event.
+ */
+async function startRun(
+  trigger: SlackSyncTrigger,
+  actorId: string | null,
+  dryRun: boolean,
+  scope: SlackSyncScope,
+  eventId: string | null = null,
+): Promise<string | null> {
   await closeStaleRuns();
   const [run] = await db
     .insert(slackSyncRuns)
-    .values({ trigger, triggeredBy: actorId, dryRun, scope })
+    .values({ trigger, triggeredBy: actorId, dryRun, scope, eventId })
     .onConflictDoNothing()
     .returning({ id: slackSyncRuns.id });
   return run?.id ?? null;
@@ -275,7 +288,7 @@ export async function channelMembers(slack: SlackClient, channelId: string): Pro
  */
 async function ensureChannels(
   slack: SlackClient,
-  channels: readonly CohortChannel[],
+  channels: readonly Pick<CohortChannel, "name">[],
   dryRun: boolean,
   log: RunLog,
 ): Promise<Map<string, string | null>> {
@@ -385,14 +398,19 @@ export function isFatal(err: SlackError): boolean {
   );
 }
 
-/** Brings one channel's membership in line, or in a dry run logs what that would take. */
+/**
+ * Brings one channel's membership in line, or in a dry run logs what that
+ * would take. `addOnly` invites whoever is missing and removes no one, as an
+ * event's channel does.
+ */
 async function syncChannel(
   slack: SlackClient,
-  channel: CohortChannel,
+  channel: Pick<CohortChannel, "name">,
   channelId: string | null,
   wanted: Map<string, string>,
   dryRun: boolean,
   log: RunLog,
+  addOnly = false,
 ): Promise<void> {
   // A channel a dry run would create starts empty: everyone wanted would be invited.
   if (!channelId) {
@@ -405,7 +423,8 @@ async function syncChannel(
     db.select().from(slackChannelMembers).where(eq(slackChannelMembers.slackChannelId, channelId)),
   ]);
   const invitedBySync = new Map(invitedRows.map((r) => [r.slackUserId, r.email]));
-  const plan = planMembership({ wanted: new Set(wanted.keys()), members, invitedBySync: new Set(invitedBySync.keys()) });
+  const planned = planMembership({ wanted: new Set(wanted.keys()), members, invitedBySync: new Set(invitedBySync.keys()) });
+  const plan = addOnly ? { ...planned, remove: [] } : planned;
   const emailOf = (id: string) => wanted.get(id) ?? invitedBySync.get(id) ?? "";
 
   if (dryRun) {
@@ -484,7 +503,7 @@ async function syncChannels(slack: SlackClient | null, runId: string, dryRun: bo
 
   // With the test group on, its own channels and its own people; the channel contacts are real people, so none.
   const { cohort, testSuffix } = await outboundCohort();
-  const channels = cohortChannels(bootcamp.startDate, bootcamp.intDays !== null, testSuffix);
+  const channels = cohortChannels(bootcamp.startDate, heldClasses(bootcamp), testSuffix);
   const contacts = testSuffix === null ? await allChannelContacts() : [];
   if (testSuffix !== null && !dryRun) {
     for (const channel of channels) await recordTestArtifact("slack_channel", channel.name);
@@ -788,6 +807,86 @@ export async function runSlackSync(
 }
 
 /* ------------------------------------------------------------------ */
+/* An event's channel                                                  */
+/* ------------------------------------------------------------------ */
+
+/**
+ * An event's Sync now, or Preview: makes its channel if Slack has none of that
+ * name, then invites everyone on the roster with an email who is not in it,
+ * the excluded and those who have left aside. It removes no one. Logged as a
+ * run of its own, marked with the event. A live run needs the event's Slack
+ * switch on, Slack connected and the sync live (Admin Settings → External
+ * Connectors); Preview, or a sync not yet live, logs what it would do.
+ */
+export async function runEventSlackSync(
+  eventId: string,
+  actorId: string,
+  deadline: number,
+  { preview = false }: { preview?: boolean } = {},
+): Promise<SlackSyncResult | { ok: false; runId: null; error: "not_found" | "off" }> {
+  const [event] = await db
+    .select({ name: events.name, slackEnabled: events.slackEnabled, slackChannel: events.slackChannel })
+    .from(events)
+    .where(eq(events.id, eventId));
+  if (!event) return { ok: false, runId: null, error: "not_found" };
+  if (!event.slackEnabled && !preview) return { ok: false, runId: null, error: "off" };
+  const dryRun = preview || !(await getSlackSyncLive());
+  const runId = await startRun("manual", actorId, dryRun, "event", eventId);
+  if (!runId) return { ok: false, runId: null, error: "already_running" };
+
+  const log = new RunLog(runId);
+  const notes: string[] = [];
+  const channel = { name: event.slackChannel || eventChannelName(event.name) };
+  try {
+    const token = await slackToken();
+    if (!token && !dryRun) {
+      await finishRun(runId, "failed", { error: LOGGED.not_configured });
+      return { ok: false, runId, error: "not_configured" };
+    }
+    const emails = (await rosterEmails(eventId)).map((e) => e.toLowerCase());
+    let unfinished = false;
+    try {
+      if (!token) {
+        // A dry run with Slack not connected cannot see who is in the channel already.
+        notes.push(OFFLINE_NOTE);
+        for (const email of emails) log.note({ channelName: channel.name, action: "invited", email });
+      } else {
+        const slack = slackClient(token, deadline);
+        await slack.call("auth.test", {});
+        const ids = await resolveSlackUsers(slack, emails);
+        const wanted = new Map<string, string>();
+        for (const email of emails) {
+          const id = ids.get(email);
+          if (id) wanted.set(id, email);
+          else log.note({ channelName: channel.name, action: "not_in_slack", email });
+        }
+        const channelIds = await ensureChannels(slack, [channel], dryRun, log);
+        if (channelIds.has(channel.name))
+          await syncChannel(slack, channel, channelIds.get(channel.name) ?? null, wanted, dryRun, log, true);
+      }
+    } catch (err) {
+      if (err instanceof SlackOutOfTime) unfinished = true;
+      else if (err instanceof SlackError) {
+        await log.flush();
+        await finishRun(runId, "failed", { ...log.tally, notes, error: `${LOGGED.slack_error} ${err.message}` });
+        return { ok: false, runId, error: "slack_error", detail: err.message };
+      } else throw err;
+    }
+    if (emails.length === 0) notes.push("No one on the roster has an email to invite.");
+    await log.flush();
+    await finishRun(runId, "succeeded", { ...log.tally, unfinished, notes });
+    return { ok: true, runId, status: "succeeded", dryRun, unfinished, notes, ...log.tally };
+  } catch (err) {
+    await finishRun(runId, "failed", {
+      ...log.tally,
+      notes,
+      error: err instanceof Error ? err.message.slice(0, 500) : "The sync failed.",
+    }).catch(() => {});
+    throw err;
+  }
+}
+
+/* ------------------------------------------------------------------ */
 /* Reading it back                                                     */
 /* ------------------------------------------------------------------ */
 
@@ -799,7 +898,7 @@ export async function activeCohortChannels(): Promise<{
 } | null> {
   const bootcamp = await activeBootcamp();
   if (!bootcamp) return null;
-  const channels = cohortChannels(bootcamp.startDate, bootcamp.intDays !== null);
+  const channels = cohortChannels(bootcamp.startDate, heldClasses(bootcamp));
   const stored = new Map(
     (
       await db
@@ -827,6 +926,8 @@ export async function activeCohortChannels(): Promise<{
 
 export type SlackSyncRunSummary = {
   id: string;
+  /** The event whose channel it synced; null for the cohort sync's. */
+  eventId: string | null;
   trigger: SlackSyncTrigger;
   scope: SlackSyncScope;
   triggeredBy: string | null;
@@ -852,6 +953,7 @@ const RUN_SORT_COLUMNS = {
 
 const runColumns = {
   id: slackSyncRuns.id,
+  eventId: slackSyncRuns.eventId,
   trigger: slackSyncRuns.trigger,
   scope: slackSyncRuns.scope,
   triggeredByName: users.name,
@@ -883,14 +985,26 @@ function summarize({ triggeredByName, triggeredByEmail, ...rest }: RunRow, stale
   };
 }
 
-/** One page of the run log, newest first unless asked otherwise. The search matches who started it, how, the status and the error. */
-export async function listSlackSyncRuns(query: ListQuery<SlackSyncSort>): Promise<Page<SlackSyncRunSummary>> {
+/**
+ * One page of the run log, newest first unless asked otherwise: the cohort
+ * sync's, or with `eventId` that event's. The search matches who started it,
+ * how, the status and the error.
+ */
+export async function listSlackSyncRuns(
+  query: ListQuery<SlackSyncSort>,
+  eventId: string | null = null,
+): Promise<Page<SlackSyncRunSummary>> {
   const { limit, offset } = pageWindow(query.page);
   const rows = await db
     .select(runColumns)
     .from(slackSyncRuns)
     .leftJoin(users, eq(users.id, slackSyncRuns.triggeredBy))
-    .where(searchAny(query.q, [users.name, users.email, slackSyncRuns.trigger, slackSyncRuns.status, slackSyncRuns.error]))
+    .where(
+      and(
+        eventId === null ? isNull(slackSyncRuns.eventId) : eq(slackSyncRuns.eventId, eventId),
+        searchAny(query.q, [users.name, users.email, slackSyncRuns.trigger, slackSyncRuns.status, slackSyncRuns.error]),
+      ),
+    )
     .orderBy(...orderFor(RUN_SORT_COLUMNS[query.sort], query.dir, desc(slackSyncRuns.startedAt), slackSyncRuns.id))
     .limit(limit)
     .offset(offset);
@@ -911,12 +1025,18 @@ export async function getSlackSyncRun(id: string): Promise<SlackSyncRunSummary |
   return row ? summarize(row, Date.now() - STALE_MS) : null;
 }
 
-/** Whether a run is under way: one marked running that has not gone stale. */
-export async function slackSyncInProgress(): Promise<boolean> {
+/** Whether a run is under way, the cohort sync's or with `eventId` that event's: one marked running that has not gone stale. */
+export async function slackSyncInProgress(eventId: string | null = null): Promise<boolean> {
   const [row] = await db
     .select({ id: slackSyncRuns.id })
     .from(slackSyncRuns)
-    .where(and(eq(slackSyncRuns.status, "running"), sql`${slackSyncRuns.startedAt} >= ${new Date(Date.now() - STALE_MS)}`))
+    .where(
+      and(
+        eq(slackSyncRuns.status, "running"),
+        eventId === null ? isNull(slackSyncRuns.eventId) : eq(slackSyncRuns.eventId, eventId),
+        sql`${slackSyncRuns.startedAt} >= ${new Date(Date.now() - STALE_MS)}`,
+      ),
+    )
     .limit(1);
   return Boolean(row);
 }

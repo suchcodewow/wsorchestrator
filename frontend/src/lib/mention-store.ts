@@ -2,11 +2,11 @@
  * "@" tags as they are stored: one `mentions` row per person tagged in a
  * session comment, a checklist item, or the comment on one criterion of an
  * eVals submission. Who may be tagged depends on where: the bootcamp's
- * Training administrators and guest judges on its schedule, and whoever can
+ * Training administrators and its Additional Staff on its schedule, and whoever can
  * score it in eVals, so nobody is tagged in something they cannot open.
  *
  * The inbox lists every tag of one person a page at a time. An eVals tag is
- * listed only while that person can still read eVals, or judges that
+ * listed only while that person can still read eVals, or is on the Additional Staff of that
  * bootcamp, since the comment is about an attendee's performance.
  */
 
@@ -15,8 +15,10 @@ import "server-only";
 import { and, eq, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
-  bootcampJudges,
+  additionalStaff,
   bootcamps,
+  eventTracks,
+  events,
   employees,
   evalsAssessmentCriteria,
   evalsAssessments,
@@ -36,7 +38,7 @@ import type { MentionPick } from "@/lib/mentions";
 import { pageWindow, toPage, type ListQuery, type Page } from "@/lib/paging";
 import { orderFor, searchAny } from "@/lib/paging-sql";
 import { canUseEvals, type Access } from "@/lib/roles";
-import { judgePicks } from "@/lib/scheduler/judges";
+import { staffPicks } from "@/lib/scheduler/additional-staff";
 
 /** `emails` as the people in `pool` they name, each once; the first that is not in the pool is refused. */
 export function pickMentions(
@@ -59,20 +61,20 @@ export async function taggerOf(actorId: string): Promise<{ taggedBy: string; tag
   return { taggedBy: actorId, taggedByName: u?.name ?? "", taggedByEmail: u?.email?.toLowerCase() ?? "" };
 }
 
-/** Who can be tagged in an eVals comment at a bootcamp: anyone in eVals, and its guest judges. */
+/** Who can be tagged in an eVals comment at a bootcamp: anyone in eVals, and its Additional Staff. */
 export async function scorerPool(bootcampId: string): Promise<MentionPick[]> {
-  const [people, judges] = await Promise.all([
+  const [people, staff] = await Promise.all([
     db
       .select({ email: sql<string>`lower(${users.email})`, name: users.name })
       .from(users)
       .where(and(sql`${users.email} is not null`, or(sql`${users.assessmentsRole} is not null`, eq(users.isPlatformAdmin, true))))
       .orderBy(sql`lower(coalesce(nullif(${users.name}, ''), ${users.email}))`)
       .limit(100),
-    judgePicks(bootcampId),
+    staffPicks(bootcampId),
   ]);
   const pool = new Map<string, MentionPick>();
   for (const p of people) pool.set(p.email, { email: p.email, fullName: p.name || p.email });
-  for (const j of judges) if (!pool.has(j.email)) pool.set(j.email, { email: j.email, fullName: j.fullName || j.email });
+  for (const j of staff) if (!pool.has(j.email)) pool.set(j.email, { email: j.email, fullName: j.fullName || j.email });
   return [...pool.values()];
 }
 
@@ -101,9 +103,15 @@ export type MyMentionRow = {
   taggedByName: string;
   taggedByEmail: string;
   createdAt: Date;
-  bootcampId: string;
-  bootcampStartDate: string;
-  /** A session comment's or a checklist item's; null for an eVals comment. */
+  /** The bootcamp it is on, or null for an event's. */
+  bootcampId: string | null;
+  bootcampStartDate: string | null;
+  /** The event it is on, or null for a bootcamp's: an event session's comment, or an event's checklist item. */
+  eventId: string | null;
+  eventName: string | null;
+  /** An event session's or checklist item's track, by name. */
+  eventTrackName: string | null;
+  /** A bootcamp session comment's or a checklist item's; null for an eVals comment or an event's. */
   track: ScheduleTrack | null;
   day: number | null;
   /** A session comment's. */
@@ -137,7 +145,7 @@ const MY_SORT_COLUMNS = {
   author: tagger,
 } as const;
 
-/** Mentions of the viewer they may still read: an eVals one only while they are in eVals or judge that bootcamp. */
+/** Mentions of the viewer they may still read: an eVals one only while they are in eVals or on that bootcamp's Additional Staff. */
 function viewerCondition(viewer: { email: string; access: Access }) {
   const email = viewer.email.toLowerCase();
   return and(
@@ -145,12 +153,12 @@ function viewerCondition(viewer: { email: string; access: Access }) {
     canUseEvals(viewer.access)
       ? undefined
       : sql`(${mentions.submissionId} is null or exists (
-          select 1 from ${bootcampJudges} j where j.bootcamp_id = ${mentions.bootcampId} and j.email = ${email}
+          select 1 from ${additionalStaff} j where j.bootcamp_id = ${mentions.bootcampId} and j.email = ${email}
         ))`,
   );
 }
 
-/** One page of where the viewer is tagged, across every bootcamp; the search matches the text, who tagged them, or where. */
+/** One page of where the viewer is tagged, across every bootcamp and event; the search matches the text, who tagged them, or where. */
 export async function listMyMentions(viewer: MentionViewer, query: ListQuery<MyMentionSort>): Promise<Page<MyMentionRow>> {
   if (!viewer.email) return { rows: [], page: query.page, hasMore: false };
   const { limit, offset } = pageWindow(query.page);
@@ -167,9 +175,12 @@ export async function listMyMentions(viewer: MentionViewer, query: ListQuery<MyM
       taggedByName: mentions.taggedByName,
       taggedByEmail: mentions.taggedByEmail,
       createdAt: mentions.createdAt,
-      bootcampId: mentions.bootcampId,
+      bootcampId: bootcamps.id,
       bootcampStartDate: bootcamps.startDate,
-      track: sql<ScheduleTrack | null>`coalesce(${scheduleSessions.track}, ${scheduleChecklistItems.track})`,
+      eventId: events.id,
+      eventName: events.name,
+      eventTrackName: eventTracks.name,
+      track: sql<ScheduleTrack | null>`case when ${mentions.eventId} is null then coalesce(${scheduleSessions.track}, ${scheduleChecklistItems.track}) end`,
       day: sql<number | null>`coalesce(${scheduleSessions.day}, ${scheduleChecklistItems.day})`,
       sessionId: scheduleSessions.id,
       sessionName: scheduleSessions.name,
@@ -182,10 +193,12 @@ export async function listMyMentions(viewer: MentionViewer, query: ListQuery<MyM
       employeeId: attendeeId,
     })
     .from(mentions)
-    .innerJoin(bootcamps, eq(bootcamps.id, mentions.bootcampId))
+    .leftJoin(bootcamps, eq(bootcamps.id, mentions.bootcampId))
+    .leftJoin(events, eq(events.id, mentions.eventId))
     .leftJoin(scheduleSessionComments, eq(scheduleSessionComments.id, mentions.commentId))
     .leftJoin(scheduleSessions, eq(scheduleSessions.id, scheduleSessionComments.sessionId))
     .leftJoin(scheduleChecklistItems, eq(scheduleChecklistItems.id, mentions.checklistItemId))
+    .leftJoin(eventTracks, eq(eventTracks.id, sql`coalesce(${scheduleSessions.eventTrackId}, ${scheduleChecklistItems.eventTrackId})`))
     .leftJoin(evalsSubmissions, eq(evalsSubmissions.id, mentions.submissionId))
     .leftJoin(evalsAssessments, eq(evalsAssessments.id, evalsSubmissions.assessmentId))
     .leftJoin(evalsAssessmentCriteria, eq(evalsAssessmentCriteria.id, mentions.criterionId))

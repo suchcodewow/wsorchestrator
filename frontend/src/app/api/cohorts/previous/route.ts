@@ -1,4 +1,4 @@
-/** The Previous tab's sessions: each day BTC or INT was held, with how many attended each, a page at a time. */
+/** The previous bootcamps' sessions: each day BTC or INT was held, with how many attended each, a page at a time. */
 
 import { NextResponse } from "next/server";
 import { requireCaller } from "@/lib/api-auth";

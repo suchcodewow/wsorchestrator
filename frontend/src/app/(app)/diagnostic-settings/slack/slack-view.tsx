@@ -42,8 +42,8 @@ export const formatWhen = (iso: string | null) => (iso ? WHEN.format(new Date(is
 
 const ERRORS: Record<string, string> = {
   already_running: "A run is already under way. Wait for it to finish.",
-  not_configured: "Slack is not connected. A Training Administrator adds the app on Cohort Settings → Slack.",
-  missing_scopes: "The Slack app cannot send direct messages yet. Add it again on Cohort Settings → Slack.",
+  not_configured: "Slack is not connected. A Training Administrator adds the app on Scheduler → Active bootcamp → Slack.",
+  missing_scopes: "The Slack app cannot send direct messages yet. Add it again on Scheduler → Active bootcamp → Slack.",
   slack_error: "Slack refused the run.",
 };
 
@@ -199,7 +199,7 @@ export function DiagnosticSlackView({
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5">
           <span className="text-sm font-medium">Slack</span>
           <span className="text-sm text-muted-foreground">
-            {configured ? "Connected" : "Not connected: a Training Administrator adds the app on Cohort Settings → Slack"}
+            {configured ? "Connected" : "Not connected: a Training Administrator adds the app on Scheduler → Active bootcamp → Slack"}
           </span>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5">

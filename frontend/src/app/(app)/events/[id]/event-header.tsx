@@ -17,11 +17,14 @@ export function EventTabs({ id }: { id: string }) {
 export function EditEventButton({
   id,
   grantsAdmin,
+  managesStaff,
   facilities,
   ruleGroups,
 }: {
   id: string;
   grantsAdmin: boolean;
+  /** Whether they may change who is on its Additional Staff: an admin on the event. */
+  managesStaff: boolean;
   facilities: { id: string; name: string }[];
   ruleGroups: { id: string; name: string }[];
 }) {
@@ -38,9 +41,15 @@ export function EditEventButton({
         onOpenChange={setOpen}
         eventId={id}
         grantsAdmin={grantsAdmin}
+        managesStaff={managesStaff}
         facilities={facilities}
         ruleGroups={ruleGroups}
         onSaved={() => router.refresh()}
+        onCopySchedule={() => {
+          setOpen(false);
+          // The schedule's own copy dialog opens on ?copy=1.
+          router.push(`/events/${id}/schedule?copy=1`);
+        }}
       />
     </>
   );

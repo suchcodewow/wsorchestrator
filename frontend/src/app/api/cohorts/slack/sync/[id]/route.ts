@@ -16,7 +16,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 
   const id = idSchema.safeParse((await params).id);
   const run = id.success ? await getSlackSyncRun(id.data) : null;
-  if (!run) {
+  // An event's runs are read on the event.
+  if (!run || run.eventId !== null) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
 

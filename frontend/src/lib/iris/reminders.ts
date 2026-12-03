@@ -12,7 +12,7 @@
  * Remind Now is someone asking for it, and sends whenever it is pressed.
  *
  * Slack is the same bot the cohort sync uses (`lib/slack.ts`), installed on
- * Cohort Settings → Slack, and people are found in it the same way
+ * Scheduler → Active bootcamp → Slack, and people are found in it the same way
  * (`resolveSlackUsers`): by their address on the employee list. Someone not on
  * it, such as a test account, is logged as not in Slack.
  */
@@ -230,13 +230,13 @@ export async function runDiagnosticReminders(
   try {
     const token = await slackToken();
     if (!token && !dryRun) {
-      await finish(runId, "failed", tally, null, "Slack is not connected. Add the app on Cohort Settings → Slack.");
+      await finish(runId, "failed", tally, null, "Slack is not connected. Add the app on Scheduler → Active bootcamp → Slack.");
       return { ok: false, runId, error: "not_configured" };
     }
     const installation = token ? await getSlackInstallation() : null;
     const missing = installation?.readable ? SLACK_DM_SCOPES.filter((s) => !installation.scopes.includes(s)) : [];
     if (missing.length > 0 && !dryRun) {
-      const detail = `The Slack app is missing ${missing.join(", ")}. Add it again on Cohort Settings → Slack to grant them.`;
+      const detail = `The Slack app is missing ${missing.join(", ")}. Add it again on Scheduler → Active bootcamp → Slack to grant them.`;
       await finish(runId, "failed", tally, null, detail);
       return { ok: false, runId, error: "missing_scopes", detail };
     }

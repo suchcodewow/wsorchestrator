@@ -16,7 +16,7 @@ import { MEETING_STAGES, MEETING_TRACKS, type MeetingStage, type MeetingTrack } 
 import { MEETING_STAGE_LABELS, MEETING_TRACK_LABELS, meetingKey } from "@/lib/evals/meeting-plan";
 import { riseChild, staggerParent } from "@/lib/motion";
 import { cn } from "@/lib/utils";
-import { formatWhen } from "../../cohort-settings/format";
+import { formatWhen } from "@/lib/format-values";
 import { TimezoneMap, type TimezoneCoverage } from "./timezone-map";
 import { confirmDialog } from "@/components/ui/confirm";
 

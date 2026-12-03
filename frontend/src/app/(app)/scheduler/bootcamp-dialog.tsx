@@ -2,27 +2,34 @@
 
 /**
  * The form that schedules a bootcamp, or changes one already scheduled, with
- * its guest judges. The judges are saved with the bootcamp, so Cancel leaves
- * them as they were. Making it active while another is asks first, and on yes
+ * its Additional Staff at View or Edit. The staff are saved with the bootcamp,
+ * so Cancel leaves them as they were; only a Training administrator changes
+ * them, and someone at Edit sees them read-only. Making it active while another is asks first, and on yes
  * marks that other one complete in the same save. A new bootcamp starts with
  * an empty schedule, or a copy of an earlier one's if one is picked.
+ *
+ * It holds a Bootcamp class, an Intermediate, or both, each with its own first
+ * and last date, as an event's tracks have; each class's SE track comes with
+ * it. The bootcamp runs from the earlier class's first date.
  */
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
-import { Check, Loader2, X } from "lucide-react";
+import { Check, Copy, Loader2, X } from "lucide-react";
 import { EmployeePicker } from "@/components/employee-picker";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { BOOTCAMP_DEFAULTS, BOOTCAMP_LIMITS, BOOTCAMP_STATUSES, type BootcampStatus } from "@/db/schema";
+import { BOOTCAMP_DEFAULTS, BOOTCAMP_LIMITS, BOOTCAMP_STATUSES, STAFF_LEVELS, type BootcampStatus, type StaffLevel } from "@/db/schema";
 import { SPRING_SNAPPY, riseChild, staggerParent } from "@/lib/motion";
 import type { ActiveBootcamp, BootcampRow } from "@/lib/scheduler/bootcamps";
-import type { JudgePick } from "@/lib/scheduler/judges";
+import type { StaffPick } from "@/lib/scheduler/additional-staff";
 import type { CopySource } from "@/lib/scheduler/schedule";
+import { daysFrom, shiftDay } from "@/lib/events/track-dates";
+import { classesFromDrafts, draftOf, type ClassDraft } from "@/lib/scheduler/bootcamp-classes";
 import { cn } from "@/lib/utils";
-import { formatDate } from "../cohort-settings/format";
+import { formatDate } from "@/lib/format-values";
 
 export const STATUS_LABELS: Record<BootcampStatus, string> = {
   scheduled: "Scheduled",
@@ -37,7 +44,7 @@ export const STATUS_BADGES: Record<BootcampStatus, "default" | "secondary" | "ou
 };
 
 const ERRORS: Record<string, string> = {
-  invalid: "Check the start date, the number of days and the judges.",
+  invalid: "Check the dates and the Additional Staff.",
   not_found: "That bootcamp was removed — reload the page.",
   active_exists: "Another bootcamp is active now — reload the page.",
   unknown_facility: "That facility was removed — reload the page.",
@@ -49,9 +56,82 @@ const SELECT_CLASS = cn(
   "focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30",
 );
 
-function validDays(text: string): number | null {
-  const n = Number(text);
-  return Number.isInteger(n) && n >= BOOTCAMP_LIMITS.minDays && n <= BOOTCAMP_LIMITS.maxDays ? n : null;
+/**
+ * One class's row: whether the bootcamp holds it, and its first and last
+ * dates. Moving the first date keeps the class's length; a new first date
+ * gives it its usual length.
+ */
+function ClassRow({
+  id,
+  label,
+  draft,
+  fallbackDays,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  draft: ClassDraft;
+  fallbackDays: number;
+  onChange: (next: ClassDraft) => void;
+}) {
+  const moveStart = (start: string) => {
+    if (!start) return onChange({ ...draft, start });
+    const length = draft.start && draft.end ? daysFrom(draft.start, draft.end) : fallbackDays - 1;
+    onChange({ ...draft, start, end: shiftDay(start, Math.max(length, 0)) });
+  };
+  return (
+    <div className="grid grid-cols-[auto_1fr_auto_1fr] items-center gap-x-2.5 gap-y-1 px-4 py-2.5">
+      <motion.button
+        type="button"
+        role="checkbox"
+        aria-checked={draft.on}
+        aria-label={`Include ${label}`}
+        onClick={() => onChange({ ...draft, on: !draft.on })}
+        whileTap={{ scale: 0.97 }}
+        transition={SPRING_SNAPPY}
+        className="flex w-28 cursor-pointer items-center gap-2.5 text-left text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+      >
+        <span
+          className={cn(
+            "flex size-4.5 shrink-0 items-center justify-center rounded-[5px] border transition-colors",
+            draft.on ? "border-brand bg-brand text-brand-foreground" : "border-input",
+          )}
+        >
+          {draft.on && <Check className="size-3" strokeWidth={3} />}
+        </span>
+        <span className="font-medium">{label}</span>
+      </motion.button>
+      <label className="sr-only" htmlFor={`${id}-start`}>
+        {label} first date
+      </label>
+      <Input
+        id={`${id}-start`}
+        type="date"
+        value={draft.start}
+        disabled={!draft.on}
+        onChange={(e) => moveStart(e.target.value)}
+        className="min-w-0"
+      />
+      <span className={cn("text-sm text-muted-foreground", !draft.on && "opacity-50")}>to</span>
+      <label className="sr-only" htmlFor={`${id}-end`}>
+        {label} last date
+      </label>
+      <Input
+        id={`${id}-end`}
+        type="date"
+        value={draft.end}
+        min={draft.start || undefined}
+        disabled={!draft.on}
+        onChange={(e) => onChange({ ...draft, end: e.target.value })}
+        className="min-w-0"
+      />
+      {draft.on && draft.start && draft.end && daysFrom(draft.start, draft.end) >= 0 && (
+        <span className="col-start-2 col-end-5 text-xs text-muted-foreground tabular-nums">
+          {daysFrom(draft.start, draft.end) + 1} {daysFrom(draft.start, draft.end) === 0 ? "day" : "days"}
+        </span>
+      )}
+    </div>
+  );
 }
 
 export function BootcampDialog({
@@ -61,29 +141,33 @@ export function BootcampDialog({
   facilities,
   sources,
   onSaved,
+  canManageStaff = true,
+  onCopySchedule,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** The bootcamp to change; null to schedule a new one. */
-  editing: Pick<BootcampRow, "id" | "startDate" | "btcDays" | "intDays" | "status" | "facilityId"> | null;
+  editing: Pick<BootcampRow, "id" | "startDate" | "btcDays" | "intDays" | "btcStartDay" | "intStartDay" | "status" | "facilityId"> | null;
   facilities: { id: string; name: string }[];
   /** Earlier schedules a new bootcamp can start from, latest first. */
   sources: CopySource[];
   /** Runs after a change is saved, in place of refreshing the page. */
   onSaved?: () => void;
+  /** Whether they may change who is on its Additional Staff: a Training administrator. Someone at Edit only sees it. */
+  canManageStaff?: boolean;
+  /** Opens the copy of an earlier schedule into this one's, on a bootcamp being changed; none when they may not. */
+  onCopySchedule?: () => void;
 }) {
   const router = useRouter();
-  const [startDate, setStartDate] = useState("");
-  const [btcDays, setBtcDays] = useState(String(BOOTCAMP_DEFAULTS.btcDays));
-  const [includeInt, setIncludeInt] = useState(true);
-  const [intDays, setIntDays] = useState(String(BOOTCAMP_DEFAULTS.intDays));
+  const [btc, setBtc] = useState<ClassDraft>({ on: true, start: "", end: "" });
+  const [int, setInt] = useState<ClassDraft>({ on: true, start: "", end: "" });
   const [status, setStatus] = useState<BootcampStatus>("scheduled");
   const [facilityId, setFacilityId] = useState("");
   /** For a new bootcamp: the schedule to copy, or "" to start empty. */
   const [copyFrom, setCopyFrom] = useState("");
-  /** Null while an edited bootcamp's judges load, or if they could not be. */
-  const [judges, setJudges] = useState<JudgePick[] | null>([]);
-  const [judgesError, setJudgesError] = useState<string | null>(null);
+  /** Null while an edited bootcamp's Additional Staff load, or if they could not be. */
+  const [staff, setStaff] = useState<StaffPick[] | null>([]);
+  const [staffError, setStaffError] = useState<string | null>(null);
   /** The bootcamp active now, while asking whether to complete it. */
   const [confirming, setConfirming] = useState<ActiveBootcamp | null>(null);
   const [pending, setPending] = useState(false);
@@ -93,15 +177,13 @@ export function BootcampDialog({
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
-      setStartDate(editing?.startDate ?? "");
-      setBtcDays(String(editing?.btcDays ?? BOOTCAMP_DEFAULTS.btcDays));
-      setIncludeInt(editing ? editing.intDays !== null : true);
-      setIntDays(String(editing?.intDays ?? BOOTCAMP_DEFAULTS.intDays));
+      setBtc(draftOf(editing?.startDate, editing?.btcDays, editing?.btcStartDay, BOOTCAMP_DEFAULTS.btcDays));
+      setInt(draftOf(editing?.startDate, editing?.intDays, editing?.intStartDay, BOOTCAMP_DEFAULTS.intDays));
       setStatus(editing?.status ?? "scheduled");
       setFacilityId(editing ? (editing.facilityId ?? "") : facilities.length === 1 ? facilities[0]!.id : "");
       setCopyFrom("");
-      setJudges(editing ? null : []);
-      setJudgesError(null);
+      setStaff(editing ? null : []);
+      setStaffError(null);
       setConfirming(null);
       setError(null);
     }
@@ -115,34 +197,30 @@ export function BootcampDialog({
       try {
         const res = await fetch(`/api/scheduler/bootcamps/${editingId}`, { signal: ctrl.signal });
         const body = res.ok ? await res.json() : null;
-        if (body) setJudges(body.judges as JudgePick[]);
-        else setJudgesError(`Could not load its judges (${res.status}); saving leaves them as they are.`);
+        if (body) setStaff(body.staff as StaffPick[]);
+        else setStaffError(`Could not load its Additional Staff (${res.status}); saving leaves them as they are.`);
       } catch {
-        if (!ctrl.signal.aborted) setJudgesError("Could not load its judges; saving leaves them as they are.");
+        if (!ctrl.signal.aborted) setStaffError("Could not load its Additional Staff; saving leaves them as they are.");
       }
     })();
     return () => ctrl.abort();
   }, [open, editingId]);
 
-  async function addJudge(email: string, fullName?: string) {
-    if (!judges) return false;
-    if (judges.some((j) => j.email === email.toLowerCase())) {
-      setError("That person is already a judge at this bootcamp.");
+  async function addStaff(email: string, fullName?: string) {
+    if (!staff) return false;
+    if (staff.some((j) => j.email === email.toLowerCase())) {
+      setError("That person is already on its Additional Staff.");
       return false;
     }
     setError(null);
-    setJudges([...judges, { email: email.toLowerCase(), fullName: fullName ?? "" }]);
+    setStaff([...staff, { email: email.toLowerCase(), fullName: fullName ?? "", level: "view" }]);
     return true;
   }
 
   /** Saves the form; `completeActive` is the active bootcamp the user agreed to complete. */
   async function save(completeActive?: string) {
-    const btc = validDays(btcDays);
-    const int = includeInt ? validDays(intDays) : null;
-    const range = `${BOOTCAMP_LIMITS.minDays} and ${BOOTCAMP_LIMITS.maxDays}`;
-    if (!startDate) return setError("Pick a start date.");
-    if (btc === null) return setError(`Enter a number of bootcamp days between ${range}.`);
-    if (includeInt && int === null) return setError(`Enter a number of intermediate days between ${range}.`);
+    const classes = classesFromDrafts(btc, int);
+    if ("error" in classes) return setError(classes.error);
 
     setPending(true);
     setError(null);
@@ -151,12 +229,10 @@ export function BootcampDialog({
         method: editing ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          startDate,
-          btcDays: btc,
-          intDays: int,
+          ...classes,
           status,
           facilityId: facilityId || null,
-          ...(judges && { judges: judges.map((j) => j.email) }),
+          ...(staff && canManageStaff && { staff: staff.map((j) => ({ email: j.email, level: j.level ?? "view" })) }),
           ...(completeActive && { completeActive }),
         }),
       });
@@ -169,7 +245,7 @@ export function BootcampDialog({
         setConfirming(null);
         setError(
           body?.error === "not_employee"
-            ? `${body.email ?? "One of the judges"} is not in the employee list. Remove them and pick from the list.`
+            ? `${body.email ?? "Someone on its Additional Staff"} is not in the employee list. Remove them and pick from the list.`
             : (ERRORS[body?.error ?? ""] ?? `Could not save (${res.status}).`),
         );
         return;
@@ -219,77 +295,20 @@ export function BootcampDialog({
           className="contents"
         >
           <DialogBody className="grid gap-5">
-            <motion.div variants={riseChild} className="grid gap-4 sm:grid-cols-[1fr_auto]">
-              <div className="grid gap-1.5">
-                <label htmlFor="bc-start" className="text-sm font-medium">
-                  Bootcamp start date
-                </label>
-                <Input id="bc-start" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required autoFocus />
-              </div>
-              <div className="grid gap-1.5">
-                <label htmlFor="bc-days" className="text-sm font-medium">
-                  Number of days
-                </label>
-                <Input
-                  id="bc-days"
-                  type="number"
-                  inputMode="numeric"
-                  min={BOOTCAMP_LIMITS.minDays}
-                  max={BOOTCAMP_LIMITS.maxDays}
-                  step={1}
-                  value={btcDays}
-                  onChange={(e) => setBtcDays(e.target.value)}
-                  required
-                  className="tnum w-28"
-                />
-              </div>
-            </motion.div>
-
-            <motion.div variants={riseChild} className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
-              <motion.button
-                type="button"
-                role="checkbox"
-                aria-checked={includeInt}
-                onClick={() => setIncludeInt((v) => !v)}
-                whileTap={{ scale: 0.99 }}
-                transition={SPRING_SNAPPY}
-                className={cn(
-                  "flex h-9 cursor-pointer items-center gap-3 rounded-lg border px-3 text-left text-sm transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                  includeInt ? "border-brand-border bg-brand/8" : "hover:border-brand-border/60 hover:bg-accent/40",
-                )}
-              >
-                <span
-                  className={cn(
-                    "flex size-4.5 shrink-0 items-center justify-center rounded-[5px] border transition-colors",
-                    includeInt ? "border-brand bg-brand text-brand-foreground" : "border-input",
-                  )}
-                >
-                  {includeInt && (
-                    <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={SPRING_SNAPPY}>
-                      <Check className="size-3" strokeWidth={3} />
-                    </motion.span>
-                  )}
-                </span>
-                <span className="font-medium">Include Intermediate</span>
-              </motion.button>
-              <div className="grid gap-1.5">
-                <label htmlFor="int-days" className={cn("text-sm font-medium", !includeInt && "text-muted-foreground")}>
-                  Number of days
-                </label>
-                <Input
-                  id="int-days"
-                  type="number"
-                  inputMode="numeric"
-                  min={BOOTCAMP_LIMITS.minDays}
-                  max={BOOTCAMP_LIMITS.maxDays}
-                  step={1}
-                  value={intDays}
-                  onChange={(e) => setIntDays(e.target.value)}
-                  disabled={!includeInt}
-                  required={includeInt}
-                  className="tnum w-28"
-                />
-              </div>
+            <motion.div variants={riseChild} className="divide-y overflow-hidden rounded-xl border">
+              <ClassRow
+                id="btc"
+                label="Bootcamp"
+                draft={btc}
+                fallbackDays={BOOTCAMP_DEFAULTS.btcDays}
+                onChange={(next) => {
+                  setBtc(next);
+                  // The intermediate starts with the Bootcamp class until it is given dates of its own.
+                  if (next.start && int.on && !int.start)
+                    setInt({ on: true, start: next.start, end: shiftDay(next.start, BOOTCAMP_DEFAULTS.intDays - 1) });
+                }}
+              />
+              <ClassRow id="int" label="Intermediate" draft={int} fallbackDays={BOOTCAMP_DEFAULTS.intDays} onChange={setInt} />
             </motion.div>
 
             <motion.div variants={riseChild} className="grid gap-1.5">
@@ -352,40 +371,55 @@ export function BootcampDialog({
             </motion.div>
 
             <motion.div variants={riseChild} className="grid gap-2">
-              <EmployeePicker
-                id="bc-judge"
-                label="Guest judges"
-                placeholder="Search employees by name"
-                busy={judges === null || judges.length >= BOOTCAMP_LIMITS.judges}
-                onAdd={addJudge}
-              />
-              {judgesError ? (
-                <p className="text-sm text-destructive">{judgesError}</p>
-              ) : judges === null ? (
+              {canManageStaff ? (
+                <EmployeePicker
+                  id="bc-staff"
+                  label="Additional Staff"
+                  placeholder="Search employees by name"
+                  busy={staff === null || staff.length >= BOOTCAMP_LIMITS.staff}
+                  onAdd={addStaff}
+                />
+              ) : (
+                <span className="text-sm font-medium">Additional Staff</span>
+              )}
+              {staffError ? (
+                <p className="text-sm text-destructive">{staffError}</p>
+              ) : staff === null ? (
                 <p className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Loader2 className="size-3.5 animate-spin" />
-                  Loading judges…
+                  Loading staff…
                 </p>
-              ) : judges.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No guest judges.</p>
+              ) : staff.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No Additional Staff.</p>
               ) : (
                 <ul className="max-h-48 divide-y overflow-y-auto rounded-lg border">
-                  {judges.map((j) => (
+                  {staff.map((j) => (
                     <li key={j.email} className="flex items-center gap-3 px-3 py-1.5 text-sm">
                       <div className="min-w-0 flex-1">
                         <div className="truncate font-medium">{j.fullName || j.email}</div>
                         {j.fullName && <div className="truncate text-xs text-muted-foreground">{j.email}</div>}
                       </div>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`Remove ${j.fullName || j.email}`}
-                        className="size-7 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                        onClick={() => setJudges(judges.filter((other) => other.email !== j.email))}
-                      >
-                        <X className="size-3.5" />
-                      </Button>
+                      {canManageStaff ? (
+                        <>
+                          <LevelSwitch
+                            name={j.fullName || j.email}
+                            value={j.level ?? "view"}
+                            onChange={(level) => setStaff(staff.map((other) => (other.email === j.email ? { ...other, level } : other)))}
+                          />
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`Remove ${j.fullName || j.email}`}
+                            className="size-7 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                            onClick={() => setStaff(staff.filter((other) => other.email !== j.email))}
+                          >
+                            <X className="size-3.5" />
+                          </Button>
+                        </>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">{STAFF_LEVEL_LABELS[j.level ?? "view"]}</span>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -400,10 +434,16 @@ export function BootcampDialog({
           )}
 
           <DialogFooter>
+            {editing && onCopySchedule && (
+              <Button type="button" variant="outline" className="sm:mr-auto" disabled={pending} onClick={onCopySchedule}>
+                <Copy />
+                Copy a schedule
+              </Button>
+            )}
             <Button type="button" variant="ghost" disabled={pending} onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" variant="brand" disabled={pending || (judges === null && !judgesError)}>
+            <Button type="submit" variant="brand" disabled={pending || (staff === null && !staffError)}>
               {pending && !confirming && <Loader2 className="animate-spin" />}
               {editing ? "Save" : "Schedule"}
             </Button>
@@ -431,5 +471,30 @@ export function BootcampDialog({
         </Dialog>
       </DialogContent>
     </Dialog>
+  );
+}
+
+const STAFF_LEVEL_LABELS: Record<StaffLevel, string> = { view: "View", edit: "Edit" };
+
+/** View or Edit for one of the staff, as a pair of buttons rather than a popup. */
+function LevelSwitch({ name, value, onChange }: { name: string; value: StaffLevel; onChange: (level: StaffLevel) => void }) {
+  return (
+    <div role="radiogroup" aria-label={`What ${name} may do`} className="inline-flex shrink-0 rounded-md border p-0.5">
+      {STAFF_LEVELS.map((level) => (
+        <button
+          key={level}
+          type="button"
+          role="radio"
+          aria-checked={value === level}
+          onClick={() => onChange(level)}
+          className={cn(
+            "rounded px-2 py-0.5 text-xs transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+            value === level ? "bg-brand/10 font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          {STAFF_LEVEL_LABELS[level]}
+        </button>
+      ))}
+    </div>
   );
 }
