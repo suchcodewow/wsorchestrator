@@ -1,7 +1,7 @@
 /**
  * A schedule to print, in ink rather than colour, a bootcamp's or an event's:
- * one day of every track side by side (`?day=3`, from All Tracks), or every day
- * of one track (`?track=…`, from One Track). Each kind's print page loads its
+ * one day of every track side by side (`?day=3`, from By Day), or every day
+ * of one track (`?track=…`, from By Track). Each kind's print page loads its
  * schedule and its tracks, and hands them here; it sits outside the app's
  * shell so nothing else prints, and fits a landscape page.
  */
@@ -38,7 +38,10 @@ type PrintColumn = { key: string; title: string; detail: string; sessions: Sessi
  * The columns to print: every day of `track`, or day `day` of the schedule on
  * every track running then; null when there are none, which is a 404.
  */
-export function printColumns(source: PrintSource, query: { day?: number; track?: string }): { view: string; columns: PrintColumn[] } | null {
+export function printColumns(
+  source: PrintSource,
+  query: { day?: number; track?: string },
+): { view: string; columns: PrintColumn[] } | null {
   if (query.track) {
     const t = source.tracks.find((x) => x.key === query.track);
     if (!t || t.days === 0) return null;

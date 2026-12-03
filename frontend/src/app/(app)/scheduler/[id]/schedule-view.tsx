@@ -80,8 +80,8 @@ import { SessionDialog, type SessionTarget } from "./session-dialog";
 type View = ScheduleViewMode;
 
 const VIEWS: { id: View; label: string; icon: typeof Rows3 }[] = [
-  { id: "day", label: "All Tracks", icon: Rows3 },
-  { id: "week", label: "One Track", icon: CalendarDays },
+  { id: "day", label: "By Day", icon: Rows3 },
+  { id: "week", label: "By Track", icon: CalendarDays },
 ];
 
 const SAVE_DELAY = 700;
@@ -646,25 +646,77 @@ export function ScheduleView({
     <motion.div variants={staggerParent(0.05)} initial="hidden" animate="show" className="space-y-4">
       <motion.div variants={riseChild} className="flex flex-wrap items-center justify-between gap-3 select-none">
         <div className="flex flex-wrap items-center gap-3">
-          <div role="tablist" aria-label="View" className="inline-flex rounded-lg border bg-card p-0.5 shadow-xs">
-            {VIEWS.map((v) => (
-              <button
-                key={v.id}
-                role="tab"
-                aria-selected={view === v.id}
-                onClick={() => {
-                  setView(v.id);
-                  writeScheduleViewCookie(v.id);
-                }}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition-colors",
-                  view === v.id ? "bg-brand/10 font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <v.icon className="size-3.5" />
-                {v.label}
-              </button>
-            ))}
+          {/* The view and what it shows, a day or a track, as one control. */}
+          <div className="inline-flex flex-wrap items-center rounded-lg border bg-card p-0.5 shadow-xs">
+            <div role="tablist" aria-label="View" className="inline-flex">
+              {VIEWS.map((v) => (
+                <button
+                  key={v.id}
+                  role="tab"
+                  aria-selected={view === v.id}
+                  onClick={() => {
+                    setView(v.id);
+                    writeScheduleViewCookie(v.id);
+                  }}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition-colors",
+                    view === v.id ? "bg-brand/10 font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <v.icon className="size-3.5" />
+                  {v.label}
+                </button>
+              ))}
+            </div>
+
+            <span aria-hidden className="mx-1 hidden h-5 w-px bg-border sm:block" />
+
+            {view === "week" ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="sm" className="h-8 rounded-md font-medium" aria-label="Track">
+                    {trackLabel(host, shownTrack)}
+                    <ChevronDown className="size-3.5 text-muted-foreground" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start">
+                  <DropdownMenuRadioGroup value={shownTrack} onValueChange={(t) => setTrack(t as ScheduleTrack)}>
+                    {tracks.map((t) => (
+                      <DropdownMenuRadioItem key={t} value={t}>
+                        {trackLabel(host, t)}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : (
+              <div className="inline-flex items-center">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-8 rounded-md"
+                  aria-label="Previous day"
+                  disabled={day <= 1}
+                  onClick={() => setDay(day - 1)}
+                >
+                  <ChevronLeft className="size-4" />
+                </Button>
+                <div className="min-w-36 text-center text-sm">
+                  <span className="font-medium">Day {day}</span>
+                  <span className="text-muted-foreground"> · {dateLabel(dayDate(host.startDate, day))}</span>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-8 rounded-md"
+                  aria-label="Next day"
+                  disabled={day >= dayCount}
+                  onClick={() => setDay(day + 1)}
+                >
+                  <ChevronRight className="size-4" />
+                </Button>
+              </div>
+            )}
           </div>
 
           <PillSwitch
@@ -675,53 +727,6 @@ export function ScheduleView({
               writeScheduleCondensedCookie(next);
             }}
           />
-
-          {view === "week" ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm" className="h-8 rounded-full" aria-label="Track">
-                  {trackLabel(host, shownTrack)}
-                  <ChevronDown className="size-3.5 text-muted-foreground" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
-                <DropdownMenuRadioGroup value={shownTrack} onValueChange={(t) => setTrack(t as ScheduleTrack)}>
-                  {tracks.map((t) => (
-                    <DropdownMenuRadioItem key={t} value={t}>
-                      {trackLabel(host, t)}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : (
-            <div className="inline-flex items-center rounded-full border bg-card p-0.5 shadow-xs">
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-8 rounded-full"
-                aria-label="Previous day"
-                disabled={day <= 1}
-                onClick={() => setDay(day - 1)}
-              >
-                <ChevronLeft className="size-4" />
-              </Button>
-              <div className="min-w-36 text-center text-sm">
-                <span className="font-medium">Day {day}</span>
-                <span className="text-muted-foreground"> · {dateLabel(dayDate(host.startDate, day))}</span>
-              </div>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-8 rounded-full"
-                aria-label="Next day"
-                disabled={day >= dayCount}
-                onClick={() => setDay(day + 1)}
-              >
-                <ChevronRight className="size-4" />
-              </Button>
-            </div>
-          )}
 
           <PillSwitch label="Me" title="Dim every session you are not leading or instructing in" on={mine} onChange={setMine} />
 
