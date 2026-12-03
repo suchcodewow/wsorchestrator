@@ -37,11 +37,11 @@ export type TimedJobRun = {
 export const TIMED_JOB_RUNS: Record<string, TimedJobRun> = {
   /**
    * The HiBob sync, with the Workday sync beside it (read only, and its
-   * failure is logged on Cohort Settings → Workday without failing the job),
+   * failure is logged on Admin Settings → Workday without failing the job),
    * then the cohort Slack sync: the channels, which skip
    * themselves when no bootcamp is active, then the day's intake form
    * reminders, which skip themselves while the daily reminder is off. The
-   * Slack sync's failure is logged on Cohort Settings → Slack and does not
+   * Slack sync's failure is logged on Scheduler → Active bootcamp → Slack and does not
    * fail the job: the HiBob sync it follows went through.
    */
   "hibob-sync": {

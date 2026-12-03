@@ -23,7 +23,7 @@ import type { LiveTraining } from "@/lib/live-training";
 import { RELEASE_STAGES } from "@/lib/reporting/bootcamp-values";
 import { TRACK_LABELS } from "@/lib/scheduler/timeline";
 import { cn } from "@/lib/utils";
-import { formatDate } from "../cohort-settings/format";
+import { formatDate } from "@/lib/format-values";
 
 type Step = {
   Icon: LucideIcon;
@@ -66,7 +66,7 @@ export function LiveTrainingSteps({ training, assessments, feedback }: LiveTrain
         Icon: UserPlus,
         title: "Add Attendees",
         body: "The current cohort comes from the HiBob sync. Check who is in it, and on which track, on Cohorts.",
-        href: "/cohorts/current",
+        href: "/scheduler/active/cohort",
         detail:
           attendees.bootcamp + attendees.intermediate > 0 ? (
             <Rows

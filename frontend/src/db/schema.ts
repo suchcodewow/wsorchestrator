@@ -911,7 +911,7 @@ export const employees = pgTable(
      * for a title on the Ignored list; `deferred` for someone who started too
      * close to the next bootcamp to attend it; then `sales` or `engineer` by
      * their title's list. Null for a title on no list. Who has `sales`,
-     * `engineer`, `deferred` or none is who the Cohorts page's Current tab
+     * `engineer`, `deferred` or none is who the active bootcamp's Cohort tab
      * lists. Set by `lib/evals/tracks.ts`.
      */
     track: text("track").$type<EmployeeTrack>(),
@@ -1277,7 +1277,7 @@ export const EVALS_SLACK_CONTACT_LIMITS = { email: 320 } as const;
 
 export type EvalsSlackContact = typeof evalsSlackContacts.$inferSelect;
 
-/** Who a Google meeting invites, each a stage and a track of the Cohorts page's Current tab. */
+/** Who a Google meeting invites, each a stage and a track of the active bootcamp's Cohort tab. */
 export const MEETING_GROUPS = ["bootcamp_sales", "bootcamp_engineer", "intermediate_sales", "intermediate_engineer"] as const;
 export type MeetingGroup = (typeof MEETING_GROUPS)[number];
 
@@ -1377,7 +1377,7 @@ export const zoomConnections = pgTable("zoom_connections", {
 
 export const ZOOM_CONNECTION_KEY = "meetings";
 
-/** Which stage of the Cohorts page's Current tab a calendar meeting is for. */
+/** Which stage of the active bootcamp's Cohort tab a calendar meeting is for. */
 export const MEETING_STAGES = ["bootcamp", "intermediate"] as const;
 export type MeetingStage = (typeof MEETING_STAGES)[number];
 
@@ -1693,7 +1693,7 @@ export const cohortChannelContacts = pgTable(
 export const CHANNEL_CONTACT_LIMITS = { email: 320 } as const;
 
 /**
- * The Slack app's install in the workspace, from Cohort Settings → Slack's
+ * The Slack app's install in the workspace, from Scheduler → Active bootcamp → Slack's
  * Add to Slack (`lib/slack-app.ts`). At most one row; installing again
  * replaces it. The bot token is sealed with `lib/secret-box.ts`, so a copy of
  * the database without the deployment's key holds nothing usable.

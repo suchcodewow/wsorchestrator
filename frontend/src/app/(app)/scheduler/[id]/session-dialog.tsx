@@ -47,7 +47,7 @@ import {
   type Placed,
 } from "@/lib/scheduler/timeline";
 import { cn } from "@/lib/utils";
-import { formatDate } from "../../cohort-settings/format";
+import { formatDate } from "@/lib/format-values";
 import { BreakoutGroups, keptGroups } from "./breakout-groups";
 import { Comments } from "./comments";
 import { dayOf, locate, type Days } from "./days";

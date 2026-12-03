@@ -22,7 +22,7 @@ import type { ListQuery, Page } from "@/lib/paging";
 import type { MyChecklistRow } from "@/lib/scheduler/checklist";
 import { checklistDayLabel } from "@/lib/scheduler/timeline";
 import { cn } from "@/lib/utils";
-import { formatDate, formatWhen } from "../cohort-settings/format";
+import { formatDate, formatWhen } from "@/lib/format-values";
 
 const STATUS_LABELS: Record<ChecklistStatus, string> = { open: "Open", done: "Done", all: "All" };
 

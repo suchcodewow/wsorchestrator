@@ -56,6 +56,7 @@ import {
   canPublishComponents,
   canScoreAssessments,
   canSeeCurrentCohort,
+  canManagePeopleSources,
   canSeeEvals,
   canSearchEmployees,
   canRefreshCanaryWire,
@@ -75,7 +76,6 @@ import {
   homePath,
   type Access,
 } from "@/lib/roles";
-import { visibleCohortSettingsTabs } from "@/app/(app)/cohort-settings/tabs";
 import { EVALS_SETTINGS_TABS } from "@/app/(app)/evals-settings/tabs";
 import { REPORTING_SETTINGS_TABS } from "@/app/(app)/reporting-settings/tabs";
 import { MIMIR_TABS } from "@/app/(app)/coach-canary/tabs";
@@ -88,7 +88,6 @@ import { GAMES_SETTINGS_TABS } from "@/app/(app)/games-settings/tabs";
 import { LOGISTICS_TABS } from "@/app/(app)/logistics/tabs";
 import { EVALS_TABS } from "@/app/(app)/evals/tabs";
 import { visibleReportingTabs } from "@/app/(app)/reporting/tabs";
-import { COHORTS_TABS } from "@/app/(app)/cohorts/tabs";
 import { visibleWorkshopSettingsTabs } from "@/app/(app)/workshop-settings/tabs";
 import { visibleMySettingsTabs } from "@/app/(app)/me/tabs";
 import { PERSONAS, PERSONA_NAMES, type Persona } from "../support/access";
@@ -206,8 +205,16 @@ const PAGES: Record<string, PageCase> = {
   "/runs/<own event>": { path: () => "/runs/:own", expect: gated(canUseWorkshops) },
   "/runs/<someone else's>": { path: () => `/runs/${aliceRun}`, expect: gated(canSeeAllWorkshops) },
   "/scheduler": { path: () => "/scheduler", expect: gated(canSeeScheduler) },
-  "/scheduler/<a bootcamp>": { path: () => `/scheduler/${bootcampId}`, expect: gated(canSeeScheduler) },
-  "/scheduler/active": { path: () => "/scheduler/active", expect: gated(canSeeScheduler) },
+  // The seeded bootcamp is the active one, which opens on its own tabs.
+  "/scheduler/<a bootcamp>": {
+    path: () => `/scheduler/${bootcampId}`,
+    expect: (a) => (canSeeScheduler(a) ? { to: "/scheduler/active/schedule" } : 404),
+  },
+  "/scheduler/active": {
+    path: () => "/scheduler/active",
+    expect: (a) => (canSeeScheduler(a) ? { to: "/scheduler/active/schedule" } : 404),
+  },
+  "/scheduler/active/schedule": { path: () => "/scheduler/active/schedule", expect: gated(canSeeScheduler) },
   "/scheduler/<a bootcamp>/print": { path: () => `/scheduler/${bootcampId}/print?day=1`, expect: gated(canSeeScheduler) },
   "/scheduler/<a bootcamp>/print?track": { path: () => `/scheduler/${bootcampId}/print?track=btc`, expect: gated(canSeeScheduler) },
   "/scheduler/<unknown>/print": { path: () => `/scheduler/${MISSING}/print`, expect: () => 404 },
@@ -258,14 +265,31 @@ const PAGES: Record<string, PageCase> = {
     path: () => "/scheduler-settings/session-types",
     expect: gated(canManageTrainingSettings),
   },
-  "/cohorts": {
-    path: () => "/cohorts",
-    expect: (a) => (canSeeCurrentCohort(a) ? { to: COHORTS_TABS[0]!.href } : 404),
+  "/scheduler/active/cohort": { path: () => "/scheduler/active/cohort", expect: gated(canSeeCurrentCohort) },
+  // Show Deferred is Training's: anyone else who opens the tab with it asked for gets the list without them.
+  "/scheduler/active/cohort?deferred=show": {
+    path: () => "/scheduler/active/cohort?deferred=show",
+    expect: gated(canSeeCurrentCohort),
   },
-  "/cohorts/current": { path: () => "/cohorts/current", expect: gated(canSeeCurrentCohort) },
-  "/cohorts/deferred": { path: () => "/cohorts/deferred", expect: gated(canUseTraining) },
   "/cohorts/name-cards": { path: () => "/cohorts/name-cards", expect: gated(canUseTraining) },
-  "/cohorts/previous": { path: () => "/cohorts/previous", expect: gated(canUseTraining) },
+  // Cohorts and Cohort Settings are gone; their old addresses lead where each page went, for anyone.
+  "/cohorts": { path: () => "/cohorts", expect: () => ({ to: "/scheduler/active/cohort" }), signedOut: { to: "/scheduler/active/cohort" } },
+  // With ?deferred=show, which the comparison leaves out: only a location's path is compared.
+  "/cohorts/deferred": {
+    path: () => "/cohorts/deferred",
+    expect: () => ({ to: "/scheduler/active/cohort" }),
+    signedOut: { to: "/scheduler/active/cohort" },
+  },
+  "/cohort-settings/slack": {
+    path: () => "/cohort-settings/slack",
+    expect: () => ({ to: "/scheduler/active/slack" }),
+    signedOut: { to: "/scheduler/active/slack" },
+  },
+  "/cohort-settings/hibob": {
+    path: () => "/cohort-settings/hibob",
+    expect: () => ({ to: "/admin-settings/hibob" }),
+    signedOut: { to: "/admin-settings/hibob" },
+  },
   "/logistics": {
     path: () => "/logistics",
     expect: (a) => (canUseTraining(a) ? { to: LOGISTICS_TABS[0]!.href } : 404),
@@ -312,35 +336,30 @@ const PAGES: Record<string, PageCase> = {
     path: () => "/logistics/dietary?stage=intermediate&q=x&criticalOther.sort=name&other.sort=email&unregistered.sort=email",
     expect: gated(canUseTraining),
   },
-  "/cohorts/previous?open=<a day>": { path: () => "/cohorts/previous?open=2026-09-14", expect: gated(canUseTraining) },
-  "/cohort-settings": {
-    path: () => "/cohort-settings",
-    expect: (a) => (canManageTrainingSettings(a) ? { to: visibleCohortSettingsTabs(a)[0]!.href } : 404),
+  "/admin-settings/hibob": { path: () => "/admin-settings/hibob", expect: gated(canManagePeopleSources) },
+  "/admin-settings/employees": {
+    path: () => "/admin-settings/employees",
+    expect: gated(canManagePeopleSources),
   },
-  "/cohort-settings/hibob": { path: () => "/cohort-settings/hibob", expect: gated(canManageTrainingSettings) },
-  "/cohort-settings/employees": {
-    path: () => "/cohort-settings/employees",
+  "/admin-settings/workday": { path: () => "/admin-settings/workday", expect: gated(canManagePeopleSources) },
+  "/admin-settings/workday-employees": {
+    path: () => "/admin-settings/workday-employees",
+    expect: gated(canManagePeopleSources),
+  },
+  "/admin-settings/automation": {
+    path: () => "/admin-settings/automation",
+    expect: gated(canManagePeopleSources),
+  },
+  "/admin-settings/organization": {
+    path: () => "/admin-settings/organization",
+    expect: gated(canManagePeopleSources),
+  },
+  "/scheduler/active/channel-contacts": {
+    path: () => "/scheduler/active/channel-contacts",
     expect: gated(canManageTrainingSettings),
   },
-  "/cohort-settings/workday": { path: () => "/cohort-settings/workday", expect: gated(canManageTrainingSettings) },
-  "/cohort-settings/workday-employees": {
-    path: () => "/cohort-settings/workday-employees",
-    expect: gated(canManageTrainingSettings),
-  },
-  "/cohort-settings/automation": {
-    path: () => "/cohort-settings/automation",
-    expect: gated(canManageTrainingSettings),
-  },
-  "/cohort-settings/organization": {
-    path: () => "/cohort-settings/organization",
-    expect: gated(canManageTrainingSettings),
-  },
-  "/cohort-settings/channel-contacts": {
-    path: () => "/cohort-settings/channel-contacts",
-    expect: gated(canManageTrainingSettings),
-  },
-  "/cohort-settings/slack": { path: () => "/cohort-settings/slack", expect: gated(canManageTrainingSettings) },
-  "/cohort-settings/slack/<unknown>": { path: () => `/cohort-settings/slack/${MISSING}`, expect: () => 404 },
+  "/scheduler/active/slack": { path: () => "/scheduler/active/slack", expect: gated(canManageTrainingSettings) },
+  "/scheduler/active/slack/<unknown>": { path: () => `/scheduler/active/slack/${MISSING}`, expect: () => 404 },
   "/evals": {
     path: () => "/evals",
     expect: (a) => (canSeeEvals(a) ? { to: EVALS_TABS[0]!.href } : 404),
@@ -703,6 +722,8 @@ const ROUTES: RouteCase[] = [
   // Cohorts
   { method: "GET", path: "/api/cohorts/current", allowed: canSeeCurrentCohort },
   { method: "GET", path: "/api/cohorts/current/emails", allowed: canSeeCurrentCohort },
+  { method: "GET", path: "/api/cohorts/current?deferred=show", allowed: canUseTraining },
+  { method: "GET", path: "/api/cohorts/current/emails?deferred=show", allowed: canUseTraining },
   { method: "GET", path: "/api/cohorts/deferred", allowed: canUseTraining },
   { method: "POST", path: "/api/cohorts/current/attendees", allowed: canManageTrainingSettings, body: () => ({}) },
   { method: "DELETE", path: "/api/cohorts/current/attendees?email=nobody%40example.test", allowed: canManageTrainingSettings },
@@ -1001,23 +1022,23 @@ const ROUTES: RouteCase[] = [
   { method: "POST", path: "/api/evals/canary-wire/pull/step", allowed: canRefreshCanaryWire },
 
   // eVals administration
-  { method: "GET", path: "/api/evals/candidate-cutoffs", allowed: canManageEvalsSettings },
-  { method: "GET", path: "/api/evals/deferral-days", allowed: canManageEvalsSettings },
+  { method: "GET", path: "/api/evals/candidate-cutoffs", allowed: canManagePeopleSources },
+  { method: "GET", path: "/api/evals/deferral-days", allowed: canManagePeopleSources },
   { method: "GET", path: "/api/evals/employees", allowed: canSearchEmployees },
-  { method: "GET", path: "/api/evals/hibob/sync", allowed: canManageEvalsSettings },
-  { method: "GET", path: "/api/evals/organization", allowed: canManageEvalsSettings },
+  { method: "GET", path: "/api/evals/hibob/sync", allowed: canManagePeopleSources },
+  { method: "GET", path: "/api/evals/organization", allowed: canManagePeopleSources },
   { method: "GET", path: "/api/evals/slack-contacts", allowed: canManageEvalsSettings },
-  { method: "GET", path: "/api/evals/titles", allowed: canManageEvalsSettings },
-  { method: "GET", path: "/api/evals/workday/employees", allowed: canManageEvalsSettings },
-  { method: "GET", path: "/api/evals/workday/sync", allowed: canManageEvalsSettings },
-  { method: "POST", path: "/api/evals/hibob/sync", allowed: canManageEvalsSettings, denyOnly: true },
-  { method: "POST", path: "/api/evals/workday/sync", allowed: canManageEvalsSettings, denyOnly: true },
+  { method: "GET", path: "/api/evals/titles", allowed: canManagePeopleSources },
+  { method: "GET", path: "/api/evals/workday/employees", allowed: canManagePeopleSources },
+  { method: "GET", path: "/api/evals/workday/sync", allowed: canManagePeopleSources },
+  { method: "POST", path: "/api/evals/hibob/sync", allowed: canManagePeopleSources, denyOnly: true },
+  { method: "POST", path: "/api/evals/workday/sync", allowed: canManagePeopleSources, denyOnly: true },
   { method: "POST", path: "/api/evals/slack-contacts", allowed: canManageEvalsSettings, body: () => ({}) },
-  { method: "POST", path: "/api/evals/titles", allowed: canManageEvalsSettings, body: () => ({}) },
-  { method: "PUT", path: "/api/evals/candidate-cutoffs", allowed: canManageEvalsSettings, body: () => ({}) },
-  { method: "PUT", path: "/api/evals/deferral-days", allowed: canManageEvalsSettings, body: () => ({}) },
-  { method: "PATCH", path: `/api/evals/titles/${MISSING}`, allowed: canManageEvalsSettings, body: () => ({}) },
-  { method: "DELETE", path: `/api/evals/titles/${MISSING}`, allowed: canManageEvalsSettings },
+  { method: "POST", path: "/api/evals/titles", allowed: canManagePeopleSources, body: () => ({}) },
+  { method: "PUT", path: "/api/evals/candidate-cutoffs", allowed: canManagePeopleSources, body: () => ({}) },
+  { method: "PUT", path: "/api/evals/deferral-days", allowed: canManagePeopleSources, body: () => ({}) },
+  { method: "PATCH", path: `/api/evals/titles/${MISSING}`, allowed: canManagePeopleSources, body: () => ({}) },
+  { method: "DELETE", path: `/api/evals/titles/${MISSING}`, allowed: canManagePeopleSources },
   { method: "DELETE", path: `/api/evals/slack-contacts/${MISSING}`, allowed: canManageEvalsSettings },
   { method: "GET", path: "/api/evals/google-meetings", allowed: canManageEvalsSettings },
   { method: "POST", path: "/api/evals/google-meetings", allowed: canManageEvalsSettings, body: () => ({}) },
@@ -1319,7 +1340,7 @@ describe("the shared OAuth callback", () => {
     const wrong: string[] = [];
     for (const who of [SIGNED_OUT, ...PERSONA_NAMES] as Who[]) {
       const { status, location } = await send(who, "GET", "/api/auth/callback/google?state=eyJhbGciOiJkaXIifQ.x&code=x");
-      if (status < 300 || status >= 400 || location?.startsWith("/evals-settings") || location?.startsWith("/cohort-settings")) {
+      if (status < 300 || status >= 400 || location?.startsWith("/evals-settings") || location?.startsWith("/scheduler/active")) {
         wrong.push(`${label(who)}: got ${status} → ${location}`);
       }
     }

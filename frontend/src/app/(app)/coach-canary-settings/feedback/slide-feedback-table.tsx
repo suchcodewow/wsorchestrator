@@ -18,7 +18,7 @@ import { THEMES } from "@/lib/mimir/slide-review/bank";
 import { riseChild } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
 import { cn } from "@/lib/utils";
-import { formatWhen } from "../../cohort-settings/format";
+import { formatWhen } from "@/lib/format-values";
 import { SeedButton, SlideSeedDialog } from "../slide-seed-dialog";
 
 const THEME_NAMES = new Map(THEMES.map((t) => [t.id, t.name]));

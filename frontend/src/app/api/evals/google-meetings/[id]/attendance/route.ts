@@ -1,6 +1,6 @@
 /**
  * An administrator's word on whether one person attended one picked meeting,
- * over Zoom's; `attended: null` clears it. It is marked on Cohorts → Current,
+ * over Zoom's; `attended: null` clears it. It is marked on the active bootcamp's Cohort tab,
  * which is Training's, so a Training Administrator marks it.
  */
 

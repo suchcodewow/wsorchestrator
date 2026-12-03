@@ -3,7 +3,7 @@
  * run:
  *
  * - Channels: while a bootcamp is active in the Scheduler, puts everyone on
- *   the Cohorts page's Current tab, and the Additional Channel Contacts, in
+ *   the active bootcamp's Cohort tab, and the Additional Channel Contacts, in
  *   that bootcamp's channels (see `slack-plan.ts` for which), and takes out
  *   anyone it invited who no longer belongs. Someone it did not invite is
  *   never removed.
@@ -11,7 +11,7 @@
  *   to each person (see `lib/logistics/intake-reminders.ts` for whom, and when).
  *
  * Both run after each scheduled HiBob sync, the channels first and then the
- * reminders, and both with Sync Now on Cohort Settings' Slack tab.
+ * reminders, and both with Sync Now on the active bootcamp's Slack tab.
  *
  * Until an administrator turns it live, every run is a dry run: it reads
  * Slack and logs what it would do and send, and to whom, but invites,
@@ -110,7 +110,7 @@ export const STATUS_FOR: Record<SlackSyncError, number> = {
 };
 
 const LOGGED: Record<Exclude<SlackSyncError, "already_running">, string> = {
-  not_configured: "Slack is not connected — add the app to Slack on Cohort Settings → Slack.",
+  not_configured: "Slack is not connected — add the app to Slack on Scheduler → Active bootcamp → Slack.",
   slack_error: "Slack refused the sync.",
 };
 

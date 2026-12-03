@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
 import type { PersonEmployee, PersonReview, PersonSubmission } from "@/lib/reporting/bootcamp";
 import type { ClassSummary, ReleaseStage } from "@/lib/reporting/bootcamp-values";
 import type { PersonCoachCanary, PersonDiagnostic } from "@/lib/reporting/person-training";
-import { formatDate } from "../../../cohort-settings/format";
+import { formatDate } from "@/lib/format-values";
 import { ClassCard, Field, TRACK_LABELS } from "../class-card";
 import { EditSessionProvider, SubmissionGroups, useEditSession } from "./assessments";
 import { SlackButton } from "./slack-button";

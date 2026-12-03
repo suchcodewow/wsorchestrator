@@ -13,7 +13,7 @@ import { HAS_OPTIONS } from "@/lib/logistics/intake-values";
 import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
 import { cn } from "@/lib/utils";
-import { formatWhen } from "../../../cohort-settings/format";
+import { formatWhen } from "@/lib/format-values";
 
 const SHOWN: { id: "yes" | "no" | null; label: string }[] = [
   { id: null, label: "Everyone" },

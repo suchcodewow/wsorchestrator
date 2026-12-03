@@ -25,7 +25,7 @@ import { MAP_SUMMARY_MAX, POINTS_MAX, conceptsInOrder, mapContentSchema, type Ma
 import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
 import { cn } from "@/lib/utils";
-import { formatWhen } from "../../cohort-settings/format";
+import { formatWhen } from "@/lib/format-values";
 
 const SELECT = cn(
   "h-9 w-full rounded-md border border-input bg-field px-2 text-sm text-foreground shadow-xs outline-none",

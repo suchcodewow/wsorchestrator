@@ -92,7 +92,7 @@ const POLICY: Record<string, { actual: Check; expected: Check }> = {
     actual: roles.canSeeScheduler,
     expected: (a) => training("viewer")(a) || a.activeBootcampStaff || a.bootcampStaff !== null,
   },
-  // The active bootcamp's guest judges read Cohorts → Current, to mark participation from it.
+  // The active bootcamp's guest judges read the active bootcamp's Cohort tab, to mark participation from it.
   canSeeCurrentCohort: { actual: roles.canSeeCurrentCohort, expected: (a) => training("viewer")(a) || a.activeBootcampStaff },
   // Mimir is for everyone signed in, with or without a role anywhere.
   canUseMimir: { actual: roles.canUseMimir, expected: () => true },
@@ -141,6 +141,7 @@ const POLICY: Record<string, { actual: Check; expected: Check }> = {
   canManageConnectors: { actual: roles.canManageConnectors, expected: platformOnly },
   canManageTestGroup: { actual: roles.canManageTestGroup, expected: platformOnly },
   canManageTimedJobs: { actual: roles.canManageTimedJobs, expected: platformOnly },
+  canManagePeopleSources: { actual: roles.canManagePeopleSources, expected: platformOnly },
   canViewAuditTrail: { actual: roles.canViewAuditTrail, expected: platformOnly },
   canImpersonate: { actual: roles.canImpersonate, expected: platformOnly },
   canSearchTestAccounts: {

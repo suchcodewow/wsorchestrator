@@ -1,11 +1,11 @@
 /**
- * The Cohorts page's Current and Deferred tabs: the org members still to
+ * The active bootcamp's Cohort tab: the org members still to
  * train. Someone who has not attended a BTC class is a bootcamp candidate;
  * someone who has, and has not attended an INT class, is an intermediate
  * candidate (`lib/evals/attendance.ts`). Anyone on the ignored or
  * exempt track is left out; a title on no list is listed as undecided until
  * someone sorts it, and someone who started too close to the next bootcamp is
- * deferred, which puts them on the Deferred tab rather than Current. Read from `employees.track`, so it is as fresh as the last
+ * deferred, which leaves them off the Cohort tab until Show Deferred is on. Read from `employees.track`, so it is as fresh as the last
  * sync or the last change that retracked anyone, whichever came later. Only
  * those recent enough by the candidate cutoffs count; see
  * `getCandidateCutoffs`.
@@ -44,7 +44,7 @@ export function isCandidateTrack(value: unknown): value is CandidateTrack {
   return CANDIDATE_TRACKS.includes(value as CandidateTrack);
 }
 
-/** The tracks on the Current tab; the deferred have a tab of their own. */
+/** The tracks on the Cohort tab; the deferred have a tab of their own. */
 export const CURRENT_TRACKS = ["sales", "engineer", "other", "undecided"] as const;
 export type CurrentTrack = (typeof CURRENT_TRACKS)[number];
 
@@ -54,10 +54,10 @@ export function isCurrentTrack(value: unknown): value is CurrentTrack {
 
 /**
  * At most one stage and one track; null for the stage shows both, and for the
- * track every one but deferred. `unanswered` keeps only those who have not
+ * track every one but deferred, or the deferred too with `deferred`. `unanswered` keeps only those who have not
  * RSVP'd: registered for the next class of their stage by saving its form.
  */
-export type CurrentCohortFilter = { stage: CandidateStage | null; track: CandidateTrack | null; unanswered?: boolean };
+export type CurrentCohortFilter = { stage: CandidateStage | null; track: CandidateTrack | null; unanswered?: boolean; deferred?: boolean };
 
 export type CurrentCohortMember = Pick<
   Employee,
@@ -218,19 +218,21 @@ export function rsvpedForBootcamp(cutoffs: CandidateCutoffs): SQL {
   )!;
 }
 
-/** The rows the Current tab shows for a filter and a search, before paging; shared by the table and its email list. */
+/** The rows the Cohort tab shows for a filter and a search, before paging; shared by the table and its email list. */
 function currentCohortWhere(filter: CurrentCohortFilter, q: string, cutoffs: CandidateCutoffs): SQL | undefined {
   return and(
     isCandidate(cutoffs),
     filter.stage ? IN_STAGE[filter.stage] : undefined,
-    filter.track ? ON_TRACK[filter.track] : or(isNull(e.track), inArray(e.track, [...ATTENDING])),
+    filter.track
+      ? ON_TRACK[filter.track]
+      : or(isNull(e.track), inArray(e.track, filter.deferred ? [...ATTENDING, "deferred"] : [...ATTENDING])),
     filter.unanswered ? not(rsvped) : undefined,
     searchAny(q, [e.fullName, officialNameSql, e.email, e.title, candidateTrack]),
   );
 }
 
 /**
- * Every email address on the Current tab for a filter and a search, across all
+ * Every email address on the Cohort tab for a filter and a search, across all
  * pages, in the table's name order: what its copy button puts on the clipboard.
  * Only the address is read, so the 100-row limit on a table does not apply.
  */
@@ -283,7 +285,7 @@ export async function listCurrentCohort(
 }
 
 /**
- * Everyone on the Current tab on the Sales or Engineer track, by stage, for
+ * Everyone on the Cohort tab on the Sales or Engineer track, by stage, for
  * the Slack channel sync and the intake form's reminders: the undecided and
  * the deferred are left out. Not a
  * page, since the sync needs all of them; it is one email per candidate.
@@ -362,7 +364,7 @@ export async function currentCohortSubquery() {
 
 /**
  * The stage `email` is in, if they are one of `currentCohortEmails` — on the
- * Current tab on the Sales or Engineer track — else null. The intake form at
+ * Cohort tab on the Sales or Engineer track — else null. The intake form at
  * /intake is theirs to fill in by it.
  */
 export async function cohortStageOf(email: string): Promise<CandidateStage | null> {
@@ -376,7 +378,7 @@ export async function cohortStageOf(email: string): Promise<CandidateStage | nul
 }
 
 /**
- * Everyone on the Current tab, whatever its filter, for their name cards:
+ * Everyone on the Cohort tab, whatever its filter, for their name cards:
  * bootcamp first, then intermediate, by name within each. Not a page, since
  * every one of them gets a card; it is one name per candidate.
  */

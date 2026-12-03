@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { MIMIR_SETTING_MAX } from "@/db/schema";
 import { riseChild, staggerParent } from "@/lib/motion";
-import { formatWhen } from "../../cohort-settings/format";
+import { formatWhen } from "@/lib/format-values";
 
 type Settings = { platformContext: string; namingGuard: string; updatedAt: string | null; updatedBy: string | null };
 

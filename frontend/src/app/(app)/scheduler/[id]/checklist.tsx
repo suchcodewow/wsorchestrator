@@ -56,7 +56,7 @@ import { byPlace, placeInHalf, previewHalf } from "@/lib/scheduler/checklist-ord
 import type { Instructor } from "@/lib/scheduler/schedule";
 import { CHECKLIST_PERIOD_LABELS, checklistAlarmApplies, checklistDayLabel, checklistMarked, formatClock } from "@/lib/scheduler/timeline";
 import { cn } from "@/lib/utils";
-import { formatWhen } from "../../cohort-settings/format";
+import { formatWhen } from "@/lib/format-values";
 import type { BoardColumn } from "./board";
 import { dateOf, trackLabel, trackOf, type ScheduleHost } from "./host";
 import { confirmDialog } from "@/components/ui/confirm";

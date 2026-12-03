@@ -15,7 +15,7 @@ import { BOOTCAMP_SCORE } from "@/db/schema";
 import { STAGE_LABELS } from "@/lib/evals/assessment-values";
 import type { BootcampLevel, ClassSummary } from "@/lib/reporting/bootcamp-values";
 import { cn } from "@/lib/utils";
-import { formatDate, formatWholeScore } from "../../cohort-settings/format";
+import { formatDate, formatWholeScore } from "@/lib/format-values";
 
 export const TRACK_LABELS = {
   sales: "Sales",

@@ -39,7 +39,7 @@ import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
 import { TRACK_LABELS, formatClock } from "@/lib/scheduler/timeline";
 import { cn } from "@/lib/utils";
-import { formatDate, formatWhen } from "../../cohort-settings/format";
+import { formatDate, formatWhen } from "@/lib/format-values";
 import { confirmDialog } from "@/components/ui/confirm";
 
 const SELECT = cn(

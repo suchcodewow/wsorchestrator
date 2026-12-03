@@ -2,14 +2,14 @@
 
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireEvalsAdministrator } from "@/lib/api-auth";
+import { requirePeopleSourcesAdministrator } from "@/lib/api-auth";
 import { deleteTitle, STATUS_FOR, updateTitle, updateTitleSchema } from "@/lib/evals/titles";
 import { audited } from "@/lib/audit";
 
 const idSchema = z.string().uuid();
 
 export const PATCH = audited(async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const { error } = await requireEvalsAdministrator(req);
+  const { error } = await requirePeopleSourcesAdministrator(req);
   if (error) return error;
 
   const id = idSchema.safeParse((await params).id);
@@ -30,7 +30,7 @@ export const PATCH = audited(async function PATCH(req: Request, { params }: { pa
 });
 
 export const DELETE = audited(async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const { error } = await requireEvalsAdministrator(req);
+  const { error } = await requirePeopleSourcesAdministrator(req);
   if (error) return error;
 
   const id = idSchema.safeParse((await params).id);

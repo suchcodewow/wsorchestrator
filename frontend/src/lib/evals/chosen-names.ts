@@ -7,7 +7,7 @@
  * wherever a name of theirs is shown:
  *
  * - `employees`: their `full_name` (the name shown), and `reports_to_name` for anyone who
- *   reports to them, so the employee list, the Cohorts page, name cards,
+ *   reports to them, so the employee list, the active bootcamp's Cohort tab, name cards,
  *   eVals, the Slack reminders, judges, contacts and breakout groups read it
  *   with nothing of their own to do.
  * - Their account, `users.name`: the user menu, Manage users, and wherever

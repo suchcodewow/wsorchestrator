@@ -20,8 +20,8 @@ import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
 import type { ReleaseNoticeKind } from "@/lib/reporting/release-notice";
 import { cn } from "@/lib/utils";
-import { SlackMessage } from "../../../cohort-settings/slack/[id]/run-view";
-import { formatWhen } from "../../../cohort-settings/format";
+import { SlackMessage } from "@/app/(app)/scheduler/active/slack/[id]/run-view";
+import { formatWhen } from "@/lib/format-values";
 import { NoticeResult, runKind, useRefreshWhile, type NoticeRun } from "../feedback-view";
 
 export type NoticeMessageListing = {

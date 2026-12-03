@@ -2,7 +2,7 @@
 
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireEvalsAdministrator } from "@/lib/api-auth";
+import { requirePeopleSourcesAdministrator } from "@/lib/api-auth";
 import { audited, noteAudit } from "@/lib/audit";
 import { DEFERRAL_DAYS_LIMITS } from "@/db/schema";
 import { getDeferralDays, setDeferralDays } from "@/lib/evals/settings";
@@ -11,14 +11,14 @@ import { nextBootcampStart, retrackOrg } from "@/lib/evals/tracks";
 const bodySchema = z.object({ days: z.number().int().min(DEFERRAL_DAYS_LIMITS.min).max(DEFERRAL_DAYS_LIMITS.max) }).strict();
 
 export async function GET(req: Request) {
-  const { error } = await requireEvalsAdministrator(req);
+  const { error } = await requirePeopleSourcesAdministrator(req);
   if (error) return error;
   const [days, bootcampStart] = await Promise.all([getDeferralDays(), nextBootcampStart()]);
   return NextResponse.json({ days, bootcampStart });
 }
 
 export const PUT = audited(async function PUT(req: Request) {
-  const { error, user } = await requireEvalsAdministrator(req);
+  const { error, user } = await requirePeopleSourcesAdministrator(req);
   if (error) return error;
 
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));

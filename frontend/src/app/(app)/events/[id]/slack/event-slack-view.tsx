@@ -24,13 +24,13 @@ import { CHANNEL_NAME } from "@/lib/events/slack-values";
 import type { SlackSyncSort } from "@/lib/list-specs";
 import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
-import { formatWhen } from "../../../cohort-settings/format";
-import { RunResult, type SlackRun } from "../../../cohort-settings/slack/slack-view";
+import { formatWhen } from "@/lib/format-values";
+import { RunResult, type SlackRun } from "@/app/(app)/scheduler/active/slack/slack-view";
 
 const ERRORS: Record<string, string> = {
   invalid: "A channel name is lowercase letters, digits, hyphens and underscores, starting with a letter or digit.",
   off: "Turn Slack on for this event first.",
-  not_configured: "Slack is not connected — add the app on Cohort Settings → Slack.",
+  not_configured: "Slack is not connected — add the app on Scheduler → Active bootcamp → Slack.",
   already_running: "A sync of this event is already running.",
   slack_error: "Slack refused the sync.",
   forbidden: "Your access changed — reload the page.",

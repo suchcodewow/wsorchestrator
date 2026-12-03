@@ -1,7 +1,7 @@
 /** The HiBob sync history a page at a time, and syncing now — the HiBob tab's button. */
 
 import { NextResponse } from "next/server";
-import { requireEvalsAdministrator } from "@/lib/api-auth";
+import { requirePeopleSourcesAdministrator } from "@/lib/api-auth";
 import { hibobServiceUser, listHibobSyncRuns, STATUS_FOR, syncHibobEmployees, syncInProgress } from "@/lib/evals/hibob";
 import { audited } from "@/lib/audit";
 import { HIBOB_SYNC_LIST } from "@/lib/list-specs";
@@ -11,7 +11,7 @@ import { parseListQuery } from "@/lib/paging";
 export const maxDuration = 180;
 
 export async function GET(req: Request) {
-  const { error } = await requireEvalsAdministrator(req);
+  const { error } = await requirePeopleSourcesAdministrator(req);
   if (error) return error;
 
   const query = parseListQuery(new URL(req.url).searchParams, HIBOB_SYNC_LIST);
@@ -20,7 +20,7 @@ export async function GET(req: Request) {
 }
 
 export const POST = audited(async function POST(req: Request) {
-  const { error, user } = await requireEvalsAdministrator(req);
+  const { error, user } = await requirePeopleSourcesAdministrator(req);
   if (error) return error;
 
   const result = await syncHibobEmployees("manual", user.id);

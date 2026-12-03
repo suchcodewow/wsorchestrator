@@ -1,5 +1,5 @@
 /**
- * Cohorts → Previous: each day a bootcamp's BTC or INT class was released,
+ * The previous sessions (GET /api/cohorts/previous): each day a bootcamp's BTC or INT class was released,
  * with who attended, read from their assessments as everything else is (see
  * `attendance.ts`). Each attendee opens their page on Reporting → Live
  * Sessions.

@@ -1,6 +1,6 @@
 /**
  * Adding someone to the current cohort by hand, and taking them off again:
- * the Cohorts page's Add attendee, for a one-off attendee its rules leave out.
+ * the Cohort tab's Add attendee, for a one-off attendee its rules leave out.
  */
 
 import { NextResponse } from "next/server";

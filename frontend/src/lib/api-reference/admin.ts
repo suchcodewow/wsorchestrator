@@ -575,18 +575,25 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "cohortReader",
         token: true,
         notes:
-          "A bootcamp candidate is anyone under the Organization Leader, on the sales, engineer or deferred track or on none, who has attended no BTC; an intermediate candidate has attended a BTC and no INT. Someone attended a class when they were assessed in it at a bootcamp whose class has since been released (POST /api/reporting/bootcamp/release). Either must also pass the date cutoffs in GET /api/evals/candidate-cutoffs, which cutoffs echoes. The ignored and exempt tracks are left out. A track is, first, one an administrator set by hand with PUT /api/cohorts/current/track, which overridden marks, exempt among them; then ignored for a title on the Ignored list; then deferred when their HiBob start date is fewer than deferral.days before deferral.bootcampStart, or after it; then the Sales or Engineer list their title is on. undecided is a title on no list. members never includes anyone deferred, and track cannot ask for them; they are on GET /api/cohorts/deferred. deferral echoes GET /api/evals/deferral-days. counts gives each stage on each track, deferred included; each stage's counts ignore the track filter, each track's ignore the stage filter, and neither depends on the search. unanswered is the same counts of only those who have not RSVP'd: registered for the next class of their stage by saving its registration form (with no class active or scheduled, saved any answers to it). Answers saved for an earlier class do not count. activeBootcamp is the one active bootcamp, or null. No scores are returned, to anyone; GET /api/reporting/bootcamp/people/{key} and the eVals routes have them. meetings lists where each member stands with each Google meeting picked for their stage and track (GET /api/evals/google-meetings): attended, by Zoom or an administrator's mark; accepted or pending on the invite they hold, startsAt and endsAt being when it runs (on a meeting without allOccurrences, one they declined is not the invite they hold); uninvited until the next sync invites them, startsAt and endsAt then being the occurrence it would pick, as the sync picks it, with predicted true (null on a meeting with nothing to offer yet); or none_left with no occurrence left in their window: before the active bootcamp, or, for an Intermediate meeting they will take after it, from the day after its last day to the next intermediate class; or finished in place of none_left on a meeting with allOccurrences, where having none left needs nothing more. marked is an administrator's mark, or null when Zoom decides. timezone is the member's own, or null when the app has none. outOfHours is true when that occurrence is still to come and, in their time zone, starts before 9:00, ends after 17:00 or ends on a later day; it is false for anyone with no time zone. instances is null unless the meeting invites to every occurrence; then it lists, soonest first, each occurrence they hold an invite to, attended or missed once Zoom has been read and accepted or pending before, leaving when the next sync would take them off it, and each the next sync would add them to, uninvited, and outOfHours is true when any of them is. leaving is null unless the next sync would take them off an invite it added; then occurrences lists those, soonest first, why says they attended, the meeting is no longer for them (not_for_them, the one case where a meeting not picked for their stage and track is listed), or it is one more invite than they should hold (extra), and dryRun is true while the sync only logs what it would do. It is null with no active bootcamp or with the test group on, when no sync changes these invites. mark is leaving when that leaves them with no invite still to come. recordKey is the key of their page on GET /api/reporting/bootcamp/people/{key} once they have attended a BTC, and null before. btcDate is the day of the latest BTC they attended.",
+          "A bootcamp candidate is anyone under the Organization Leader, on the sales, engineer or deferred track or on none, who has attended no BTC; an intermediate candidate has attended a BTC and no INT. Someone attended a class when they were assessed in it at a bootcamp whose class has since been released (POST /api/reporting/bootcamp/release). Either must also pass the date cutoffs in GET /api/evals/candidate-cutoffs, which cutoffs echoes. The ignored and exempt tracks are left out. A track is, first, one an administrator set by hand with PUT /api/cohorts/current/track, which overridden marks, exempt among them; then ignored for a title on the Ignored list; then deferred when their HiBob start date is fewer than deferral.days before deferral.bootcampStart, or after it; then the Sales or Engineer list their title is on. undecided is a title on no list. members includes anyone deferred only with deferred=show, which only a Training Viewer or above may ask for (403 otherwise), and track cannot ask for them alone; GET /api/cohorts/deferred lists them alone. deferral echoes GET /api/evals/deferral-days. counts gives each stage on each track, deferred included; each stage's counts ignore the track filter, each track's ignore the stage filter, and neither depends on the search. unanswered is the same counts of only those who have not RSVP'd: registered for the next class of their stage by saving its registration form (with no class active or scheduled, saved any answers to it). Answers saved for an earlier class do not count. activeBootcamp is the one active bootcamp, or null. No scores are returned, to anyone; GET /api/reporting/bootcamp/people/{key} and the eVals routes have them. meetings lists where each member stands with each Google meeting picked for their stage and track (GET /api/evals/google-meetings): attended, by Zoom or an administrator's mark; accepted or pending on the invite they hold, startsAt and endsAt being when it runs (on a meeting without allOccurrences, one they declined is not the invite they hold); uninvited until the next sync invites them, startsAt and endsAt then being the occurrence it would pick, as the sync picks it, with predicted true (null on a meeting with nothing to offer yet); or none_left with no occurrence left in their window: before the active bootcamp, or, for an Intermediate meeting they will take after it, from the day after its last day to the next intermediate class; or finished in place of none_left on a meeting with allOccurrences, where having none left needs nothing more. marked is an administrator's mark, or null when Zoom decides. timezone is the member's own, or null when the app has none. outOfHours is true when that occurrence is still to come and, in their time zone, starts before 9:00, ends after 17:00 or ends on a later day; it is false for anyone with no time zone. instances is null unless the meeting invites to every occurrence; then it lists, soonest first, each occurrence they hold an invite to, attended or missed once Zoom has been read and accepted or pending before, leaving when the next sync would take them off it, and each the next sync would add them to, uninvited, and outOfHours is true when any of them is. leaving is null unless the next sync would take them off an invite it added; then occurrences lists those, soonest first, why says they attended, the meeting is no longer for them (not_for_them, the one case where a meeting not picked for their stage and track is listed), or it is one more invite than they should hold (extra), and dryRun is true while the sync only logs what it would do. It is null with no active bootcamp or with the test group on, when no sync changes these invites. mark is leaving when that leaves them with no invite still to come. recordKey is the key of their page on GET /api/reporting/bootcamp/people/{key} once they have attended a BTC, and null before. btcDate is the day of the latest BTC they attended.",
         query: [
           { name: "stage", type: `"bootcamp" | "intermediate"`, note: "only that stage; both if omitted" },
           { name: "track", type: `"sales" | "engineer" | "undecided"`, note: "only that track; all three if omitted" },
           { name: "rsvp", type: `"none"`, note: "only those not registered for the next class of their stage" },
+          { name: "deferred", type: `"show"`, note: "the deferred too, when no track is given; a Training Viewer or above only" },
           ...listQuery(CURRENT_COHORT_LIST.sorts, "the name, email, title or track"),
         ],
-        returns: `{ stage: string | null, track: string | null, rsvp: "none" | null, members: { id, email, fullName, title, department, site, reportsToEmail, reportsToName, startDate: "YYYY-MM-DD" | null, activeEffectiveDate: "YYYY-MM-DD" | null, track: "sales" | "engineer" | "other" | "undecided", overridden: boolean, added: boolean, stage: "bootcamp" | "intermediate", recordKey: string | null, btcDate: "YYYY-MM-DD" | null, meetings: { meetingId, name, mark: "leaving" | "attended" | "accepted" | "pending" | "uninvited" | "none_left" | "finished", marked: boolean | null, startsAt: ISO 8601 string | null, endsAt: ISO 8601 string | null, predicted: boolean, timezone: string | null, outOfHours: boolean, instances: { startsAt: ISO 8601 string, endsAt: ISO 8601 string, mark: "attended" | "missed" | "accepted" | "pending" | "uninvited" | "leaving", outOfHours: boolean }[] | null, leaving: { why: "attended" | "not_for_them" | "extra", dryRun: boolean, occurrences: { startsAt: ISO 8601 string, endsAt: ISO 8601 string }[] } | null }[] }[], ${PAGE_FIELDS}, counts: Record<"bootcamp" | "intermediate", { sales: number, engineer: number, undecided: number, deferred: number }>, unanswered: the same as counts, syncedAt: ISO 8601 string | null, cutoffs: { startDateOnOrAfter: "YYYY-MM-DD" | null, activeEffectiveDateAfter: "YYYY-MM-DD" | null }, deferral: { days: number, bootcampStart: "YYYY-MM-DD" | null }, activeBootcamp: { id, startDate, btcDays, intDays } | null }`,
+        returns: `{ stage: string | null, track: string | null, rsvp: "none" | null, deferred: boolean, members: { id, email, fullName, title, department, site, reportsToEmail, reportsToName, startDate: "YYYY-MM-DD" | null, activeEffectiveDate: "YYYY-MM-DD" | null, track: "sales" | "engineer" | "other" | "undecided", overridden: boolean, added: boolean, stage: "bootcamp" | "intermediate", recordKey: string | null, btcDate: "YYYY-MM-DD" | null, meetings: { meetingId, name, mark: "leaving" | "attended" | "accepted" | "pending" | "uninvited" | "none_left" | "finished", marked: boolean | null, startsAt: ISO 8601 string | null, endsAt: ISO 8601 string | null, predicted: boolean, timezone: string | null, outOfHours: boolean, instances: { startsAt: ISO 8601 string, endsAt: ISO 8601 string, mark: "attended" | "missed" | "accepted" | "pending" | "uninvited" | "leaving", outOfHours: boolean }[] | null, leaving: { why: "attended" | "not_for_them" | "extra", dryRun: boolean, occurrences: { startsAt: ISO 8601 string, endsAt: ISO 8601 string }[] } | null }[] }[], ${PAGE_FIELDS}, counts: Record<"bootcamp" | "intermediate", { sales: number, engineer: number, undecided: number, deferred: number }>, unanswered: the same as counts, syncedAt: ISO 8601 string | null, cutoffs: { startDateOnOrAfter: "YYYY-MM-DD" | null, activeEffectiveDateAfter: "YYYY-MM-DD" | null }, deferral: { days: number, bootcampStart: "YYYY-MM-DD" | null }, activeBootcamp: { id, startDate, btcDays, intDays } | null }`,
         errors: [
           { status: 400, error: "invalid_stage", when: "stage is neither bootcamp nor intermediate" },
           { status: 400, error: "invalid_track", when: "track is not sales, engineer or undecided" },
           { status: 400, error: "invalid_rsvp", when: "rsvp is given and is not none" },
+          { status: 400, error: "invalid_deferred", when: "deferred is given and is not show" },
+          {
+            status: 403,
+            error: "forbidden",
+            when: "deferred=show from someone below Training Viewer, such as the active bootcamp's Additional Staff",
+          },
         ],
       },
       {
@@ -597,18 +604,25 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "cohortReader",
         token: true,
         notes:
-          "Takes stage, track, rsvp and q as GET /api/cohorts/current does, and draws the same people, so the list matches the table however many pages it has. emails is in the table's default name order, one address per person, with no names or other fields. The Current tab's copy button calls it.",
+          "Takes stage, track, rsvp, deferred and q as GET /api/cohorts/current does, and draws the same people, so the list matches the table however many pages it has. emails is in the table's default name order, one address per person, with no names or other fields. The Cohort tab's copy button calls it.",
         query: [
           { name: "stage", type: `"bootcamp" | "intermediate"`, note: "only that stage; both if omitted" },
           { name: "track", type: `"sales" | "engineer" | "undecided"`, note: "only that track; all three if omitted" },
           { name: "rsvp", type: `"none"`, note: "only those not registered for the next class of their stage" },
+          { name: "deferred", type: `"show"`, note: "the deferred too, when no track is given; a Training Viewer or above only" },
           { name: "q", type: "string", note: "only those whose name, email, title or track matches" },
         ],
-        returns: `{ stage: string | null, track: string | null, rsvp: "none" | null, emails: string[] }`,
+        returns: `{ stage: string | null, track: string | null, rsvp: "none" | null, deferred: boolean, emails: string[] }`,
         errors: [
           { status: 400, error: "invalid_stage", when: "stage is neither bootcamp nor intermediate" },
           { status: 400, error: "invalid_track", when: "track is not sales, engineer or undecided" },
           { status: 400, error: "invalid_rsvp", when: "rsvp is given and is not none" },
+          { status: 400, error: "invalid_deferred", when: "deferred is given and is not show" },
+          {
+            status: 403,
+            error: "forbidden",
+            when: "deferred=show from someone below Training Viewer, such as the active bootcamp's Additional Staff",
+          },
         ],
       },
       {
@@ -671,7 +685,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "trainingAdmin",
         token: true,
         notes:
-          "sales, engineer and ignored put the person's title on that list, moving it off another list if it is on one, and re-track everyone in the org who holds it, compared as the lists compare titles; title says where it went, and is null when it was on that list already or the person has no title. Anyone else with the title whose track was set by hand keeps it. The person is also pinned to the choice where the rules still give them something else, such as a late start, and always when they have no title. undecided, deferred and exempt pin just this person; deferred moves them from the Current tab to the Deferred tab. A pin holds through every later sync, title-list change and bootcamp change, until automatic hands the person back to the rules; a Deferred pin also ends when the active bootcamp is marked complete. ignored and exempt take people off the Current tab. Someone added to the cohort by hand (POST /api/cohorts/current/attendees), inside the org or not, is pinned to every choice with no title moved, and automatic gives them back the track they were added on. track in the response is the one the person has now, overridden whether they are pinned, and retracked how many people's tracks changed, the person included.",
+          "sales, engineer and ignored put the person's title on that list, moving it off another list if it is on one, and re-track everyone in the org who holds it, compared as the lists compare titles; title says where it went, and is null when it was on that list already or the person has no title. Anyone else with the title whose track was set by hand keeps it. The person is also pinned to the choice where the rules still give them something else, such as a late start, and always when they have no title. undecided, deferred and exempt pin just this person; deferred takes them off the Cohort tab unless Show Deferred is on. A pin holds through every later sync, title-list change and bootcamp change, until automatic hands the person back to the rules; a Deferred pin also ends when the active bootcamp is marked complete. ignored and exempt take people off the Cohort tab. Someone added to the cohort by hand (POST /api/cohorts/current/attendees), inside the org or not, is pinned to every choice with no title moved, and automatic gives them back the track they were added on. track in the response is the one the person has now, overridden whether they are pinned, and retracked how many people's tracks changed, the person included.",
         body: {
           kind: "json",
           fields: [
@@ -729,7 +743,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "trainingAdmin",
         token: true,
         notes:
-          "The same direct message the daily reminder sends, worded as an invitation, and logged on Cohort Settings → Slack as a run of its own. The daily reminder then follows each day they have not answered. Sent only where the reminders would be: to someone in the cohort whose stage's form asks something and who has not answered it, while the Slack sync is live and the cohort test group is off. In dry run, as QA is, it is logged rather than sent, and reason says not_live.",
+          "The same direct message the daily reminder sends, worded as an invitation, and logged on Scheduler → Active bootcamp → Slack as a run of its own. The daily reminder then follows each day they have not answered. Sent only where the reminders would be: to someone in the cohort whose stage's form asks something and who has not answered it, while the Slack sync is live and the cohort test group is off. In dry run, as QA is, it is logged rather than sent, and reason says not_live.",
         body: { kind: "json", fields: [{ name: "email", type: "string", required: true }] },
         returns:
           '{ sent: true } | { sent: false, reason: "not_in_cohort" | "no_questions" | "answered" | "test_group" | "not_live" | "not_configured" | "missing_scopes" | "not_in_slack" | "busy" | "slack_error", detail?: string }',
@@ -754,7 +768,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "trainingAdmin",
         token: true,
         notes:
-          "The Current tab uses PUT instead, which also moves a title that is already on another list. Everyone in the org who holds the same title, compared as the lists compare titles, has their track reset at once rather than at the next sync; on the ignored list, they leave the Current tab. A title already on a list stays where it is, and that list decides.",
+          "The Cohort tab uses PUT instead, which also moves a title that is already on another list. Everyone in the org who holds the same title, compared as the lists compare titles, has their track reset at once rather than at the next sync; on the ignored list, they leave the Cohort tab. A title already on a list stays where it is, and that list decides.",
         body: {
           kind: "json",
           fields: [
@@ -826,7 +840,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "assessmentsAdmin",
         token: true,
         notes:
-          "A picked meeting is a name on the calendar, matched to its events whatever their case or spacing, and whom in the Cohorts page's Current tab it is for: a stage (bootcamp or intermediate) and a track (sales, engineer or both), and optionally a range of UTC offsets, timezoneFrom to timezoneTo in whole hours (both null for every time zone), and minDaysAfterStart, how many days after a person's start date the meeting suits them: the sync invites each person to the first occurrence in their window on or after their start date plus that many days, or to the last one in it when none is. A person's window is before the active bootcamp starts. An intermediate meeting is also for bootcamp candidates registered for the next Bootcamp class (by saving its registration form), and for intermediate candidates whose latest BTC is the active bootcamp's; their window runs from the day after the bootcamp's last day (its start plus the longer of its BTC and INT days) until the next scheduled bootcamp with an intermediate class starts, with no end when none is scheduled. allOccurrences false invites each person to one occurrence, and to the next one only after they miss it; true invites them to that first occurrence and every one after it in their window, until they attend. syncedAt is when a live sync last read its events, or null before one has; nextStartsAt and upcoming are as of the last sync, live or dry, and invited and attended as of the last live one: when the next occurrence starts, how many are still to start, how many of the cohort are on one still to start, and how many attended one, by Zoom or by an administrator's mark. connection and zoom.connection are null until each is connected, and never include a token. facilitators are the people added to every occurrence a cohort member is on (GET /api/evals/google-meetings/facilitators). live says whether a sync changes the calendar (PUT /api/settings/google-meetings-mode). testGroup is the Cohorts page's test group (GET /api/cohorts/test-group). cutoff is the active bootcamp's start date, before which each person is invited, or null with none active. legacyMeetings counts the old create-a-meeting invites the next live sync cancels. meetingCount is every picked meeting, whatever the search.",
+          "A picked meeting is a name on the calendar, matched to its events whatever their case or spacing, and whom in the active bootcamp's Cohort tab it is for: a stage (bootcamp or intermediate) and a track (sales, engineer or both), and optionally a range of UTC offsets, timezoneFrom to timezoneTo in whole hours (both null for every time zone), and minDaysAfterStart, how many days after a person's start date the meeting suits them: the sync invites each person to the first occurrence in their window on or after their start date plus that many days, or to the last one in it when none is. A person's window is before the active bootcamp starts. An intermediate meeting is also for bootcamp candidates registered for the next Bootcamp class (by saving its registration form), and for intermediate candidates whose latest BTC is the active bootcamp's; their window runs from the day after the bootcamp's last day (its start plus the longer of its BTC and INT days) until the next scheduled bootcamp with an intermediate class starts, with no end when none is scheduled. allOccurrences false invites each person to one occurrence, and to the next one only after they miss it; true invites them to that first occurrence and every one after it in their window, until they attend. syncedAt is when a live sync last read its events, or null before one has; nextStartsAt and upcoming are as of the last sync, live or dry, and invited and attended as of the last live one: when the next occurrence starts, how many are still to start, how many of the cohort are on one still to start, and how many attended one, by Zoom or by an administrator's mark. connection and zoom.connection are null until each is connected, and never include a token. facilitators are the people added to every occurrence a cohort member is on (GET /api/evals/google-meetings/facilitators). live says whether a sync changes the calendar (PUT /api/settings/google-meetings-mode). testGroup is the Cohorts page's test group (GET /api/cohorts/test-group). cutoff is the active bootcamp's start date, before which each person is invited, or null with none active. legacyMeetings counts the old create-a-meeting invites the next live sync cancels. meetingCount is every picked meeting, whatever the search.",
         query: listQuery(MEETING_SELECTION_LIST.sorts, "the name"),
         returns: `{ meetings: { id, name, stage: "bootcamp" | "intermediate", track: "sales" | "engineer" | "both", timezoneFrom: number | null, timezoneTo: number | null, minDaysAfterStart: number, allOccurrences: boolean, syncedAt: string | null, nextStartsAt: string | null, upcoming: number, invited: number, attended: number, addedBy: string | null, createdAt }[], ${PAGE_FIELDS}, connection: { email, connectedAt, connectedBy: string | null } | null, zoom: { configured: boolean, connection: { email, connectedAt, connectedBy: string | null } | null }, facilitators: { email, fullName }[], live: boolean, running: boolean, testGroup: { on: boolean, suffix: string, members: number }, cutoff: "YYYY-MM-DD" | null, lastLiveSync: { finishedAt, status: "running" | "succeeded" | "skipped" | "failed", error: string | null } | null, legacyMeetings: number, meetingCount: number }`,
       },
@@ -957,7 +971,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         token: true,
         params: [{ name: "id", type: "string", required: true, note: "UUID" }],
         notes:
-          "attended true counts them as done with the meeting: the next sync takes them off any upcoming occurrence of it. false counts every occurrence of it they were on that has begun as missed, so the next sync invites them to the next one in their window. null goes back to what Zoom says. The Current tab shows the result beside their name.",
+          "attended true counts them as done with the meeting: the next sync takes them off any upcoming occurrence of it. false counts every occurrence of it they were on that has begun as missed, so the next sync invites them to the next one in their window. null goes back to what Zoom says. The Cohort tab shows the result beside their name.",
         body: {
           kind: "json",
           fields: [
@@ -978,7 +992,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "assessmentsAdmin",
         token: true,
         notes:
-          "Counts the Current tab's Sales and Engineer candidates in that stage and on that track, by the whole-hour UTC offset their time zone on record has at `at` (default now); half hours round toward the east. people has their names under the same offsets, sorted by name. unknown is those with no time zone on record, who a time zone range leaves out.",
+          "Counts the Cohort tab's Sales and Engineer candidates in that stage and on that track, by the whole-hour UTC offset their time zone on record has at `at` (default now); half hours round toward the east. people has their names under the same offsets, sorted by name. unknown is those with no time zone on record, who a time zone range leaves out.",
         query: [
           { name: "stage", type: `"bootcamp" | "intermediate"`, required: true },
           { name: "track", type: `"sales" | "engineer" | "both"`, required: true },
@@ -1051,7 +1065,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "assessmentsAdmin",
         token: true,
         notes:
-          "Runs as the connected Google account, in one logged run. It reads the calendar's next 60 days and stores each event of each picked meeting's name as an occurrence, with its guests' replies and the Zoom meeting in its link. For each occurrence over for 15 minutes whose attendance is not known, it asks the connected Zoom user's past-meeting report who joined, matching by email and then by full name, and marks those it lists attended; whoever it does not list is asked about again by each later run, and marked missed only once the occurrence has been over for 6 hours; one with no Zoom link, or no Zoom user connected, waits for an administrator's mark (PUT /api/evals/google-meetings/{id}/attendance). Then each person on the Current tab a meeting is for is invited to its next occurrence in their window (as GET /api/evals/google-meetings describes: before the active bootcamp, or after it for an intermediate meeting's bootcamp candidates registered for the next Bootcamp class and the bootcamp's own graduates); anyone who missed theirs is invited to the next one after it, and anyone with none left is logged as none_left and not invited. Someone who declines the occurrence they hold is invited to the next one after it in the same way, without waiting for it to pass, and stays on the event as a declined guest, so it is not offered to them again; if they then accept it, the later invite is taken off as one too many. A meeting with allOccurrences logs no one as none_left, and invites them to every occurrence in their window from the first that suits them, so a decline changes nothing there. Anyone holding more invites than the meeting's setting allows is taken off the extra ones. Someone who attended is taken off any later occurrence, as is anyone the meeting is no longer for. Every person on GET /api/evals/google-meetings/facilitators is added to each occurrence a cohort member is on, and taken off once they leave that list or no cohort member is left on it. The sync takes off only guests it added; an invite already right is left alone. Every change is sent to Google with sendUpdates=none, so no guest is emailed about an invite, a removal or a cancellation. With the test group on, its members stand in for the cohort and no facilitators are added. The first live run also cancels, once, the upcoming invites and Zoom meetings the old create-a-meeting flow made. With preview, or while the sync is not live, it is a dry run that logs what it would do. The run's changes are on GET /api/evals/google-meetings/sync/{id}. Allows 300 seconds.",
+          "Runs as the connected Google account, in one logged run. It reads the calendar's next 60 days and stores each event of each picked meeting's name as an occurrence, with its guests' replies and the Zoom meeting in its link. For each occurrence over for 15 minutes whose attendance is not known, it asks the connected Zoom user's past-meeting report who joined, matching by email and then by full name, and marks those it lists attended; whoever it does not list is asked about again by each later run, and marked missed only once the occurrence has been over for 6 hours; one with no Zoom link, or no Zoom user connected, waits for an administrator's mark (PUT /api/evals/google-meetings/{id}/attendance). Then each person on the Cohort tab a meeting is for is invited to its next occurrence in their window (as GET /api/evals/google-meetings describes: before the active bootcamp, or after it for an intermediate meeting's bootcamp candidates registered for the next Bootcamp class and the bootcamp's own graduates); anyone who missed theirs is invited to the next one after it, and anyone with none left is logged as none_left and not invited. Someone who declines the occurrence they hold is invited to the next one after it in the same way, without waiting for it to pass, and stays on the event as a declined guest, so it is not offered to them again; if they then accept it, the later invite is taken off as one too many. A meeting with allOccurrences logs no one as none_left, and invites them to every occurrence in their window from the first that suits them, so a decline changes nothing there. Anyone holding more invites than the meeting's setting allows is taken off the extra ones. Someone who attended is taken off any later occurrence, as is anyone the meeting is no longer for. Every person on GET /api/evals/google-meetings/facilitators is added to each occurrence a cohort member is on, and taken off once they leave that list or no cohort member is left on it. The sync takes off only guests it added; an invite already right is left alone. Every change is sent to Google with sendUpdates=none, so no guest is emailed about an invite, a removal or a cancellation. With the test group on, its members stand in for the cohort and no facilitators are added. The first live run also cancels, once, the upcoming invites and Zoom meetings the old create-a-meeting flow made. With preview, or while the sync is not live, it is a dry run that logs what it would do. The run's changes are on GET /api/evals/google-meetings/sync/{id}. Allows 300 seconds.",
         body: {
           kind: "json",
           fields: [{ name: "preview", type: "boolean", note: "a dry run whether or not the sync is live; an empty body is a sync" }],
@@ -1124,7 +1138,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
       {
         method: "POST",
         path: "/api/cohorts/slack/sync",
-        summary: "Syncs the active bootcamp's Slack channels with the Current tab now, and sends the intake form reminders that are due.",
+        summary: "Syncs the active bootcamp's Slack channels with the Cohort tab now, and sends the intake form reminders that are due.",
         access: "trainingAdmin",
         token: true,
         body: {
@@ -1138,7 +1152,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
           ],
         },
         notes:
-          "Its channels also run after each scheduled HiBob sync, and its reminders once a day on their own. Channels: with no bootcamp active, none are synced. Otherwise it finds or creates the public channels sales-bootcamp-{mon}-{yyyy} and se-bootcamp-{mon}-{yyyy}, and the -intermediate- pair when the bootcamp holds an intermediate class, from its start date; joins each; invites the Current tab's Sales and Engineers at that stage, and the Bootcamp Contacts, to the sales- channel, and its Engineers and the Engineer Contacts to the se- one; and removes anyone it invited earlier who no longer belongs. Undecided people are left out, and no one it did not invite is ever removed. Reminders: while the daily reminder is on (PUT /api/cohorts/slack/settings) and today's have not gone out, a direct message, with a link to /intake, to everyone in the current cohort who has not answered their stage's intake form; a form with no questions sends nothing, and an app missing chat:write or im:write sends nothing and says so in notes. A run with nothing to do in any part is skipped. In dry run (see PUT /api/settings/slack-mode), or with preview, it changes and sends nothing, and the counts and GET /api/cohorts/slack/sync/{id} say what it would do and send, and to whom. A dry run works with Slack not connected too: unable to see who is already anywhere, it lists every channel not yet created as one to create, everyone each should hold as one to add, and a message to everyone due a reminder, and says so in notes. Slack's rate limits can stop a run part-way, when unfinished is true and the next run carries on. Allows 300 seconds; every attempt is logged.",
+          "Its channels also run after each scheduled HiBob sync, and its reminders once a day on their own. Channels: with no bootcamp active, none are synced. Otherwise it finds or creates the public channels sales-bootcamp-{mon}-{yyyy} and se-bootcamp-{mon}-{yyyy}, and the -intermediate- pair when the bootcamp holds an intermediate class, from its start date; joins each; invites the Cohort tab's Sales and Engineers at that stage, and the Bootcamp Contacts, to the sales- channel, and its Engineers and the Engineer Contacts to the se- one; and removes anyone it invited earlier who no longer belongs. Undecided people are left out, and no one it did not invite is ever removed. Reminders: while the daily reminder is on (PUT /api/cohorts/slack/settings) and today's have not gone out, a direct message, with a link to /intake, to everyone in the current cohort who has not answered their stage's intake form; a form with no questions sends nothing, and an app missing chat:write or im:write sends nothing and says so in notes. A run with nothing to do in any part is skipped. In dry run (see PUT /api/settings/slack-mode), or with preview, it changes and sends nothing, and the counts and GET /api/cohorts/slack/sync/{id} say what it would do and send, and to whom. A dry run works with Slack not connected too: unable to see who is already anywhere, it lists every channel not yet created as one to create, everyone each should hold as one to add, and a message to everyone due a reminder, and says so in notes. Slack's rate limits can stop a run part-way, when unfinished is true and the next run carries on. Allows 300 seconds; every attempt is logged.",
         returns: `{ ok: true, runId, status: "succeeded" | "skipped", dryRun: boolean, invited, removed, messaged, notInSlack, failures: number, unfinished: boolean, notes: string[] }`,
         errors: [
           { status: 400, error: "invalid", when: "the body is not that shape" },
@@ -1256,7 +1270,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "platform",
         token: true,
         notes:
-          "On Admin Settings → External Connectors, beside the Google account, and a dry run until someone turns it live. A dry run reads the calendar and Zoom and logs whom it would invite and take off, but changes no invite and writes nothing to either, cancelling none of the old form's meetings; it stores only the occurrences it read, for the Current tab. QA shares production's Google Workspace, so it stays in dry run there.",
+          "On Admin Settings → External Connectors, beside the Google account, and a dry run until someone turns it live. A dry run reads the calendar and Zoom and logs whom it would invite and take off, but changes no invite and writes nothing to either, cancelling none of the old form's meetings; it stores only the occurrences it read, for the Cohort tab. QA shares production's Google Workspace, so it stays in dry run there.",
         body: {
           kind: "json",
           fields: [{ name: "live", type: "boolean", required: true, note: "true to change invites, false for a dry run" }],
@@ -2494,7 +2508,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "trainingViewer",
         token: true,
         notes:
-          "Reads both forms, Pre-Bootcamp and Pre-Intermediate, as one list, since both groups are there at once, for the current cohort only (the Cohorts page's Current tab, Sales and Engineer tracks), and the test group's members while it is on: each person's latest response to either, and the stage they are in now, so a returning intermediate who has only answered bootcamp still counts. stage narrows everything to one group; anything but bootcamp or intermediate is everyone. counts.critical lists each checklist item someone marked Critical with how many did, the most first; counts.notCritical the same for items checked without Critical. Both are short, the checklist's own length, and not paged. criticalWriteIns lists who checked Other, marked it Critical and wrote in what it is; otherWriteIns who did so without Critical. Each is a page at a time under its own prefix. unregistered lists everyone in the current cohort who has sent neither form, and counts.notRegistered how many. Answers given before the checklist existed are not counted.",
+          "Reads both forms, Pre-Bootcamp and Pre-Intermediate, as one list, since both groups are there at once, for the current cohort only (the active bootcamp's Cohort tab, Sales and Engineer tracks), and the test group's members while it is on: each person's latest response to either, and the stage they are in now, so a returning intermediate who has only answered bootcamp still counts. stage narrows everything to one group; anything but bootcamp or intermediate is everyone. counts.critical lists each checklist item someone marked Critical with how many did, the most first; counts.notCritical the same for items checked without Critical. Both are short, the checklist's own length, and not paged. criticalWriteIns lists who checked Other, marked it Critical and wrote in what it is; otherWriteIns who did so without Critical. Each is a page at a time under its own prefix. unregistered lists everyone in the current cohort who has sent neither form, and counts.notRegistered how many. Answers given before the checklist existed are not counted.",
         query: [
           { name: "stage", type: `"all" | "bootcamp" | "intermediate"`, note: "who to count; left out, everyone" },
           {
@@ -2712,7 +2726,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "signedIn",
         token: true,
         notes:
-          "The form is the one for the caller's stage of the current cohort (the Cohorts page's Current tab, Sales and Engineer tracks): bootcamp, headed Bootcamp Registration, for a bootcamp candidate, and intermediate, Intermediate Registration, for an intermediate one. answers is empty and savedAt null until they have saved any. savedAt is set only once they are registered for the next class of the form's stage (the active bootcamp, else the soonest scheduled; with neither, any answers saved count). Answers saved for an earlier class they did not attend are returned as a starting point with savedAt null, and carriedFrom names that form and when they were saved. On intermediate, someone who never answered it but answered bootcamp before starts from their bootcamp dietary answers, with carriedFrom form bootcamp. name is the first name of the preferred name they have chosen, which the preferred-name question starts from until they answer it; null if they have none, and the question then starts blank. On both forms, questions open with the automatic preferred-name and timezone questions, then the form's own, and an earlier answer saved as a full name starts from its first name. introduction opens with the line \"Bootcamp takes place from **8:00AM {first day}** to **12:00PM {last day}**.\" from the next bootcamp's dates (the active one, else the soonest scheduled) for bootcamp, or \"Intermediate takes place from ...\" from the next intermediate class's dates (the active bootcamp's if it holds one, else the soonest scheduled that does; it runs for its own number of days from the bootcamp's first day) for intermediate, then the introduction saved in Logistics settings; the times and days are wrapped in ** to show in bold. canDefer is true on both, and the page asks them to sign up or defer (POST /api/intake/defer) before it shows the questions. While the cohort test group is on (PUT /api/cohorts/test-group), a person in it gets the form for the stage they were given there; one given both picks with ?form=bootcamp or ?form=intermediate (bootcamp by default), and testForms lists the two. Their answers are marked as test answers and deleted when the group is turned off, and never change their name.",
+          "The form is the one for the caller's stage of the current cohort (the active bootcamp's Cohort tab, Sales and Engineer tracks): bootcamp, headed Bootcamp Registration, for a bootcamp candidate, and intermediate, Intermediate Registration, for an intermediate one. answers is empty and savedAt null until they have saved any. savedAt is set only once they are registered for the next class of the form's stage (the active bootcamp, else the soonest scheduled; with neither, any answers saved count). Answers saved for an earlier class they did not attend are returned as a starting point with savedAt null, and carriedFrom names that form and when they were saved. On intermediate, someone who never answered it but answered bootcamp before starts from their bootcamp dietary answers, with carriedFrom form bootcamp. name is the first name of the preferred name they have chosen, which the preferred-name question starts from until they answer it; null if they have none, and the question then starts blank. On both forms, questions open with the automatic preferred-name and timezone questions, then the form's own, and an earlier answer saved as a full name starts from its first name. introduction opens with the line \"Bootcamp takes place from **8:00AM {first day}** to **12:00PM {last day}**.\" from the next bootcamp's dates (the active one, else the soonest scheduled) for bootcamp, or \"Intermediate takes place from ...\" from the next intermediate class's dates (the active bootcamp's if it holds one, else the soonest scheduled that does; it runs for its own number of days from the bootcamp's first day) for intermediate, then the introduction saved in Logistics settings; the times and days are wrapped in ** to show in bold. canDefer is true on both, and the page asks them to sign up or defer (POST /api/intake/defer) before it shows the questions. While the cohort test group is on (PUT /api/cohorts/test-group), a person in it gets the form for the stage they were given there; one given both picks with ?form=bootcamp or ?form=intermediate (bootcamp by default), and testForms lists the two. Their answers are marked as test answers and deleted when the group is turned off, and never change their name.",
         query: [
           {
             name: "form",
@@ -2767,7 +2781,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "signedIn",
         token: true,
         notes:
-          "It is the Defer button on /intake/registration, after the caller confirms. Their track becomes Deferred, the same change as choosing it on the Employees page, which takes them off the Current tab and out of the form; it stays until an administrator sets the track back to automatic. The page then tells them to look out for a message about the next session. A test group member (see PUT /api/cohorts/test-group) is not deferred: nothing changes, and deferred is false. A test group member in both stages names the form with ?form=bootcamp. Audited as the track change, or, for a test group member, as a test defer.",
+          "It is the Defer button on /intake/registration, after the caller confirms. Their track becomes Deferred, the same change as choosing it on the Employees page, which takes them off the Cohort tab and out of the form; it stays until an administrator sets the track back to automatic. The page then tells them to look out for a message about the next session. A test group member (see PUT /api/cohorts/test-group) is not deferred: nothing changes, and deferred is false. A test group member in both stages names the form with ?form=bootcamp. Audited as the track change, or, for a test group member, as a test defer.",
         query: [
           {
             name: "form",
@@ -3483,7 +3497,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "assessmentsAdmin",
         token: true,
         notes:
-          'From then on, managers see that class\'s results for the people in their org. Everyone scored in the class has attended it from then on: a BTC class moves on to Intermediate on Cohorts → Current, and an INT class leaves it. written counts the people scored in it. Releasing also clears who has opened the card of each of them on Reporting → Live Sessions, so the eye beside their name returns only once someone opens it again. A class cannot be released while anyone in it is waiting on a score for an assessment, an exit exam, or overall positive and constructive feedback (PUT /api/reporting/bootcamp/people/{key}/review); GET /api/reporting/bootcamp/participation names who. A release cannot be taken back; releasing a class already released changes nothing, writes nothing, tells no one, and returns when it was, with notice null. Otherwise everyone in the management chain of anyone scored in the class (their manager up to the Organization Leader, from the HiBob sync), and everyone on the Additional Slack Contacts (GET /api/evals/slack-contacts) whoever they manage, gets a Slack direct message, "Feedback has been released for November 2026 Bootcamp! Click here to view results for your attendees" (Intermediate for an INT class), linking to Reporting → Live Sessions. With the test group on, its members for that class get it instead. The messages go out after the response, one at a time; notice.runId is the run, which GET /api/reporting/release-notices/{id} shows as it goes. notice.dryRun is true while Slack is in dry run (PUT /api/settings/slack-mode), when nothing is sent and the run logs what would have been. notice is null when no one was scored, or the run could not start. Nothing about the message fails the release.',
+          "From then on, managers see that class's results for the people in their org. Everyone scored in the class has attended it from then on: a BTC class moves on to Intermediate on the active bootcamp's Cohort tab, and an INT class leaves it. written counts the people scored in it. Releasing also clears who has opened the card of each of them on Reporting → Live Sessions, so the eye beside their name returns only once someone opens it again. A class cannot be released while anyone in it is waiting on a score for an assessment, an exit exam, or overall positive and constructive feedback (PUT /api/reporting/bootcamp/people/{key}/review); GET /api/reporting/bootcamp/participation names who. A release cannot be taken back; releasing a class already released changes nothing, writes nothing, tells no one, and returns when it was, with notice null. Otherwise everyone in the management chain of anyone scored in the class (their manager up to the Organization Leader, from the HiBob sync), and everyone on the Additional Slack Contacts (GET /api/evals/slack-contacts) whoever they manage, gets a Slack direct message, \"Feedback has been released for November 2026 Bootcamp! Click here to view results for your attendees\" (Intermediate for an INT class), linking to Reporting → Live Sessions. With the test group on, its members for that class get it instead. The messages go out after the response, one at a time; notice.runId is the run, which GET /api/reporting/release-notices/{id} shows as it goes. notice.dryRun is true while Slack is in dry run (PUT /api/settings/slack-mode), when nothing is sent and the run logs what would have been. notice is null when no one was scored, or the run could not start. Nothing about the message fails the release.",
         body: { kind: "json", fields: [{ name: "stage", type: '"bootcamp" | "intermediate"', required: true }] },
         returns: "{ ok: true, stage, bootcamp: { id, startDate }, releasedAt, written: number, notice: { runId, dryRun: boolean } | null }",
         errors: [
@@ -3722,7 +3736,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "canaryWire",
         token: true,
         notes:
-          "Built from the newest pull and today's exemptions, so a past month counts whoever was accountable then. A rep is pre-bootcamp, and counted in no rate, until the month after the first BTC they attended (a released class they were assessed in); someone pinned to the exempt track on Cohorts → Current counts in every month. With no BTC, someone whose HiBob start date is before the first BTC on record counts in every month, since the records don't go back far enough to have them; anyone else with none counts in none. None of this applies to SDRs, who never attend bootcamp: they count from their first full month at Harness by HiBob's start date (starting October 2 counts from November, October 1 from October), and in every month with no start date. Names, titles and managers are the HiBob sync's (the employee list), matched by email, with Mindtickle's for anyone HiBob doesn't have; an IC is someone nobody in HiBob reports to. Rates are percentages to one place, null when nothing is owed. A role's and the totals' rates are in people: of the learners who owe something this month, the share who finished everything they owe. A team's and a rep's are in modules. A cell is keyed by module label: accountable cells are counted, exempt ones are pre-bootcamp work and off-role ones (neither) are another edition's module, shown but not counted. atPt is the workshop's moment in Pacific, empty when only the day is known. lastActivity is the newest completion in the month's content. hasSnapshot is false until the first pull from Mindtickle has finished, and every list is then empty. With format=csv, the same month as a CSV download, one row per rep.",
+          "Built from the newest pull and today's exemptions, so a past month counts whoever was accountable then. A rep is pre-bootcamp, and counted in no rate, until the month after the first BTC they attended (a released class they were assessed in); someone pinned to the exempt track on the active bootcamp's Cohort tab counts in every month. With no BTC, someone whose HiBob start date is before the first BTC on record counts in every month, since the records don't go back far enough to have them; anyone else with none counts in none. None of this applies to SDRs, who never attend bootcamp: they count from their first full month at Harness by HiBob's start date (starting October 2 counts from November, October 1 from October), and in every month with no start date. Names, titles and managers are the HiBob sync's (the employee list), matched by email, with Mindtickle's for anyone HiBob doesn't have; an IC is someone nobody in HiBob reports to. Rates are percentages to one place, null when nothing is owed. A role's and the totals' rates are in people: of the learners who owe something this month, the share who finished everything they owe. A team's and a rep's are in modules. A cell is keyed by module label: accountable cells are counted, exempt ones are pre-bootcamp work and off-role ones (neither) are another edition's module, shown but not counted. atPt is the workshop's moment in Pacific, empty when only the day is known. lastActivity is the newest completion in the month's content. hasSnapshot is false until the first pull from Mindtickle has finished, and every list is then empty. With format=csv, the same month as a CSV download, one row per rep.",
         query: [
           {
             name: "month",
@@ -3832,7 +3846,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "GET",
         path: "/api/evals/organization",
         summary: "Lists who the last HiBob sync found reporting up to the Organization Leader, a page at a time.",
-        access: "assessmentsAdmin",
+        access: "platform",
         token: true,
         notes:
           "depth counts the links between a person and the leader, the leader included. managementChain is the emails of their managers, from the direct one up to and including the leader, joined with semicolons and no spaces. track is the one an administrator set by hand, if any; otherwise ignored for a title on the Ignored list, deferred when they started too close to the next bootcamp (see GET /api/evals/deferral-days), or else the Sales or Engineer list their title is on, or null for a title on no list. btcDate and intDate are the day of the latest BTC and INT they attended (a released class they were assessed in), null where there is none; btcScore and intScore are the mean of their assessments there, from 1 (poor) to 4 (outstanding), to one decimal place. The list is as of the last sync; current is false once a different leader has been set since, until the next sync runs. total counts everyone listed, whatever the search.",
@@ -3843,7 +3857,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "GET",
         path: "/api/evals/titles",
         summary: "Lists the titles on the Sales, Engineer and Ignored lists, a page at a time.",
-        access: "assessmentsAdmin",
+        access: "platform",
         token: true,
         query: [
           { name: "list", type: `"sales" | "engineer" | "ignored"`, note: "One list only. Default every list." },
@@ -3856,7 +3870,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "POST",
         path: "/api/evals/titles",
         summary: "Adds titles to one list.",
-        access: "assessmentsAdmin",
+        access: "platform",
         token: true,
         notes:
           "Titles are compared case-insensitively after collapsing whitespace. A title already on any list is reported in existing and not moved. Blank titles are dropped.",
@@ -3874,7 +3888,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "PATCH",
         path: "/api/evals/titles/{id}",
         summary: "Renames a listed title, or moves it to another list.",
-        access: "assessmentsAdmin",
+        access: "platform",
         token: true,
         params: [{ name: "id", type: "string", required: true, note: "UUID" }],
         body: {
@@ -3895,7 +3909,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "DELETE",
         path: "/api/evals/titles/{id}",
         summary: "Removes a title from its list.",
-        access: "assessmentsAdmin",
+        access: "platform",
         token: true,
         params: [{ name: "id", type: "string", required: true, note: "UUID" }],
         returns: "{ ok: true }",
@@ -4046,7 +4060,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "GET",
         path: "/api/evals/hibob/sync",
         summary: "Lists the HiBob sync log a page at a time, newest first.",
-        access: "assessmentsAdmin",
+        access: "platform",
         token: true,
         notes:
           "A run that has said running for over 10 minutes is shown as failed, and running is false for it. running says whether a sync is under way, whichever page is asked for. The HiBob token itself is never returned.",
@@ -4057,7 +4071,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "POST",
         path: "/api/evals/hibob/sync",
         summary: "Syncs every active employee from HiBob now.",
-        access: "assessmentsAdmin",
+        access: "platform",
         token: true,
         notes:
           "Calls HiBob and replaces the whole employees table in one transaction, so a failed sync leaves the previous one in place. Can take several seconds; the route allows 180. Every attempt, failed or not, is logged in the sync history.",
@@ -4074,7 +4088,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "GET",
         path: "/api/evals/workday/sync",
         summary: "Lists the Workday sync log a page at a time, newest first.",
-        access: "assessmentsAdmin",
+        access: "platform",
         token: true,
         notes:
           "A run that has said running for over 10 minutes is shown as failed, and running is false for it. running says whether a sync is under way, whichever page is asked for. clientId is the Workday API client the deployment syncs with, or null when Workday is not configured; its secret and refresh token are never returned.",
@@ -4085,7 +4099,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "POST",
         path: "/api/evals/workday/sync",
         summary: "Syncs every worker in Workday's Sales Bootcamp report now.",
-        access: "assessmentsAdmin",
+        access: "platform",
         token: true,
         notes:
           "Exchanges the deployment's refresh token for an access token, reads the report, and updates the stored workers in one transaction, so a failed sync leaves the previous one in place. Nothing else in the app reads them yet: HiBob is still the source of truth. Can take several seconds; the route allows 180. Every attempt, failed or not, is logged in the sync history.",
@@ -4102,7 +4116,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "GET",
         path: "/api/evals/workday/employees",
         summary: "Lists the workers stored by the last Workday sync, a page at a time.",
-        access: "assessmentsAdmin",
+        access: "platform",
         token: true,
         notes:
           "Only workers still in the report are listed. managerEmail is empty for someone who reports to nobody. workerType is Employee or Contingent Worker; employeeType is empty for a contingent worker. total counts every listed worker, whatever the search.",
@@ -4113,7 +4127,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "PUT",
         path: "/api/evals/org-leader",
         summary: "Sets the Organization Leader whose reports eVals draws attendees from.",
-        access: "assessmentsAdmin",
+        access: "platform",
         token: true,
         body: {
           kind: "json",
@@ -4129,7 +4143,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "GET",
         path: "/api/evals/candidate-cutoffs",
         summary: "Gets the date cutoffs on who in the org counts as a bootcamp or intermediate candidate.",
-        access: "assessmentsAdmin",
+        access: "platform",
         token: true,
         notes:
           "A candidate's HiBob start date must be on or after startDateOnOrAfter, or blank; their HiBob active effective date must be after activeEffectiveDateAfter, and not blank. null means that cutoff is off. Until one is saved, each is the Google Sheet's: 2025-04-01 and 2026-01-01.",
@@ -4139,9 +4153,9 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "PUT",
         path: "/api/evals/candidate-cutoffs",
         summary: "Sets either or both candidate date cutoffs.",
-        access: "assessmentsAdmin",
+        access: "platform",
         token: true,
-        notes: "A field left out keeps its value. The Current tab uses the new cutoffs at once; no sync is needed.",
+        notes: "A field left out keeps its value. The Cohort tab uses the new cutoffs at once; no sync is needed.",
         body: {
           kind: "json",
           fields: [
@@ -4162,7 +4176,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "GET",
         path: "/api/evals/deferral-days",
         summary: "Gets the deferral window: how close to the next bootcamp someone can start and still be put in it.",
-        access: "assessmentsAdmin",
+        access: "platform",
         token: true,
         notes:
           "Someone whose HiBob start date is fewer than days before bootcampStart, or after it, is on the deferred track rather than their title list's; an ignored title or a track set by hand still comes first. A blank start date is never deferred. 0 turns deferral off. Until one is saved, days is the Google Sheet's 14. bootcampStart is the active bootcamp's start, else the soonest scheduled one starting today or later, or null when there is none, which also leaves no one deferred.",
@@ -4172,7 +4186,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "PUT",
         path: "/api/evals/deferral-days",
         summary: "Sets the deferral window, and retracks the org by it at once.",
-        access: "assessmentsAdmin",
+        access: "platform",
         token: true,
         notes:
           "Every org member's track is worked out again rather than at the next sync; retracked counts those whose track changed. Creating, editing or deleting a bootcamp does the same.",

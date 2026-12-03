@@ -362,7 +362,7 @@ describe("HiBob sync", () => {
   }
 
   /**
-   * Pins each person exempt, as Cohorts → Current's track menu does, on a row
+   * Pins each person exempt, as the active bootcamp's Cohort tab's track menu does, on a row
    * of their own that the first sync to send them takes over.
    */
   async function pinExempt(names: string[]) {
@@ -695,7 +695,7 @@ describe("HiBob sync", () => {
     });
   });
 
-  test("the Current tab lists candidates by stage, and sorting an undecided title retracks everyone with it", async () => {
+  test("the Cohort tab lists candidates by stage, and sorting an undecided title retracks everyone with it", async () => {
     configure();
     await withSettings({ orgLeaderEmail: email("root"), ...SHEET_CUTOFFS }, async () => {
       await addTitles(admin.id, "sales", [T("Cand AE")]);
@@ -753,7 +753,7 @@ describe("HiBob sync", () => {
       assert.ok(late.ok);
       assert.deepEqual([late.result.list, late.result.added], ["sales", false]);
 
-      // Ignored takes them off the Current tab. No one outside the org can be sorted.
+      // Ignored takes them off the Cohort tab. No one outside the org can be sorted.
       assert.ok((await sortUndecidedTitle(admin.id, email("c-odd"), "ignored")).ok);
       assert.deepEqual(await sortUndecidedTitle(admin.id, email("c-out"), "ignored"), {
         ok: false,
@@ -929,6 +929,18 @@ describe("HiBob sync", () => {
         assert.deepEqual(await listed({ stage: null, track: "deferred" }), ["d-after", "d-close", "d-mystery"]);
         assert.deepEqual(await listed({ stage: "bootcamp", track: "sales" }), ["d-early", "d-edge", "d-no-start"]);
         assert.deepEqual(await listed({ stage: "intermediate", track: "sales" }), []);
+        // Without a track the deferred are left out, and Show Deferred puts them back among everyone else.
+        assert.deepEqual(await listed({ stage: null, track: null }), ["d-early", "d-edge", "d-no-start"]);
+        assert.deepEqual(await listed({ stage: null, track: null, deferred: true }), [
+          "d-after",
+          "d-close",
+          "d-early",
+          "d-edge",
+          "d-mystery",
+          "d-no-start",
+        ]);
+        // A track picked still narrows to it alone.
+        assert.deepEqual(await listed({ stage: null, track: "sales", deferred: true }), ["d-early", "d-edge", "d-no-start"]);
         const summary = await currentCohortSummary();
         assert.deepEqual(summary.counts.bootcamp, { sales: 3, engineer: 0, other: 0, undecided: 0, deferred: 3 });
         assert.deepEqual(summary.deferral, { days: 14, bootcampStart: "2026-11-02" });

@@ -3,7 +3,7 @@
 import { CalendarCheck, CalendarX } from "lucide-react";
 import type { EvalsAssessmentStage } from "@/db/schema";
 import type { ActiveBootcamp } from "@/lib/scheduler/bootcamps";
-import { formatDate } from "../cohort-settings/format";
+import { formatDate } from "@/lib/format-values";
 
 export function BootcampNotice({ stage, bootcamp }: { stage: EvalsAssessmentStage; bootcamp: ActiveBootcamp | null }) {
   if (bootcamp) {

@@ -2,7 +2,7 @@
 
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireEvalsAdministrator } from "@/lib/api-auth";
+import { requirePeopleSourcesAdministrator } from "@/lib/api-auth";
 import { isIsoDay } from "@/lib/evals/history-values";
 import { getCandidateCutoffs, setCandidateCutoffs } from "@/lib/evals/settings";
 import { audited, noteAudit } from "@/lib/audit";
@@ -14,13 +14,13 @@ const bodySchema = z
   .refine((b) => b.startDateOnOrAfter !== undefined || b.activeEffectiveDateAfter !== undefined);
 
 export async function GET(req: Request) {
-  const { error } = await requireEvalsAdministrator(req);
+  const { error } = await requirePeopleSourcesAdministrator(req);
   if (error) return error;
   return NextResponse.json(await getCandidateCutoffs());
 }
 
 export const PUT = audited(async function PUT(req: Request) {
-  const { error, user } = await requireEvalsAdministrator(req);
+  const { error, user } = await requirePeopleSourcesAdministrator(req);
   if (error) return error;
 
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));

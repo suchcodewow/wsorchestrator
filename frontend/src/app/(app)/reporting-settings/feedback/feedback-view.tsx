@@ -20,7 +20,7 @@ import type { ReleaseNoticeSort } from "@/lib/list-specs";
 import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
 import type { ReleaseStage } from "@/lib/reporting/bootcamp-values";
-import { formatDate, formatWhen } from "../../cohort-settings/format";
+import { formatDate, formatWhen } from "@/lib/format-values";
 import type { ViewBootcamp } from "../../reporting/bootcamp/bootcamp-view";
 import { ClassActions } from "./class-actions";
 

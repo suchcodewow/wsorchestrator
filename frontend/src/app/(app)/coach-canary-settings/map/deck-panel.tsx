@@ -15,7 +15,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { MIMIR_STUDIO_ACTIVE, type MimirStudioJobStatus } from "@/db/schema";
 import { failureReason } from "@/lib/mimir/studio/failure";
 import { DECK_MAX_BYTES, type MapDiff } from "@/lib/mimir/studio/shapes";
-import { formatWhen } from "../../cohort-settings/format";
+import { formatWhen } from "@/lib/format-values";
 
 const REFRESH_MS = 10_000;
 

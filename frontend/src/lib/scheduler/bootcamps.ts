@@ -58,7 +58,7 @@ export type BootcampRow = {
 /** One bootcamp with its Additional Staff, as its dialog edits it. */
 export type BootcampDetail = BootcampRow & { staff: StaffPick[] };
 
-/** The active bootcamp, as the Current tab shows it. */
+/** The active bootcamp, as the Cohort tab shows it. */
 export type ActiveBootcamp = Pick<BootcampRow, "id" | "startDate" | "btcDays" | "intDays" | "btcStartDay" | "intStartDay">;
 
 const createdBy = sql<string | null>`coalesce(nullif(${users.name}, ''), ${users.email})`;

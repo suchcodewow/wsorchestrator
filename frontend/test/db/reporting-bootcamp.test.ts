@@ -169,7 +169,7 @@ before(async () => {
   await scope.createAttendance(admin.id, emailOf("outsider"), "bootcamp", "2026-03-02", 3.6);
 
   // The newcomer is scored at the active bootcamp, which nobody below Assessments sees until it is released.
-  // They are a bootcamp candidate on Cohorts → Current too, so that releasing moves them on.
+  // They are a bootcamp candidate on the active bootcamp's Cohort tab too, so that releasing moves them on.
   await employee("newcomer", "lead");
   // Saving the registration form is what puts them in the class: its answers, and their registration for this bootcamp.
   await db.insert(intakeResponses).values({ form: "bootcamp", email: emailOf("newcomer"), answers: {} });
@@ -576,7 +576,7 @@ describe("releasing a class", () => {
       .select({ id: employees.id })
       .from(employees)
       .where(and(eq(employees.id, `${SCOPED}newcomer`), isCandidate(await getCandidateCutoffs()), IN_STAGE.intermediate));
-    assert.ok(candidate, "an Intermediate candidate on Cohorts → Current");
+    assert.ok(candidate, "an Intermediate candidate on the active bootcamp's Cohort tab");
   });
 });
 

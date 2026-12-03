@@ -1,4 +1,4 @@
-/** Google Meetings: whom each picked calendar meeting invites to which occurrence, who Zoom saw join, and the Current tab's marks. */
+/** Google Meetings: whom each picked calendar meeting invites to which occurrence, who Zoom saw join, and the Cohort tab's marks. */
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -340,7 +340,7 @@ test("emails are compared lowercased", () => {
 });
 
 /* ------------------------------------------------------------------ */
-/* Administrators, Zoom and the Current tab                            */
+/* Administrators, Zoom and the Cohort tab                            */
 /* ------------------------------------------------------------------ */
 
 test("a window with a first day offers nothing before it", () => {
@@ -498,7 +498,7 @@ test("Zoom's participants match by email, else by full name", () => {
   assert.deepEqual([...joined].sort(), ["a@harness.io", "ben@harness.io"]);
 });
 
-test("the Current tab's mark", () => {
+test("the Cohort tab's mark", () => {
   assert.equal(meetingMark({ attended: true, response: null, invited: false, anyLeft: false }), "attended");
   assert.equal(meetingMark({ attended: false, response: "accepted", invited: true, anyLeft: true }), "accepted");
   assert.equal(meetingMark({ attended: false, response: "needsAction", invited: true, anyLeft: false }), "pending");

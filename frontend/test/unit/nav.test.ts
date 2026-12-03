@@ -40,8 +40,6 @@ const TRAINING_ADMIN = [
   "[Training]",
   "Scheduler",
   "Scheduler settings",
-  "Cohorts",
-  "Cohort Settings",
   "Logistics",
   "Logistics settings",
   "Async Recordings",
@@ -62,7 +60,6 @@ const EXPECTED_SIDEBAR: Record<Persona, string[]> = {
     ...HOME,
     "[Training]",
     "Scheduler",
-    "Cohorts",
     "Logistics",
     "Async Recordings",
     "Presentations",
@@ -88,8 +85,8 @@ const EXPECTED_SIDEBAR: Record<Persona, string[]> = {
     "[Administration]",
     "Manage users",
   ],
-  // The Scheduler, for the active bootcamp's schedule alone, and Cohorts → Current to mark participation; the rest of Training stays a Training Viewer's.
-  activeBootcampStaff: [...HOME, "[Training]", "Scheduler", "Cohorts", "[Assessments]", "eVals", "Coach Canary", "Reporting", ...ACCOUNT],
+  // The Scheduler, for the active bootcamp's schedule alone, and the active bootcamp's Cohort tab to mark participation; the rest of Training stays a Training Viewer's.
+  activeBootcampStaff: [...HOME, "[Training]", "Scheduler", "[Assessments]", "eVals", "Coach Canary", "Reporting", ...ACCOUNT],
   // A Participant takes the Diagnostic's tests, and has nothing else beyond what everyone has.
   participant: [...HOME, "[Assessments]", "Diagnostic", "Coach Canary", "Reporting", ...ACCOUNT],
   // HiBob has people reporting to them: the Canary Wire as well as Bootcamp, under the Reporting everyone has.

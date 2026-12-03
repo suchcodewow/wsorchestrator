@@ -1,7 +1,7 @@
 /**
  * The Slack app the cohort channel sync acts as, and its install in the
  * workspace. `SLACK_APP_CLIENT_ID` and `SLACK_APP_CLIENT_SECRET` let an
- * administrator press Add to Slack on Cohort Settings → Slack; Slack's OAuth
+ * administrator press Add to Slack on Scheduler → Active bootcamp → Slack; Slack's OAuth
  * v2 flow sends them back to the shared callback (`lib/oauth-callback.ts`) with
  * a code, which is traded here for the bot token and sealed into
  * `slack_installation`.

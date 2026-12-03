@@ -19,7 +19,7 @@ import type { MeetingSyncChangeSort } from "@/lib/list-specs";
 import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
 import { cn } from "@/lib/utils";
-import { formatWhen } from "../../../../cohort-settings/format";
+import { formatWhen } from "@/lib/format-values";
 import { MeetingRunResult, type MeetingRun } from "../../google-meetings-view";
 
 export type MeetingChangeListing = {

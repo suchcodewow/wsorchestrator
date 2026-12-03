@@ -6,7 +6,7 @@ import { countSlackSyncChanges, getSlackSyncRun, isSlackChangeKind, listSlackSyn
 import { eventPageGate } from "@/lib/events/page-gate";
 import { SLACK_SYNC_CHANGE_LIST } from "@/lib/list-specs";
 import { parseListQuery } from "@/lib/paging";
-import { RunDetailView } from "../../../../cohort-settings/slack/[id]/run-view";
+import { RunDetailView } from "@/app/(app)/scheduler/active/slack/[id]/run-view";
 
 export default async function EventSlackRunPage({
   params,

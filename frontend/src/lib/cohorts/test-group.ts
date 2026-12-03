@@ -3,8 +3,8 @@
  * itself for the cohort — Slack channels and their invites, intake reminders,
  * Google Calendar invites — goes to the people in the group instead, under
  * names carrying the group's suffix, and never touches the real cohort's
- * channels or invites. Platform administrators set it up on the Cohorts page's
- * Current tab. Turning it off takes away what it made (`test-group-teardown.ts`).
+ * channels or invites. Platform administrators set it up at the top of the active bootcamp's
+ * Cohort tab. Turning it off takes away what it made (`test-group-teardown.ts`).
  */
 
 import "server-only";

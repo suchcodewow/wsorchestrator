@@ -4,7 +4,7 @@
  * Pure, so the unit suite covers the rules; `meeting-sync.ts` does the
  * reading and the calling.
  *
- * A picked meeting is for one stage of the Cohorts page's Current tab and one
+ * A picked meeting is for one stage of the active bootcamp's Cohort tab and one
  * track, or both tracks. An Intermediate meeting is also for anyone in the
  * Bootcamp stage who has RSVP'd to the coming bootcamp, and for anyone whose
  * Bootcamp class was that bootcamp's; they are offered only occurrences after
@@ -293,7 +293,7 @@ export type PlanInvite = {
   responseStatus?: string | null;
 };
 
-/** For the run log and the Current tab: where one person stands with one meeting. */
+/** For the run log and the Cohort tab: where one person stands with one meeting. */
 export type MemberOutcome =
   /** Zoom saw them join, or an administrator marked them attended. */
   | { kind: "attended" }
@@ -539,7 +539,7 @@ export function sameGuests(a: readonly CalendarAttendee[], b: readonly CalendarA
   return set(a) === set(b);
 }
 
-/** Where someone stands with one meeting on the Current tab. */
+/** Where someone stands with one meeting on the Cohort tab. */
 export const MEETING_MARKS = ["leaving", "attended", "accepted", "pending", "uninvited", "none_left", "finished"] as const;
 export type MeetingMark = (typeof MEETING_MARKS)[number];
 
@@ -547,7 +547,7 @@ export type MeetingMark = (typeof MEETING_MARKS)[number];
 export type MeetingLeavingReason = "attended" | "not_for_them" | "extra";
 
 /**
- * The icon the Current tab shows: leaving when the next sync takes them off
+ * The icon the Cohort tab shows: leaving when the next sync takes them off
  * every invite they hold and gives them no other; else attended; else accepted
  * or not yet on the invite they hold; else, with no occurrence left before their bootcamp,
  * `none_left`, or `finished` for a meeting that invites to all of them, which
@@ -571,7 +571,7 @@ export function meetingMark(input: {
   return input.allOccurrences ? "finished" : "none_left";
 }
 
-/** The working day, in whole hours on a 24-hour clock, that the Current tab holds each meeting to in a person's own time zone. */
+/** The working day, in whole hours on a 24-hour clock, that the Cohort tab holds each meeting to in a person's own time zone. */
 export const WORKING_HOURS = { from: 9, to: 17 } as const;
 
 /**

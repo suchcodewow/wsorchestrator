@@ -505,8 +505,8 @@ placeholder; **eVals settings** holds what it will draw on:
   person a meeting is for, and every meeting facilitator picked on the tab, to its next
   occurrence before the bootcamp. Zoom (or an administrator's mark) says who
   attended, and anyone who missed is invited to the next occurrence. The
-  Current tab shows where each person stands. It starts in dry run and follows
-  the Cohorts test group, as Cohort Settings → Slack does. Setting it up is in
+  Cohort tab shows where each person stands. It starts in dry run and follows
+  the Cohorts test group, as Scheduler → Active bootcamp → Slack does. Setting it up is in
   [docs/operations.md](docs/operations.md#google-meetings).
 - **HiBob**: syncs HiBob's active employees into the `employees` table,
   updating each row in place and marking anyone it no longer sends inactive, every day at 3:00 AM Eastern (or as
@@ -533,7 +533,7 @@ Reporting → Live Sessions (`lib/evals/attendance.ts`). The old per-person
 history columns on `employees` (`btc_date` … `history_updated_at`) were turned
 into assessments by a migration and are no longer read or written. Someone who
 never needs a class is exempt: an `exempt` track pinned from the Track column
-on Cohorts → Current. Someone with assessments whom HiBob has never sent has an
+on the active bootcamp's Cohort tab. Someone with assessments whom HiBob has never sent has an
 inactive row of their own, and someone HiBob stops sending stays, inactive, so
 no record is lost. Each row also keeps the Slack user id the Slack sync looked
 up for them.

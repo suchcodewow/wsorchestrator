@@ -9,7 +9,7 @@
  * 2. For each occurrence over for a quarter of an hour whose attendance is not
  *    known, asks the connected Zoom user who joined, again on each later run
  *    until six hours after it ended (`readAttendance`).
- * 3. Invites each person on the Cohorts page's Current tab whom a meeting is
+ * 3. Invites each person on the active bootcamp's Cohort tab whom a meeting is
  *    for to its next occurrence in their window, and anyone who missed or
  *    declined theirs to the next one after it, or to every occurrence in it when the meeting
  *    is set to all meetings (`meeting-plan.ts` has the rules), with every
@@ -25,7 +25,7 @@
  * Until an administrator turns it live, every run is a dry run: it reads the
  * calendar and Zoom and logs whom it would invite and take off, but writes
  * nothing to either and changes no invite. It does store the occurrences it
- * read, so the Current tab can list them. Preview makes any run a dry run. QA
+ * read, so the Cohort tab can list them. Preview makes any run a dry run. QA
  * shares production's Google Workspace, so QA stays in dry run.
  *
  * The first live run also cancels, once, the upcoming invites and Zoom
@@ -474,7 +474,7 @@ function noteOnce(ctx: Context, key: string, text: string): void {
  * The meeting's occurrences: those stored, brought up to date with the
  * calendar, and those new on it. One still to start that is no longer on the
  * calendar was cancelled or moved, and goes. A dry run does this too: they are
- * the app's own copy of the calendar, and the Current tab lists them.
+ * the app's own copy of the calendar, and the Cohort tab lists them.
  */
 async function occurrencesOf(ctx: Context, meeting: MeetingSelection): Promise<Occurrence[]> {
   const key = meetingKey(meeting.name);
@@ -573,7 +573,7 @@ async function storeReplies(occurrences: readonly Occurrence[], invites: Invite[
  * left unknown, and asked about again by each later run, until six hours after
  * the occurrence ended; only then are they marked missed. One with no Zoom
  * link, or that Zoom will not report on, stays unknown until an administrator
- * marks it on the Current tab.
+ * marks it on the Cohort tab.
  *
  * A run reads only its own mode's invites, the test group's or the cohort's,
  * so an occurrence is marked read only once every member invited to it, in
@@ -593,7 +593,7 @@ async function readAttendance(ctx: Context, meeting: MeetingSelection, occurrenc
     noteOnce(
       ctx,
       "no-zoom",
-      "No Zoom user is connected, so who attended was not read. Connect one on Admin Settings → External Connectors, or mark attendance on the Cohorts page's Current tab.",
+      "No Zoom user is connected, so who attended was not read. Connect one on Admin Settings → External Connectors, or mark attendance on the active bootcamp's Cohort tab.",
     );
     return;
   }
@@ -603,7 +603,7 @@ async function readAttendance(ctx: Context, meeting: MeetingSelection, occurrenc
       noteOnce(
         ctx,
         `no-link:${meeting.id}`,
-        `"${meeting.name}" has no Zoom link on the calendar, so who attended is not known. Mark attendance on the Cohorts page's Current tab.`,
+        `"${meeting.name}" has no Zoom link on the calendar, so who attended is not known. Mark attendance on the active bootcamp's Cohort tab.`,
       );
       continue;
     }
@@ -629,7 +629,7 @@ async function readAttendance(ctx: Context, meeting: MeetingSelection, occurrenc
         ctx,
         `zoom:${meeting.id}`,
         err.status === 401 || err.status === 403 || err.code === 4711
-          ? `Zoom would not report who joined "${meeting.name}": the Zoom app needs the meeting:read:list_past_instances and meeting:read:list_past_participants scopes, and the connected user must host the meeting. Mark attendance on the Current tab meanwhile. (${err.message})`
+          ? `Zoom would not report who joined "${meeting.name}": the Zoom app needs the meeting:read:list_past_instances and meeting:read:list_past_participants scopes, and the connected user must host the meeting. Mark attendance on the Cohort tab meanwhile. (${err.message})`
           : `Zoom would not report who joined "${meeting.name}": ${err.message}`,
       );
       continue;

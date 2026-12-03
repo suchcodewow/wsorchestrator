@@ -16,7 +16,7 @@ import type { ListQuery, Page } from "@/lib/paging";
 import type { BootcampRow } from "@/lib/scheduler/bootcamps";
 import type { CopySource } from "@/lib/scheduler/schedule";
 import { dayDate } from "@/lib/scheduler/timeline";
-import { formatDate } from "../cohort-settings/format";
+import { formatDate } from "@/lib/format-values";
 import { BootcampDialog, STATUS_BADGES, STATUS_LABELS } from "./bootcamp-dialog";
 import { confirmDialog } from "@/components/ui/confirm";
 

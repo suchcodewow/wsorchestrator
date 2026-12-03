@@ -18,7 +18,7 @@ import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
 import type { UnassignedBreakout } from "@/lib/scheduler/schedule";
 import { TRACK_LABELS, formatClock } from "@/lib/scheduler/timeline";
-import { formatWhen } from "../../cohort-settings/format";
+import { formatWhen } from "@/lib/format-values";
 
 export type AssessmentListing = Omit<AssessmentRow, "updatedAt"> & { updatedAt: string };
 

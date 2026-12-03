@@ -284,7 +284,7 @@ describe("submissions", () => {
   });
 });
 
-describe("the Current tab", () => {
+describe("the Cohort tab", () => {
   test("lists a scored candidate without any score: those are eVals' and Reporting's", async () => {
     const forSales = await made({ name: `${TEST_PREFIX}Cohort A`, audience: "sales" });
     const saved = await saveSubmission(judge.id, forSales.id, sales.id, submission({ scores: scores(forSales.criteria, 3, 3) }));

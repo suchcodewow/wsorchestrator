@@ -23,7 +23,7 @@ import type { ListQuery, Page } from "@/lib/paging";
 import type { BootcampRecordCounts, BootcampRecordRow, CardViewer, LiveSessionsFilters } from "@/lib/reporting/bootcamp";
 import { cohortMonth, type ReleaseStage } from "@/lib/reporting/bootcamp-values";
 import { cn } from "@/lib/utils";
-import { formatDate, formatWholeScore, formatWhen } from "../../cohort-settings/format";
+import { formatDate, formatWholeScore, formatWhen } from "@/lib/format-values";
 import { LevelChip } from "./class-card";
 
 type Released = { at: string; byName: string | null } | null;

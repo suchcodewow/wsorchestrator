@@ -785,7 +785,7 @@ export async function classAttendees(
  * Releases one class of the active bootcamp to managers, from now on, and
  * completes it: everyone scored in that class has attended it
  * (`lib/evals/attendance.ts`). That moves a BTC class on to Intermediate on
- * Cohorts → Current, and takes an INT class off it. A class with anyone
+ * the active bootcamp's Cohort tab, and takes an INT class off it. A class with anyone
  * still waiting on a score, an exit exam or overall feedback
  * (`releaseBlockers`) cannot be released. Once released it stays
  * so; releasing again changes nothing, and says when it was. `written`

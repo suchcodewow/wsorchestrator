@@ -16,7 +16,7 @@ import { MIMIR_STUDIO_ACTIVE } from "@/db/schema";
 import { VIDEO_LANGUAGE_NAMES, type VideoLanguage } from "@/lib/mimir/map/schema";
 import { failureReason } from "@/lib/mimir/studio/failure";
 import type { StudioJobBrief } from "@/lib/mimir/studio/jobs";
-import { formatWhen } from "../../cohort-settings/format";
+import { formatWhen } from "@/lib/format-values";
 
 const ERRORS: Record<string, string> = {
   busy: "A video for this concept is already being made.",

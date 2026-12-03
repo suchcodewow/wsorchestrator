@@ -186,7 +186,7 @@ export const canManageTrainingSettings = (access: Access) => trainingAtLeast(acc
 export const canSeeScheduler = (access: Access) => canUseTraining(access) || access.activeBootcampStaff || access.bootcampStaff !== null;
 
 /**
- * Cohorts → Current: a Training Viewer or above, and the active bootcamp's
+ * the active bootcamp's Cohort tab: a Training Viewer or above, and the active bootcamp's
  * Additional Staff, who read it and mark participation from it but change nothing
  * else on it and see none of Cohorts' other tabs.
  */
@@ -302,6 +302,12 @@ export const canManageConnectors = (access: Access) => access.platform;
 
 /** Admin Settings → Timed Jobs: switching a scheduled job off stops it for everyone, so only a platform administrator may. */
 export const canManageTimedJobs = (access: Access) => access.platform;
+
+/**
+ * Admin Settings → HiBob, Employees, Workday, Workday Employees, Automation and Organization: where the
+ * employee list comes from and how its people are sorted into cohorts, which every area reads.
+ */
+export const canManagePeopleSources = (access: Access) => access.platform;
 
 /** The cohort test group sends real Slack and calendar traffic, so only a platform administrator turns it on or off. */
 export const canManageTestGroup = (access: Access) => access.platform;

@@ -1,6 +1,6 @@
 /**
  * The page around one bootcamp's schedule, once it is loaded: shown at
- * /scheduler/{id}, and at /scheduler/active for whichever bootcamp is active.
+ * /scheduler/{id}, and on the Schedule tab of /scheduler/active for whichever bootcamp is active.
  * It spans the width beside the sidebar, so each track's column has room.
  */
 
@@ -15,22 +15,39 @@ import { ScheduleScreen } from "./schedule-screen";
 const MONTH_YEAR = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
 
 export async function SchedulePage({ schedule, viewer }: { schedule: Schedule; viewer: { id: string; email: string; access: Access } }) {
-  const { bootcamp } = schedule;
   return (
     <WideView className="space-y-6">
       <div className="space-y-2">
         <BackToScheduler />
-        <h1 className="text-3xl font-medium tracking-tight">{MONTH_YEAR.format(new Date(`${bootcamp.startDate}T00:00:00Z`))} Bootcamp</h1>
+        <h1 className="text-3xl font-medium tracking-tight">{bootcampTitle(schedule.bootcamp.startDate)}</h1>
       </div>
-      <ScheduleScreen
-        schedule={schedule}
-        // A Training administrator, or Edit on its Additional Staff; only the administrator changes who is on it.
-        canManage={await mayEditBootcamp(viewer, bootcamp.id)}
-        canManageStaff={canManageTrainingSettings(viewer.access)}
-        viewer={viewer}
-      />
+      <BootcampScheduleScreen schedule={schedule} viewer={viewer} />
     </WideView>
   );
+}
+
+/** The schedule screen alone, for the active bootcamp's Schedule tab, whose layout holds the heading. */
+export async function BootcampScheduleScreen({
+  schedule,
+  viewer,
+}: {
+  schedule: Schedule;
+  viewer: { id: string; email: string; access: Access };
+}) {
+  return (
+    <ScheduleScreen
+      schedule={schedule}
+      // A Training administrator, or Edit on its Additional Staff; only the administrator changes who is on it.
+      canManage={await mayEditBootcamp(viewer, schedule.bootcamp.id)}
+      canManageStaff={canManageTrainingSettings(viewer.access)}
+      viewer={viewer}
+    />
+  );
+}
+
+/** A bootcamp by the month it starts, as "Jun 2026 Bootcamp". */
+export function bootcampTitle(startDate: string): string {
+  return `${MONTH_YEAR.format(new Date(`${startDate}T00:00:00Z`))} Bootcamp`;
 }
 
 export function BackToScheduler() {

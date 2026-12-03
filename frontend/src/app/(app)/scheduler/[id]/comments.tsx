@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { SCHEDULE_LIMITS } from "@/db/schema";
 import { mentionsIn, type MentionPick } from "@/lib/mentions";
 import type { CommentRow } from "@/lib/scheduler/comments";
-import { formatWhen } from "../../cohort-settings/format";
+import { formatWhen } from "@/lib/format-values";
 import { confirmDialog } from "@/components/ui/confirm";
 
 type Loaded = { rows: CommentRow[]; page: number; hasMore: boolean };

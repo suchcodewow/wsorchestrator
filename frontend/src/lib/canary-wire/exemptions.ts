@@ -5,7 +5,7 @@
  *
  *   - a BTC date, their first: accountable from the month after it, so the
  *     month they spent at bootcamp is never held against them;
- *   - an Exempt track, set by hand on the Cohorts page: accountable in every
+ *   - an Exempt track, set by hand on the active bootcamp's Cohort tab: accountable in every
  *     month;
  *   - no BTC date, but at Harness (by HiBob's start date) since before the
  *     first BTC on record: accountable in every month. Records start at the

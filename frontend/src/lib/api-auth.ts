@@ -12,6 +12,7 @@ import { resolveToken, type TokenBearer } from "@/lib/api-tokens";
 import { noteAudit, noteCaller } from "@/lib/audit-context";
 import {
   canManageEvalsSettings,
+  canManagePeopleSources,
   canManageMimir,
   canManageWorkshopSettings,
   canRefreshCanaryWire,
@@ -92,6 +93,11 @@ export function requireEvalsViewer(req: Request) {
 /** An Assessments Administrator, for eVals settings. */
 export function requireEvalsAdministrator(req: Request) {
   return requireCaller(req, canManageEvalsSettings);
+}
+
+/** A platform administrator, for the people sources in Admin Settings: HiBob, Workday, the org and the title lists. */
+export function requirePeopleSourcesAdministrator(req: Request) {
+  return requireCaller(req, canManagePeopleSources);
 }
 
 /** An Assessments Administrator, for Coach Canary Settings. */

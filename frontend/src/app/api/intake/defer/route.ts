@@ -1,7 +1,7 @@
 /**
  * Defers the signed-in caller from Pre-Bootcamp or Pre-Intermediate to the next
  * class of their stage: their track becomes Deferred, which takes them off the
- * Current tab and out of the form. It is the "Defer" button on
+ * Cohort tab and out of the form. It is the "Defer" button on
  * /intake/registration, after they confirm.
  */
 

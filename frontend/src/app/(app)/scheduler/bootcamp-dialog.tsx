@@ -29,7 +29,7 @@ import type { CopySource } from "@/lib/scheduler/schedule";
 import { daysFrom, shiftDay } from "@/lib/events/track-dates";
 import { classesFromDrafts, draftOf, type ClassDraft } from "@/lib/scheduler/bootcamp-classes";
 import { cn } from "@/lib/utils";
-import { formatDate } from "../cohort-settings/format";
+import { formatDate } from "@/lib/format-values";
 
 export const STATUS_LABELS: Record<BootcampStatus, string> = {
   scheduled: "Scheduled",

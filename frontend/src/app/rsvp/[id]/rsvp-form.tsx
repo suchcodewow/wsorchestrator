@@ -15,7 +15,7 @@ import { HAS_OPTIONS, type IntakeAnswers } from "@/lib/logistics/intake-values";
 import { riseChild, staggerParent } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { Answer, OTHER, Rich } from "../../intake/registration/intake-form";
-import { formatWhen } from "../../(app)/cohort-settings/format";
+import { formatWhen } from "@/lib/format-values";
 import { formatDays } from "../../(app)/events/format";
 
 export type RsvpView = {
