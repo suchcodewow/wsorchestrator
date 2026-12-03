@@ -2798,6 +2798,24 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         returns: "{ deferred: boolean }",
         errors: [{ status: 404, error: "not_in_cohort", when: "the caller is not in the current cohort" }],
       },
+      {
+        method: "POST",
+        path: "/api/intake/attend",
+        summary: "Registers the caller for the next class of their stage, as Yes, I will attend does before the form is filled in.",
+        access: "signedIn",
+        token: true,
+        notes:
+          "It is the Yes, I will attend button on /intake/registration. The caller is registered for the next Bootcamp or Intermediate class as saving the form (PUT /api/intake) registers them, so they count as having RSVP'd from then on: off the Undecided count and the reminders. Their answers are saved by PUT /api/intake as before. registered is false when no class is active or scheduled, when nothing is saved. A test group member's registration is the test group's. A test group member in both stages names the form with ?form=bootcamp.",
+        query: [
+          {
+            name: "form",
+            type: "bootcamp | intermediate",
+            note: "which form, for a test group member in both stages; ignored for anyone else",
+          },
+        ],
+        returns: '{ form: "bootcamp" | "intermediate", registered: boolean }',
+        errors: [{ status: 404, error: "not_in_cohort", when: "the caller is not in the current cohort" }],
+      },
     ],
   },
   {

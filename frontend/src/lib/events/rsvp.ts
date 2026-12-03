@@ -1,7 +1,8 @@
 /**
  * An event's RSVP: its form, everyone's answers, and what they add up to.
- * Every RSVP opens with whether they are coming; the event's own questions
- * follow for those who are. An answer to a question marked sensitive (a
+ * Every RSVP opens with whether they are coming, saved the moment they say;
+ * those coming then answer the dietary checklist every RSVP asks
+ * (`RSVP_DIETARY_QUESTION`) and the event's own questions. An answer to a question marked sensitive (a
  * loyalty number, a passport name) is read only at the Admin level: by an
  * Events Administrator, or someone they named at Admin on that event.
  */
@@ -14,9 +15,17 @@ import { db } from "@/db";
 import { employees, eventRoster, eventRsvpResponses, eventRsvpTemplates, events, type EventQuestion } from "@/db/schema";
 import { noteAudit } from "@/lib/audit-context";
 import { endDate } from "@/lib/events/events";
-import { visibleQuestions, type RsvpForm } from "@/lib/events/questions";
+import { keepAnswersTo, visibleQuestions, withRsvpDietary, type RsvpForm } from "@/lib/events/questions";
 import type { EventRsvpSort } from "@/lib/list-specs";
-import { HAS_OPTIONS, checkAnswers, intakeSubmissionSchema, type AnswerProblem, type IntakeAnswers } from "@/lib/logistics/intake-values";
+import {
+  DIETARY_KEYS,
+  HAS_OPTIONS,
+  checkAnswers,
+  intakeSubmissionSchema,
+  isDietaryQuestion,
+  type AnswerProblem,
+  type IntakeAnswers,
+} from "@/lib/logistics/intake-values";
 import { PAGE_SIZE, pageWindow, toPage, type ListQuery, type Page } from "@/lib/paging";
 import { containsPattern, orderFor } from "@/lib/paging-sql";
 
@@ -124,7 +133,7 @@ export async function myRsvp(eventId: string, email: string): Promise<MyRsvp | n
     startDate: event.startDate,
     endDate: event.endDate,
     open: event.open,
-    form: { introduction: event.introduction, questions: event.questions },
+    form: { introduction: event.introduction, questions: withRsvpDietary(event.questions) },
     attending: latest?.attending ?? null,
     answers: latest?.answers ?? {},
     submittedAt: latest?.submittedAt ?? null,
@@ -154,11 +163,39 @@ export async function saveRsvp(
   if (!event.open && !savedBy) return { ok: false, error: { problem: "closed" } };
   let answers: IntakeAnswers = {};
   if (input.attending) {
-    const checked = checkAnswers({ introduction: "", questions: event.questions }, input.answers);
+    const checked = checkAnswers({ introduction: "", questions: withRsvpDietary(event.questions) }, input.answers);
     if (!checked.ok) return { ok: false, error: checked.error };
     answers = checked.answers;
   }
   await db.insert(eventRsvpResponses).values({ eventId, email: address, attending: input.attending, answers, savedBy });
+  return { ok: true };
+}
+
+export const attendanceSchema = z.object({ attending: z.boolean() }).strict();
+
+/**
+ * Saves only whether `email` is coming, the moment they say so on the form, before they answer the rest:
+ * a new row keeping the answers they last saved, which the form then goes on to fill in. Someone not
+ * coming keeps none.
+ */
+export async function saveAttendance(
+  eventId: string,
+  email: string,
+  attending: boolean,
+): Promise<{ ok: true } | { ok: false; error: { problem: "not_on_roster" } | { problem: "closed" } }> {
+  const address = email.toLowerCase();
+  noteAudit({ target: eventId, targetLabel: `RSVP of ${address}`, detail: { attending, answersKept: attending } });
+  if (!(await onRoster(eventId, address))) return { ok: false, error: { problem: "not_on_roster" } };
+  const [event] = await db.select({ open: events.rsvpOpen }).from(events).where(eq(events.id, eventId));
+  if (!event) return { ok: false, error: { problem: "not_on_roster" } };
+  if (!event.open) return { ok: false, error: { problem: "closed" } };
+  const [latest] = await db
+    .select({ answers: eventRsvpResponses.answers })
+    .from(eventRsvpResponses)
+    .where(and(eq(eventRsvpResponses.eventId, eventId), eq(eventRsvpResponses.email, address)))
+    .orderBy(sql`${eventRsvpResponses.submittedAt} desc`)
+    .limit(1);
+  await db.insert(eventRsvpResponses).values({ eventId, email: address, attending, answers: attending ? (latest?.answers ?? {}) : {} });
   return { ok: true };
 }
 
@@ -192,8 +229,7 @@ const latestRsvps = (eventId: string) => sql`
 
 /** The answers `questions` allows: a sensitive question's are left out for anyone below Admin. */
 function keepVisible(answers: IntakeAnswers, questions: EventQuestion[]): IntakeAnswers {
-  const ids = new Set(questions.map((q) => q.id));
-  return Object.fromEntries(Object.entries(answers).filter(([k]) => ids.has(k)));
+  return keepAnswersTo(answers, questions);
 }
 
 /** One page of everyone's latest RSVP. `attending` narrows to those coming or not. */
@@ -204,7 +240,7 @@ export async function listRsvps(
   attending: boolean | null = null,
 ): Promise<Page<RsvpRow>> {
   const [event] = await db.select({ questions: events.rsvpQuestions }).from(events).where(eq(events.id, eventId));
-  const questions = visibleQuestions(event?.questions ?? [], seesSensitive);
+  const questions = visibleQuestions(withRsvpDietary(event?.questions ?? []), seesSensitive);
   const { limit, offset } = pageWindow(query.page);
   const pattern = query.q ? containsPattern(query.q) : null;
   const { rows } = await db.execute<{
@@ -238,8 +274,11 @@ export type QuestionSummary = {
   kind: EventQuestion["kind"];
   /** How many coming answered it. */
   answered: number;
-  /** For a list question, how many picked each option, the options in order and then anything written in. */
-  options: { option: string; count: number }[];
+  /**
+   * For a list question, how many picked each option, the options in order and then anything written in. On the
+   * dietary checklist, only the needs someone has, each with how many marked it Critical, and "Other" as what was written.
+   */
+  options: { option: string; count: number; critical?: number }[];
 };
 
 export type RsvpSummary = {
@@ -255,7 +294,7 @@ export type RsvpSummary = {
 export async function rsvpSummary(eventId: string, seesSensitive: boolean): Promise<RsvpSummary | null> {
   const [event] = await db.select({ questions: events.rsvpQuestions }).from(events).where(eq(events.id, eventId));
   if (!event) return null;
-  const questions = visibleQuestions(event.questions, seesSensitive);
+  const questions = visibleQuestions(withRsvpDietary(event.questions), seesSensitive);
   const { rows: totals } = await db.execute<Omit<RsvpSummary, "questions">>(sql`
     select (select count(*)::int from ${eventRoster} r where r.event_id = ${eventId} and not r.excluded and not r."left") as invited,
            count(*)::int as responded,
@@ -264,6 +303,7 @@ export async function rsvpSummary(eventId: string, seesSensitive: boolean): Prom
       from (${latestRsvps(eventId)}) x`);
   const summaries = await Promise.all(
     questions.map(async (q): Promise<QuestionSummary> => {
+      if (isDietaryQuestion(q)) return dietarySummary(eventId, q);
       const { rows } = await db.execute<{ option: string; count: number }>(sql`
         select a.option, count(*)::int as count
           from (${latestRsvps(eventId)}) x
@@ -289,4 +329,40 @@ export async function rsvpSummary(eventId: string, seesSensitive: boolean): Prom
     }),
   );
   return { ...totals[0]!, questions: summaries };
+}
+
+/**
+ * The dietary checklist's tally among those coming: each need someone has, in the checklist's order, with how
+ * many marked it Critical; what was written in for "Other" stands in its place, one row each.
+ */
+async function dietarySummary(eventId: string, q: EventQuestion): Promise<QuestionSummary> {
+  const { rows } = await db.execute<{ option: string; count: number; critical: number }>(sql`
+    select a.option, count(*)::int as count,
+           count(*) filter (where coalesce(x.answers -> ${DIETARY_KEYS.critical}, '[]'::jsonb) ? a.option)::int as critical
+      from (${latestRsvps(eventId)}) x
+      cross join lateral jsonb_array_elements_text(
+             case jsonb_typeof(x.answers -> ${DIETARY_KEYS.restrictions}) when 'array' then x.answers -> ${DIETARY_KEYS.restrictions} else '[]'::jsonb end
+           ) as a(option)
+     where x.attending
+     group by a.option`);
+  const { rows: written } = await db.execute<{ option: string; count: number; critical: number }>(sql`
+    select x.answers ->> ${DIETARY_KEYS.other} as option, count(*)::int as count,
+           count(*) filter (where coalesce(x.answers -> ${DIETARY_KEYS.critical}, '[]'::jsonb) ? 'Other')::int as critical
+      from (${latestRsvps(eventId)}) x
+     where x.attending and x.answers ? ${DIETARY_KEYS.other}
+     group by 1
+     order by count(*) desc
+     limit ${PAGE_SIZE}`);
+  const { rows: answered } = await db.execute<{ n: number }>(sql`
+    select count(*)::int as n from (${latestRsvps(eventId)}) x where x.attending and x.answers ? ${q.id}`);
+  const options = [
+    ...q.options
+      .filter((o) => o !== "Other")
+      .flatMap((o) => {
+        const row = rows.find((r) => r.option === o);
+        return row ? [{ option: o, count: row.count, critical: row.critical }] : [];
+      }),
+    ...written.map((w) => ({ option: `Other: ${w.option}`, count: w.count, critical: w.critical })),
+  ];
+  return { id: q.id, title: "Dietary needs", kind: q.kind, answered: answered[0]?.n ?? 0, options };
 }

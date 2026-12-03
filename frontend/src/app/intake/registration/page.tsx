@@ -40,6 +40,7 @@ export default async function RegistrationPage({ searchParams }: { searchParams:
       questions,
       answers: {},
       savedAt: null,
+      registered: false,
       name: null,
       timezone: null,
     };

@@ -2,7 +2,8 @@
 
 /**
  * The intake form as someone in the current cohort fills it in, under their
- * own sign-in: each question, starting from the answers they last saved,
+ * own sign-in: "Yes, I will attend" first, which registers them for the class
+ * there and then, and then each question, starting from the answers they last saved,
  * checked in the browser for what is required and again by the server when
  * it is saved. They can come back and change their answers at any time.
  */
@@ -109,7 +110,7 @@ function startingFrom(intake: MyIntake): {
 }
 
 /** Whether `q` is the dietary question with "Other" checked and nothing written in for it. */
-function unwrittenOther(q: IntakeQuestion, answers: IntakeAnswers): boolean {
+export function unwrittenOther(q: IntakeQuestion, answers: IntakeAnswers): boolean {
   if (!isDietaryQuestion(q)) return false;
   const checked = answers[DIETARY_KEYS.restrictions];
   const written = answers[DIETARY_KEYS.other];
@@ -130,10 +131,33 @@ export function IntakeFormFiller({ intake, preview }: { intake: MyIntake; previe
   const [error, setError] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState(intake.savedAt);
   const [justSaved, setJustSaved] = useState(false);
-  // Someone who has not answered yet chooses first: sign up, which shows the
-  // questions, or defer. Someone who already answered has signed up.
+  // Someone who has not said yet chooses first: "Yes, I will attend", which registers them there and then and
+  // shows the questions, or defer. Someone registered already, by saying so or by saving, has signed up.
   const stage = intake.form === "intermediate" ? "Intermediate" : "Bootcamp";
-  const [phase, setPhase] = useState<"choose" | "form" | "deferred">(intake.canDefer && !intake.savedAt ? "choose" : "form");
+  const [phase, setPhase] = useState<"choose" | "form" | "deferred">(
+    intake.canDefer && !intake.savedAt && !intake.registered ? "choose" : "form",
+  );
+  const [attending, setAttending] = useState(false);
+  const [attendError, setAttendError] = useState<string | null>(null);
+
+  async function attend() {
+    setAttendError(null);
+    if (preview) return setPhase("form");
+    setAttending(true);
+    try {
+      const res = await fetch(`/api/intake/attend?form=${intake.form}`, { method: "POST" });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setAttendError(ERRORS[body?.error ?? ""] ?? `Could not save that you will attend (${res.status}).`);
+        return;
+      }
+      setPhase("form");
+    } catch {
+      setAttendError("Could not reach the server.");
+    } finally {
+      setAttending(false);
+    }
+  }
   const [confirming, setConfirming] = useState(false);
   const [deferring, setDeferring] = useState(false);
   const [deferError, setDeferError] = useState<string | null>(null);
@@ -294,13 +318,21 @@ export function IntakeFormFiller({ intake, preview }: { intake: MyIntake; previe
         )}
 
         {phase === "choose" && (
-          <div className="flex flex-wrap items-center gap-3 px-5 py-4">
-            <Button type="button" variant="brand" onClick={() => setPhase("form")}>
-              Start {stage} Intake Form
-            </Button>
-            <Button type="button" variant="outline" onClick={() => setConfirming(true)}>
-              Defer
-            </Button>
+          <div className="space-y-3 px-5 py-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <Button type="button" variant="brand" disabled={attending} onClick={() => void attend()}>
+                {attending && <Loader2 className="animate-spin" />}
+                Yes, I will attend
+              </Button>
+              <Button type="button" variant="outline" disabled={attending} onClick={() => setConfirming(true)}>
+                Defer
+              </Button>
+            </div>
+            {attendError && (
+              <p role="alert" className="text-sm text-destructive">
+                {attendError}
+              </p>
+            )}
           </div>
         )}
 
@@ -401,7 +433,7 @@ function TimeZoneSelect({ title, value, onChange }: { title: string; value: stri
  * unchecking it clears its mark, so Critical is always a subset of what is
  * checked. "Other" asks for what the need is.
  */
-function DietaryChecklist({
+export function DietaryChecklist({
   title,
   answers,
   onChange,

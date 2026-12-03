@@ -593,9 +593,11 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         summary: "Counts the RSVPs: who has answered, who is coming, and each question's answers.",
         access: "eventReader",
         token: true,
-        notes: "Sensitive questions are left out below admin.",
+        notes:
+          "Sensitive questions are left out below admin. The dietary checklist every RSVP asks comes first, titled Dietary needs: only the needs someone coming has, each with critical, how many marked it Critical, and each write-in as Other: what they wrote.",
         params: [EVENT_ID],
-        returns: "{ invited, responded, attending, declined, questions: { id, title, kind, answered, options: { option, count }[] }[] }",
+        returns:
+          "{ invited, responded, attending, declined, questions: { id, title, kind, answered, options: { option, count, critical? }[] }[] }",
       },
       {
         method: "GET",
@@ -626,6 +628,23 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           { status: 400, error: "required", when: "a required question is unanswered; questionId names it" },
           { status: 400, error: "not_an_option", when: "an answer is not one of its question's options" },
           { status: 404, error: "not_on_roster", when: "you are not on the roster" },
+          { status: 409, error: "closed", when: "the RSVP is not open" },
+        ],
+      },
+      {
+        method: "PATCH",
+        path: "/api/events/{id}/rsvp/me",
+        summary: "Saves only whether you are coming, as the form's Yes, I will attend and No, I can't attend buttons do before the rest.",
+        access: "rosterMember",
+        token: true,
+        notes:
+          "A new row like PUT's, with no answers checked. Coming keeps the answers you last saved, for the form to start from; not coming keeps none. Answer the rest with PUT.",
+        params: [EVENT_ID],
+        body: { kind: "json", fields: [{ name: "attending", type: "boolean", required: true }] },
+        returns: "{ ok: true }",
+        errors: [
+          { status: 400, error: "invalid", when: "the body is not that shape" },
+          { status: 404, error: "not_on_roster", when: "no such event, or you are not on its roster" },
           { status: 409, error: "closed", when: "the RSVP is not open" },
         ],
       },

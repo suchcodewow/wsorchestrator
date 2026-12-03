@@ -12,7 +12,7 @@
 
 import "server-only";
 
-import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { eq, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { bootcampRegistrations, bootcamps, employees, intakeResponses, type IntakeFormId } from "@/db/schema";
 import { nextBootcamp, nextIntermediate } from "@/lib/evals/tracks";
@@ -102,20 +102,18 @@ export function registeredForNext(stage: SQL, email: SQL, test?: boolean): SQL<b
 
 /**
  * Which of `emails`, lowercased, have answered `stage`'s form for the next
- * class (`registeredForNext`); with `test`, counting only the test group's
- * registrations, or only the real cohort's.
+ * class (`registeredForNext`): registered for it, by saving the form or by
+ * pressing "Yes, I will attend" before it; with `test`, counting only the test
+ * group's registrations, or only the real cohort's.
  */
 export async function registeredForNextOf(stage: IntakeFormId, emails: string[], test?: boolean): Promise<Set<string>> {
   if (emails.length === 0) return new Set();
-  const rows = await db
-    .selectDistinct({ email: intakeResponses.email })
-    .from(intakeResponses)
-    .where(
-      and(
-        eq(intakeResponses.form, stage),
-        inArray(intakeResponses.email, emails),
-        registeredForNext(sql`${stage}`, sql`${intakeResponses.email}`, test),
-      ),
-    );
+  const listed = sql.join(
+    emails.map((e) => sql`${e}`),
+    sql`, `,
+  );
+  const { rows } = await db.execute<{ email: string }>(sql`
+    select x.email from unnest(array[${listed}]::text[]) as x(email)
+     where ${registeredForNext(sql`${stage}`, sql`x.email`, test)}`);
   return new Set(rows.map((r) => r.email));
 }

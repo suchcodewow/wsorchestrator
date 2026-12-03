@@ -5,7 +5,7 @@
 
 import { z } from "zod";
 import { EVENT_LIMITS, INTAKE_LIMITS, type EventQuestion } from "@/db/schema";
-import { questionSchema } from "@/lib/logistics/intake-values";
+import { DIETARY_KEYS, DIETARY_QUESTION, isDietaryQuestion, questionSchema, type IntakeAnswers } from "@/lib/logistics/intake-values";
 
 /** An intake question, checked as the intake form checks it, plus whether its answers are sensitive. */
 export const eventQuestionSchema = z
@@ -42,4 +42,27 @@ export type RsvpForm = { introduction: string; questions: EventQuestion[] };
 /** The questions an event viewer may read the answers to: all of them for an admin, the rest without the sensitive ones. */
 export function visibleQuestions(questions: EventQuestion[], seesSensitive: boolean): EventQuestion[] {
   return seesSensitive ? questions : questions.filter((q) => !q.sensitive);
+}
+
+/**
+ * The dietary checklist every RSVP asks first, as the bootcamp registration forms do: each allergy and dietary
+ * or religious need, which may be marked Critical, with a write-in for "Other". Automatic, so no form stores it,
+ * and not sensitive: whoever plans the catering reads it.
+ */
+export const RSVP_DIETARY_QUESTION: EventQuestion = { ...DIETARY_QUESTION, sensitive: false };
+
+/** An event's questions as an RSVP asks them: the dietary checklist, then the event's own. */
+export function withRsvpDietary(questions: EventQuestion[]): EventQuestion[] {
+  return [RSVP_DIETARY_QUESTION, ...questions.filter((q) => !isDietaryQuestion(q))];
+}
+
+/** The answer keys each of `questions` is stored under: its id, and for the dietary checklist its critical marks and write-in too. */
+export function answerKeysOf(questions: EventQuestion[]): Set<string> {
+  return new Set(questions.flatMap((q) => (isDietaryQuestion(q) ? Object.values(DIETARY_KEYS) : [q.id])));
+}
+
+/** `answers` cut down to what `questions` asks. */
+export function keepAnswersTo(answers: IntakeAnswers, questions: EventQuestion[]): IntakeAnswers {
+  const keys = answerKeysOf(questions);
+  return Object.fromEntries(Object.entries(answers).filter(([k]) => keys.has(k)));
 }

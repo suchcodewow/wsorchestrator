@@ -3,7 +3,8 @@
 /**
  * The event's RSVP form: the introduction above it and its questions, which
  * can start from an Event Settings template. Everyone answers whether they
- * are coming; those coming answer the questions. A sensitive question's
+ * are coming; those coming answer the dietary checklist every RSVP asks, then
+ * the questions. A sensitive question's
  * answers are read only at Admin.
  */
 
@@ -200,6 +201,9 @@ export function RsvpEditor({
             onChange={(e) => edit(setIntroduction)(e.target.value)}
           />
         </motion.section>
+        <motion.p variants={riseChild} className="rounded-xl border bg-card px-5 py-2.5 text-sm text-muted-foreground">
+          Every RSVP asks for dietary needs first, as the bootcamp forms do; their tally is on RSVP responses.
+        </motion.p>
         <QuestionListEditor
           questions={questions}
           setQuestions={(next) => {

@@ -98,6 +98,8 @@ export type MyIntake = {
   answers: IntakeAnswers;
   /** When they last saved it for the next class, which registered them for it; null until they have. */
   savedAt: string | null;
+  /** Whether they are registered for the next class: by saving the form, or by pressing "Yes, I will attend" before it. */
+  registered: boolean;
   /**
    * When `answers` start from what they told an earlier form rather than
    * answers for this class, which form and when: their own answers to this
@@ -182,11 +184,27 @@ export async function getMyIntake(email: string, want: IntakeFormId | null = nul
     questions,
     answers,
     savedAt: current?.submittedAt.toISOString() ?? null,
+    registered: registered.size > 0,
     ...(carriedFrom ? { carriedFrom } : {}),
     name: name ? firstNameOf(name) : null,
     timezone,
     ...(found.both ? { testForms: ["bootcamp", "intermediate"] as IntakeFormId[] } : {}),
   };
+}
+
+/**
+ * Registers `email` for the next class of their stage the moment they press "Yes, I will attend", before
+ * they answer the form, which then goes on to save their answers. `registered` is false when no class is
+ * active or scheduled to register for; the form still shows, and saving it registers them once there is one.
+ */
+export async function attendMyIntake(
+  email: string,
+  want: IntakeFormId | null = null,
+): Promise<{ ok: true; form: IntakeFormId; registered: boolean } | { ok: false; error: "not_in_cohort" }> {
+  const found = await intakeStageFor(email, want);
+  if (!found) return { ok: false, error: "not_in_cohort" };
+  const next = await register(found.stage, email, found.test);
+  return { ok: true, form: found.stage, registered: next !== null };
 }
 
 /**
