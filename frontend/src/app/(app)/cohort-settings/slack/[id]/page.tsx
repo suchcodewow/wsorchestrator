@@ -19,7 +19,7 @@ export default async function SlackRunPage({
     .uuid()
     .safeParse((await params).id);
   const run = id.success ? await getSlackSyncRun(id.data) : null;
-  if (!run) notFound();
+  if (!run || run.eventId !== null) notFound();
 
   const asked = await searchParams;
   const query = parseListQuery(asked, SLACK_SYNC_CHANGE_LIST);

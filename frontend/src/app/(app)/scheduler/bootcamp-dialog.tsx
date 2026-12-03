@@ -80,7 +80,7 @@ function ClassRow({
     onChange({ ...draft, start, end: shiftDay(start, Math.max(length, 0)) });
   };
   return (
-    <div className="flex flex-wrap items-center gap-3 px-4 py-2.5">
+    <div className="grid grid-cols-[auto_1fr_auto_1fr] items-center gap-x-2.5 gap-y-1 px-4 py-2.5">
       <motion.button
         type="button"
         role="checkbox"
@@ -89,7 +89,7 @@ function ClassRow({
         onClick={() => onChange({ ...draft, on: !draft.on })}
         whileTap={{ scale: 0.97 }}
         transition={SPRING_SNAPPY}
-        className="flex min-w-32 cursor-pointer items-center gap-2.5 text-left text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="flex w-28 cursor-pointer items-center gap-2.5 text-left text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
       >
         <span
           className={cn(
@@ -110,7 +110,7 @@ function ClassRow({
         value={draft.start}
         disabled={!draft.on}
         onChange={(e) => moveStart(e.target.value)}
-        className="w-36"
+        className="min-w-0"
       />
       <span className={cn("text-sm text-muted-foreground", !draft.on && "opacity-50")}>to</span>
       <label className="sr-only" htmlFor={`${id}-end`}>
@@ -123,10 +123,10 @@ function ClassRow({
         min={draft.start || undefined}
         disabled={!draft.on}
         onChange={(e) => onChange({ ...draft, end: e.target.value })}
-        className="w-36"
+        className="min-w-0"
       />
       {draft.on && draft.start && draft.end && daysFrom(draft.start, draft.end) >= 0 && (
-        <span className="text-xs text-muted-foreground tabular-nums">
+        <span className="col-start-2 col-end-5 text-xs text-muted-foreground tabular-nums">
           {daysFrom(draft.start, draft.end) + 1} {daysFrom(draft.start, draft.end) === 0 ? "day" : "days"}
         </span>
       )}

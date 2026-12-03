@@ -62,6 +62,7 @@ export const SCOPE_LABELS: Record<SlackSyncScope, string> = {
   all: "Channels and messages",
   channels: "Channels",
   reminders: "Messages",
+  event: "Event channel",
 };
 
 /** The intake form's daily reminder, and how each form stands with the current cohort. */

@@ -96,12 +96,15 @@ export function RunDetailView({
   kind,
   counts,
   page,
+  back = { href: "/cohort-settings/slack", label: "Slack" },
 }: {
   run: SlackRun;
   query: ListQuery<SlackSyncChangeSort>;
   kind: SlackChangeKind | null;
   counts: Record<SlackChangeKind | "all", number>;
   page: Page<ChangeListing>;
+  /** Where the link above it goes: Cohort Settings → Slack, or an event's Slack tab. */
+  back?: { href: string; label: string };
 }) {
   const sortProps = { sort: query.sort, dir: query.dir };
   const pathname = usePathname();
@@ -120,9 +123,9 @@ export function RunDetailView({
   return (
     <motion.div variants={staggerParent(0.05)} initial="hidden" animate="show" className="space-y-6">
       <motion.div variants={riseChild} className="space-y-2">
-        <Link href="/cohort-settings/slack" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+        <Link href={back.href} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
           <ArrowLeft className="size-3.5" />
-          Slack
+          {back.label}
         </Link>
         <h2 className="flex flex-wrap items-center gap-2 text-xl font-medium tracking-tight">
           Sync of {formatWhen(run.startedAt)}

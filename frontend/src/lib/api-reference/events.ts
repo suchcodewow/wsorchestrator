@@ -1,6 +1,8 @@
 import { CHECKLIST_LIMITS, EVENT_LIMITS, INTAKE_LIMITS, SCHEDULE_LIMITS, SURVEY_LIMITS } from "@/db/schema";
 import { EVENT_FIELDS, OPERATORS } from "@/lib/events/fields";
 import {
+  SLACK_SYNC_CHANGE_LIST,
+  SLACK_SYNC_LIST,
   EVENT_LIST,
   EVENT_ROSTER_LIST,
   EVENT_RSVP_LIST,
@@ -626,6 +628,88 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           { status: 404, error: "not_on_roster", when: "you are not on the roster" },
           { status: 409, error: "closed", when: "the RSVP is not open" },
         ],
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/slack",
+        summary: "Reads the event's Slack tab: whether it is on, its channel's name, and where Slack stands.",
+        access: "eventReader",
+        token: true,
+        notes:
+          "channel is blank while the event uses defaultChannel, the name made from its own (lowercased, with each run of anything but letters and digits made a hyphen). live is whether the Slack sync is live (PUT /api/settings/slack-mode); in dry run, Sync now only logs what it would do. connected is whether Slack is connected; running whether one of this event's syncs is under way.",
+        params: [EVENT_ID],
+        returns: "{ enabled: boolean, channel, defaultChannel, live: boolean, connected: boolean, running: boolean }",
+      },
+      {
+        method: "PATCH",
+        path: "/api/events/{id}/slack",
+        summary: "Turns the event's Slack channel on or off, or names it.",
+        access: "eventEditor",
+        token: true,
+        params: [EVENT_ID],
+        body: {
+          kind: "json",
+          fields: [
+            { name: "enabled", type: "boolean", note: "off until turned on; Sync now does nothing while it is off" },
+            {
+              name: "channel",
+              type: "string",
+              note: "the channel's name, as Slack takes it: lowercase letters, digits, hyphens and underscores, starting with a letter or digit, up to 80; blank for the one made from the event's name",
+            },
+          ],
+        },
+        returns: "{ enabled: boolean, channel, defaultChannel, live: boolean, connected: boolean, running: boolean }",
+        errors: [{ status: 400, error: "invalid", when: "neither field is given, or channel is not a name Slack takes" }],
+      },
+      {
+        method: "POST",
+        path: "/api/events/{id}/slack/sync",
+        summary: "Sync now: makes the event's Slack channel if there is none, and invites everyone on the roster not yet in it.",
+        access: "eventEditor",
+        token: true,
+        notes:
+          "Everyone on the roster with an email is invited, but the excluded and those who have left; anyone Slack has no account for is logged as not_in_slack, outside guests among them. No one is ever removed. The channel is public. The run is logged, and GET /api/events/{id}/slack/runs/{runId} says what it did, and to whom. In dry run, or with preview, it changes nothing and logs what it would do; a dry run with Slack not connected lists everyone as one to invite. With preview it runs whether or not the event's switch is on. Allows 300 seconds; Slack's rate limits can stop it part-way, when unfinished is true.",
+        params: [EVENT_ID],
+        body: { kind: "json", fields: [{ name: "preview", type: "boolean", note: "true for a dry run whether or not the sync is live" }] },
+        returns:
+          '{ ok: true, runId, status: "succeeded", dryRun: boolean, unfinished: boolean, notes: string[], invited, removed, messaged, notInSlack, failures: number }',
+        errors: [
+          { status: 400, error: "invalid", when: "the body is not that shape" },
+          { status: 409, error: "off", when: "the event's Slack switch is off, and it is not a preview" },
+          { status: 409, error: "already_running", when: "one of this event's syncs is under way" },
+          { status: 409, error: "not_configured", when: "Slack is not connected, and the sync is live" },
+          { status: 502, error: "slack_error", when: "Slack refused the sync; detail has its answer" },
+        ],
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/slack/runs",
+        summary: "Lists the event's Slack syncs and previews, newest first, a page at a time.",
+        access: "eventReader",
+        token: true,
+        notes: "A run that has said running for over 10 minutes is shown as failed.",
+        params: [EVENT_ID],
+        query: listQuery(SLACK_SYNC_LIST.sorts, "who started it, the trigger, the status or the error", "desc"),
+        returns: `{ runs: { id, eventId, trigger: "manual", scope: "event", triggeredBy: string | null, status: "running" | "succeeded" | "failed", dryRun: boolean, startedAt, finishedAt, invited, removed, messaged, notInSlack, failures: number, unfinished: boolean, error: string | null, notes: string[] }[], ${PAGE_FIELDS} }`,
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/slack/runs/{runId}",
+        summary: "One of the event's Slack syncs, how many of its changes are of each kind, and a page of what it did, and to whom.",
+        access: "eventReader",
+        token: true,
+        notes: "As GET /api/cohorts/slack/sync/{id}, for one of this event's runs.",
+        params: [EVENT_ID, { name: "runId", type: "string", required: true, note: "the run's id" }],
+        query: [
+          {
+            name: "kind",
+            type: '"channels" | "messages" | "problems"',
+            note: "only changes to the channel; only messages; or only refusals and emails with no Slack account",
+          },
+          ...listQuery(SLACK_SYNC_CHANGE_LIST.sorts, "the channel, the action, the email, the name or the detail"),
+        ],
+        returns: `{ run: { id, eventId, trigger: "manual", scope: "event", triggeredBy: string | null, status: "running" | "succeeded" | "failed", dryRun: boolean, startedAt, finishedAt, invited, removed, messaged, notInSlack, failures: number, unfinished: boolean, error: string | null, notes: string[] }, counts: { all, channels, messages, problems: number }, changes: { id, channelName, action, email, fullName: string | null, detail: string | null, at }[], ${PAGE_FIELDS} }`,
+        errors: [{ status: 404, error: "not_found", when: "no such run of this event" }],
       },
       {
         method: "GET",

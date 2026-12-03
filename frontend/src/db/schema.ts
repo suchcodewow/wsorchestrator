@@ -1796,9 +1796,10 @@ export type SlackSyncStatus = (typeof SLACK_SYNC_STATUSES)[number];
 
 /**
  * What a run set out to do: `channels` keeps the cohort channels in step,
- * `reminders` sends the intake form's reminders that are due, `all` both.
+ * `reminders` sends the intake form's reminders that are due, `all` both;
+ * `event` adds an event's roster to its channel.
  */
-export const SLACK_SYNC_SCOPES = ["all", "channels", "reminders"] as const;
+export const SLACK_SYNC_SCOPES = ["all", "channels", "reminders", "event"] as const;
 export type SlackSyncScope = (typeof SLACK_SYNC_SCOPES)[number];
 
 /** One run of the cohort Slack sync — its channels, its messages, or both — and how it ended. */
@@ -1818,6 +1819,8 @@ export const slackSyncRuns = pgTable(
     bootcampId: uuid("bootcamp_id").references(() => bootcamps.id, {
       onDelete: "set null",
     }),
+    /** The event whose channel an `event` run syncs; null for the cohort sync's. */
+    eventId: uuid("event_id").references((): AnyPgColumn => events.id, { onDelete: "cascade" }),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
     invited: integer("invited").notNull().default(0),
@@ -1837,11 +1840,15 @@ export const slackSyncRuns = pgTable(
   },
   (t) => [
     index("slack_sync_runs_started_at_idx").on(t.startedAt),
-    check("slack_sync_runs_scope_check", sql`${t.scope} in ('all', 'channels', 'reminders')`),
-    // One sync at a time: a second insert while one runs is a conflict.
+    check(
+      "slack_sync_runs_scope_check",
+      sql`${t.scope} in ('all', 'channels', 'reminders', 'event') and (${t.scope} = 'event') = (${t.eventId} is not null)`,
+    ),
+    // One sync at a time for the cohort, and one for each event: a second insert while one runs is a conflict.
     uniqueIndex("slack_sync_runs_one_running_idx")
-      .on(t.status)
+      .on(sql`(coalesce(${t.eventId}::text, ''))`)
       .where(sql`${t.status} = 'running'`),
+    index("slack_sync_runs_event_idx").on(t.eventId, t.startedAt),
     check("slack_sync_runs_trigger_check", sql`${t.trigger} in ('schedule', 'manual')`),
     check("slack_sync_runs_status_check", sql`${t.status} in ('running', 'succeeded', 'skipped', 'failed')`),
   ],
@@ -4387,6 +4394,10 @@ export const events = pgTable(
     /** The roster stays as it is through HiBob syncs, apart from marking who has left. */
     rosterLocked: boolean("roster_locked").notNull().default(false),
     rsvpOpen: boolean("rsvp_open").notNull().default(false),
+    /** Its Slack tab's switch: Sync now does nothing while it is off. */
+    slackEnabled: boolean("slack_enabled").notNull().default(false),
+    /** Its Slack channel's name; blank for the one made from its own name (`eventChannelName`). */
+    slackChannel: text("slack_channel").notNull().default(""),
     rsvpIntroduction: text("rsvp_introduction").notNull().default(""),
     rsvpQuestions: jsonb("rsvp_questions").$type<EventQuestion[]>().notNull().default([]),
     /** The template its form was last started from; nothing follows from it afterwards. */
@@ -4400,6 +4411,7 @@ export const events = pgTable(
     index("events_start_idx").on(t.startDate),
     index("events_status_idx").on(t.status, t.startDate),
     check("events_status_check", sql`${t.status} in ('active', 'complete')`),
+    check("events_slack_channel_check", sql`${t.slackChannel} = '' or ${t.slackChannel} ~ '^[a-z0-9][a-z0-9_-]{0,79}$'`),
   ],
 );
 

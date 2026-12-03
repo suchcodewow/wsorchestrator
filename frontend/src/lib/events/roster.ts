@@ -205,6 +205,24 @@ export async function trackAttendees(
   };
 }
 
+/** Everyone on the roster with an email, but the excluded and those who have left: whom its Slack channel holds. */
+export async function rosterEmails(eventId: string): Promise<string[]> {
+  const rows = await db
+    .select({ email: eventRoster.email })
+    .from(eventRoster)
+    .where(
+      and(
+        eq(eventRoster.eventId, eventId),
+        eq(eventRoster.excluded, false),
+        eq(eventRoster.left, false),
+        sql`${eventRoster.email} is not null`,
+      ),
+    )
+    .orderBy(eventRoster.email)
+    .limit(EVENT_LIMITS.roster);
+  return [...new Set(rows.map((r) => r.email!.toLowerCase()))];
+}
+
 export type RosterCounts = {
   in: number;
   excluded: number;

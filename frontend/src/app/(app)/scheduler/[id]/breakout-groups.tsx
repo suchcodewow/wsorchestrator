@@ -353,7 +353,9 @@ function Groups({
         {note && <p className="-mt-2 text-xs text-red-700 dark:text-red-400">{note}</p>}
         {!hasFacility && (
           <p className="-mt-2 text-xs text-muted-foreground">
-            Pick a facility for this bootcamp on the Scheduler to give each instructor a room.
+            {api.startsWith("/api/events/")
+              ? "Pick a facility for this event with Edit event to give each instructor a room."
+              : "Pick a facility for this bootcamp on the Scheduler to give each instructor a room."}
           </p>
         )}
 
