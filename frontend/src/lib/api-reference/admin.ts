@@ -1642,12 +1642,18 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
           fields: [
             { name: "from", type: "string", required: true, note: "the bootcamp to copy" },
             { name: "replace", type: "boolean", note: "true to replace the sessions it has" },
+            {
+              name: "parts",
+              type: "{ sessions?: boolean, staff?: boolean, rooms?: boolean, assessments?: boolean, checklists?: boolean }",
+              note: "sessions, staff, rooms, assessments and checklists, each true unless false: what comes across. staff, rooms and assessments are the sessions' own, so they need sessions; without sessions this one's are kept and replace is not needed",
+            },
           ],
         },
         returns: "{ sessions: number, checklistItems: number, notes: string[] }",
         errors: [
           { status: 400, error: "invalid", when: "the body is not that shape" },
           { status: 400, error: "same_bootcamp", when: "from is this bootcamp" },
+          { status: 400, error: "nothing_picked", when: "parts leaves out both sessions and checklists" },
           ...FILL_ERRORS,
         ],
       },
@@ -2973,13 +2979,13 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
   {
     id: "superlatives",
     title: "Bootcamp superlatives",
-    intro: `The survey a Bootcamp's whole class, Sales and Engineers together, fills in once: for each superlative on the standing list ("Most likely to…"), one classmate, never themselves. Training Administrators edit the standing list on Logistics settings → Superlatives and send it from the Bootcamp's schedule; it is answered at /intake beside the daily surveys, and its votes are counted on Survey Results. A Bootcamp has at most one. Sending it copies the list and the class in, so a later change to either does not reach a survey already out.`,
+    intro: `The survey a Bootcamp's whole class, Sales and Engineers together, fills in once: for each superlative on the standing list ("Most likely to…"), one classmate, never themselves. Training Administrators edit the standing list on the Superlatives tab of the active bootcamp or of any event, and it is sent from that tab; it is answered at /intake beside the daily surveys, and its votes are counted on Survey Results. A Bootcamp has at most one. Sending it copies the list and the class in, so a later change to either does not reach a survey already out.`,
     endpoints: [
       {
         method: "GET",
         path: "/api/logistics/superlatives",
         summary: "Reads the standing list of superlatives.",
-        access: "trainingAdmin",
+        access: "signedIn",
         token: true,
         notes: "superlatives are in the order the survey asks them. updatedAt is null before the list has been saved, when it is empty.",
         returns: SUPERLATIVE_LIST_SHAPE,
@@ -3009,7 +3015,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
       {
         method: "GET",
         path: "/api/scheduler/bootcamps/{id}/superlatives",
-        summary: "Says whether a Bootcamp's superlatives are out, as its schedule's Send Superlatives button reads it.",
+        summary: "Says whether a Bootcamp's superlatives are out, as its Superlatives tab's Send Superlatives button reads it.",
         access: "scheduleReader",
         token: true,
         notes:

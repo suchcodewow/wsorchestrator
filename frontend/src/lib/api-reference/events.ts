@@ -811,12 +811,18 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           fields: [
             { name: "from", type: "string", required: true, note: "the event to copy" },
             { name: "replace", type: "boolean", note: "true to replace the sessions it has" },
+            {
+              name: "parts",
+              type: "{ sessions?: boolean, staff?: boolean, rooms?: boolean, assessments?: boolean, checklists?: boolean }",
+              note: "as for a bootcamp; assessments does nothing here, an event's breakout keeping No assessment",
+            },
           ],
         },
         returns: "{ sessions: number, checklistItems: number, notes: string[] }",
         errors: [
           { status: 400, error: "invalid", when: "the body is not that shape" },
           { status: 400, error: "same_bootcamp", when: "from is this event" },
+          { status: 400, error: "nothing_picked", when: "parts leaves out both sessions and checklists" },
           { status: 404, error: "not_found", when: "from is not an event" },
           { status: 409, error: "has_sessions", when: "it has sessions and replace is not true" },
         ],
@@ -970,7 +976,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
       {
         method: "GET",
         path: "/api/events/{id}/superlatives",
-        summary: "Says whether the event's superlatives are out, as its schedule's Send Superlatives button reads it.",
+        summary: "Says whether the event's superlatives are out, as its Superlatives tab's Send Superlatives button reads it.",
         access: "eventReader",
         token: true,
         notes: "status is null while they are not out.",

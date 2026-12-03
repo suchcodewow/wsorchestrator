@@ -85,6 +85,7 @@ import { EVENT_SETTINGS_TABS } from "@/app/(app)/event-settings/tabs";
 import { LOGISTICS_SETTINGS_TABS } from "@/app/(app)/logistics-settings/tabs";
 import { GAMES_TABS } from "@/app/(app)/games/tabs";
 import { GAMES_SETTINGS_TABS } from "@/app/(app)/games-settings/tabs";
+import { visibleActiveBootcampTabs } from "@/app/(app)/scheduler/active/tabs";
 import { LOGISTICS_TABS } from "@/app/(app)/logistics/tabs";
 import { EVALS_TABS } from "@/app/(app)/evals/tabs";
 import { visibleReportingTabs } from "@/app/(app)/reporting/tabs";
@@ -208,11 +209,11 @@ const PAGES: Record<string, PageCase> = {
   // The seeded bootcamp is the active one, which opens on its own tabs.
   "/scheduler/<a bootcamp>": {
     path: () => `/scheduler/${bootcampId}`,
-    expect: (a) => (canSeeScheduler(a) ? { to: "/scheduler/active/schedule" } : 404),
+    expect: (a) => (canSeeScheduler(a) ? { to: "/scheduler/active" } : 404),
   },
   "/scheduler/active": {
     path: () => "/scheduler/active",
-    expect: (a) => (canSeeScheduler(a) ? { to: "/scheduler/active/schedule" } : 404),
+    expect: (a) => (canSeeScheduler(a) ? { to: visibleActiveBootcampTabs(a)[0]!.href } : 404),
   },
   "/scheduler/active/schedule": { path: () => "/scheduler/active/schedule", expect: gated(canSeeScheduler) },
   "/scheduler/<a bootcamp>/print": { path: () => `/scheduler/${bootcampId}/print?day=1`, expect: gated(canSeeScheduler) },
@@ -234,6 +235,7 @@ const PAGES: Record<string, PageCase> = {
   "/events/<unknown>/surveys": { path: () => `/events/${MISSING}/surveys`, expect: () => 404 },
   "/events/<unknown>/print": { path: () => `/events/${MISSING}/print`, expect: () => 404 },
   "/events/<unknown>/slack": { path: () => `/events/${MISSING}/slack`, expect: () => 404 },
+  "/events/<unknown>/superlatives": { path: () => `/events/${MISSING}/superlatives`, expect: () => 404 },
   "/events/<unknown>/slack/<unknown>": { path: () => `/events/${MISSING}/slack/${MISSING}`, expect: () => 404 },
   "/events/<unknown>/surveys/<unknown>": { path: () => `/events/${MISSING}/surveys/${MISSING}`, expect: () => 404 },
   "/events/<unknown>/surveys/superlatives/<unknown>": {
@@ -323,7 +325,12 @@ const PAGES: Record<string, PageCase> = {
   "/logistics-settings/pre-bootcamp": { path: () => "/logistics-settings/pre-bootcamp", expect: gated(canManageTrainingSettings) },
   "/logistics-settings/pre-intermediate": { path: () => "/logistics-settings/pre-intermediate", expect: gated(canManageTrainingSettings) },
   "/logistics-settings/responses": { path: () => "/logistics-settings/responses", expect: gated(canManageTrainingSettings) },
-  "/logistics-settings/superlatives": { path: () => "/logistics-settings/superlatives", expect: gated(canManageTrainingSettings) },
+  "/logistics-settings/superlatives": {
+    path: () => "/logistics-settings/superlatives",
+    expect: () => ({ to: "/scheduler/active/superlatives" }),
+    signedOut: { to: "/scheduler/active/superlatives" },
+  },
+  "/scheduler/active/superlatives": { path: () => "/scheduler/active/superlatives", expect: gated(canSeeScheduler) },
   "/logistics-settings/responses?all": {
     path: () => "/logistics-settings/responses?form=all&q=x",
     expect: gated(canManageTrainingSettings),
@@ -921,7 +928,7 @@ const ROUTES: RouteCase[] = [
   { method: "GET", path: "/api/logistics/intake-forms/bootcamp", allowed: canManageTrainingSettings },
   { method: "GET", path: "/api/logistics/intake-forms/intermediate", allowed: canManageTrainingSettings },
   { method: "PUT", path: "/api/logistics/intake-forms/bootcamp", allowed: canManageTrainingSettings, body: () => ({}) },
-  { method: "GET", path: "/api/logistics/superlatives", allowed: canManageTrainingSettings },
+  { method: "GET", path: "/api/logistics/superlatives", allowed: true },
   { method: "PUT", path: "/api/logistics/superlatives", allowed: canManageTrainingSettings, body: () => ({}) },
   {
     method: "GET",

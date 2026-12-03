@@ -15,6 +15,7 @@
  */
 
 import "server-only";
+import { COPY_ALL, type CopyParts } from "./copy-parts";
 
 import { and, eq, inArray, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -1202,12 +1203,13 @@ type NewSession = {
   staff: StaffRow[];
 };
 
-export type FillError = "not_found" | "has_sessions" | "same_bootcamp";
+export type FillError = "not_found" | "has_sessions" | "same_bootcamp" | "nothing_picked";
 
 export const FILL_STATUS_FOR: Record<FillError, number> = {
   not_found: 404,
   has_sessions: 409,
   same_bootcamp: 400,
+  nothing_picked: 400,
 };
 
 /** A checklist item to copy, to do again, with whom its name tags. */
@@ -1276,14 +1278,15 @@ async function loadChecklistDay(owner: Pick<ScheduleOwner, "kind" | "id">, track
 async function writeSchedule(
   actorId: string,
   owner: Pick<ScheduleOwner, "kind" | "id">,
-  sessions: NewSession[],
+  /** Null keeps the sessions it has. */
+  sessions: NewSession[] | null,
   items: NewChecklistItem[],
 ): Promise<{ added: number; had: number; full: number }> {
   const tagger = items.length > 0 ? await taggerOf(actorId) : null;
   return db.transaction(async (tx) => {
-    await tx.delete(scheduleSessions).where(ownedBy(owner as ScheduleOwner));
-    for (let i = 0; i < sessions.length; i += INSERT_BATCH) {
-      const batch = sessions.slice(i, i + INSERT_BATCH);
+    if (sessions) await tx.delete(scheduleSessions).where(ownedBy(owner as ScheduleOwner));
+    for (let i = 0; i < (sessions?.length ?? 0); i += INSERT_BATCH) {
+      const batch = sessions!.slice(i, i + INSERT_BATCH);
       const made = await tx
         .insert(scheduleSessions)
         .values(batch.map((s) => ({ ...s, staff: undefined, ...ownerValues(owner, s.track), createdBy: actorId })))
@@ -1419,21 +1422,26 @@ function trackPairs(target: CopySide, source: CopySide): { to: string; from: str
  * The checklists of the days it keeps, and a bootcamp's Prep Day, are added
  * to its own, every item to do. An owner or a tag who may not run a session
  * on the target is left off, and said so.
+ *
+ * `parts` picks what comes across (`CopyParts`); refused as `nothing_picked` with neither sessions nor checklists.
  */
 export async function copyOwnedSchedule(
   actorId: string,
   target: CopySide,
   source: CopySide,
   replace: boolean,
+  parts: CopyParts = COPY_ALL,
 ): Promise<{ ok: true; summary: FillSummary } | { ok: false; error: FillError }> {
   const kind = target.owner.kind;
+  if (!parts.sessions && !parts.checklists) return { ok: false, error: "nothing_picked" };
   const noun = kind === "bootcamp" ? "bootcamp" : "event";
   if (source.owner.id === target.owner.id) return { ok: false, error: "same_bootcamp" };
   if (source.owner.kind !== kind) return { ok: false, error: "not_found" };
   noteAudit({ target: target.owner.id, targetLabel: `${target.owner.scheduleLabel}, from ${source.owner.scheduleLabel}` });
-  if (!replace && (await hasSessions(target.owner))) return { ok: false, error: "has_sessions" };
+  if (parts.sessions && !replace && (await hasSessions(target.owner))) return { ok: false, error: "has_sessions" };
 
-  const keepRooms = Boolean(target.owner.facilityId) && target.owner.facilityId === source.owner.facilityId;
+  const sameFacility = Boolean(target.owner.facilityId) && target.owner.facilityId === source.owner.facilityId;
+  const keepRooms = parts.rooms && sameFacility;
   const notes: string[] = [];
   const sessions: NewSession[] = [];
   const checklistDays: { from: string; to: string; day: number }[] =
@@ -1444,7 +1452,9 @@ export async function copyOwnedSchedule(
     const from = daysOn(source.owner, fromTrack);
     const to = daysOn(target.owner, toTrack);
     for (let d = 1; d <= Math.min(from, to); d++) checklistDays.push({ from: fromTrack, to: toTrack, day: d });
-    const days = await Promise.all(Array.from({ length: Math.min(from, to) }, (_, d) => loadDay(db, source.owner, fromTrack, d + 1)));
+    const days = parts.sessions
+      ? await Promise.all(Array.from({ length: Math.min(from, to) }, (_, d) => loadDay(db, source.owner, fromTrack, d + 1)))
+      : [];
     for (const day of days) {
       for (const s of day) {
         if (s.roomId || s.staff.some((p) => p.roomId)) hadRooms = true;
@@ -1462,13 +1472,14 @@ export async function copyOwnedSchedule(
           emoji: s.emoji,
           color: s.color,
           roomId: keepRooms ? s.roomId : null,
-          assessmentId: kind === "bootcamp" ? s.assessmentId : null,
-          noAssessment: s.noAssessment,
-          staff: s.staff.map((p) => ({ ...p, roomId: keepRooms ? p.roomId : null })),
+          assessmentId: kind === "bootcamp" && parts.assessments ? s.assessmentId : null,
+          // An event's breakout is always without one, so its mark comes whatever is picked.
+          noAssessment: kind === "event" || parts.assessments ? s.noAssessment : false,
+          staff: parts.staff ? s.staff.map((p) => ({ ...p, roomId: keepRooms ? p.roomId : null })) : [],
         });
       }
     }
-    if (from > to) {
+    if (from > to && parts.sessions) {
       const label = source.trackLabel(fromTrack);
       notes.push(
         to === 0
@@ -1478,12 +1489,12 @@ export async function copyOwnedSchedule(
     }
   }
   const unpaired = source.owner.tracks.filter((t) => t.days > 0 && !pairs.some((p) => p.from === t.key));
-  if (unpaired.length > 0) {
+  if (unpaired.length > 0 && parts.sessions) {
     notes.push(
       `Left out ${unpaired.map((t) => source.trackLabel(t.key)).join(", ")}: this ${noun} has no track to put ${unpaired.length === 1 ? "it" : "them"} on.`,
     );
   }
-  if (hadRooms && !keepRooms) notes.push(`Rooms were left off: the two ${noun}s are not at the same facility.`);
+  if (hadRooms && parts.rooms && !sameFacility) notes.push(`Rooms were left off: the two ${noun}s are not at the same facility.`);
   const pool = await target.pool();
   const outsiders = outsiderNote(sessions, pool, kind);
   if (outsiders) notes.push(outsiders);
@@ -1491,7 +1502,7 @@ export async function copyOwnedSchedule(
   const inPool = new Set(pool.map((p) => p.email));
   const leftOff = new Map<string, string>();
   const loaded = await Promise.all(
-    checklistDays.map(async (d) =>
+    (parts.checklists ? checklistDays : []).map(async (d) =>
       (await loadChecklistDay(source.owner, d.from, d.day)).map((i) => ({ ...i, track: d.to as ScheduleTrack })),
     ),
   );
@@ -1512,7 +1523,7 @@ export async function copyOwnedSchedule(
     );
   }
 
-  const copied = await writeSchedule(actorId, target.owner, sessions, items);
+  const copied = await writeSchedule(actorId, target.owner, parts.sessions ? sessions : null, items);
   if (copied.had > 0) {
     notes.push(`Left out ${copied.had} checklist item${copied.had === 1 ? "" : "s"} this ${noun} already has on the same half-day.`);
   }
@@ -1530,6 +1541,7 @@ export async function copySchedule(
   bootcampId: string,
   sourceId: string,
   replace: boolean,
+  parts: CopyParts = COPY_ALL,
 ): Promise<{ ok: true; summary: FillSummary } | { ok: false; error: FillError }> {
   if (sourceId === bootcampId) return { ok: false, error: "same_bootcamp" };
   const [target, source] = await Promise.all([scheduleBootcamp(bootcampId), scheduleBootcamp(sourceId)]);
@@ -1539,7 +1551,7 @@ export async function copySchedule(
     pool: () => instructorPool(b.id),
     trackLabel: (t) => TRACK_LABELS[t as ScheduleTrack] ?? "Track",
   });
-  return copyOwnedSchedule(actorId, side(target), side(source), replace);
+  return copyOwnedSchedule(actorId, side(target), side(source), replace, parts);
 }
 
 /** An earlier schedule to copy from: a bootcamp, by its start, or an event, by its name too. */

@@ -45,6 +45,11 @@ export function EditEventButton({
         facilities={facilities}
         ruleGroups={ruleGroups}
         onSaved={() => router.refresh()}
+        onCopySchedule={() => {
+          setOpen(false);
+          // The schedule's own copy dialog opens on ?copy=1.
+          router.push(`/events/${id}/schedule?copy=1`);
+        }}
       />
     </>
   );

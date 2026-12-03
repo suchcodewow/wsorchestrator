@@ -22,7 +22,7 @@ import type { SurveySlackOutcome } from "@/lib/surveys/survey-values";
 
 const ERRORS: Record<string, string> = {
   impersonating: "You are viewing the app as someone else, so the superlatives cannot be sent.",
-  no_superlatives: "There are no superlatives to send. Add them in Logistics settings → Superlatives first.",
+  no_superlatives: "There are no superlatives to send. Add them to the list on this tab first.",
 };
 
 /** What differs between a Bootcamp's and an event's. */

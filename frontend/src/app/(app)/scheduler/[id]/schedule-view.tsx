@@ -36,6 +36,7 @@ import {
   CalendarDays,
   Check,
   Clock,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -46,6 +47,13 @@ import {
   UserRound,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { SCHEDULE_LIMITS, type ScheduleTrack } from "@/db/schema";
 import type { EventSchedule } from "@/lib/events/schedule";
@@ -55,7 +63,6 @@ import type { ChecklistDayCount, ChecklistMark } from "@/lib/scheduler/checklist
 import { findIssues, tally } from "@/lib/scheduler/issues";
 import type { CopySource, Schedule, SessionRow } from "@/lib/scheduler/schedule";
 import type { SessionTypeRow } from "@/lib/scheduler/session-types";
-import type { SuperlativeStatus } from "@/lib/surveys/superlative-values";
 import { attendeeCount, dayDate, findClashes, place, snapStart } from "@/lib/scheduler/timeline";
 import { type ScheduleViewMode, writeScheduleCondensedCookie, writeScheduleViewCookie } from "@/lib/scheduler/schedule-prefs";
 import { cn } from "@/lib/utils";
@@ -63,7 +70,6 @@ import { PillSwitch } from "@/components/pill-switch";
 import { BootcampDialog } from "../bootcamp-dialog";
 import { BESIDE_PREFIX, Board, COLUMN_ATTR, SCALE, SessionFace, besideAt, useClock, type BoardColumn, type Density } from "./board";
 import { useChecklistButtons } from "./checklist";
-import { SuperlativesButton } from "./superlatives-button";
 import { useSurveyButtons, type SurveyButtonsKind } from "./surveys";
 import { dayOf, everyDay, keyOf, locate, moveTo, resize, type Days } from "./days";
 import { CopyDialog } from "./copy-dialog";
@@ -87,14 +93,13 @@ type SaveState = { state: "idle" | "waiting" | "saving" } | { state: "error"; me
 
 /**
  * What a schedule adds to the board besides its sessions, each there when the
- * schedule has it: every schedule has its checklists, daily surveys and
- * superlatives, and can be filled from an earlier one of its kind; a bootcamp
- * has its own Edit button too (an event is edited from its header).
+ * schedule has it: every schedule has its checklists and daily surveys, and
+ * can be filled from an earlier one of its kind, from its Edit dialog; a
+ * bootcamp has its own Edit button (an event is edited from its header, which
+ * opens the copy here with ?copy=1). Superlatives are a tab of their own.
  */
 export type ScheduleFeatures = {
   surveys: SurveyButtonsKind;
-  /** Whether the superlatives are out, and how many superlatives the standing list has to send. */
-  superlatives: { status: SuperlativeStatus | null; listed: number };
   /** How much of each half of each track-day's checklist is done, and the items still to do marked at their time. */
   checklist?: { counts: ChecklistDayCount[]; marks: ChecklistMark[] };
   /** Earlier schedules this one can be filled from. */
@@ -128,10 +133,6 @@ export type Extras = {
   footerAction?: (column: BoardColumn) => ReactNode;
   /** Among the view controls, after Me. */
   toolbar?: ReactNode;
-  /** At the right of the toolbar, before the save state. */
-  toolbarEnd?: ReactNode;
-  /** After the save state. */
-  toolbarLast?: ReactNode;
   /** Above the board, under any notice. */
   banner?: ReactNode;
   /** Under the board. */
@@ -151,8 +152,22 @@ const NO_CLASSES: ClassLists = { bootcamp: { sales: [], engineer: [] }, intermed
 function useScheduleExtras(ctx: ExtrasContext, features: ScheduleFeatures): Extras {
   const { schedule, canManage, flush, reload, setNotice, sessionCount } = ctx;
   const bootcamp = "bootcamp" in schedule ? schedule.bootcamp : null;
-  const event = "event" in schedule ? schedule.event : null;
+  const searchParams = useSearchParams();
+  const router = useRouter();
   const [filling, setFilling] = useState(false);
+  // An event's Edit dialog, in its header, sends ?copy=1 here to open the copy, and the address is put back.
+  const wantsCopy = searchParams.get("copy") === "1";
+  const [sawCopy, setSawCopy] = useState(false);
+  if (wantsCopy !== sawCopy) {
+    setSawCopy(wantsCopy);
+    if (wantsCopy && canManage) setFilling(true);
+  }
+  useEffect(() => {
+    if (!wantsCopy) return;
+    const next = new URLSearchParams(searchParams.toString());
+    next.delete("copy");
+    router.replace(next.size ? `?${next}` : window.location.pathname, { scroll: false });
+  }, [wantsCopy, searchParams, router]);
   const [editingBootcamp, setEditingBootcamp] = useState(false);
   const checklistButtons = useChecklistButtons({
     host: ctx.host,
@@ -170,9 +185,8 @@ function useScheduleExtras(ctx: ExtrasContext, features: ScheduleFeatures): Extr
   });
   const checklist = Boolean(features.checklist);
   const sources = features.copy?.sources ?? [];
-  const copying = canManage && sources.length > 0;
+  const copying = canManage && Boolean(features.copy);
   const noun = bootcamp ? "bootcamp" : "event";
-  const ownerOf = bootcamp ? ({ kind: "bootcamp", id: bootcamp.id } as const) : ({ kind: "event", id: event!.id } as const);
   return {
     headerAction: checklist ? checklistButtons.dayButton : undefined,
     corner: checklist ? checklistButtons.prepDayButton : undefined,
@@ -184,22 +198,7 @@ function useScheduleExtras(ctx: ExtrasContext, features: ScheduleFeatures): Extr
         Edit
       </Button>
     ),
-    toolbarEnd: (
-      <SuperlativesButton
-        of={ownerOf}
-        initial={features.superlatives.status}
-        listed={features.superlatives.listed}
-        canManage={canManage}
-        onNotice={setNotice}
-      />
-    ),
-    toolbarLast: copying && (
-      <Button variant="outline" size="sm" onClick={() => setFilling(true)}>
-        <Copy />
-        Copy a schedule
-      </Button>
-    ),
-    banner: copying && sessionCount === 0 && (
+    banner: copying && sources.length > 0 && sessionCount === 0 && (
       <motion.div
         variants={riseChild}
         className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed px-5 py-4"
@@ -238,6 +237,14 @@ function useScheduleExtras(ctx: ExtrasContext, features: ScheduleFeatures): Extr
             sources={sources}
             canManageStaff={features.editBootcamp.canManageStaff}
             onSaved={() => void reload()}
+            onCopySchedule={
+              copying
+                ? () => {
+                    setEditingBootcamp(false);
+                    setFilling(true);
+                  }
+                : undefined
+            }
           />
         )}
       </>
@@ -670,22 +677,23 @@ export function ScheduleView({
           />
 
           {view === "week" ? (
-            <div role="radiogroup" aria-label="Track" className="flex flex-wrap gap-1">
-              {tracks.map((t) => (
-                <button
-                  key={t}
-                  role="radio"
-                  aria-checked={shownTrack === t}
-                  onClick={() => setTrack(t)}
-                  className={cn(
-                    "rounded-full border px-3 py-1 text-sm transition-colors",
-                    shownTrack === t ? "border-brand-border bg-brand/8 font-medium" : "text-muted-foreground hover:bg-accent",
-                  )}
-                >
-                  {trackLabel(host, t)}
-                </button>
-              ))}
-            </div>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="sm" className="h-8 rounded-full" aria-label="Track">
+                  {trackLabel(host, shownTrack)}
+                  <ChevronDown className="size-3.5 text-muted-foreground" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                <DropdownMenuRadioGroup value={shownTrack} onValueChange={(t) => setTrack(t as ScheduleTrack)}>
+                  {tracks.map((t) => (
+                    <DropdownMenuRadioItem key={t} value={t}>
+                      {trackLabel(host, t)}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
           ) : (
             <div className="inline-flex items-center rounded-full border bg-card p-0.5 shadow-xs">
               <Button
@@ -720,8 +728,8 @@ export function ScheduleView({
           {extras.toolbar}
           <Button
             variant="outline"
-            size="sm"
-            className="h-8 rounded-full px-2.5"
+            size="icon"
+            className="size-8 rounded-full"
             aria-label="Hours assigned to each person"
             title="Hours assigned to each person"
             onClick={() => setShowHours(true)}
@@ -730,7 +738,6 @@ export function ScheduleView({
               <UserRound />
               <Clock className="absolute -right-1.5 -bottom-1 size-2.5 rounded-full bg-background" strokeWidth={3} />
             </span>
-            hours
           </Button>
           <Button
             variant="outline"
@@ -775,9 +782,7 @@ export function ScheduleView({
               </Tooltip>
             </TooltipProvider>
           )}
-          {extras.toolbarEnd}
           {canManage && <SaveBadge save={save} onRetry={() => void flush()} />}
-          {extras.toolbarLast}
         </div>
       </motion.div>
 

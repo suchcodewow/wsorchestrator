@@ -8,7 +8,8 @@
  *
  * Here the source has Main (2 days) and Partners (2 days), and the target
  * Main (2 days) and Workshop (1 day): Main fills Main, and Partners, in the
- * same place, fills Workshop's one day.
+ * same place, fills Workshop's one day. A copy can also take only some of
+ * what it would bring: the sessions without who runs them, or the checklists alone.
  */
 
 import "../support/test-env";
@@ -115,5 +116,32 @@ describe("copying an event's schedule", () => {
     assert.deepEqual(await copyScheduleOn(admin.id, { kind: "event", id: target }, source, false), { ok: false, error: "has_sessions" });
     assert.ok((await copyScheduleOn(admin.id, { kind: "event", id: target }, source, true)).ok);
     assert.deepEqual(await copyScheduleOn(admin.id, { kind: "event", id: target }, target, true), { ok: false, error: "same_bootcamp" });
+  });
+
+  test("copies only the parts picked, and keeps its own sessions without them", async () => {
+    const event = { kind: "event", id: target } as const;
+    const none = { sessions: false, staff: false, rooms: false, assessments: false, checklists: false };
+    assert.deepEqual(await copyScheduleOn(admin.id, event, source, false, none), { ok: false, error: "nothing_picked" });
+
+    // Sessions without who runs them.
+    const bare = await copyScheduleOn(admin.id, event, source, true, { ...none, sessions: true });
+    assert.ok(bare.ok, JSON.stringify(bare));
+    assert.deepEqual([bare.summary.sessions, bare.summary.checklistItems], [2, 0]);
+    const t = await tracksOf(target);
+    const schedule = (await loadEventSchedule(target))!;
+    assert.ok(
+      Object.values(schedule.days)
+        .flat(2)
+        .every((s) => s.staff.length === 0),
+    );
+
+    // Checklists alone need no replace, and leave the sessions there as they are.
+    const lists = await copyScheduleOn(admin.id, event, source, false, { ...none, checklists: true });
+    assert.ok(lists.ok, JSON.stringify(lists));
+    assert.equal(lists.summary.sessions, 0);
+    assert.deepEqual(
+      (await loadEventSchedule(target))!.days[t.Workshop!]!.map((d) => d.map((s) => s.name)),
+      [["Partners day one"]],
+    );
   });
 });

@@ -119,6 +119,7 @@ export function EventDialog({
   facilities,
   ruleGroups,
   onSaved,
+  onCopySchedule,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -131,6 +132,8 @@ export function EventDialog({
   facilities: { id: string; name: string }[];
   ruleGroups: { id: string; name: string }[];
   onSaved: (id: string) => void;
+  /** Opens the copy of an earlier event's schedule into this one's; only on an event being changed. */
+  onCopySchedule?: () => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -143,6 +146,7 @@ export function EventDialog({
           facilities={facilities}
           ruleGroups={ruleGroups}
           onClose={() => onOpenChange(false)}
+          onCopySchedule={onCopySchedule}
           onSaved={(id) => {
             onOpenChange(false);
             onSaved(id);
@@ -161,6 +165,7 @@ function EventForm({
   ruleGroups,
   onClose,
   onSaved,
+  onCopySchedule,
 }: {
   eventId: string | null;
   grantsAdmin: boolean;
@@ -169,6 +174,7 @@ function EventForm({
   ruleGroups: { id: string; name: string }[];
   onClose: () => void;
   onSaved: (id: string) => void;
+  onCopySchedule?: () => void;
 }) {
   const [loaded, setLoaded] = useState(eventId === null);
   const [name, setName] = useState("");
@@ -639,6 +645,12 @@ function EventForm({
           )}
 
           <DialogFooter>
+            {eventId && onCopySchedule && (
+              <Button type="button" variant="outline" className="sm:mr-auto" disabled={pending} onClick={onCopySchedule}>
+                <Copy />
+                Copy a schedule
+              </Button>
+            )}
             <Button type="button" variant="ghost" disabled={pending} onClick={onClose}>
               Cancel
             </Button>

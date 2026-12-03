@@ -22,8 +22,8 @@ export default async function BootcampSchedulePage({ params }: { params: Promise
   const readable = id.success && (await mayReadBootcamp({ access: session.user.access, email: session.user.email ?? null }, id.data));
   const schedule = readable ? await loadSchedule(id.data) : null;
   if (!schedule) notFound();
-  // The active bootcamp has tabs of its own: its cohort, channel contacts and Slack beside its schedule.
-  if (schedule.bootcamp.status === "active") redirect("/scheduler/active/schedule");
+  // The active bootcamp has tabs of its own: its cohort, channel contacts, Slack and superlatives beside its schedule.
+  if (schedule.bootcamp.status === "active") redirect("/scheduler/active");
 
   return (
     <SchedulePage schedule={schedule} viewer={{ id: session.user.id, email: session.user.email ?? "", access: session.user.access }} />

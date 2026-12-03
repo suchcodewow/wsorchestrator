@@ -16,7 +16,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
-import { Check, Loader2, X } from "lucide-react";
+import { Check, Copy, Loader2, X } from "lucide-react";
 import { EmployeePicker } from "@/components/employee-picker";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -142,6 +142,7 @@ export function BootcampDialog({
   sources,
   onSaved,
   canManageStaff = true,
+  onCopySchedule,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -154,6 +155,8 @@ export function BootcampDialog({
   onSaved?: () => void;
   /** Whether they may change who is on its Additional Staff: a Training administrator. Someone at Edit only sees it. */
   canManageStaff?: boolean;
+  /** Opens the copy of an earlier schedule into this one's, on a bootcamp being changed; none when they may not. */
+  onCopySchedule?: () => void;
 }) {
   const router = useRouter();
   const [btc, setBtc] = useState<ClassDraft>({ on: true, start: "", end: "" });
@@ -431,6 +434,12 @@ export function BootcampDialog({
           )}
 
           <DialogFooter>
+            {editing && onCopySchedule && (
+              <Button type="button" variant="outline" className="sm:mr-auto" disabled={pending} onClick={onCopySchedule}>
+                <Copy />
+                Copy a schedule
+              </Button>
+            )}
             <Button type="button" variant="ghost" disabled={pending} onClick={() => onOpenChange(false)}>
               Cancel
             </Button>

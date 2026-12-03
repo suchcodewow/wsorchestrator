@@ -1,6 +1,6 @@
 /** The tabs across the top of the active bootcamp, as an event has its own. */
 
-import { CalendarClock, Contact, Hash, Users, type LucideIcon } from "lucide-react";
+import { CalendarClock, Contact, Hash, Trophy, Users, type LucideIcon } from "lucide-react";
 import { canManageTrainingSettings, canSeeCurrentCohort, type Access } from "@/lib/roles";
 
 export type ActiveBootcampTab = {
@@ -12,10 +12,11 @@ export type ActiveBootcampTab = {
 };
 
 export const ACTIVE_BOOTCAMP_TABS: ActiveBootcampTab[] = [
-  { href: "/scheduler/active/schedule", label: "Schedule", Icon: CalendarClock },
   { href: "/scheduler/active/cohort", label: "Cohort", Icon: Users, visible: canSeeCurrentCohort },
+  { href: "/scheduler/active/schedule", label: "Schedule", Icon: CalendarClock },
   { href: "/scheduler/active/channel-contacts", label: "Additional Channel Contacts", Icon: Contact, visible: canManageTrainingSettings },
   { href: "/scheduler/active/slack", label: "Slack", Icon: Hash, visible: canManageTrainingSettings },
+  { href: "/scheduler/active/superlatives", label: "Superlatives", Icon: Trophy },
 ];
 
 export function visibleActiveBootcampTabs(access: Access): ActiveBootcampTab[] {

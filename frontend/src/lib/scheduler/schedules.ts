@@ -6,6 +6,7 @@
  */
 
 import "server-only";
+import { COPY_ALL, type CopyParts } from "./copy-parts";
 
 import { and, sql } from "drizzle-orm";
 import type { z } from "zod";
@@ -141,11 +142,12 @@ export async function copyScheduleOn(
   ref: ScheduleRef,
   sourceId: string,
   replace: boolean,
+  parts: CopyParts = COPY_ALL,
 ): Promise<{ ok: true; summary: FillSummary } | { ok: false; error: FillError }> {
   if (sourceId === ref.id) return { ok: false, error: "same_bootcamp" };
   const [target, source] = await Promise.all([openOwner(ref), openOwner({ kind: ref.kind, id: sourceId })]);
   if (!target || !source) return { ok: false, error: "not_found" };
-  return copyOwnedSchedule(actorId, target, source, replace);
+  return copyOwnedSchedule(actorId, target, source, replace, parts);
 }
 
 /** The latest schedules of `ref`'s kind with sessions to start from, leaving out `ref` itself. */

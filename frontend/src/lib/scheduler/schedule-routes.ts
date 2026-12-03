@@ -13,6 +13,7 @@
  */
 
 import "server-only";
+import { COPY_ALL } from "./copy-parts";
 
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -477,6 +478,16 @@ const copySchema = z.object({
   from: z.string().uuid(),
   /** Whether to replace the sessions it has; without it, a schedule with any is refused. */
   replace: z.boolean().default(false),
+  /** What comes across; each part left out defaults to true, so a body without it copies everything. */
+  parts: z
+    .object({
+      sessions: z.boolean().default(true),
+      staff: z.boolean().default(true),
+      rooms: z.boolean().default(true),
+      assessments: z.boolean().default(true),
+      checklists: z.boolean().default(true),
+    })
+    .default(COPY_ALL),
 });
 
 /** GET …/schedule/copy: the earlier schedules of its kind this one can start from. */
@@ -492,7 +503,7 @@ export async function postCopy(req: Request, { params }: Params, kind: ScheduleK
   if (error) return error;
   const parsed = copySchema.safeParse(await body(req));
   if (!parsed.success) return invalid();
-  const result = await copyScheduleOn(opened.user.id, opened, parsed.data.from, parsed.data.replace);
+  const result = await copyScheduleOn(opened.user.id, opened, parsed.data.from, parsed.data.replace, parsed.data.parts);
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: FILL_STATUS_FOR[result.error] });
   return NextResponse.json(result.summary);
 }

@@ -1,7 +1,7 @@
 /**
  * The one schedule screen, for a bootcamp or an event: loads what the board
  * needs besides the schedule itself, the session types to add from, the
- * surveys and superlatives out, and whichever of checklists, copying and
+ * surveys out, and whichever of checklists, copying and
  * editing the schedule has, then draws `ScheduleView`. The bootcamp page and
  * an event's Schedule tab each put it in their own frame.
  */
@@ -14,7 +14,6 @@ import { copySources, type Schedule } from "@/lib/scheduler/schedule";
 import { parseScheduleCondensed, parseScheduleView, SCHEDULE_CONDENSED_COOKIE, SCHEDULE_VIEW_COOKIE } from "@/lib/scheduler/schedule-prefs";
 import { allSessionTypes } from "@/lib/scheduler/session-types";
 import { eventSurveyDays } from "@/lib/surveys/event-surveys";
-import { getSuperlativeList, superlativeStatusOf } from "@/lib/surveys/superlatives";
 import { copySourcesOn } from "@/lib/scheduler/schedules";
 import { surveyDays } from "@/lib/surveys/surveys";
 import { ScheduleView, type ScheduleFeatures } from "./schedule-view";
@@ -36,13 +35,7 @@ export async function ScheduleScreen({
   const ref = bootcamp
     ? ({ kind: "bootcamp", id: bootcamp.id } as const)
     : ({ kind: "event", id: (schedule as EventSchedule).event.id } as const);
-  const [types, superlatives, superlativeList, cookieJar] = await Promise.all([
-    canManage ? allSessionTypes() : [],
-    superlativeStatusOf(ref),
-    canManage ? getSuperlativeList() : null,
-    cookies(),
-  ]);
-  const common = { superlatives: { status: superlatives, listed: superlativeList?.superlatives.length ?? 0 } };
+  const [types, cookieJar] = await Promise.all([canManage ? allSessionTypes() : [], cookies()]);
   let features: ScheduleFeatures;
   if (bootcamp) {
     const [days, counts, marks, sources, facilities] = await Promise.all([
@@ -53,7 +46,6 @@ export async function ScheduleScreen({
       canManage ? facilityPicks() : [],
     ]);
     features = {
-      ...common,
       surveys: { kind: "bootcamp", bootcampId: bootcamp.id, days },
       checklist: { counts, marks },
       copy: { sources },
@@ -63,7 +55,6 @@ export async function ScheduleScreen({
     const { event } = schedule as EventSchedule;
     const [counts, marks, sources] = await Promise.all([checklistCounts(ref), checklistMarks(ref), canManage ? copySourcesOn(ref) : []]);
     features = {
-      ...common,
       checklist: { counts, marks },
       copy: { sources },
       surveys: {

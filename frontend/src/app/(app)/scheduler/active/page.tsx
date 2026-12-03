@@ -1,8 +1,13 @@
-/** Sends /scheduler/active to its Schedule tab. */
+/** Sends /scheduler/active to the first of its tabs the viewer can see. */
 
-import { redirect } from "next/navigation";
-import { ACTIVE_BOOTCAMP_TABS } from "./tabs";
+import { notFound, redirect } from "next/navigation";
+import { auth, signInPath } from "@/auth";
+import { canSeeScheduler } from "@/lib/roles";
+import { visibleActiveBootcampTabs } from "./tabs";
 
-export default function ActiveBootcampPage() {
-  redirect(ACTIVE_BOOTCAMP_TABS[0]!.href);
+export default async function ActiveBootcampPage() {
+  const session = await auth();
+  if (!session?.user) redirect(await signInPath());
+  if (!canSeeScheduler(session.user.access)) notFound();
+  redirect(visibleActiveBootcampTabs(session.user.access)[0]!.href);
 }

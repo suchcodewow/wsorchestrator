@@ -9,7 +9,7 @@ const nextConfig: NextConfig = {
       allowedOrigins: ["localhost:3000"],
     },
   },
-  // Cohorts and Cohort Settings were split between the active bootcamp's tabs and Admin Settings; old
+  // Cohorts, Cohort Settings and Logistics settings → Superlatives were split between the active bootcamp's tabs and Admin Settings; old
   // bookmarks, and links in messages already sent, land where each page went. /cohorts/name-cards stays.
   async redirects() {
     const to = (source: string, destination: string) => ({ source, destination, permanent: false });
@@ -22,6 +22,7 @@ const nextConfig: NextConfig = {
       to("/cohort-settings/:tab(hibob|employees|workday|workday-employees|automation|organization)", "/admin-settings/:tab"),
       to("/cohort-settings/channel-contacts", "/scheduler/active/channel-contacts"),
       to("/cohort-settings/slack/:path*", "/scheduler/active/slack/:path*"),
+      to("/logistics-settings/superlatives", "/scheduler/active/superlatives"),
     ];
   },
 };
