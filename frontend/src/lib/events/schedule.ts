@@ -16,31 +16,20 @@ import "server-only";
 import { and, eq, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { EVENT_LIMITS, EVENT_SESSION_AUDIENCES, SCHEDULE_LIMITS, eventAccess, eventTracks, events, facilities, users } from "@/db/schema";
+import { EVENT_LIMITS, EVENT_SESSION_AUDIENCES, eventAccess, eventTracks, events, facilities, users } from "@/db/schema";
 import { employeeNameOf } from "@/lib/evals/roster";
 import { roomsOf as facilityRoomsOf, type RoomRow } from "@/lib/scheduler/facilities";
 import {
-  createOwnedSession,
-  deleteOwnedSession,
-  getOwnedSession,
   layoutSchemaFor,
   loadOwnedDays,
   outsideOf,
-  ownerAvailability,
-  ownerClashesOf,
-  saveOwnedLayout,
-  scheduleDayOf,
   sessionInputSchema,
   sessionPatchSchema,
-  updateOwnedSession,
   type Instructor,
-  type LayoutError,
   type OutsideSession,
   type ScheduleOwner,
-  type SessionFailure,
   type SessionRow,
 } from "@/lib/scheduler/schedule";
-import type { Clash } from "@/lib/scheduler/timeline";
 
 /** An event as its schedule needs it: its facility for rooms, and its tracks in order. */
 export type ScheduleEvent = {
@@ -161,72 +150,3 @@ export const eventSessionPatchSchema = sessionPatchSchema
   .partial();
 
 export const eventLayoutSchema = layoutSchemaFor(z.string().uuid(), EVENT_LIMITS.tracks);
-
-type Loaded = { event: ScheduleEvent; owner: ScheduleOwner };
-
-async function owned(eventId: string): Promise<Loaded | null> {
-  const event = await scheduleEvent(eventId);
-  return event ? { event, owner: eventOwner(event) } : null;
-}
-
-const notFound = { ok: false as const, error: "not_found" as const };
-
-export async function createEventSession(
-  actorId: string,
-  eventId: string,
-  input: z.infer<typeof eventSessionInputSchema>,
-): Promise<{ ok: true; session: SessionRow } | SessionFailure> {
-  const found = await owned(eventId);
-  if (!found) return notFound;
-  return createOwnedSession(actorId, found.owner, await eventInstructorPool(eventId), { ...input, assessmentId: null });
-}
-
-export async function updateEventSession(
-  eventId: string,
-  sessionId: string,
-  patch: z.infer<typeof eventSessionPatchSchema>,
-): Promise<{ ok: true; session: SessionRow } | SessionFailure> {
-  const found = await owned(eventId);
-  if (!found) return notFound;
-  return updateOwnedSession(found.owner, await eventInstructorPool(eventId), sessionId, patch);
-}
-
-export async function deleteEventSession(eventId: string, sessionId: string): Promise<{ ok: true } | { ok: false; error: "not_found" }> {
-  const found = await owned(eventId);
-  if (!found) return notFound;
-  return deleteOwnedSession(found.owner, sessionId);
-}
-
-export async function saveEventLayout(
-  eventId: string,
-  input: z.infer<typeof eventLayoutSchema>,
-): Promise<{ ok: true } | { ok: false; error: LayoutError }> {
-  const found = await owned(eventId);
-  if (!found) return notFound;
-  return saveOwnedLayout(found.owner, input);
-}
-
-/** One session with what it clashes with, or null. */
-export async function eventSessionWithClashes(eventId: string, sessionId: string): Promise<(SessionRow & { clashes: Clash[] }) | null> {
-  const found = await owned(eventId);
-  const session = found ? await getOwnedSession(found.owner, sessionId) : null;
-  if (!found || !session) return null;
-  return { ...session, clashes: await ownerClashesOf(found.owner, session) };
-}
-
-/**
- * Who and which rooms are busy on day `day` of `track` from `start` for
- * `minutes`, on every track of the event that runs that day.
- */
-export async function eventAvailability(
-  eventId: string,
-  slot: { track: string; day: number; start: number; minutes: number; excludeId?: string },
-): Promise<{ people: Record<string, Clash[]>; rooms: Record<string, Clash[]> } | null> {
-  const found = await owned(eventId);
-  if (!found || !found.event.tracks.some((t) => t.id === slot.track)) return null;
-  const day = scheduleDayOf(found.owner, slot.track, slot.day);
-  return ownerAvailability(found.owner, { day, start: slot.start, minutes: slot.minutes, excludeId: slot.excludeId });
-}
-
-/** The longest a session may be, for routes that read a slot from a query string. */
-export const EVENT_SLOT_LIMITS = { minutes: SCHEDULE_LIMITS.maxMinutes, days: EVENT_LIMITS.trackDays } as const;

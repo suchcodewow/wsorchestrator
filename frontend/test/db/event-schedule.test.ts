@@ -26,16 +26,15 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { eventAccess, facilities, facilityRooms, scheduleSessions } from "@/db/schema";
 import { createEvent, eventInputSchema, eventTracksOf, updateEvent } from "@/lib/events/events";
+import { eventSessionInputSchema, loadEventSchedule } from "@/lib/events/schedule";
 import {
-  createEventSession,
-  deleteEventSession,
-  eventAvailability,
-  eventSessionInputSchema,
-  eventSessionWithClashes,
-  loadEventSchedule,
-  saveEventLayout,
-  updateEventSession,
-} from "@/lib/events/schedule";
+  availabilityOn,
+  createSessionOn,
+  deleteSessionOn,
+  saveLayoutOn,
+  sessionWithClashesOn,
+  updateSessionOn,
+} from "@/lib/scheduler/schedules";
 import { PERSONAS } from "../support/access";
 import { TEST_EMAIL_DOMAIN } from "../support/db";
 import { testScope, type TestUser } from "../support/seed";
@@ -115,47 +114,51 @@ describe("clashes across tracks", () => {
   let first: string;
 
   test("a session on Track One's day 2 makes its person and room busy on Track Two's day 1, the same day of the event", async () => {
-    const made = await createEventSession(
+    const made = await createSessionOn(
       admin.id,
-      eventId,
+      { kind: "event", id: eventId },
       session({ track: one, day: 2, start: 600, name: "First", roomId: room, staff: [{ email: staffer, leader: true }] }),
     );
     assert.ok(made.ok, JSON.stringify(made));
     first = made.session.id;
-    const busy = await eventAvailability(eventId, { track: two, day: 1, start: 600, minutes: 60 });
+    const busy = await availabilityOn({ kind: "event", id: eventId }, { track: two, day: 1, start: 600, minutes: 60 });
     assert.deepEqual(Object.keys(busy!.people), [staffer]);
     assert.deepEqual(Object.keys(busy!.rooms), [room]);
   });
 
   test("on another day of the event nobody is busy", async () => {
-    const busy = await eventAvailability(eventId, { track: two, day: 2, start: 600, minutes: 60 });
+    const busy = await availabilityOn({ kind: "event", id: eventId }, { track: two, day: 2, start: 600, minutes: 60 });
     assert.deepEqual(busy!.people, {});
     assert.deepEqual(busy!.rooms, {});
   });
 
   test("a room busy then is allowed, and the session shows what it is busy with", async () => {
-    const made = await createEventSession(admin.id, eventId, session({ track: two, day: 1, start: 600, name: "Same room", roomId: room }));
+    const made = await createSessionOn(
+      admin.id,
+      { kind: "event", id: eventId },
+      session({ track: two, day: 1, start: 600, name: "Same room", roomId: room }),
+    );
     assert.ok(made.ok, JSON.stringify(made));
     assert.deepEqual(
-      (await eventSessionWithClashes(eventId, made.session.id))!.clashes.map((c) => [c.name, c.day, c.what.kind]),
+      (await sessionWithClashesOn({ kind: "event", id: eventId }, made.session.id))!.clashes.map((c) => [c.name, c.day, c.what.kind]),
       [["First", 2, "room"]],
     );
-    assert.deepEqual(await deleteEventSession(eventId, made.session.id), { ok: true });
+    assert.deepEqual(await deleteSessionOn({ kind: "event", id: eventId }, made.session.id), { ok: true });
   });
 
   test("a person busy then is allowed, and the session shows the clash", async () => {
-    const made = await createEventSession(
+    const made = await createSessionOn(
       admin.id,
-      eventId,
+      { kind: "event", id: eventId },
       session({ track: two, day: 1, start: 600, name: "Second", staff: [{ email: staffer, leader: true }] }),
     );
     assert.ok(made.ok, JSON.stringify(made));
-    const read = await eventSessionWithClashes(eventId, made.session.id);
+    const read = await sessionWithClashesOn({ kind: "event", id: eventId }, made.session.id);
     assert.deepEqual(
       read!.clashes.map((c) => [c.name, c.what.kind]),
       [["First", "person"]],
     );
-    const firstRead = await eventSessionWithClashes(eventId, first);
+    const firstRead = await sessionWithClashesOn({ kind: "event", id: eventId }, first);
     assert.deepEqual(
       firstRead!.clashes.map((c) => [c.name, c.what.kind]),
       [["Second", "person"]],
@@ -163,15 +166,15 @@ describe("clashes across tracks", () => {
   });
 
   test("availability on a track the event does not have is not found", async () => {
-    assert.equal(await eventAvailability(eventId, { track: randomUUID(), day: 1, start: 600, minutes: 60 }), null);
+    assert.equal(await availabilityOn({ kind: "event", id: eventId }, { track: randomUUID(), day: 1, start: 600, minutes: 60 }), null);
   });
 });
 
 describe("what a session may be", () => {
   test("someone not on the event cannot run one", async () => {
-    const made = await createEventSession(
+    const made = await createSessionOn(
       admin.id,
-      eventId,
+      { kind: "event", id: eventId },
       session({ track: one, day: 1, start: 720, staff: [{ email: outsider, leader: true }] }),
     );
     assert.ok(!made.ok && made.error === "not_instructor" && made.email === outsider, JSON.stringify(made));
@@ -191,15 +194,15 @@ describe("what a session may be", () => {
   });
 
   test("a day past its track's last is refused", async () => {
-    const made = await createEventSession(admin.id, eventId, session({ track: two, day: 3 }));
+    const made = await createSessionOn(admin.id, { kind: "event", id: eventId }, session({ track: two, day: 3 }));
     assert.ok(!made.ok && made.error === "no_day", JSON.stringify(made));
   });
 
   test("a new session defaults to All and takes General when asked", async () => {
-    const all = await createEventSession(admin.id, eventId, session({ track: one, day: 3, start: 540, name: "All" }));
-    const general = await createEventSession(
+    const all = await createSessionOn(admin.id, { kind: "event", id: eventId }, session({ track: one, day: 3, start: 540, name: "All" }));
+    const general = await createSessionOn(
       admin.id,
-      eventId,
+      { kind: "event", id: eventId },
       session({ track: one, day: 3, start: 660, name: "General", audience: "general" }),
     );
     assert.ok(all.ok && general.ok);
@@ -212,13 +215,17 @@ describe("changing, moving and removing a session", () => {
   let moving: string;
 
   before(async () => {
-    const made = await createEventSession(admin.id, eventId, session({ track: one, day: 1, start: 540, name: "Moving" }));
+    const made = await createSessionOn(
+      admin.id,
+      { kind: "event", id: eventId },
+      session({ track: one, day: 1, start: 540, name: "Moving" }),
+    );
     assert.ok(made.ok, JSON.stringify(made));
     moving = made.session.id;
   });
 
   test("an edit changes only what it names", async () => {
-    const changed = await updateEventSession(eventId, moving, { name: "Moved", minutes: 90, audience: "general" });
+    const changed = await updateSessionOn({ kind: "event", id: eventId }, moving, { name: "Moved", minutes: 90, audience: "general" });
     assert.ok(changed.ok, JSON.stringify(changed));
     assert.deepEqual(
       [changed.session.name, changed.session.minutes, changed.session.audience, changed.session.start],
@@ -231,12 +238,15 @@ describe("changing, moving and removing a session", () => {
     const keep = (sessions: { id: string; start: number; minutes: number; lane: number }[]) =>
       sessions.map((s) => ({ id: s.id, start: s.start, minutes: s.minutes, lane: s.lane }));
     const target = schedule!.days[two]![1]!;
-    const saved = await saveEventLayout(eventId, {
-      days: [
-        { track: one, day: 1, sessions: keep(schedule!.days[one]![0]!.filter((s) => s.id !== moving)) },
-        { track: two, day: 2, sessions: [...keep(target), { id: moving, start: 480, minutes: 90, lane: 0 }] },
-      ],
-    });
+    const saved = await saveLayoutOn(
+      { kind: "event", id: eventId },
+      {
+        days: [
+          { track: one, day: 1, sessions: keep(schedule!.days[one]![0]!.filter((s) => s.id !== moving)) },
+          { track: two, day: 2, sessions: [...keep(target), { id: moving, start: 480, minutes: 90, lane: 0 }] },
+        ],
+      },
+    );
     assert.deepEqual(saved, { ok: true });
     const [row] = await db
       .select({ track: scheduleSessions.track, eventTrackId: scheduleSessions.eventTrackId, day: scheduleSessions.day })
@@ -246,7 +256,7 @@ describe("changing, moving and removing a session", () => {
   });
 
   test("a layout that no longer matches what a day holds is stale", async () => {
-    const saved = await saveEventLayout(eventId, { days: [{ track: two, day: 2, sessions: [] }] });
+    const saved = await saveLayoutOn({ kind: "event", id: eventId }, { days: [{ track: two, day: 2, sessions: [] }] });
     assert.deepEqual(saved, { ok: false, error: "stale" });
   });
 
@@ -256,14 +266,14 @@ describe("changing, moving and removing a session", () => {
       eventInputSchema.parse({ name: "Another event", tracks: [{ name: "Only", startDate: "2027-04-01", endDate: "2027-04-01" }] }),
     );
     assert.ok(other.ok);
-    assert.deepEqual(await updateEventSession(other.id, moving, { name: "Taken" }), { ok: false, error: "not_found" });
-    assert.deepEqual(await deleteEventSession(other.id, moving), { ok: false, error: "not_found" });
-    assert.equal(await eventSessionWithClashes(other.id, moving), null);
+    assert.deepEqual(await updateSessionOn({ kind: "event", id: other.id }, moving, { name: "Taken" }), { ok: false, error: "not_found" });
+    assert.deepEqual(await deleteSessionOn({ kind: "event", id: other.id }, moving), { ok: false, error: "not_found" });
+    assert.equal(await sessionWithClashesOn({ kind: "event", id: other.id }, moving), null);
   });
 
   test("removing it takes it off, and removing it again finds nothing", async () => {
-    assert.deepEqual(await deleteEventSession(eventId, moving), { ok: true });
-    assert.deepEqual(await deleteEventSession(eventId, moving), { ok: false, error: "not_found" });
+    assert.deepEqual(await deleteSessionOn({ kind: "event", id: eventId }, moving), { ok: true });
+    assert.deepEqual(await deleteSessionOn({ kind: "event", id: eventId }, moving), { ok: false, error: "not_found" });
   });
 });
 
@@ -279,9 +289,9 @@ describe("changing the event's tracks", () => {
   });
 
   test("a new track copied from another starts with its sessions and staff, but none of its rooms", async () => {
-    await createEventSession(
+    await createSessionOn(
       admin.id,
-      eventId,
+      { kind: "event", id: eventId },
       session({
         track: two,
         day: 2,

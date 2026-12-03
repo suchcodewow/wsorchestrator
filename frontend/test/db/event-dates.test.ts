@@ -17,7 +17,8 @@ import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 
 import { createEvent, eventInputSchema, eventPatchSchema, eventTracksOf, getEvent, listEvents, updateEvent } from "@/lib/events/events";
-import { createEventSession, eventSessionInputSchema, loadEventSchedule, scheduleEvent } from "@/lib/events/schedule";
+import { eventSessionInputSchema, loadEventSchedule, scheduleEvent } from "@/lib/events/schedule";
+import { createSessionOn } from "@/lib/scheduler/schedules";
 import { hotelNights } from "@/lib/events/roster";
 import { EVENT_LIST } from "@/lib/list-specs";
 import { parseListQuery } from "@/lib/paging";
@@ -86,15 +87,15 @@ describe("an event's dates", () => {
 
   test("moving the earliest track moves day 1, and the other track keeps its dates, hotel and schedule", async () => {
     const [partners, kickoff] = await eventTracksOf(eventId);
-    const first = await createEventSession(
+    const first = await createSessionOn(
       admin.id,
-      eventId,
+      { kind: "event", id: eventId },
       eventSessionInputSchema.parse({ track: partners!.id, day: 1, start: 540, kind: "main", name: "Partner day one", minutes: 60 }),
     );
     assert.ok(first.ok, JSON.stringify(first));
-    const opening = await createEventSession(
+    const opening = await createSessionOn(
       admin.id,
-      eventId,
+      { kind: "event", id: eventId },
       eventSessionInputSchema.parse({ track: kickoff!.id, day: 2, start: 540, kind: "main", name: "Kickoff day two", minutes: 60 }),
     );
     assert.ok(opening.ok, JSON.stringify(opening));

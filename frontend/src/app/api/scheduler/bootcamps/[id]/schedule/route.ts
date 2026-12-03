@@ -1,18 +1,12 @@
-/** One bootcamp's whole schedule: every track-day's sessions in order, its rooms, and who can run a session. */
+/**
+ * The whole schedule, as its page draws it.
+ * On a bootcamp; the handling is shared with every kind of schedule, in `schedule-routes.ts`.
+ */
 
-import { NextResponse } from "next/server";
-import { requireBootcampReader } from "@/lib/scheduler/route-gate";
-import { z } from "zod";
-import { loadSchedule } from "@/lib/scheduler/schedule";
+import { getSchedule } from "@/lib/scheduler/schedule-routes";
 
-const idSchema = z.string().uuid();
+type Params = { params: Promise<{ id: string }> };
 
-export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const { error } = await requireBootcampReader(req, (await params).id);
-  if (error) return error;
-
-  const id = idSchema.safeParse((await params).id);
-  const schedule = id.success ? await loadSchedule(id.data) : null;
-  if (!schedule) return NextResponse.json({ error: "not_found" }, { status: 404 });
-  return NextResponse.json(schedule);
+export async function GET(req: Request, ctx: Params) {
+  return getSchedule(req, ctx, "bootcamp");
 }

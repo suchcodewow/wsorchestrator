@@ -1,8 +1,9 @@
 "use client";
 
 /**
- * A bootcamp's schedule, as a manager rearranges it. Two views: a day of all
- * four tracks, and one track across every day; either can be condensed to
+ * Every schedule, a bootcamp's or an event's, as a manager rearranges it: one
+ * board for both, fed by either. Two views: a day of every track, and one
+ * track across every day; either can be condensed to
  * names only. A session is dragged to any time of any column — another track
  * of the day, or in one track's view another day — and what it lands on is
  * pushed later; moved up or down its own column, it swaps places with what it
@@ -55,7 +56,6 @@ import { findIssues, tally } from "@/lib/scheduler/issues";
 import type { CopySource, Schedule, SessionRow } from "@/lib/scheduler/schedule";
 import type { SessionTypeRow } from "@/lib/scheduler/session-types";
 import type { SuperlativeStatus } from "@/lib/surveys/superlative-values";
-import type { SurveyDayStatus } from "@/lib/surveys/survey-values";
 import { attendeeCount, dayDate, findClashes, place, snapStart } from "@/lib/scheduler/timeline";
 import { type ScheduleViewMode, writeScheduleCondensedCookie, writeScheduleViewCookie } from "@/lib/scheduler/schedule-prefs";
 import { cn } from "@/lib/utils";
@@ -64,7 +64,7 @@ import { BootcampDialog } from "../bootcamp-dialog";
 import { BESIDE_PREFIX, Board, COLUMN_ATTR, SCALE, SessionFace, besideAt, useClock, type BoardColumn, type Density } from "./board";
 import { useChecklistButtons } from "./checklist";
 import { SuperlativesButton } from "./superlatives-button";
-import { useSurveyButtons } from "./surveys";
+import { useSurveyButtons, type SurveyButtonsKind } from "./surveys";
 import { dayOf, everyDay, keyOf, locate, moveTo, resize, type Days } from "./days";
 import { CopyDialog } from "./copy-dialog";
 import { HoursDialog } from "./hours-dialog";
@@ -85,58 +85,23 @@ const dateLabel = (iso: string) => WEEKDAY.format(new Date(`${iso}T00:00:00Z`));
 
 type SaveState = { state: "idle" | "waiting" | "saving" } | { state: "error"; message: string };
 
-export function ScheduleView({
-  initial,
-  types,
-  sources,
-  facilities,
-  canManage,
-  canManageStaff,
-  viewerId,
-  viewerEmail,
-  checklist,
-  checklistMarks,
-  surveys,
-  superlatives,
-  initialView,
-  initialCondensed,
-}: {
-  initial: Schedule;
-  types: SessionTypeRow[];
-  sources: CopySource[];
-  facilities: { id: string; name: string }[];
-  canManage: boolean;
-  /** Whether they may change who is on its Additional Staff, as well as the rest of it. */
-  canManageStaff: boolean;
-  viewerId: string;
-  viewerEmail: string;
-  /** How much of each half of each class-day's checklist is done. */
-  checklist: ChecklistDayCount[];
-  /** The checklist items still to do that are marked on the schedule at their time. */
-  checklistMarks: ChecklistMark[];
-  /** Which days have been sent their surveys. */
-  surveys: SurveyDayStatus[];
-  /** Whether the Bootcamp's superlatives are out, and how many superlatives the standing list has to send. */
+/**
+ * What a schedule adds to the board besides its sessions, each there when the
+ * schedule has it: every schedule has its daily surveys and superlatives; a
+ * bootcamp, for now, its checklists, its copying from an earlier schedule and
+ * its own Edit button (an event is edited from its header).
+ */
+export type ScheduleFeatures = {
+  surveys: SurveyButtonsKind;
+  /** Whether the superlatives are out, and how many superlatives the standing list has to send. */
   superlatives: { status: SuperlativeStatus | null; listed: number };
-  /** The manager's last-chosen view and density, from a cookie read on the server. */
-  initialView: View;
-  initialCondensed: boolean;
-}) {
-  const input = { sources, facilities, checklist, checklistMarks, surveys, superlatives, canManageStaff };
-  return (
-    <ScheduleBoard
-      initial={initial}
-      types={types}
-      canManage={canManage}
-      viewerId={viewerId}
-      viewerEmail={viewerEmail}
-      initialView={initialView}
-      initialCondensed={initialCondensed}
-      useExtras={useBootcampExtras}
-      extrasInput={input}
-    />
-  );
-}
+  /** How much of each half of each track-day's checklist is done, and the items still to do marked at their time. */
+  checklist?: { counts: ChecklistDayCount[]; marks: ChecklistMark[] };
+  /** Earlier schedules this one can be filled from. */
+  copy?: { sources: CopySource[] };
+  /** The bootcamp's own Edit dialog, and whether they may change its Additional Staff there too. */
+  editBootcamp?: { facilities: { id: string; name: string }[]; canManageStaff: boolean };
+};
 
 /** A schedule as the board loads it: a bootcamp's, or an event's. */
 export type LoadedSchedule = Schedule | EventSchedule;
@@ -173,54 +138,45 @@ export type Extras = {
   dialogs?: ReactNode;
 };
 
-const NO_EXTRAS = (): Extras => ({});
-
-/** What a bootcamp's extras are made from, beyond what the board shares. */
-type BootcampExtrasInput = {
-  sources: CopySource[];
-  facilities: { id: string; name: string }[];
-  checklist: ChecklistDayCount[];
-  checklistMarks: ChecklistMark[];
-  surveys: SurveyDayStatus[];
-  superlatives: { status: SuperlativeStatus | null; listed: number };
-  canManageStaff: boolean;
-};
-
 /** No classes: an event's sessions are taught to its roster, and have no breakouts to check against a class. */
 const NO_CLASSES: ClassLists = { bootcamp: { sales: [], engineer: [] }, intermediate: { sales: [], engineer: [] } };
 
 /**
- * A bootcamp's checklists, surveys, superlatives, copying and editing. Called
- * by the board on every render, as `useExtras`, so its hooks keep their order.
+ * A schedule's surveys, superlatives, and whichever of checklists, copying and
+ * editing it has. Called by the board on every render, so its hooks keep their
+ * order: each feature's hook runs whether or not the feature is there.
  */
-function useBootcampExtras(ctx: ExtrasContext, input: unknown): Extras {
-  const schedule = ctx.schedule as Schedule;
-  const { bootcamp } = schedule;
-  const { canManage, flush, reload, setNotice, sessionCount } = ctx;
-  const { sources, facilities, superlatives, checklist, checklistMarks, surveys, canManageStaff } = input as BootcampExtrasInput;
+function useScheduleExtras(ctx: ExtrasContext, features: ScheduleFeatures): Extras {
+  const { schedule, canManage, flush, reload, setNotice, sessionCount } = ctx;
+  const bootcamp = "bootcamp" in schedule ? schedule.bootcamp : null;
+  const event = "event" in schedule ? schedule.event : null;
   const [filling, setFilling] = useState(false);
   const [editingBootcamp, setEditingBootcamp] = useState(false);
   const checklistButtons = useChecklistButtons({
-    bootcampId: bootcamp.id,
-    bootcamp,
-    counts: checklist,
-    marks: checklistMarks,
+    bootcampId: bootcamp?.id ?? "",
+    bootcamp: bootcamp ?? { startDate: event!.startDate, btcDays: 0, intDays: null },
+    counts: features.checklist?.counts ?? [],
+    marks: features.checklist?.marks ?? [],
     canManage,
     viewerEmail: ctx.viewerEmail,
     instructors: schedule.instructors,
   });
   const surveyButtons = useSurveyButtons({
-    of: { kind: "bootcamp", bootcampId: bootcamp.id, days: surveys },
+    of: features.surveys,
     sessions: everyDay(ctx.days).flat(),
     canManage,
     onNotice: setNotice,
   });
+  const checklist = Boolean(bootcamp && features.checklist);
+  const sources = features.copy?.sources ?? [];
+  const copying = canManage && bootcamp !== null && sources.length > 0;
+  const ownerOf = bootcamp ? ({ kind: "bootcamp", id: bootcamp.id } as const) : ({ kind: "event", id: event!.id } as const);
   return {
-    headerAction: checklistButtons.dayButton,
-    corner: checklistButtons.prepDayButton,
-    marks: checklistButtons.marks,
+    headerAction: checklist ? checklistButtons.dayButton : undefined,
+    corner: checklist ? checklistButtons.prepDayButton : undefined,
+    marks: checklist ? checklistButtons.marks : undefined,
     footerAction: surveyButtons.dayButton,
-    toolbar: canManage && (
+    toolbar: canManage && bootcamp && features.editBootcamp && (
       <Button variant="outline" size="sm" className="rounded-full" onClick={() => void flush().then(() => setEditingBootcamp(true))}>
         <Pencil />
         Edit
@@ -228,20 +184,20 @@ function useBootcampExtras(ctx: ExtrasContext, input: unknown): Extras {
     ),
     toolbarEnd: (
       <SuperlativesButton
-        of={{ kind: "bootcamp", id: bootcamp.id }}
-        initial={superlatives.status}
-        listed={superlatives.listed}
+        of={ownerOf}
+        initial={features.superlatives.status}
+        listed={features.superlatives.listed}
         canManage={canManage}
         onNotice={setNotice}
       />
     ),
-    toolbarLast: canManage && sources.length > 0 && (
+    toolbarLast: copying && (
       <Button variant="outline" size="sm" onClick={() => setFilling(true)}>
         <Copy />
         Copy a schedule
       </Button>
     ),
-    banner: sessionCount === 0 && canManage && sources.length > 0 && (
+    banner: copying && sessionCount === 0 && (
       <motion.div
         variants={riseChild}
         className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed px-5 py-4"
@@ -258,8 +214,8 @@ function useBootcampExtras(ctx: ExtrasContext, input: unknown): Extras {
     below: surveyButtons.preview,
     dialogs: (
       <>
-        {checklistButtons.board}
-        {canManage && (
+        {checklist && checklistButtons.board}
+        {copying && (
           <CopyDialog
             open={filling}
             onClose={() => setFilling(false)}
@@ -270,14 +226,14 @@ function useBootcampExtras(ctx: ExtrasContext, input: unknown): Extras {
             onDone={reload}
           />
         )}
-        {canManage && (
+        {canManage && bootcamp && features.editBootcamp && (
           <BootcampDialog
             open={editingBootcamp}
             onOpenChange={setEditingBootcamp}
             editing={bootcamp}
-            facilities={facilities}
+            facilities={features.editBootcamp.facilities}
             sources={sources}
-            canManageStaff={canManageStaff}
+            canManageStaff={features.editBootcamp.canManageStaff}
             onSaved={() => void reload()}
           />
         )}
@@ -289,10 +245,9 @@ function useBootcampExtras(ctx: ExtrasContext, input: unknown): Extras {
 /**
  * The schedule drawn as a board, for a bootcamp or an event: its views,
  * dragging and resizing, saving, what clashes, the session dialog and the
- * hours. `useExtras` adds whatever that kind of schedule has besides; it is
- * called on every render, so it must be the same kind of hook throughout.
+ * hours, with whatever the schedule adds to it (`ScheduleFeatures`).
  */
-export function ScheduleBoard({
+export function ScheduleView({
   initial,
   types,
   canManage,
@@ -300,8 +255,7 @@ export function ScheduleBoard({
   viewerEmail,
   initialView,
   initialCondensed,
-  useExtras = NO_EXTRAS,
-  extrasInput,
+  features,
 }: {
   initial: LoadedSchedule;
   types: SessionTypeRow[];
@@ -310,9 +264,7 @@ export function ScheduleBoard({
   viewerEmail: string;
   initialView: View;
   initialCondensed: boolean;
-  useExtras?: (ctx: ExtrasContext, input: unknown) => Extras;
-  /** What `useExtras` is made from. */
-  extrasInput?: unknown;
+  features: ScheduleFeatures;
 }) {
   const router = useRouter();
   const [schedule, setSchedule] = useState<LoadedSchedule>(initial);
@@ -458,8 +410,7 @@ export function ScheduleBoard({
     () => findIssues(placed, clashes, roomNames, classes, schedule.rooms.length > 0, schedule.instructors),
     [placed, clashes, roomNames, classes, schedule.rooms.length, schedule.instructors],
   );
-  // eslint-disable-next-line react-hooks/refs -- the extras call flush and reload only from click handlers and dialogs, never while rendering
-  const extras = useExtras({ schedule, days, canManage, viewerEmail, sessionCount, setNotice, flush, reload }, extrasInput);
+  const extras = useScheduleExtras({ schedule, days, canManage, viewerEmail, sessionCount, setNotice, flush, reload }, features);
 
   // With Me on, every session the viewer neither leads nor instructs in is dimmed.
   const notMine = useMemo(() => {

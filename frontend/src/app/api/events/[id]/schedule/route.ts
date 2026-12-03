@@ -1,14 +1,12 @@
-/** One event's schedule: every track's days and their sessions, and the rooms they can use. */
+/**
+ * The whole schedule, as its page draws it.
+ * On an event; the handling is shared with every kind of schedule, in `schedule-routes.ts`.
+ */
 
-import { NextResponse } from "next/server";
-import { loadEventSchedule } from "@/lib/events/schedule";
-import { requireEventLevel, type IdParams } from "@/lib/events/route-gate";
+import { getSchedule } from "@/lib/scheduler/schedule-routes";
 
-export async function GET(req: Request, { params }: IdParams) {
-  const gate = await requireEventLevel(req, (await params).id, "view");
-  if (gate.error) return gate.error;
+type Params = { params: Promise<{ id: string }> };
 
-  const schedule = await loadEventSchedule(gate.eventId);
-  if (!schedule) return NextResponse.json({ error: "not_found" }, { status: 404 });
-  return NextResponse.json(schedule);
+export async function GET(req: Request, ctx: Params) {
+  return getSchedule(req, ctx, "event");
 }

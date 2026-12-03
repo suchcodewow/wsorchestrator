@@ -1,27 +1,13 @@
-/** Removing a comment on a session; only the person who wrote it can. */
+/**
+ * Its author removes a comment.
+ * On a bootcamp; the handling is shared with every kind of schedule, in `schedule-routes.ts`.
+ */
 
-import { NextResponse } from "next/server";
-import { requireBootcampEditor } from "@/lib/scheduler/route-gate";
-import { z } from "zod";
 import { audited } from "@/lib/audit";
-import { deleteComment } from "@/lib/scheduler/comments";
-import { sessionOf } from "@/lib/scheduler/schedule";
-
-const idSchema = z.string().uuid();
+import { deleteSessionComment } from "@/lib/scheduler/schedule-routes";
 
 type Params = { params: Promise<{ id: string; sessionId: string; commentId: string }> };
 
-export const DELETE = audited(async function DELETE(req: Request, { params }: Params) {
-  const { error, user } = await requireBootcampEditor(req, (await params).id);
-  if (error) return error;
-
-  const { id, sessionId, commentId } = await params;
-  const parsed = z.object({ id: idSchema, sessionId: idSchema, commentId: idSchema }).safeParse({ id, sessionId, commentId });
-  if (!parsed.success || !(await sessionOf(parsed.data.id, parsed.data.sessionId))) {
-    return NextResponse.json({ error: "not_found" }, { status: 404 });
-  }
-
-  const result = await deleteComment(user.id, parsed.data.sessionId, parsed.data.commentId);
-  if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.error === "not_found" ? 404 : 403 });
-  return NextResponse.json({ ok: true });
+export const DELETE = audited(async function DELETE(req: Request, ctx: Params) {
+  return deleteSessionComment(req, ctx, "bootcamp");
 });

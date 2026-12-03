@@ -18,7 +18,8 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { bootcamps, eventAccess, events, mentions } from "@/db/schema";
 import { createEvent, eventInputSchema, eventTracksOf, updateEvent } from "@/lib/events/events";
-import { createEventSession, eventInstructorPool } from "@/lib/events/schedule";
+import { eventInstructorPool } from "@/lib/events/schedule";
+import { createSessionOn } from "@/lib/scheduler/schedules";
 import { JUDGE_LIST, MY_MENTION_LIST } from "@/lib/list-specs";
 import { listMyMentions } from "@/lib/mention-store";
 import { parseListQuery } from "@/lib/paging";
@@ -107,19 +108,23 @@ describe("comments on an event's sessions", () => {
   let sessionId: string;
 
   before(async () => {
-    const made = await createEventSession(admin.id, eventId, {
-      track: trackId,
-      day: 2,
-      kind: "main",
-      name: "Keynote",
-      minutes: 60,
-      emoji: "",
-      color: "slate",
-      description: "",
-      typeId: null,
-      roomId: null,
-      staff: [],
-    });
+    const made = await createSessionOn(
+      admin.id,
+      { kind: "event", id: eventId },
+      {
+        track: trackId,
+        day: 2,
+        kind: "main",
+        name: "Keynote",
+        minutes: 60,
+        emoji: "",
+        color: "slate",
+        description: "",
+        typeId: null,
+        roomId: null,
+        staff: [],
+      },
+    );
     assert.ok(made.ok, JSON.stringify(made));
     sessionId = made.session.id;
   });

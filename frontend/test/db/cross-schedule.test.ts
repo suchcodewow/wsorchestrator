@@ -24,13 +24,8 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { bootcampJudges, bootcamps, eventAccess, facilities, facilityRooms } from "@/db/schema";
 import { createEvent, eventInputSchema, eventTracksOf } from "@/lib/events/events";
-import {
-  createEventSession,
-  eventAvailability,
-  eventSessionInputSchema,
-  eventSessionWithClashes,
-  loadEventSchedule,
-} from "@/lib/events/schedule";
+import { eventSessionInputSchema, loadEventSchedule } from "@/lib/events/schedule";
+import { availabilityOn, createSessionOn, sessionWithClashesOn } from "@/lib/scheduler/schedules";
 import { scheduleIssues } from "@/lib/scheduler/issues";
 import { availability, clashesOf, createSession, loadSchedule, scheduleBootcamp, sessionInputSchema } from "@/lib/scheduler/schedule";
 import { PERSONAS } from "../support/access";
@@ -101,9 +96,9 @@ before(async () => {
   );
   assert.ok(b.ok, JSON.stringify(b));
   bootcampSession = b.session.id;
-  const e = await createEventSession(
+  const e = await createSessionOn(
     admin.id,
-    eventId,
+    { kind: "event", id: eventId },
     eventSessionInputSchema.parse({
       track,
       day: 1,
@@ -162,7 +157,7 @@ describe("an event's schedule", () => {
   });
 
   test("shows the clash with it", async () => {
-    const read = (await eventSessionWithClashes(eventId, eventSession))!;
+    const read = (await sessionWithClashesOn({ kind: "event", id: eventId }, eventSession))!;
     assert.deepEqual(read.clashes.map((c) => [c.name, c.where, c.what.kind]).sort(), [
       ["Bootcamp opening", "Bootcamp starting Oct 4, 2027", "person"],
       ["Bootcamp opening", "Bootcamp starting Oct 4, 2027", "room"],
@@ -170,9 +165,9 @@ describe("an event's schedule", () => {
   });
 
   test("finds the bootcamp's person busy, by the date they share", async () => {
-    const busy = await eventAvailability(eventId, { track, day: 1, start: 600, minutes: 15 });
+    const busy = await availabilityOn({ kind: "event", id: eventId }, { track, day: 1, start: 600, minutes: 15 });
     assert.ok(busy!.people[shared]?.some((c) => c.where === "Bootcamp starting Oct 4, 2027"));
-    const nextDay = await eventAvailability(eventId, { track, day: 2, start: 600, minutes: 60 });
+    const nextDay = await availabilityOn({ kind: "event", id: eventId }, { track, day: 2, start: 600, minutes: 60 });
     assert.equal(nextDay!.people[shared], undefined);
   });
 });

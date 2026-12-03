@@ -25,7 +25,8 @@ import { db } from "@/db";
 import { bootcamps, dailySurveys, eventRoster, eventRsvpResponses, superlativeLists, type Superlative } from "@/db/schema";
 import { createEvent, eventInputSchema, eventTracksOf } from "@/lib/events/events";
 import { addEmployee, addGuest } from "@/lib/events/roster";
-import { createEventSession, eventSessionInputSchema } from "@/lib/events/schedule";
+import { eventSessionInputSchema } from "@/lib/events/schedule";
+import { createSessionOn } from "@/lib/scheduler/schedules";
 import { SURVEY_RESULT_LIST } from "@/lib/list-specs";
 import { parseListQuery } from "@/lib/paging";
 import { listMyForms } from "@/lib/surveys/my-forms";
@@ -109,9 +110,9 @@ before(async () => {
   );
 
   const session = async (track: string, day: number, start: number, name: string, kind: "main" | "unstructured" = "main") => {
-    const made = await createEventSession(
+    const made = await createSessionOn(
       admin.id,
-      eventId,
+      { kind: "event", id: eventId },
       eventSessionInputSchema.parse({ track, day, start, kind, name, minutes: 60, staff: [{ email: admin.email, leader: true }] }),
     );
     assert.ok(made.ok, JSON.stringify(made));
