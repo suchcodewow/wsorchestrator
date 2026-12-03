@@ -49,7 +49,8 @@ export function findIssues(
   placed: Placed<SessionRow>[],
   clashes: Map<string, Clash[]>,
   roomNames: Map<string, string>,
-  classes: ClassLists,
+  /** Who a breakout is taught to, by email: its class on a bootcamp, the roster on its track at an event. */
+  taughtTo: ClassLists | ((s: Placed<SessionRow>) => readonly string[]),
   hasRooms: boolean,
   instructors: Instructor[],
 ) {
@@ -98,12 +99,14 @@ export function findIssues(
     }
     if (s.kind === "breakout") {
       const assigned = new Set(s.assigned);
-      const unassigned = AUDIENCE_TRACKS[s.audience].flatMap((t) => classes[stageOf(s.track)][t]).filter((e) => !assigned.has(e)).length;
+      const taught =
+        typeof taughtTo === "function" ? taughtTo(s) : AUDIENCE_TRACKS[s.audience].flatMap((t) => taughtTo[stageOf(s.track)][t]);
+      const unassigned = taught.filter((e) => !assigned.has(e)).length;
       const roomless = hasRooms ? s.staff.filter((p) => !p.roomId).length : 0;
       const gaps = [
         unassigned > 0 && `${unassigned} ${unassigned === 1 ? "attendee" : "attendees"} not assigned`,
         roomless > 0 && `${roomless} ${roomless === 1 ? "instructor" : "instructors"} without a room`,
-        !s.assessmentId && "no assessment",
+        !s.assessmentId && !s.noAssessment && "no assessment",
       ].filter((g): g is string => Boolean(g));
       const upper = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
       for (const g of gaps) flag(s.id, upper(g));

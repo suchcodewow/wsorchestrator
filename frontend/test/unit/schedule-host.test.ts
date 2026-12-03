@@ -140,8 +140,8 @@ describe("an event's host", () => {
     assert.equal(dateOf(host, TWO, 2), "2027-03-03");
   });
 
-  test("offers main and unstructured sessions, for All or General, with comments", () => {
-    assert.deepEqual(host.kinds, ["main", "unstructured"]);
+  test("offers main, breakout and unstructured sessions, for All or General, with comments", () => {
+    assert.deepEqual(host.kinds, ["main", "breakout", "unstructured"]);
     assert.deepEqual(
       host.audiences.map((a) => [a.value, a.label]),
       [

@@ -16,17 +16,40 @@ import "server-only";
 
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { BOOTCAMP_LIMITS, EVENT_LIMITS, SCHEDULE_LIMITS, SCHEDULE_TRACKS } from "@/db/schema";
-import type { Caller } from "@/lib/api-auth";
+import { BOOTCAMP_LIMITS, EVENT_LIMITS, SCHEDULE_LIMITS, SCHEDULE_TRACKS, SESSION_AUDIENCES } from "@/db/schema";
+import { requireCaller, type Caller } from "@/lib/api-auth";
 import { noteAudit } from "@/lib/audit-context";
+import { atLeast } from "@/lib/events/levels";
+import { trackAttendees } from "@/lib/events/roster";
 import { requireEventLevel } from "@/lib/events/route-gate";
 import { eventLayoutSchema, eventSessionInputSchema, eventSessionPatchSchema, loadEventSchedule } from "@/lib/events/schedule";
 import { SESSION_COMMENT_LIST } from "@/lib/list-specs";
 import { appBase } from "@/lib/oauth-callback";
 import { parseListQuery } from "@/lib/paging";
+import {
+  CHECKLIST_STATUS_FOR,
+  addChecklistItem,
+  checklistCounts,
+  checklistDaySchema,
+  checklistEditSchema,
+  checklistItemSchema,
+  checklistMarks,
+  checklistTrackSchema,
+  deleteChecklistItem,
+  editChecklistItem,
+  eventChecklistTrackSchema,
+  listDayItems,
+  moveChecklistItem,
+  setChecklistItemDone,
+} from "@/lib/scheduler/checklist";
+import { classAttendees } from "@/lib/scheduler/attendees";
 import { addOwnedComment, commentInputSchema, deleteComment, listComments } from "@/lib/scheduler/comments";
+import { generateBreakoutSlide } from "@/lib/scheduler/breakout-slide";
+import { GROUPS_STATUS_FOR, groupsInputSchema, groupsOf, saveGroups } from "@/lib/scheduler/groups";
+import { mayEditBootcamp } from "@/lib/scheduler/judging";
 import { requireBootcampEditor, requireBootcampReader } from "@/lib/scheduler/route-gate";
 import {
+  FILL_STATUS_FOR,
   LAYOUT_STATUS_FOR,
   SESSION_STATUS_FOR,
   createOwnedSession,
@@ -43,7 +66,8 @@ import {
   type Instructor,
   type ScheduleOwner,
 } from "@/lib/scheduler/schedule";
-import { availabilityOn, openOwner, type ScheduleKind } from "@/lib/scheduler/schedules";
+import { stageOf } from "@/lib/scheduler/timeline";
+import { availabilityOn, copyScheduleOn, copySourcesOn, openOwner, type ScheduleKind } from "@/lib/scheduler/schedules";
 import { assignEventDaySurveys, eventSurveyDays, eventSurveyInputSchema, unassignEventDaySurveys } from "@/lib/surveys/event-surveys";
 import { announceDaySurveys, announceSuperlatives } from "@/lib/surveys/survey-slack";
 import { SEND_STATUS_FOR, sendSuperlativesTo, superlativeStatusOf, unassignSuperlativesOf } from "@/lib/surveys/superlatives";
@@ -337,4 +361,204 @@ export async function deleteSuperlatives(req: Request, { params }: Params, kind:
   const result = await unassignSuperlativesOf(opened);
   if (!result.ok) return notFound();
   return NextResponse.json({ ...result.value, status: await superlativeStatusOf(opened) });
+}
+
+// ─── Checklists ─────────────────────────────────────────────────────────────
+
+type DayParams = { params: Promise<{ id: string; track: string; day: string }> };
+type ItemParams = { params: Promise<{ id: string; itemId: string }> };
+
+/** A track-day as a checklist route names it: one of a bootcamp's four tracks, or an event's by id; day 0 is a bootcamp's Prep Day. */
+const checklistDayOf = (kind: ScheduleKind) =>
+  z.object({ track: kind === "bootcamp" ? checklistTrackSchema : eventChecklistTrackSchema, day: checklistDaySchema });
+
+function checklistFailure(result: { error: keyof typeof CHECKLIST_STATUS_FOR; email?: string }) {
+  return NextResponse.json(result.email ? { error: result.error, email: result.email } : { error: result.error }, {
+    status: CHECKLIST_STATUS_FOR[result.error],
+  });
+}
+
+/** GET …/checklist: how many items each half of each track-day has, how many are done, and those the schedule marks at their time. */
+export async function getChecklist(req: Request, { params }: Params, kind: ScheduleKind) {
+  const { error, opened } = await openSchedule(req, kind, (await params).id, "read");
+  if (error) return error;
+  const [days, marks] = await Promise.all([checklistCounts(opened), checklistMarks(opened)]);
+  return NextResponse.json({ days, marks });
+}
+
+/** GET …/checklist/{track}/{day}: one track-day's items, both halves. */
+export async function getChecklistDay(req: Request, { params }: DayParams, kind: ScheduleKind) {
+  const { id, ...where } = await params;
+  const { error, opened } = await openSchedule(req, kind, id, "read");
+  if (error) return error;
+  const day = checklistDayOf(kind).safeParse(where);
+  if (!day.success) return notFound();
+  return NextResponse.json({ items: await listDayItems(opened, day.data.track, day.data.day) });
+}
+
+/** POST …/checklist/{track}/{day}: adds an item to either half of a track-day. */
+export async function postChecklistDay(req: Request, { params }: DayParams, kind: ScheduleKind) {
+  const { id, ...where } = await params;
+  const { error, opened } = await openSchedule(req, kind, id, "edit");
+  if (error) return error;
+  const day = checklistDayOf(kind).safeParse(where);
+  if (!day.success) return notFound();
+  const input = checklistItemSchema.safeParse(await body(req));
+  if (!input.success) return invalid();
+  const result = await addChecklistItem(opened.user.id, opened, day.data.track, day.data.day, input.data);
+  return result.ok ? NextResponse.json(result.value, { status: 201 }) : checklistFailure(result);
+}
+
+const itemPatchSchema = checklistEditSchema
+  .extend({ done: z.boolean().optional() })
+  .refine((b) => [b.done, b.name, b.alarm, b.ownerEmail, b.track, b.day, b.period, b.position].some((v) => v !== undefined));
+
+/**
+ * PATCH …/checklist/items/{itemId}: ticks an item done or back to do, which
+ * whoever manages the schedule or the item's owner can, or changes its name,
+ * owner or time, or moves it, which only whoever manages it can. A bootcamp
+ * item's owner may hold no Training role at all, ticking theirs from the inbox;
+ * an event item's is on its staff, so can view it.
+ */
+export async function patchChecklistItem(req: Request, { params }: ItemParams, kind: ScheduleKind) {
+  const { id, itemId } = await params;
+  let user: Caller;
+  let canManage: boolean;
+  if (kind === "bootcamp") {
+    const gate = await requireCaller(req);
+    if (gate.error) return gate.error;
+    user = gate.user;
+    if (!idSchema.safeParse(id).success) return notFound();
+    canManage = await mayEditBootcamp(user, id);
+  } else {
+    const gate = await requireEventLevel(req, id, "view");
+    if (gate.error) return gate.error;
+    user = gate.user;
+    canManage = atLeast(gate.level, "edit");
+  }
+  if (!idSchema.safeParse(itemId).success) return notFound();
+  const parsed = itemPatchSchema.safeParse(await body(req));
+  if (!parsed.success) return invalid();
+
+  const ref = { kind, id };
+  const { done, track, day, period, position, ...edit } = parsed.data;
+  const editing = edit.name !== undefined || edit.ownerEmail !== undefined || edit.alarm !== undefined;
+  const moving = track !== undefined || day !== undefined || period !== undefined || position !== undefined;
+  if ((editing || moving) && !canManage) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+
+  // Each step in turn, stopping at the first that fails: the name, owner and time, then where it is, then whether it is done.
+  const steps = [
+    editing && (() => editChecklistItem(user.id, ref, itemId, edit)),
+    moving && (() => moveChecklistItem(ref, itemId, { track, day, period, position })),
+    done !== undefined && (() => setChecklistItemDone({ id: user.id, email: user.email, canManage }, ref, itemId, done)),
+  ].filter((s) => s !== false);
+  let result = await steps[0]!();
+  for (const step of steps.slice(1)) {
+    if (!result.ok) break;
+    result = await step();
+  }
+  return result.ok ? NextResponse.json(result.value) : checklistFailure(result);
+}
+
+/** DELETE …/checklist/items/{itemId}: removes an item. */
+export async function deleteChecklistItemRoute(req: Request, { params }: ItemParams, kind: ScheduleKind) {
+  const { id, itemId } = await params;
+  const { error, opened } = await openSchedule(req, kind, id, "edit");
+  if (error) return error;
+  if (!idSchema.safeParse(itemId).success) return notFound();
+  const result = await deleteChecklistItem(opened, itemId);
+  return result.ok ? NextResponse.json({ ok: true }) : checklistFailure(result);
+}
+
+// ─── Copying a schedule ─────────────────────────────────────────────────────
+
+const copySchema = z.object({
+  /** The schedule of the same kind to copy from. */
+  from: z.string().uuid(),
+  /** Whether to replace the sessions it has; without it, a schedule with any is refused. */
+  replace: z.boolean().default(false),
+});
+
+/** GET …/schedule/copy: the earlier schedules of its kind this one can start from. */
+export async function getCopySources(req: Request, { params }: Params, kind: ScheduleKind) {
+  const { error, opened } = await openSchedule(req, kind, (await params).id, "edit");
+  if (error) return error;
+  return NextResponse.json({ sources: await copySourcesOn(opened) });
+}
+
+/** POST …/schedule/copy: fills it from an earlier schedule of its kind. */
+export async function postCopy(req: Request, { params }: Params, kind: ScheduleKind) {
+  const { error, opened } = await openSchedule(req, kind, (await params).id, "edit");
+  if (error) return error;
+  const parsed = copySchema.safeParse(await body(req));
+  if (!parsed.success) return invalid();
+  const result = await copyScheduleOn(opened.user.id, opened, parsed.data.from, parsed.data.replace);
+  if (!result.ok) return NextResponse.json({ error: result.error }, { status: FILL_STATUS_FOR[result.error] });
+  return NextResponse.json(result.summary);
+}
+
+// ─── Breakout groups ────────────────────────────────────────────────────────
+
+/**
+ * GET …/attendees: who a session on one track is taught to, as its breakout
+ * groups are made from: a bootcamp class's attendees for an audience, or
+ * everyone on the roster attending an event's track.
+ */
+export async function getAttendees(req: Request, { params }: Params, kind: ScheduleKind) {
+  const { error, opened } = await openSchedule(req, kind, (await params).id, "read");
+  if (error) return error;
+  const raw = Object.fromEntries(new URL(req.url).searchParams);
+  if (kind === "bootcamp") {
+    const query = z.object({ track: z.enum(SCHEDULE_TRACKS), audience: z.enum(SESSION_AUDIENCES).default("both") }).safeParse(raw);
+    if (!query.success) return invalid();
+    const { track, audience } = query.data;
+    return NextResponse.json({ track, audience, stage: stageOf(track), ...(await classAttendees(track, audience)) });
+  }
+  const query = z.object({ track: z.string().uuid() }).safeParse(raw);
+  if (!query.success) return invalid();
+  if (!opened.owner.tracks.some((t) => t.key === query.data.track)) return notFound();
+  return NextResponse.json({ track: query.data.track, ...(await trackAttendees(opened.id, query.data.track)) });
+}
+
+/** GET …/sessions/{sessionId}/groups: which of a breakout's instructors each attendee goes with. */
+export async function getGroups(req: Request, { params }: SessionParams, kind: ScheduleKind) {
+  const { id, sessionId } = await params;
+  const { error, opened } = await openSchedule(req, kind, id, "read");
+  if (error) return error;
+  const session = await sessionOn(opened, sessionId);
+  if (!session) return notFound();
+  return NextResponse.json({ groups: await groupsOf(session) });
+}
+
+/** PUT …/sessions/{sessionId}/groups: replaces a breakout's groups whole. */
+export async function putGroups(req: Request, { params }: SessionParams, kind: ScheduleKind) {
+  const { id, sessionId } = await params;
+  const { error, opened } = await openSchedule(req, kind, id, "edit");
+  if (error) return error;
+  if (!idSchema.safeParse(sessionId).success) return notFound();
+  const parsed = groupsInputSchema.safeParse(await body(req));
+  if (!parsed.success) return invalid();
+  const result = await saveGroups(opened, sessionId, parsed.data);
+  if (!result.ok) return NextResponse.json({ error: result.error, email: result.email }, { status: GROUPS_STATUS_FOR[result.error] });
+  return NextResponse.json({ groups: result.groups });
+}
+
+const SLIDE_STATUS_FOR = { not_found: 404, not_breakout: 409, failed: 502 } as const;
+
+/** POST …/sessions/{sessionId}/slide: makes a breakout's slide, its instructors with their rooms and groups, in Google Slides. */
+export async function postSlide(req: Request, { params }: SessionParams, kind: ScheduleKind) {
+  const { id, sessionId } = await params;
+  const { error, opened } = await openSchedule(req, kind, id, "edit");
+  if (error) return error;
+  if (!idSchema.safeParse(sessionId).success) return notFound();
+  if (!opened.user.email) {
+    return NextResponse.json({ error: "no_email", message: "Your account has no email to share the slide with." }, { status: 409 });
+  }
+  noteAudit({ target: sessionId, targetLabel: "Breakout slide" });
+  const result = await generateBreakoutSlide(opened, sessionId, opened.user.email);
+  if (!result.ok) {
+    const status = result.error in SLIDE_STATUS_FOR ? SLIDE_STATUS_FOR[result.error as keyof typeof SLIDE_STATUS_FOR] : 409;
+    return NextResponse.json({ error: result.error, message: result.message }, { status });
+  }
+  return NextResponse.json({ url: result.url, instructors: result.instructors, attendees: result.attendees }, { status: 201 });
 }

@@ -15,6 +15,7 @@ import { parseScheduleCondensed, parseScheduleView, SCHEDULE_CONDENSED_COOKIE, S
 import { allSessionTypes } from "@/lib/scheduler/session-types";
 import { eventSurveyDays } from "@/lib/surveys/event-surveys";
 import { getSuperlativeList, superlativeStatusOf } from "@/lib/surveys/superlatives";
+import { copySourcesOn } from "@/lib/scheduler/schedules";
 import { surveyDays } from "@/lib/surveys/surveys";
 import { ScheduleView, type ScheduleFeatures } from "./schedule-view";
 
@@ -60,8 +61,11 @@ export async function ScheduleScreen({
     };
   } else {
     const { event } = schedule as EventSchedule;
+    const [counts, marks, sources] = await Promise.all([checklistCounts(ref), checklistMarks(ref), canManage ? copySourcesOn(ref) : []]);
     features = {
       ...common,
+      checklist: { counts, marks },
+      copy: { sources },
       surveys: {
         kind: "event",
         eventId: event.id,

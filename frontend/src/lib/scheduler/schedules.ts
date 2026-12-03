@@ -7,10 +7,14 @@
 
 import "server-only";
 
+import { and, sql } from "drizzle-orm";
 import type { z } from "zod";
+import { db } from "@/db";
 import { eventInstructorPool, eventOwner, eventSessionPatchSchema, scheduleEvent } from "@/lib/events/schedule";
 import {
   bootcampOwner,
+  copyOwnedSchedule,
+  copySources,
   createOwnedSession,
   deleteOwnedSession,
   getOwnedSession,
@@ -22,6 +26,9 @@ import {
   scheduleDayOf,
   sessionPatchSchema,
   updateOwnedSession,
+  type CopySource,
+  type FillError,
+  type FillSummary,
   type Instructor,
   type LayoutError,
   type OwnedLayout,
@@ -30,22 +37,40 @@ import {
   type SessionFailure,
   type SessionRow,
 } from "@/lib/scheduler/schedule";
-import type { Clash } from "@/lib/scheduler/timeline";
+import { events, scheduleSessions, type ScheduleTrack } from "@/db/schema";
+import { TRACK_LABELS, type Clash } from "@/lib/scheduler/timeline";
 
 export type ScheduleKind = "bootcamp" | "event";
 export type ScheduleRef = { kind: ScheduleKind; id: string };
 
-/** A schedule, ready to act on: the engine's view of it, and who may run its sessions. */
-export type OpenSchedule = { ref: ScheduleRef; owner: ScheduleOwner; pool: () => Promise<Instructor[]> };
+/** A schedule, ready to act on: the engine's view of it, who may run its sessions, and what its tracks are called. */
+export type OpenSchedule = {
+  ref: ScheduleRef;
+  owner: ScheduleOwner;
+  pool: () => Promise<Instructor[]>;
+  /** "SE Bootcamp", or an event track's name. */
+  trackLabel: (track: string) => string;
+};
+
+/** A bootcamp or an event as a string id or a reference; a bare id is a bootcamp's, as every caller before events meant. */
+export const refOf = (ref: ScheduleRef | string): ScheduleRef => (typeof ref === "string" ? { kind: "bootcamp", id: ref } : ref);
 
 /** The schedule `ref` names, or null when there is none. */
 export async function openOwner(ref: ScheduleRef): Promise<OpenSchedule | null> {
   if (ref.kind === "bootcamp") {
     const bootcamp = await scheduleBootcamp(ref.id);
-    return bootcamp ? { ref, owner: bootcampOwner(bootcamp), pool: () => instructorPool(bootcamp.id) } : null;
+    if (!bootcamp) return null;
+    return {
+      ref,
+      owner: bootcampOwner(bootcamp),
+      pool: () => instructorPool(bootcamp.id),
+      trackLabel: (t) => TRACK_LABELS[t as ScheduleTrack] ?? "Track",
+    };
   }
   const event = await scheduleEvent(ref.id);
-  return event ? { ref, owner: eventOwner(event), pool: () => eventInstructorPool(event.id) } : null;
+  if (!event) return null;
+  const names = new Map(event.tracks.map((t) => [t.id, t.name]));
+  return { ref, owner: eventOwner(event), pool: () => eventInstructorPool(event.id), trackLabel: (t) => names.get(t) ?? "Track" };
 }
 
 const notFound = { ok: false as const, error: "not_found" as const };
@@ -108,4 +133,29 @@ export async function availabilityOn(
   if (slot.track === undefined && ref.kind === "event") return null;
   const day = slot.track === undefined ? slot.day : scheduleDayOf(open.owner, slot.track, slot.day);
   return ownerAvailability(open.owner, { day, start: slot.start, minutes: slot.minutes, excludeId: slot.excludeId });
+}
+
+/** Fills schedule `ref` from `sourceId`, a schedule of the same kind; see `copyOwnedSchedule`. */
+export async function copyScheduleOn(
+  actorId: string,
+  ref: ScheduleRef,
+  sourceId: string,
+  replace: boolean,
+): Promise<{ ok: true; summary: FillSummary } | { ok: false; error: FillError }> {
+  if (sourceId === ref.id) return { ok: false, error: "same_bootcamp" };
+  const [target, source] = await Promise.all([openOwner(ref), openOwner({ kind: ref.kind, id: sourceId })]);
+  if (!target || !source) return { ok: false, error: "not_found" };
+  return copyOwnedSchedule(actorId, target, source, replace);
+}
+
+/** The latest schedules of `ref`'s kind with sessions to start from, leaving out `ref` itself. */
+export async function copySourcesOn(ref: ScheduleRef): Promise<CopySource[]> {
+  if (ref.kind === "bootcamp") return copySources(ref.id);
+  const count = sql<number>`(select count(*)::int from ${scheduleSessions} s where s.event_id = ${events}.id)`;
+  return db
+    .select({ id: events.id, startDate: events.startDate, sessions: count, name: events.name })
+    .from(events)
+    .where(and(sql`${events}.id <> ${ref.id}`, sql`${count} > 0`))
+    .orderBy(sql`${events.startDate} desc`)
+    .limit(20);
 }

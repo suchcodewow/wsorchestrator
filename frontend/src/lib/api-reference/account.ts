@@ -438,7 +438,7 @@ export const ACCOUNT_GROUPS: EndpointGroup[] = [
           { name: "status", type: '"open" | "done" | "all"', note: "default open" },
           ...listQuery(MY_CHECKLIST_LIST.sorts, "the name or who wrote it"),
         ],
-        returns: `{ items: (${CHECKLIST_ITEM_ROW} & { bootcampId, bootcampStartDate, date })[], ${PAGE_FIELDS}, open: number }`,
+        returns: `{ items: (${CHECKLIST_ITEM_ROW} & { bootcampId: string | null, bootcampStartDate: string | null, eventId: string | null, eventName: string | null, trackName: string | null, date })[], ${PAGE_FIELDS}, open: number }`,
       },
       {
         method: "GET",

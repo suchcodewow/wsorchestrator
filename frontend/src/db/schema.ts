@@ -2248,6 +2248,12 @@ export const scheduleSessions = pgTable(
     roomId: uuid("room_id").references(() => facilityRooms.id, { onDelete: "set null" }),
     /** The eVals assessment a breakout's instructors score their groups on; null on any other kind. */
     assessmentId: uuid("assessment_id").references(() => evalsAssessments.id, { onDelete: "set null" }),
+    /**
+     * A breakout with "No assessment" picked on purpose: nothing is scored, so
+     * nothing warns that no assessment is picked. An event's breakouts always
+     * have it. False on any other kind, and on a breakout given an assessment.
+     */
+    noAssessment: boolean("no_assessment").notNull().default(false),
     createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -2261,6 +2267,7 @@ export const scheduleSessions = pgTable(
         or (${t.bootcampId} is null and ${t.eventId} is not null and ${t.eventTrackId} is not null and ${t.track} = ${t.eventTrackId}::text)`,
     ),
     check("schedule_sessions_kind_check", sql`${t.kind} in ('main', 'breakout', 'unstructured')`),
+    check("schedule_sessions_no_assessment_check", sql`not ${t.noAssessment} or (${t.kind} = 'breakout' and ${t.assessmentId} is null)`),
     // 'general' is an event audience (`EVENT_SESSION_AUDIENCES`); a bootcamp session never holds it.
     check(
       "schedule_sessions_audience_check",
@@ -2368,9 +2375,11 @@ export const scheduleChecklistItems = pgTable(
   "schedule_checklist_items",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    bootcampId: uuid("bootcamp_id")
-      .notNull()
-      .references(() => bootcamps.id, { onDelete: "cascade" }),
+    /** A bootcamp's item; exactly one of this and `eventId` is set. */
+    bootcampId: uuid("bootcamp_id").references(() => bootcamps.id, { onDelete: "cascade" }),
+    /** An event's item, on the track `eventTrackId`, whose id is its `track` as text, as a session's is. */
+    eventId: uuid("event_id").references((): AnyPgColumn => events.id, { onDelete: "cascade" }),
+    eventTrackId: uuid("event_track_id").references((): AnyPgColumn => eventTracks.id, { onDelete: "cascade" }),
     track: text("track").$type<ChecklistTrack>().notNull(),
     /** 1-based, as a schedule session's; 0 is Bootcamp's Prep Day. */
     day: integer("day").notNull(),
@@ -2399,7 +2408,12 @@ export const scheduleChecklistItems = pgTable(
     index("schedule_checklist_items_day_idx").on(t.bootcampId, t.track, t.day, t.createdAt),
     index("schedule_checklist_items_place_idx").on(t.bootcampId, t.track, t.day, t.period, t.position),
     index("schedule_checklist_items_owner_idx").on(t.ownerEmail),
-    check("schedule_checklist_items_track_check", sql`${t.track} in ('btc', 'int', 'btc_se', 'int_se')`),
+    index("schedule_checklist_items_event_idx").on(t.eventId, t.track, t.day, t.createdAt),
+    check(
+      "schedule_checklist_items_track_check",
+      sql`(${t.bootcampId} is not null and ${t.eventId} is null and ${t.eventTrackId} is null and ${t.track} in ('btc', 'int', 'btc_se', 'int_se'))
+        or (${t.bootcampId} is null and ${t.eventId} is not null and ${t.eventTrackId} is not null and ${t.track} = ${t.eventTrackId}::text)`,
+    ),
     check("schedule_checklist_items_day_check", sql`${t.day} between 0 and 30 and (${t.day} > 0 or ${t.track} = 'btc')`),
     check("schedule_checklist_items_period_check", sql`${t.period} in ('am', 'pm')`),
     check("schedule_checklist_items_alarm_check", sql`${t.alarm} between 0 and 1439`),
@@ -2790,7 +2804,7 @@ export const mentions = pgTable(
     ),
     check(
       "mentions_one_schedule_check",
-      sql`num_nonnulls(${t.bootcampId}, ${t.eventId}) = 1 and (${t.eventId} is null or ${t.commentId} is not null)`,
+      sql`num_nonnulls(${t.bootcampId}, ${t.eventId}) = 1 and (${t.eventId} is null or ${t.commentId} is not null or ${t.checklistItemId} is not null)`,
     ),
   ],
 );

@@ -26,7 +26,8 @@ export type GroupAttendee = {
   email: string;
   fullName: string;
   title: string;
-  track: "sales" | "engineer";
+  /** Their track at a bootcamp; null at an event, whose sessions are taught to everyone on the track. */
+  track: "sales" | "engineer" | null;
 };
 
 const e = employees;

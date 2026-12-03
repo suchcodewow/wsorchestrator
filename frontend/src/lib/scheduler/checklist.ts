@@ -11,6 +11,11 @@
  * Any Training administrator adds, edits, moves, ticks and removes items. An item's owner,
  * an administrator or guest judge of the bootcamp, can tick their own as well,
  * from their inbox, whatever other access they hold.
+ *
+ * An event's tracks have checklists too, in the same table, with no Prep Day;
+ * Edit on the event manages them, and anyone on its staff can own an item.
+ * Every function takes the schedule as a `ScheduleRef`, or a bare id for a
+ * bootcamp.
  */
 
 import "server-only";
@@ -23,7 +28,11 @@ import {
   CHECKLIST_PERIODS,
   CHECKLIST_TRACKS,
   SCHEDULE_LIMITS,
+  CHECKLIST_PREP_DAY,
+  EVENT_LIMITS,
   bootcamps,
+  eventTracks,
+  events,
   mentions,
   scheduleChecklistItems,
   users,
@@ -36,8 +45,38 @@ import { pickMentions, taggerOf } from "@/lib/mention-store";
 import type { MentionPick } from "@/lib/mentions";
 import { pageWindow, toPage, type ListQuery, type Page } from "@/lib/paging";
 import { orderFor, searchAny } from "@/lib/paging-sql";
-import { instructorPool, scheduleBootcamp } from "@/lib/scheduler/schedule";
-import { checklistDayExists, checklistDayLabel } from "@/lib/scheduler/timeline";
+import { daysOn } from "@/lib/scheduler/schedule";
+import { openOwner, refOf, type OpenSchedule, type ScheduleRef } from "@/lib/scheduler/schedules";
+import { CHECKLIST_PERIOD_LABELS, checklistDayLabel } from "@/lib/scheduler/timeline";
+
+/** A bootcamp or an event, or a bootcamp's bare id. */
+type Ref = ScheduleRef | string;
+
+/** The items of schedule `ref`, as a condition. */
+const ownedBy = (ref: ScheduleRef) => (ref.kind === "bootcamp" ? eq(t.bootcampId, ref.id) : eq(t.eventId, ref.id));
+
+/** Which schedule an item is written to: a bootcamp's, or an event's track. */
+const ownerColumns = (ref: ScheduleRef, track: string) =>
+  ref.kind === "bootcamp" ? { bootcampId: ref.id } : { eventId: ref.id, eventTrackId: track };
+
+/** Holds the schedule's row until commit, so two adds at once cannot both take a day's last place. */
+async function lockSchedule(tx: Pick<typeof db, "select">, ref: ScheduleRef) {
+  if (ref.kind === "bootcamp") await tx.select({ id: bootcamps.id }).from(bootcamps).where(eq(bootcamps.id, ref.id)).for("update");
+  else await tx.select({ id: events.id }).from(events).where(eq(events.id, ref.id)).for("update");
+}
+
+/** Whether a track-day of the schedule can hold items: one its track runs, or a bootcamp's Prep Day. */
+function dayExists(open: OpenSchedule, track: string, day: number): boolean {
+  if (day === CHECKLIST_PREP_DAY.day) return open.ref.kind === "bootcamp" && track === CHECKLIST_PREP_DAY.track;
+  return day >= 1 && day <= daysOn(open.owner, track);
+}
+
+/** "Bootcamp, Day 2 · Evening", or an event track's "Partners, Day 2 · Evening". */
+function dayLabel(open: Pick<OpenSchedule, "ref" | "trackLabel">, track: string, day: number, period?: ChecklistPeriod): string {
+  if (open.ref.kind === "bootcamp") return checklistDayLabel(track as ChecklistTrack, day, period);
+  const label = `${open.trackLabel(track)}, Day ${day}`;
+  return period ? `${label} · ${CHECKLIST_PERIOD_LABELS[period]}` : label;
+}
 
 export type ChecklistItemRow = {
   id: string;
@@ -92,13 +131,15 @@ const COLUMNS = {
 };
 
 export const checklistTrackSchema = z.enum(CHECKLIST_TRACKS);
+/** An event's track, by id. */
+export const eventChecklistTrackSchema = z.string().uuid();
 /** 1-based; 0 is Bootcamp's Prep Day. */
 export const checklistDaySchema = z.coerce.number().int().min(0).max(30);
 export const checklistPeriodSchema = z.enum(CHECKLIST_PERIODS);
 
 /** How many items each half of each track-day has, and how many are done; halves with none are absent. */
-export async function checklistCounts(bootcampId: string): Promise<ChecklistDayCount[]> {
-  // At most four tracks of thirty days, in two halves: 240 rows, all of them needed to label the board.
+export async function checklistCounts(schedule: Ref): Promise<ChecklistDayCount[]> {
+  // At most every track of thirty days, in two halves, all of them needed to label the board.
   return db
     .select({
       track: t.track,
@@ -108,7 +149,7 @@ export async function checklistCounts(bootcampId: string): Promise<ChecklistDayC
       done: sql<number>`(count(*) filter (where ${t.doneAt} is not null))::int`,
     })
     .from(t)
-    .where(eq(t.bootcampId, bootcampId))
+    .where(ownedBy(refOf(schedule)))
     .groupBy(t.track, t.day, t.period)
     .orderBy(t.track, t.day, t.period);
 }
@@ -123,7 +164,7 @@ export type ChecklistMark = Pick<ChecklistItemRow, "id" | "track" | "day" | "nam
  * same rule, for the board's own copy. A day's Day half is within its limit of
  * `itemsPerDay`, so four tracks of thirty days bound it; the cap is that.
  */
-export async function checklistMarks(bootcampId: string): Promise<ChecklistMark[]> {
+export async function checklistMarks(schedule: Ref): Promise<ChecklistMark[]> {
   const rows = await db
     .select({
       id: t.id,
@@ -136,26 +177,28 @@ export async function checklistMarks(bootcampId: string): Promise<ChecklistMark[
       mentions: COLUMNS.mentions,
     })
     .from(t)
-    .where(and(eq(t.bootcampId, bootcampId), eq(t.period, "am"), sql`${t.day} > 0`, isNotNull(t.alarm), isNull(t.doneAt)))
+    .where(and(ownedBy(refOf(schedule)), eq(t.period, "am"), sql`${t.day} > 0`, isNotNull(t.alarm), isNull(t.doneAt)))
     .orderBy(t.track, t.day, t.alarm, t.position, t.id)
-    .limit(CHECKLIST_TRACKS.length * 30 * CHECKLIST_LIMITS.itemsPerDay);
+    .limit(Math.max(CHECKLIST_TRACKS.length, EVENT_LIMITS.tracks) * 30 * CHECKLIST_LIMITS.itemsPerDay);
   return rows as ChecklistMark[];
 }
 
 /** One track-day's items, both halves, each half in its order on the board. */
-export async function listDayItems(bootcampId: string, track: ChecklistTrack, day: number): Promise<ChecklistItemRow[]> {
+export async function listDayItems(schedule: Ref, track: string, day: number): Promise<ChecklistItemRow[]> {
   return db
     .select(COLUMNS)
     .from(t)
-    .where(and(eq(t.bootcampId, bootcampId), eq(t.track, track), eq(t.day, day)))
+    .where(and(ownedBy(refOf(schedule)), eq(t.track, track as ChecklistTrack), eq(t.day, day)))
     .orderBy(t.period, t.position, t.createdAt, t.id)
     .limit(CHECKLIST_LIMITS.itemsPerDay);
 }
 
 /** Where a new item goes in a half-day: after the last one there. */
-export function nextPosition(bootcampId: string, track: ChecklistTrack, day: number, period: ChecklistPeriod) {
+export function nextPosition(schedule: Ref, track: string, day: number, period: ChecklistPeriod) {
+  const ref = refOf(schedule);
+  const owner = ref.kind === "bootcamp" ? sql`${t.bootcampId} = ${ref.id}` : sql`${t.eventId} = ${ref.id}`;
   return sql<number>`(select coalesce(max(${t.position}) + 1, 0) from ${t}
-    where ${t.bootcampId} = ${bootcampId} and ${t.track} = ${track} and ${t.day} = ${day} and ${t.period} = ${period})`;
+    where ${owner} and ${t.track} = ${track} and ${t.day} = ${day} and ${t.period} = ${period})`;
 }
 
 export const checklistItemSchema = z.object({
@@ -190,18 +233,19 @@ type Result<T> = { ok: true; value: T } | { ok: false; error: ChecklistError; em
 /** Adds an item to one half of one track-day, recording who wrote it and whom it tags. */
 export async function addChecklistItem(
   actorId: string,
-  bootcampId: string,
-  track: ChecklistTrack,
+  schedule: Ref,
+  track: string,
   day: number,
   input: z.infer<typeof checklistItemSchema>,
 ): Promise<Result<ChecklistItemRow>> {
-  const bootcamp = await scheduleBootcamp(bootcampId);
-  if (!bootcamp) return { ok: false, error: "not_found" };
+  const ref = refOf(schedule);
+  const open = await openOwner(ref);
+  if (!open) return { ok: false, error: "not_found" };
   const period = input.period ?? "am";
-  noteAudit({ target: bootcampId, targetLabel: `${checklistDayLabel(track, day, period)}: ${input.name.slice(0, 80)}` });
-  if (!checklistDayExists(track, day, bootcamp)) return { ok: false, error: "no_day" };
+  noteAudit({ target: ref.id, targetLabel: `${dayLabel(open, track, day, period)}: ${input.name.slice(0, 80)}` });
+  if (!dayExists(open, track, day)) return { ok: false, error: "no_day" };
 
-  const pool = input.ownerEmail || input.mentions?.length ? await instructorPool(bootcampId) : [];
+  const pool = input.ownerEmail || input.mentions?.length ? await open.pool() : [];
   let owner: { email: string; fullName: string } | null = null;
   if (input.ownerEmail) {
     owner = pool.find((i) => i.email === input.ownerEmail) ?? null;
@@ -213,21 +257,21 @@ export async function addChecklistItem(
   const tagger = await taggerOf(actorId);
   return db.transaction(async (tx) => {
     // Held until commit, so two adds at once cannot both take the last place.
-    await tx.select({ id: bootcamps.id }).from(bootcamps).where(eq(bootcamps.id, bootcampId)).for("update");
+    await lockSchedule(tx, ref);
     const [count] = await tx
       .select({ n: sql<number>`count(*)::int` })
       .from(t)
-      .where(and(eq(t.bootcampId, bootcampId), eq(t.track, track), eq(t.day, day)));
+      .where(and(ownedBy(ref), eq(t.track, track as ChecklistTrack), eq(t.day, day)));
     if ((count?.n ?? 0) >= CHECKLIST_LIMITS.itemsPerDay) return { ok: false, error: "full" } as const;
 
     const [row] = await tx
       .insert(t)
       .values({
-        bootcampId,
-        track,
+        ...ownerColumns(ref, track),
+        track: track as ChecklistTrack,
         day,
         period,
-        position: nextPosition(bootcampId, track, day, period),
+        position: nextPosition(ref, track, day, period),
         name: input.name,
         alarm: input.alarm ?? null,
         ownerEmail: owner?.email ?? null,
@@ -241,7 +285,7 @@ export async function addChecklistItem(
       await tx.insert(mentions).values(
         picked.tagged.map((m) => ({
           checklistItemId: row!.id,
-          bootcampId,
+          ...(ref.kind === "bootcamp" ? { bootcampId: ref.id } : { eventId: ref.id }),
           email: m.email,
           fullName: m.fullName,
           ...tagger,
@@ -257,7 +301,8 @@ export async function addChecklistItem(
 
 /** A change to an item: a field left out stays as it is; `mentions` goes with `name`. */
 export const checklistEditSchema = z.object({
-  track: checklistTrackSchema.optional(),
+  /** One of a bootcamp's four tracks, or an event's track id. */
+  track: z.union([checklistTrackSchema, eventChecklistTrackSchema]).optional(),
   day: checklistDaySchema.optional(),
   period: checklistPeriodSchema.optional(),
   /** Its place in the half-day it ends up in, first at 0, counting the others there. */
@@ -277,21 +322,23 @@ export const checklistEditSchema = z.object({
  */
 export async function editChecklistItem(
   actorId: string,
-  bootcampId: string,
+  schedule: Ref,
   itemId: string,
   input: z.infer<typeof checklistEditSchema>,
 ): Promise<Result<ChecklistItemRow>> {
+  const ref = refOf(schedule);
   const [item] = await db
     .select({ name: t.name, track: t.track, day: t.day, period: t.period })
     .from(t)
-    .where(and(eq(t.id, itemId), eq(t.bootcampId, bootcampId)));
-  if (!item) return { ok: false, error: "not_found" };
+    .where(and(eq(t.id, itemId), ownedBy(ref)));
+  const open = item ? await openOwner(ref) : null;
+  if (!item || !open) return { ok: false, error: "not_found" };
   noteAudit({
     target: itemId,
-    targetLabel: `${checklistDayLabel(item.track, item.day, item.period)}: ${(input.name ?? item.name).slice(0, 80)}`,
+    targetLabel: `${dayLabel(open, item.track, item.day, item.period)}: ${(input.name ?? item.name).slice(0, 80)}`,
   });
 
-  const pool = input.ownerEmail || input.mentions?.length ? await instructorPool(bootcampId) : [];
+  const pool = input.ownerEmail || input.mentions?.length ? await open.pool() : [];
   let owner: { email: string; fullName: string } | null | undefined;
   if (input.ownerEmail !== undefined) {
     owner = input.ownerEmail ? (pool.find((i) => i.email === input.ownerEmail) ?? null) : null;
@@ -321,9 +368,15 @@ export async function editChecklistItem(
       if (gone.length > 0) await tx.delete(mentions).where(inArray(mentions.id, gone));
       const added = picked.tagged.filter((m) => !have.some((h) => h.email === m.email));
       if (added.length > 0) {
-        await tx
-          .insert(mentions)
-          .values(added.map((m) => ({ checklistItemId: itemId, bootcampId, email: m.email, fullName: m.fullName, ...tagger })));
+        await tx.insert(mentions).values(
+          added.map((m) => ({
+            checklistItemId: itemId,
+            ...(ref.kind === "bootcamp" ? { bootcampId: ref.id } : { eventId: ref.id }),
+            email: m.email,
+            fullName: m.fullName,
+            ...tagger,
+          })),
+        );
       }
     }
     const [full] = await tx.select(COLUMNS).from(t).where(eq(t.id, itemId));
@@ -342,45 +395,43 @@ export async function editChecklistItem(
  * one, an item that changes half goes last, and one that stays keeps its place.
  */
 export async function moveChecklistItem(
-  bootcampId: string,
+  schedule: Ref,
   itemId: string,
-  to: { track?: ChecklistTrack; day?: number; period?: ChecklistPeriod; position?: number },
+  to: { track?: string; day?: number; period?: ChecklistPeriod; position?: number },
 ): Promise<Result<ChecklistItemRow>> {
+  const ref = refOf(schedule);
   const [item] = await db
     .select({ name: t.name, track: t.track, day: t.day, period: t.period })
     .from(t)
-    .where(and(eq(t.id, itemId), eq(t.bootcampId, bootcampId)));
-  if (!item) return { ok: false, error: "not_found" };
-  const track = to.track ?? item.track;
+    .where(and(eq(t.id, itemId), ownedBy(ref)));
+  const open = item ? await openOwner(ref) : null;
+  if (!item || !open) return { ok: false, error: "not_found" };
+  const track = (to.track ?? item.track) as ChecklistTrack;
   const day = to.day ?? item.day;
   const period = to.period ?? item.period;
   const place = to.position === undefined ? "" : ` (place ${to.position + 1})`;
   noteAudit({
     target: itemId,
-    targetLabel: `${checklistDayLabel(item.track, item.day, item.period)} → ${checklistDayLabel(track, day, period)}${place}: ${item.name.slice(0, 80)}`,
+    targetLabel: `${dayLabel(open, item.track, item.day, item.period)} → ${dayLabel(open, track, day, period)}${place}: ${item.name.slice(0, 80)}`,
   });
   const otherDay = track !== item.track || day !== item.day;
   const otherHalf = otherDay || period !== item.period;
-  if (otherDay) {
-    const bootcamp = await scheduleBootcamp(bootcampId);
-    if (!bootcamp) return { ok: false, error: "not_found" };
-    if (!checklistDayExists(track, day, bootcamp)) return { ok: false, error: "no_day" };
-  }
+  if (otherDay && !dayExists(open, track, day)) return { ok: false, error: "no_day" };
 
   return db.transaction(async (tx) => {
     // Held until commit, as adding one holds it: a move and an add cannot both take a day's last place, nor two drops the same one.
-    await tx.select({ id: bootcamps.id }).from(bootcamps).where(eq(bootcamps.id, bootcampId)).for("update");
+    await lockSchedule(tx, ref);
     if (otherDay) {
       const [count] = await tx
         .select({ n: sql<number>`count(*)::int` })
         .from(t)
-        .where(and(eq(t.bootcampId, bootcampId), eq(t.track, track), eq(t.day, day)));
+        .where(and(ownedBy(ref), eq(t.track, track), eq(t.day, day)));
       if ((count?.n ?? 0) >= CHECKLIST_LIMITS.itemsPerDay) return { ok: false, error: "full" } as const;
     }
     const [moved] = await tx
       .update(t)
-      .set({ track, day, period })
-      .where(and(eq(t.id, itemId), eq(t.bootcampId, bootcampId)))
+      .set({ track, day, period, ...(ref.kind === "event" && { eventTrackId: track }) })
+      .where(and(eq(t.id, itemId), ownedBy(ref)))
       .returning({ id: t.id });
     if (!moved) return { ok: false, error: "not_found" } as const;
 
@@ -388,7 +439,7 @@ export async function moveChecklistItem(
       const others = await tx
         .select({ id: t.id })
         .from(t)
-        .where(and(eq(t.bootcampId, bootcampId), eq(t.track, track), eq(t.day, day), eq(t.period, period), sql`${t.id} <> ${itemId}`))
+        .where(and(ownedBy(ref), eq(t.track, track), eq(t.day, day), eq(t.period, period), sql`${t.id} <> ${itemId}`))
         .orderBy(t.position, t.createdAt, t.id)
         .limit(CHECKLIST_LIMITS.itemsPerDay);
       const order = others.map((o) => o.id);
@@ -410,18 +461,16 @@ export async function moveChecklistItem(
 export type Ticker = { id: string; email: string | null; canManage: boolean };
 
 /** Ticks an item done, or puts it back to do. */
-export async function setChecklistItemDone(
-  actor: Ticker,
-  bootcampId: string,
-  itemId: string,
-  done: boolean,
-): Promise<Result<ChecklistItemRow>> {
+export async function setChecklistItemDone(actor: Ticker, schedule: Ref, itemId: string, done: boolean): Promise<Result<ChecklistItemRow>> {
+  const ref = refOf(schedule);
   const [item] = await db
-    .select({ name: t.name, ownerEmail: t.ownerEmail, track: t.track, day: t.day, period: t.period })
+    .select({ name: t.name, ownerEmail: t.ownerEmail, track: t.track, day: t.day, period: t.period, trackName: eventTracks.name })
     .from(t)
-    .where(and(eq(t.id, itemId), eq(t.bootcampId, bootcampId)));
+    .leftJoin(eventTracks, eq(eventTracks.id, t.eventTrackId))
+    .where(and(eq(t.id, itemId), ownedBy(ref)));
   if (!item) return { ok: false, error: "not_found" };
-  noteAudit({ target: itemId, targetLabel: `${checklistDayLabel(item.track, item.day, item.period)}: ${item.name.slice(0, 80)}` });
+  const named = { ref, trackLabel: () => item.trackName ?? "Track" };
+  noteAudit({ target: itemId, targetLabel: `${dayLabel(named, item.track, item.day, item.period)}: ${item.name.slice(0, 80)}` });
   const owns = Boolean(actor.email && item.ownerEmail === actor.email.toLowerCase());
   if (!actor.canManage && !owns) return { ok: false, error: "not_owner" };
 
@@ -438,34 +487,52 @@ export async function setChecklistItemDone(
   return row ? { ok: true, value: row } : { ok: false, error: "not_found" };
 }
 
-export async function deleteChecklistItem(bootcampId: string, itemId: string): Promise<Result<null>> {
+export async function deleteChecklistItem(schedule: Ref, itemId: string): Promise<Result<null>> {
+  const ref = refOf(schedule);
+  const open = await openOwner(ref);
+  if (!open) return { ok: false, error: "not_found" };
   const [row] = await db
     .delete(t)
-    .where(and(eq(t.id, itemId), eq(t.bootcampId, bootcampId)))
+    .where(and(eq(t.id, itemId), ownedBy(ref)))
     .returning({ name: t.name, track: t.track, day: t.day, period: t.period });
   if (!row) return { ok: false, error: "not_found" };
-  noteAudit({ target: itemId, targetLabel: `${checklistDayLabel(row.track, row.day, row.period)}: ${row.name.slice(0, 80)}` });
+  noteAudit({ target: itemId, targetLabel: `${dayLabel(open, row.track, row.day, row.period)}: ${row.name.slice(0, 80)}` });
   return { ok: true, value: null };
 }
 
 // ─── What one person owns ──────────────────────────────────────────────────
 
 export type MyChecklistRow = ChecklistItemRow & {
-  bootcampId: string;
-  bootcampStartDate: string;
+  /** Exactly one of these is set: the bootcamp it is on, or the event. */
+  bootcampId: string | null;
+  bootcampStartDate: string | null;
+  eventId: string | null;
+  eventName: string | null;
+  /** The event track's name; null on a bootcamp's. */
+  trackName: string | null;
   /** The day it is for. */
   date: string;
 };
 
-const dayDateSql = sql<string>`to_char(${bootcamps.startDate} + (${t.day} - 1), 'YYYY-MM-DD')`;
+/**
+ * The date an item is for: day `day` of its bootcamp class, which starts on
+ * its own day of the bootcamp (day 0, Prep Day, the day before Bootcamp's),
+ * or of its event track.
+ */
+const dayOf = sql`coalesce(
+  ${bootcamps.startDate}
+    + (case when ${t.track} in ('int', 'int_se') then ${bootcamps.intStartDay} else ${bootcamps.btcStartDay} end - 1)
+    + (${t.day} - 1),
+  ${events.startDate} + (${eventTracks.startDay} - 1) + (${t.day} - 1))`;
+const dayDateSql = sql<string>`to_char(${dayOf}, 'YYYY-MM-DD')`;
 
 const MY_SORT_COLUMNS = {
-  date: sql`${bootcamps.startDate} + (${t.day} - 1)`,
+  date: dayOf,
   name: sql`lower(${t.name})`,
   createdBy: sql`lower(coalesce(nullif(${t.createdByName}, ''), ${t.createdByEmail}))`,
 } as const;
 
-/** One page of the items `email` owns, across every bootcamp; the search matches the name or who wrote it. */
+/** One page of the items `email` owns, across every bootcamp and event; the search matches the name or who wrote it. */
 export async function listMyChecklist(
   email: string | null,
   status: ChecklistStatus,
@@ -474,9 +541,19 @@ export async function listMyChecklist(
   if (!email) return { rows: [], page: query.page, hasMore: false };
   const { limit, offset } = pageWindow(query.page);
   const rows = await db
-    .select({ ...COLUMNS, bootcampId: t.bootcampId, bootcampStartDate: bootcamps.startDate, date: dayDateSql })
+    .select({
+      ...COLUMNS,
+      bootcampId: t.bootcampId,
+      bootcampStartDate: bootcamps.startDate,
+      eventId: t.eventId,
+      eventName: events.name,
+      trackName: eventTracks.name,
+      date: dayDateSql,
+    })
     .from(t)
-    .innerJoin(bootcamps, eq(bootcamps.id, t.bootcampId))
+    .leftJoin(bootcamps, eq(bootcamps.id, t.bootcampId))
+    .leftJoin(events, eq(events.id, t.eventId))
+    .leftJoin(eventTracks, eq(eventTracks.id, t.eventTrackId))
     .where(
       and(
         eq(t.ownerEmail, email.toLowerCase()),

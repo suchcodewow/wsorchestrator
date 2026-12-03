@@ -1,4 +1,4 @@
-import { EVENT_LIMITS, INTAKE_LIMITS, SCHEDULE_LIMITS, SURVEY_LIMITS } from "@/db/schema";
+import { CHECKLIST_LIMITS, EVENT_LIMITS, INTAKE_LIMITS, SCHEDULE_LIMITS, SURVEY_LIMITS } from "@/db/schema";
 import { EVENT_FIELDS, OPERATORS } from "@/lib/events/fields";
 import {
   EVENT_LIST,
@@ -9,10 +9,12 @@ import {
   SESSION_COMMENT_LIST,
 } from "@/lib/list-specs";
 import { PAGE_SIZE } from "@/lib/paging";
+import { CHECKLIST_ITEM_ROW } from "./account";
 import { PAGE_FIELDS, listQuery } from "./paging";
 import type { EndpointGroup, Field } from "./types";
 
 const EVENT_ID: Field = { name: "id", type: "string", required: true, note: "the event's id" };
+const SESSION_ID: Field = { name: "sessionId", type: "string", required: true, note: "the session's id" };
 
 const TRACK_SHAPE =
   "{ id, name, startDate, endDate, startDay: number, days: number, hotelFrom: string | null, hotelTo: string | null, ruleGroupId: string | null, sessions: number }";
@@ -21,13 +23,18 @@ const QUESTION_SHAPE =
   '{ id, kind: "short" | "paragraph" | "choice" | "checkboxes" | "dropdown", title, description, required: boolean, options: string[], other: boolean, sensitive: boolean }';
 /** A session as the Training scheduler holds it; on an event, `track` is the event track's id and there are no breakouts. */
 const SESSION_SHAPE =
-  '{ id, track: string, day: number, start: number, minutes: number, lane: number, kind: "main" | "unstructured", audience: "both" | "general", typeId: string | null, name, description, emoji, color, roomId: string | null, assessmentId: null, staff: { email, fullName, leader: boolean, roomId: null }[], comments: number, largestGroup: number, assigned: string[], updatedAt }';
+  '{ id, track: string, day: number, start: number, minutes: number, lane: number, kind: "main" | "breakout" | "unstructured", audience: "both" | "general", typeId: string | null, name, description, emoji, color, roomId: string | null, assessmentId: null, noAssessment: boolean, staff: { email, fullName, leader: boolean, roomId: string | null }[], comments: number, largestGroup: number, assigned: string[], updatedAt }';
 const COMMENT_SHAPE = "{ id, body, authorId: string | null, authorName, authorEmail, createdAt, mentions: { email, fullName }[] }";
 const CLASH_SHAPE =
   '{ sessionId, name, track: string, day: number, start: number, end: number, what: { kind: "person", email, fullName } | { kind: "room", roomId } | { kind: "audience", group }, where?: string }';
 const ROSTER_SHAPE =
   '{ id, email: string | null, external: boolean, name, firstName, lastName, role, department, site, source: "rule" | "added", excluded: boolean, left: boolean, tracks: string[], tracksPinned: boolean, notes, rsvp: boolean | null, addedAt }';
 const RULE_SHAPE = "{ id, field, operator, values: string[] }";
+const CHECKLIST_DAY: Field[] = [
+  EVENT_ID,
+  { name: "track", type: "string", required: true, note: "one of the event's track ids" },
+  { name: "day", type: "number", required: true, note: "the day of that track, from 1" },
+];
 const EVENT_SURVEY_DAY_SHAPE = "{ track, day: number, assigned: number, answered: number }";
 
 const fieldList = Object.entries(EVENT_FIELDS)
@@ -247,7 +254,12 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
             { name: "day", type: "number", required: true, note: "1-based within the track" },
             { name: "start", type: "number", note: "minutes after midnight; left out, after the day's last session" },
             { name: "lane", type: "number", note: "0 for the main line, 1 or 2 beside it" },
-            { name: "kind", type: '"main" | "unstructured"', required: true, note: "an unstructured session has no staff and no room" },
+            {
+              name: "kind",
+              type: '"main" | "breakout" | "unstructured"',
+              required: true,
+              note: "an unstructured session has no staff and no room; a breakout splits the track's roster among its instructors, each with a room, and has noAssessment true",
+            },
             {
               name: "audience",
               type: '"both" | "general"',
@@ -303,7 +315,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         body: {
           kind: "json",
           fields: [
-            { name: "kind", type: '"main" | "unstructured"' },
+            { name: "kind", type: '"main" | "breakout" | "unstructured"' },
             { name: "audience", type: '"both" | "general"' },
             { name: "name", type: "string" },
             { name: "emoji", type: "string" },
@@ -614,6 +626,212 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           { status: 404, error: "not_on_roster", when: "you are not on the roster" },
           { status: 409, error: "closed", when: "the RSVP is not open" },
         ],
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/attendees",
+        summary: "Lists who a session on one of the event's tracks is taught to, as its breakout groups are made from.",
+        access: "eventReader",
+        token: true,
+        notes: `Everyone on the roster attending the track with an email, but the excluded, those who have left and anyone whose latest RSVP says they are not coming. title is an employee's title or a guest's role; track is null, since an event's sessions are taught to everyone on the track. Sorted by name; at most ${SCHEDULE_LIMITS.groupPeople}, with hasMore when there are more.`,
+        params: [EVENT_ID],
+        query: [{ name: "track", type: "string", required: true, note: "one of the event's track ids" }],
+        returns: "{ track, attendees: { email, fullName, title, track: null }[], hasMore: boolean }",
+        errors: [
+          { status: 400, error: "invalid", when: "track is missing or not an id" },
+          { status: 404, error: "not_found", when: "the track is not the event's" },
+        ],
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/sessions/{sessionId}/groups",
+        summary: "Reads a breakout's groups: which instructor each attendee goes with.",
+        access: "eventReader",
+        token: true,
+        notes: `As GET /api/scheduler/bootcamps/{id}/sessions/{sessionId}/groups. At most ${SCHEDULE_LIMITS.groupPeople}.`,
+        params: [EVENT_ID, SESSION_ID],
+        returns: "{ groups: { email, fullName, instructorEmail, track: string | null }[] }",
+        errors: [{ status: 404, error: "not_found", when: "no such session on this event" }],
+      },
+      {
+        method: "PUT",
+        path: "/api/events/{id}/sessions/{sessionId}/groups",
+        summary: "Replaces a breakout's groups.",
+        access: "eventEditor",
+        token: true,
+        notes:
+          "As PUT /api/scheduler/bootcamps/{id}/sessions/{sessionId}/groups: each instructorEmail on the session's staff, and each email someone GET /api/events/{id}/attendees lists for its track, or already in one of its groups. The schedule's Auto-assign shares out whoever is not assigned, each to the smallest group then, and saves them this way.",
+        params: [EVENT_ID, SESSION_ID],
+        body: {
+          kind: "json",
+          fields: [
+            {
+              name: "groups",
+              type: "{ email, instructorEmail }[]",
+              required: true,
+              note: `up to ${SCHEDULE_LIMITS.groupPeople}, each attendee once`,
+            },
+          ],
+        },
+        returns: "{ groups: { email, fullName, instructorEmail, track: string | null }[] }",
+        errors: [
+          { status: 400, error: "invalid", when: "the body is not that shape, or an attendee is named twice" },
+          { status: 400, error: "not_staff", when: "an instructorEmail is not on the session's staff; email names it" },
+          { status: 400, error: "not_attendee", when: "an email is not on the track; email names it" },
+          { status: 404, error: "not_found", when: "no such session on this event" },
+          { status: 409, error: "not_breakout", when: "the session is not a breakout" },
+        ],
+      },
+      {
+        method: "POST",
+        path: "/api/events/{id}/sessions/{sessionId}/slide",
+        summary:
+          "Makes a one-slide Google Slides deck for a breakout, as POST /api/scheduler/bootcamps/{id}/sessions/{sessionId}/slide does.",
+        access: "eventEditor",
+        token: true,
+        notes: "Takes no body, and draws the breakout as saved: a card for each instructor, the leader first, with their room and group.",
+        params: [EVENT_ID, SESSION_ID],
+        returns: "201 { url: string, instructors: number, attendees: number }",
+        errors: [
+          { status: 404, error: "not_found", when: "no such session on this event" },
+          { status: 409, error: "not_breakout", when: "the session is not a breakout" },
+          {
+            status: 409,
+            error: "google_not_configured | google_not_connected | google_reconnect | no_email",
+            when: "Google is not set up for it, or the Google account needs connecting again; message says which",
+          },
+          { status: 502, error: "failed", when: "Google refused or could not be reached" },
+        ],
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/schedule/copy",
+        summary: "Lists the earlier events whose schedule this one can be started from, latest first.",
+        access: "eventEditor",
+        token: true,
+        notes: "Only events with at least one session, up to 20.",
+        params: [EVENT_ID],
+        returns: `{ sources: { id, startDate: "YYYY-MM-DD", sessions: number, name }[] }`,
+      },
+      {
+        method: "POST",
+        path: "/api/events/{id}/schedule/copy",
+        summary: "Makes an event's schedule a copy of another event's.",
+        access: "eventEditor",
+        token: true,
+        notes:
+          "As POST /api/scheduler/bootcamps/{id}/schedule/copy, between two events. Each of this event's tracks is filled from the other's track of the same name, or else from the one in the same place; a track of the other with nowhere to go is left out, and notes says so. Sessions keep their day of their track. Checklists come with the days copied; an event has no Prep Day.",
+        params: [EVENT_ID],
+        body: {
+          kind: "json",
+          fields: [
+            { name: "from", type: "string", required: true, note: "the event to copy" },
+            { name: "replace", type: "boolean", note: "true to replace the sessions it has" },
+          ],
+        },
+        returns: "{ sessions: number, checklistItems: number, notes: string[] }",
+        errors: [
+          { status: 400, error: "invalid", when: "the body is not that shape" },
+          { status: 400, error: "same_bootcamp", when: "from is this event" },
+          { status: 404, error: "not_found", when: "from is not an event" },
+          { status: 409, error: "has_sessions", when: "it has sessions and replace is not true" },
+        ],
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/checklist",
+        summary:
+          "Counts the checklist items of each half of each track-day, and how many are done, and lists those the schedule marks at their time.",
+        access: "eventReader",
+        token: true,
+        notes:
+          "As GET /api/scheduler/bootcamps/{id}/checklist, on the event's tracks by id. An event has no Prep Day: every item is on day 1 or later of its track.",
+        params: [EVENT_ID],
+        returns:
+          '{ days: { track, day: number, period: "am" | "pm", total: number, done: number }[], marks: { id, track, day: number, alarm: number, name, ownerEmail: string | null, ownerName, mentions: { email, fullName }[] }[] }',
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/checklist/{track}/{day}",
+        summary: "Lists what is to be done on one day of one of the event's tracks, Day and Evening together.",
+        access: "eventReader",
+        token: true,
+        notes: `As GET /api/scheduler/bootcamps/{id}/checklist/{track}/{day}. Whole: a track-day holds at most ${CHECKLIST_LIMITS.itemsPerDay} items.`,
+        params: CHECKLIST_DAY,
+        returns: `{ items: ${CHECKLIST_ITEM_ROW}[] }`,
+        errors: [{ status: 404, error: "not_found", when: "track is not an id, or day is not 0 to 30" }],
+      },
+      {
+        method: "POST",
+        path: "/api/events/{id}/checklist/{track}/{day}",
+        summary: "Adds an item to the Day or Evening half of one track-day's checklist, recording you as who wrote it.",
+        access: "eventEditor",
+        token: true,
+        notes:
+          "The body and answers are those of POST /api/scheduler/bootcamps/{id}/checklist/{track}/{day}; the owner and anyone tagged must be on the event's staff: an Events Administrator or on its Additional Staff.",
+        params: CHECKLIST_DAY,
+        body: {
+          kind: "json",
+          fields: [
+            { name: "name", type: "string", required: true, note: `up to ${CHECKLIST_LIMITS.name} characters` },
+            { name: "period", type: `"am" | "pm"`, note: "am is Day, pm is Evening; am when omitted" },
+            { name: "alarm", type: "number | null", note: "when it is due, in minutes after midnight (0 to 1439)" },
+            { name: "ownerEmail", type: "string | null", note: "someone on the event's staff; omit for nobody" },
+            { name: "mentions", type: "string[]", note: `the emails its name tags with "@", up to ${SCHEDULE_LIMITS.mentions}` },
+          ],
+        },
+        returns: `201 ${CHECKLIST_ITEM_ROW}`,
+        errors: [
+          { status: 400, error: "invalid", when: "name is empty or too long, or period is neither am nor pm" },
+          { status: 400, error: "no_day", when: "the track is not the event's, or does not run that day" },
+          { status: 400, error: "not_instructor", when: "ownerEmail or a mention is not on the event's staff; email names it" },
+          { status: 404, error: "not_found", when: "track is not an id, or day is not 0 to 30" },
+          { status: 409, error: "full", when: `the day already has ${CHECKLIST_LIMITS.itemsPerDay} items` },
+        ],
+      },
+      {
+        method: "PATCH",
+        path: "/api/events/{id}/checklist/items/{itemId}",
+        summary: "Ticks a checklist item done or back to do, changes its name, owner or time, or moves it.",
+        access: "eventReader",
+        token: true,
+        notes:
+          "As PATCH /api/scheduler/bootcamps/{id}/checklist/items/{itemId}, with Edit on the event in place of a Training Administrator: anyone at View ticks only an item they own; changing or moving one takes Edit. track is one of the event's track ids.",
+        params: [EVENT_ID, { name: "itemId", type: "string", required: true, note: "the item's id" }],
+        body: {
+          kind: "json",
+          fields: [
+            { name: "done", type: "boolean" },
+            { name: "track", type: "string", note: "one of the event's track ids, to move it there" },
+            { name: "day", type: "number", note: "to move it to another day of the track, from 1" },
+            { name: "period", type: `"am" | "pm"` },
+            { name: "position", type: "number", note: `its place in the half-day, first at 0; 0 to ${CHECKLIST_LIMITS.itemsPerDay}` },
+            { name: "name", type: "string" },
+            { name: "alarm", type: "number | null" },
+            { name: "ownerEmail", type: "string | null" },
+            { name: "mentions", type: "string[]", note: "with name" },
+          ],
+        },
+        returns: CHECKLIST_ITEM_ROW,
+        errors: [
+          { status: 400, error: "invalid", when: "nothing to change is given, or a field is the wrong type" },
+          { status: 400, error: "no_day", when: "the track is not the event's, or does not run that day" },
+          { status: 400, error: "not_instructor", when: "ownerEmail or a mention is not on the event's staff" },
+          { status: 403, error: "forbidden", when: "you are at View and name, alarm, ownerEmail, track, day, period or position is given" },
+          { status: 403, error: "not_owner", when: "you are at View and it is not yours" },
+          { status: 404, error: "not_found", when: "no such item on this event" },
+          { status: 409, error: "full", when: `the day it is moved to already has ${CHECKLIST_LIMITS.itemsPerDay} items` },
+        ],
+      },
+      {
+        method: "DELETE",
+        path: "/api/events/{id}/checklist/items/{itemId}",
+        summary: "Removes a checklist item.",
+        access: "eventEditor",
+        token: true,
+        params: [EVENT_ID, { name: "itemId", type: "string", required: true, note: "the item's id" }],
+        returns: "{ ok: true }",
+        errors: [{ status: 404, error: "not_found", when: "no such item on this event" }],
       },
       {
         method: "GET",

@@ -180,10 +180,11 @@ describe("what a session may be", () => {
     assert.ok(!made.ok && made.error === "not_instructor" && made.email === outsider, JSON.stringify(made));
   });
 
-  test("a breakout belongs to a bootcamp, and an assessment is never taken", () => {
-    assert.equal(eventSessionInputSchema.safeParse({ track: one, day: 1, kind: "breakout", name: "B", minutes: 60 }).success, false);
-    const parsed = eventSessionInputSchema.parse({ track: one, day: 1, kind: "main", name: "M", minutes: 60, assessmentId: randomUUID() });
+  test("a breakout can be added, and an assessment is never taken", () => {
+    assert.equal(eventSessionInputSchema.safeParse({ track: one, day: 1, kind: "breakout", name: "B", minutes: 60 }).success, true);
+    const parsed = eventSessionInputSchema.parse({ track: one, day: 1, kind: "breakout", name: "B", minutes: 60, assessmentId: randomUUID() });
     assert.equal("assessmentId" in parsed, false);
+    assert.equal("noAssessment" in parsed, false);
   });
 
   test("its audience is All or General", () => {

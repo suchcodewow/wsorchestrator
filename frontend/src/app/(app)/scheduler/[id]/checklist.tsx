@@ -49,38 +49,22 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { MentionText } from "@/components/mention-text";
 import { MentionTextarea } from "@/components/mention-textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import {
-  CHECKLIST_LIMITS,
-  CHECKLIST_PERIODS,
-  CHECKLIST_PREP_DAY,
-  SCHEDULE_TRACKS,
-  type ChecklistPeriod,
-  type ChecklistTrack,
-} from "@/db/schema";
+import { CHECKLIST_LIMITS, CHECKLIST_PERIODS, CHECKLIST_PREP_DAY, type ChecklistPeriod, type ChecklistTrack } from "@/db/schema";
 import { mentionsIn, type MentionPick } from "@/lib/mentions";
 import type { ChecklistDayCount, ChecklistItemRow, ChecklistMark } from "@/lib/scheduler/checklist";
 import { byPlace, placeInHalf, previewHalf } from "@/lib/scheduler/checklist-order";
 import type { Instructor } from "@/lib/scheduler/schedule";
-import {
-  CHECKLIST_PERIOD_LABELS,
-  TRACK_LABELS,
-  checklistAlarmApplies,
-  checklistDayLabel,
-  checklistMarked,
-  trackDayDate,
-  formatClock,
-  trackDays,
-  type BootcampClasses,
-} from "@/lib/scheduler/timeline";
+import { CHECKLIST_PERIOD_LABELS, checklistAlarmApplies, checklistDayLabel, checklistMarked, formatClock } from "@/lib/scheduler/timeline";
 import { cn } from "@/lib/utils";
 import { formatWhen } from "../../cohort-settings/format";
 import type { BoardColumn } from "./board";
+import { dateOf, trackLabel, trackOf, type ScheduleHost } from "./host";
 import { confirmDialog } from "@/components/ui/confirm";
 
 const ERRORS: Record<string, string> = {
   invalid: "Give the item a name.",
-  not_found: "That item or bootcamp was removed — reload the page.",
-  no_day: "That day is no longer part of the bootcamp — reload the page.",
+  not_found: "That item or schedule was removed — reload the page.",
+  no_day: "That day is no longer part of the schedule — reload the page.",
   full: `A day holds at most ${CHECKLIST_LIMITS.itemsPerDay} items, Day and Evening together.`,
   not_instructor: "That person is no longer an administrator or on the Additional Staff here.",
   not_owner: "Only its owner or an administrator can tick that.",
@@ -92,7 +76,15 @@ type Item = Omit<ChecklistItemRow, "doneAt" | "createdAt"> & { doneAt: string | 
 
 type Count = Pick<ChecklistDayCount, "total" | "done">;
 
-type BootcampDays = BootcampClasses & { startDate: string };
+/** "Bootcamp, Day 2 · Evening", or an event track's "Partners, Day 2 · Evening". */
+function dayLabelOn(host: ScheduleHost, track: string, day: number, period?: ChecklistPeriod): string {
+  if (host.kind === "bootcamp") return checklistDayLabel(track as ChecklistTrack, day, period);
+  const label = `${trackLabel(host, track)}, Day ${day}`;
+  return period ? `${label} · ${CHECKLIST_PERIOD_LABELS[period]}` : label;
+}
+
+/** Whether the schedule has a Prep Day: a bootcamp holding its Bootcamp class. */
+const hasPrepDay = (host: ScheduleHost) => host.kind === "bootcamp" && trackOf(host, CHECKLIST_PREP_DAY.track) !== undefined;
 
 /** What the board opens on: a track, and the half-day to light, or the cards in it to light. */
 type Focus = { track: ChecklistTrack; day: number; period: ChecklistPeriod; items?: string[] };
@@ -171,16 +163,15 @@ const POP = {
  * they open, to render once alongside them.
  */
 export function useChecklistButtons({
-  bootcampId,
-  bootcamp,
+  host,
   counts,
   marks: initialMarks,
   canManage,
   viewerEmail,
   instructors,
 }: {
-  bootcampId: string;
-  bootcamp: BootcampDays;
+  /** The schedule it is on: a bootcamp's or an event's. */
+  host: ScheduleHost;
   counts: ChecklistDayCount[];
   marks: ChecklistMark[];
   canManage: boolean;
@@ -188,6 +179,7 @@ export function useChecklistButtons({
   instructors: Instructor[];
 }): {
   dayButton: (column: BoardColumn) => ReactNode;
+  /** Null on a schedule with no Prep Day. */
   prepDayButton: ReactNode;
   marks: (column: BoardColumn, top: (minute: number) => number) => ReactNode;
   board: ReactNode;
@@ -211,7 +203,7 @@ export function useChecklistButtons({
     <HalfButton
       key={period}
       period={period}
-      label={checklistDayLabel(track, day, period)}
+      label={dayLabelOn(host, track, day, period)}
       count={count(track, day, period)}
       onClick={() => setFocus({ track, day, period })}
     />
@@ -225,7 +217,7 @@ export function useChecklistButtons({
   const { track: prepTrack, day: prepDay } = CHECKLIST_PREP_DAY;
   return {
     dayButton: (column) => halves(column.track, column.day),
-    prepDayButton: halves(prepTrack, prepDay),
+    prepDayButton: hasPrepDay(host) ? halves(prepTrack, prepDay) : null,
     marks: (column, top) => (
       <DayMarks
         marks={marks.filter((m) => m.track === column.track && m.day === column.day)}
@@ -238,8 +230,7 @@ export function useChecklistButtons({
         key={`${focus.track}:${focus.day}:${focus.period}:${focus.items?.join(",") ?? ""}`}
         focus={focus}
         onClose={() => setFocus(null)}
-        bootcampId={bootcampId}
-        bootcamp={bootcamp}
+        host={host}
         canManage={canManage}
         viewerEmail={viewerEmail}
         instructors={instructors}
@@ -345,9 +336,9 @@ function HalfButton({
 // ─── The board ──────────────────────────────────────────────────────────────
 
 /** A track's days on the board: Prep Day first on Bootcamp. */
-function boardDays(track: ChecklistTrack, bootcamp: Pick<BootcampDays, "btcDays" | "intDays">): number[] {
-  const days = Array.from({ length: trackDays(track, bootcamp) ?? 0 }, (_, i) => i + 1);
-  return track === CHECKLIST_PREP_DAY.track ? [CHECKLIST_PREP_DAY.day, ...days] : days;
+function boardDays(host: ScheduleHost, track: ChecklistTrack): number[] {
+  const days = Array.from({ length: trackOf(host, track)?.days ?? 0 }, (_, i) => i + 1);
+  return hasPrepDay(host) && track === CHECKLIST_PREP_DAY.track ? [CHECKLIST_PREP_DAY.day, ...days] : days;
 }
 
 const sectionKey = (day: number, period: ChecklistPeriod) => `${day}:${period}`;
@@ -367,8 +358,7 @@ type CardSpot = { id: string; top: number; height: number };
 function ChecklistBoard({
   focus,
   onClose,
-  bootcampId,
-  bootcamp,
+  host,
   canManage,
   viewerEmail,
   instructors,
@@ -377,8 +367,7 @@ function ChecklistBoard({
 }: {
   focus: Focus;
   onClose: () => void;
-  bootcampId: string;
-  bootcamp: BootcampDays;
+  host: ScheduleHost;
   canManage: boolean;
   viewerEmail: string;
   instructors: Instructor[];
@@ -386,11 +375,12 @@ function ChecklistBoard({
   /** Every item of `track` the schedule marks, as the board now has them. */
   onMarks: (track: ChecklistTrack, marks: ChecklistMark[]) => void;
 }) {
-  const base = `/api/scheduler/bootcamps/${bootcampId}/checklist`;
-  const { btcDays, intDays } = bootcamp;
-  const tracks = SCHEDULE_TRACKS.filter((t) => (trackDays(t, bootcamp) ?? 0) > 0);
+  const base = `${host.api}/checklist`;
+  const tracks = host.tracks.map((t) => t.key);
   const [track, setTrack] = useState(focus.track);
-  const days = boardDays(track, bootcamp);
+  const days = boardDays(host, track);
+  // What the board's days depend on, as a value an effect can watch.
+  const daysKey = days.join(",");
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const items = loaded?.track === track ? loaded.items : null;
   const [error, setError] = useState<string | null>(null);
@@ -430,7 +420,7 @@ function ChecklistBoard({
       })),
     );
     onCounts(
-      boardDays(l.track, bootcamp).flatMap((day) =>
+      boardDays(host, l.track).flatMap((day) =>
         CHECKLIST_PERIODS.map((period) => {
           const here = l.items.filter((i) => i.day === day && i.period === period);
           return { track: l.track, day, period, total: here.length, done: here.filter((i) => i.done).length };
@@ -447,11 +437,15 @@ function ChecklistBoard({
     let live = true;
     void (async () => {
       const results = await Promise.all(
-        boardDays(track, { btcDays, intDays }).map(async (day) => {
-          const res = await fetch(`${base}/${track}/${day}`, { cache: "no-store" }).catch(() => null);
-          const out = await res?.json().catch(() => null);
-          return res?.ok ? (out.items as Item[]) : { error: (out?.error as string | undefined) ?? "" };
-        }),
+        daysKey
+          .split(",")
+          .filter(Boolean)
+          .map(Number)
+          .map(async (day) => {
+            const res = await fetch(`${base}/${track}/${day}`, { cache: "no-store" }).catch(() => null);
+            const out = await res?.json().catch(() => null);
+            return res?.ok ? (out.items as Item[]) : { error: (out?.error as string | undefined) ?? "" };
+          }),
       );
       if (!live) return;
       const failed = results.find((r) => !Array.isArray(r));
@@ -461,7 +455,7 @@ function ChecklistBoard({
     return () => {
       live = false;
     };
-  }, [base, track, btcDays, intDays]);
+  }, [base, track, daysKey]);
 
   // Once the board's first track is in, the half that was clicked, or the cards, scroll into view and light up briefly.
   useEffect(() => {
@@ -650,7 +644,7 @@ function ChecklistBoard({
       >
         <DialogHeader className="flex-row flex-wrap items-center gap-x-4 gap-y-2 border-b px-6 pt-5 pb-4 pr-14">
           <div className="min-w-0">
-            <DialogTitle>{TRACK_LABELS[track]} checklist</DialogTitle>
+            <DialogTitle>{trackLabel(host, track)} checklist</DialogTitle>
             {items && (
               <p className="text-sm text-muted-foreground tabular-nums">
                 {items.length === 0 ? "Nothing on it yet" : `${done} of ${items.length} done`}
@@ -674,7 +668,7 @@ function ChecklistBoard({
                     track === t ? "border-brand-border bg-brand/8 font-medium" : "text-muted-foreground hover:bg-accent",
                   )}
                 >
-                  {TRACK_LABELS[t]}
+                  {trackLabel(host, t)}
                 </button>
               ))}
             </div>
@@ -696,7 +690,7 @@ function ChecklistBoard({
         ) : (
           <MotionConfig reducedMotion="user">
             <DndContext
-              id={`checklist-${bootcampId}`}
+              id={`checklist-${host.id}`}
               sensors={sensors}
               collisionDetection={underPointer}
               onDragStart={onDragStart}
@@ -706,13 +700,13 @@ function ChecklistBoard({
             >
               <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto px-6 pb-6">
                 {days.map((day) => {
-                  const date = trackDayDate(bootcamp.startDate, bootcamp, track, day);
+                  const date = dateOf(host, track, day);
                   const here = items.filter((i) => i.day === day);
                   const full = dayTotal(day) >= CHECKLIST_LIMITS.itemsPerDay;
                   return (
                     <section
                       key={day}
-                      aria-label={checklistDayLabel(track, day)}
+                      aria-label={dayLabelOn(host, track, day)}
                       className="relative flex w-72 shrink-0 flex-col gap-2 rounded-2xl border bg-muted/40 p-2"
                     >
                       <div className="flex items-baseline justify-between gap-2 px-1.5 pt-1">

@@ -111,7 +111,7 @@ const RECORDING_TRACK_SHAPE = `{ id, takeId, kind: "camera" | "screen", mimeType
 
 const MINUTES_NOTE = `a multiple of ${SCHEDULE_LIMITS.slot} from ${SCHEDULE_LIMITS.slot} to ${SCHEDULE_LIMITS.maxMinutes}`;
 
-const SESSION_SHAPE = `{ id, track: ${TRACK_TYPE}, day: number, start: number, minutes: number, lane: number, kind, audience: ${AUDIENCE_TYPE}, typeId: string | null, name, description, emoji, color, roomId: string | null, assessmentId: string | null, staff: { email, fullName, leader: boolean, roomId: string | null }[], comments: number, largestGroup: number, assigned: string[], updatedAt }`;
+const SESSION_SHAPE = `{ id, track: ${TRACK_TYPE}, day: number, start: number, minutes: number, lane: number, kind, audience: ${AUDIENCE_TYPE}, typeId: string | null, name, description, emoji, color, roomId: string | null, assessmentId: string | null, noAssessment: boolean, staff: { email, fullName, leader: boolean, roomId: string | null }[], comments: number, largestGroup: number, assigned: string[], updatedAt }`;
 
 const CLASH_SHAPE = `{ sessionId, name, track, day, start: number, end: number, what: { kind: "person", email, fullName } | { kind: "room", roomId } | { kind: "audience", group: "sales" | "engineers" }, where?: string }`;
 
@@ -147,6 +147,11 @@ const SESSION_STAFF_FIELDS: Field[] = [
     name: "assessmentId",
     type: "string | null",
     note: "a breakout's eVals assessment, of the stage its track is taught to: its instructors score their groups on it, and each finds theirs under mine on GET /api/evals/scoring/{assessmentId}. Ignored for any other kind",
+  },
+  {
+    name: "noAssessment",
+    type: "boolean",
+    note: "a breakout with No assessment picked on purpose: nothing is scored, and the schedule and eVals settings stop warning that it has none. An assessmentId given drops it; ignored for any other kind",
   },
   {
     name: "staff",
@@ -1606,7 +1611,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         token: true,
         notes: "Only bootcamps that have at least one session, up to 20.",
         params: [BOOTCAMP_ID],
-        returns: `{ sources: { id, startDate: "YYYY-MM-DD", sessions: number }[] }`,
+        returns: `{ sources: { id, startDate: "YYYY-MM-DD", sessions: number, name?: string }[] }`,
         errors: [{ status: 404, error: "not_found", when: "no such bootcamp" }],
       },
       {

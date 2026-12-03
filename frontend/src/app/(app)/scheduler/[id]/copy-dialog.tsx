@@ -1,7 +1,8 @@
 "use client";
 
 /**
- * Starting a schedule as a copy of an earlier bootcamp's. It replaces what the
+ * Starting a schedule as a copy of an earlier one of its kind: a bootcamp's
+ * from a bootcamp's, an event's from an event's. It replaces what the
  * schedule holds, so that is asked first when it holds anything.
  */
 
@@ -12,18 +13,19 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import type { CopySource, FillSummary } from "@/lib/scheduler/schedule";
 import { formatDate } from "../../cohort-settings/format";
 
-const ERRORS: Record<string, string> = {
-  invalid: "Pick a bootcamp to copy.",
-  not_found: "That bootcamp was removed — reload the page.",
+const errorsFor = (noun: string): Record<string, string> => ({
+  invalid: `Pick a${noun === "event" ? "n" : ""} ${noun} to copy.`,
+  not_found: `That ${noun} was removed — reload the page.`,
   has_sessions: "It has a schedule already. Tick the box to replace it.",
-  same_bootcamp: "Pick another bootcamp.",
+  same_bootcamp: `Pick another ${noun}.`,
   forbidden: "Your role changed — reload the page.",
-};
+});
 
 export function CopyDialog({
   open,
   onClose,
-  bootcampId,
+  api,
+  noun,
   sessionCount,
   sources,
   flush,
@@ -31,12 +33,16 @@ export function CopyDialog({
 }: {
   open: boolean;
   onClose: () => void;
-  bootcampId: string;
+  /** The schedule's API, without a trailing slash. */
+  api: string;
+  /** "bootcamp" or "event": what it is filled from. */
+  noun: "bootcamp" | "event";
   sessionCount: number;
   sources: CopySource[];
   flush: () => Promise<boolean>;
   onDone: () => Promise<void>;
 }) {
+  const ERRORS = errorsFor(noun);
   const [copyId, setCopyId] = useState(sources[0]?.id ?? "");
   const [replace, setReplace] = useState(false);
   const [pending, setPending] = useState(false);
@@ -61,7 +67,7 @@ export function CopyDialog({
     setError(null);
     try {
       await flush();
-      const res = await fetch(`/api/scheduler/bootcamps/${bootcampId}/schedule/copy`, {
+      const res = await fetch(`${api}/schedule/copy`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ from: copyId, replace }),
@@ -111,7 +117,7 @@ export function CopyDialog({
           >
             <div className="grid gap-1.5">
               <label htmlFor="copy-from" className="text-sm font-medium">
-                Bootcamp
+                {noun === "bootcamp" ? "Bootcamp" : "Event"}
               </label>
               <select
                 id="copy-from"
@@ -121,7 +127,7 @@ export function CopyDialog({
               >
                 {sources.map((s) => (
                   <option key={s.id} value={s.id}>
-                    Starting {formatDate(s.startDate)} ({s.sessions} sessions)
+                    {s.name ?? `Starting ${formatDate(s.startDate)}`} ({s.sessions} sessions)
                   </option>
                 ))}
               </select>

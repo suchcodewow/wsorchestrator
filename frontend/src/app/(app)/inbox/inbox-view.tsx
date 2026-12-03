@@ -34,7 +34,7 @@ const when = (at: Date | string) => formatWhen(new Date(at).toISOString());
 function mentionContext(m: MyMentionRow): string {
   if (m.eventId) {
     const track = m.eventTrackName && m.day !== null ? `${m.eventTrackName}, Day ${m.day}` : null;
-    return [m.sessionName, track, m.eventName].filter(Boolean).join(" · ");
+    return [m.kind === "checklist" ? "Checklist" : m.sessionName, track, m.eventName].filter(Boolean).join(" · ");
   }
   const day = m.track && m.day !== null ? checklistDayLabel(m.track, m.day) : null;
   const where =
@@ -103,7 +103,8 @@ export function InboxView({
     setTicking(item.id);
     setError(null);
     try {
-      const res = await fetch(`/api/scheduler/bootcamps/${item.bootcampId}/checklist/items/${item.id}`, {
+      const base = item.eventId ? `/api/events/${item.eventId}` : `/api/scheduler/bootcamps/${item.bootcampId}`;
+      const res = await fetch(`${base}/checklist/items/${item.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ done: !item.done }),
@@ -117,14 +118,20 @@ export function InboxView({
     }
   }
 
-  const schedule = (bootcampId: string, label: string) =>
-    canOpenSchedules ? (
-      <Link href={`/scheduler/${bootcampId}`} className="underline-offset-2 hover:underline">
+  /** The item's track-day, linking to its schedule: an event's, which its owner is on the staff of, or a bootcamp's for whoever can open it. */
+  const schedule = (item: MyChecklistRow) => {
+    const label = item.eventId
+      ? `${item.trackName ?? "Track"}, Day ${item.day} · ${item.eventName ?? "Event"}`
+      : checklistDayLabel(item.track, item.day, item.period);
+    const href = item.eventId ? `/events/${item.eventId}/schedule` : canOpenSchedules ? `/scheduler/${item.bootcampId}` : null;
+    return href ? (
+      <Link href={href} className="underline-offset-2 hover:underline">
         {label}
       </Link>
     ) : (
       label
     );
+  };
 
   const rowLink = useRowLink();
 
@@ -223,7 +230,7 @@ export function InboxView({
                       )}
                     </td>
                     <td className="px-5 py-2.5 align-top whitespace-nowrap">
-                      <div>{schedule(item.bootcampId, checklistDayLabel(item.track, item.day, item.period))}</div>
+                      <div>{schedule(item)}</div>
                       <div className="text-xs text-muted-foreground tabular-nums">{dateLabel(item.date)}</div>
                     </td>
                     <td className="px-5 py-2.5 align-top text-muted-foreground">

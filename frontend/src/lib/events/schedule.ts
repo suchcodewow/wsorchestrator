@@ -6,7 +6,8 @@
  *
  * Who can run a session is the event's staff: every Events Administrator and
  * everyone named on the event's Additional Staff, at any level. A session is
- * main or unstructured; breakouts and their eVals assessments are a bootcamp's.
+ * main, breakout or unstructured; a breakout splits the track's roster among
+ * its instructors, and has "No assessment", since eVals scores a bootcamp class.
  * It is taught to All or the General group, which for now are the same people:
  * everyone on its track.
  */
@@ -18,7 +19,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { EVENT_LIMITS, EVENT_SESSION_AUDIENCES, eventAccess, eventTracks, events, facilities, users } from "@/db/schema";
 import { employeeNameOf } from "@/lib/evals/roster";
-import { rosterCounts } from "@/lib/events/roster";
+import { rosterCounts, trackAttendees } from "@/lib/events/roster";
 import { roomsOf as facilityRoomsOf, type RoomRow } from "@/lib/scheduler/facilities";
 import {
   layoutSchemaFor,
@@ -118,6 +119,8 @@ export type EventSchedule = {
   outside: OutsideSession[];
   /** How many on the roster attend each track, by track id, as its columns count them. */
   attendees: Record<string, number>;
+  /** Who each track's breakouts are taught to, by email, by track id: the first `SCHEDULE_LIMITS.groupPeople` of each. */
+  taught: Record<string, string[]>;
 };
 
 /** The whole schedule, as the schedule page draws it. */
@@ -125,22 +128,31 @@ export async function loadEventSchedule(eventId: string): Promise<EventSchedule 
   const event = await scheduleEvent(eventId);
   if (!event) return null;
   const owner = eventOwner(event);
-  const [rooms, instructors, days, counts] = await Promise.all([
+  const [rooms, instructors, days, counts, taught] = await Promise.all([
     event.facilityId ? facilityRoomsOf(event.facilityId) : Promise.resolve([]),
     eventInstructorPool(eventId),
     loadOwnedDays(owner),
     rosterCounts(eventId),
+    Promise.all(event.tracks.map(async (t) => [t.id, (await trackAttendees(eventId, t.id)).attendees.map((a) => a.email)] as const)),
   ]);
-  return { event, rooms, instructors, days, outside: await outsideOf(owner, instructors), attendees: counts.tracks };
+  return {
+    event,
+    rooms,
+    instructors,
+    days,
+    outside: await outsideOf(owner, instructors),
+    attendees: counts.tracks,
+    taught: Object.fromEntries(taught),
+  };
 }
 
 // ─── Editing ────────────────────────────────────────────────────────────────
 
-/** The kinds an event session may be; a breakout belongs to a bootcamp. */
-const EVENT_KINDS = ["main", "unstructured"] as const;
+/** The kinds an event session may be: breakouts too, which split the track's roster among its instructors. */
+const EVENT_KINDS = ["main", "breakout", "unstructured"] as const;
 
 export const eventSessionInputSchema = sessionInputSchema
-  .omit({ track: true, audience: true, assessmentId: true, kind: true, day: true })
+  .omit({ track: true, audience: true, assessmentId: true, noAssessment: true, kind: true, day: true })
   .extend({
     track: z.string().uuid(),
     day: z.number().int().min(1).max(EVENT_LIMITS.trackDays),
@@ -149,7 +161,7 @@ export const eventSessionInputSchema = sessionInputSchema
   });
 
 export const eventSessionPatchSchema = sessionPatchSchema
-  .omit({ audience: true, assessmentId: true, kind: true })
+  .omit({ audience: true, assessmentId: true, noAssessment: true, kind: true })
   .extend({ kind: z.enum(EVENT_KINDS), audience: z.enum(EVENT_SESSION_AUDIENCES) })
   .partial();
 

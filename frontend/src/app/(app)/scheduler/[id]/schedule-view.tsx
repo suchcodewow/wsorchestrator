@@ -68,7 +68,7 @@ import { useSurveyButtons, type SurveyButtonsKind } from "./surveys";
 import { dayOf, everyDay, keyOf, locate, moveTo, resize, type Days } from "./days";
 import { CopyDialog } from "./copy-dialog";
 import { HoursDialog } from "./hours-dialog";
-import { bootcampHost, dateOf, describeOn, eventHost, scheduleDay, trackLabel, trackOf } from "./host";
+import { bootcampHost, dateOf, describeOn, eventHost, scheduleDay, trackLabel, trackOf, type ScheduleHost } from "./host";
 import { SessionDialog, type SessionTarget } from "./session-dialog";
 
 type View = ScheduleViewMode;
@@ -87,9 +87,9 @@ type SaveState = { state: "idle" | "waiting" | "saving" } | { state: "error"; me
 
 /**
  * What a schedule adds to the board besides its sessions, each there when the
- * schedule has it: every schedule has its daily surveys and superlatives; a
- * bootcamp, for now, its checklists, its copying from an earlier schedule and
- * its own Edit button (an event is edited from its header).
+ * schedule has it: every schedule has its checklists, daily surveys and
+ * superlatives, and can be filled from an earlier one of its kind; a bootcamp
+ * has its own Edit button too (an event is edited from its header).
  */
 export type ScheduleFeatures = {
   surveys: SurveyButtonsKind;
@@ -109,6 +109,8 @@ export type LoadedSchedule = Schedule | EventSchedule;
 /** What the board shares with the extras a kind of schedule adds to it. */
 export type ExtrasContext = {
   schedule: LoadedSchedule;
+  /** What the board knows of the schedule's kind: its API, tracks and days. */
+  host: ScheduleHost;
   days: Days;
   canManage: boolean;
   viewerEmail: string;
@@ -153,8 +155,7 @@ function useScheduleExtras(ctx: ExtrasContext, features: ScheduleFeatures): Extr
   const [filling, setFilling] = useState(false);
   const [editingBootcamp, setEditingBootcamp] = useState(false);
   const checklistButtons = useChecklistButtons({
-    bootcampId: bootcamp?.id ?? "",
-    bootcamp: bootcamp ?? { startDate: event!.startDate, btcDays: null, intDays: null, btcStartDay: 1, intStartDay: 1 },
+    host: ctx.host,
     counts: features.checklist?.counts ?? [],
     marks: features.checklist?.marks ?? [],
     canManage,
@@ -167,9 +168,10 @@ function useScheduleExtras(ctx: ExtrasContext, features: ScheduleFeatures): Extr
     canManage,
     onNotice: setNotice,
   });
-  const checklist = Boolean(bootcamp && features.checklist);
+  const checklist = Boolean(features.checklist);
   const sources = features.copy?.sources ?? [];
-  const copying = canManage && bootcamp !== null && sources.length > 0;
+  const copying = canManage && sources.length > 0;
+  const noun = bootcamp ? "bootcamp" : "event";
   const ownerOf = bootcamp ? ({ kind: "bootcamp", id: bootcamp.id } as const) : ({ kind: "event", id: event!.id } as const);
   return {
     headerAction: checklist ? checklistButtons.dayButton : undefined,
@@ -203,7 +205,7 @@ function useScheduleExtras(ctx: ExtrasContext, features: ScheduleFeatures): Extr
         className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed px-5 py-4"
       >
         <p className="text-sm text-muted-foreground">
-          {`${sources.length} earlier bootcamp${sources.length === 1 ? " has a schedule" : "s have schedules"} to start from.`}
+          {`${sources.length} earlier ${noun}${sources.length === 1 ? " has a schedule" : "s have schedules"} to start from.`}
         </p>
         <Button variant="brand" onClick={() => setFilling(true)}>
           <Copy />
@@ -219,7 +221,8 @@ function useScheduleExtras(ctx: ExtrasContext, features: ScheduleFeatures): Extr
           <CopyDialog
             open={filling}
             onClose={() => setFilling(false)}
-            bootcampId={bootcamp.id}
+            api={ctx.host.api}
+            noun={noun}
             sessionCount={sessionCount}
             sources={sources}
             flush={flush}
@@ -402,10 +405,18 @@ export function ScheduleView({
   const roomNames = useMemo(() => new Map(schedule.rooms.map((r) => [r.id, r.name])), [schedule.rooms]);
   const sessionCount = placed.length;
   const { issues, flagged } = useMemo(
-    () => findIssues(placed, clashes, roomNames, classes, schedule.rooms.length > 0, schedule.instructors),
-    [placed, clashes, roomNames, classes, schedule.rooms.length, schedule.instructors],
+    () =>
+      findIssues(
+        placed,
+        clashes,
+        roomNames,
+        "taught" in schedule ? (s) => schedule.taught[s.track] ?? [] : classes,
+        schedule.rooms.length > 0,
+        schedule.instructors,
+      ),
+    [placed, clashes, roomNames, classes, schedule],
   );
-  const extras = useScheduleExtras({ schedule, days, canManage, viewerEmail, sessionCount, setNotice, flush, reload }, features);
+  const extras = useScheduleExtras({ schedule, host, days, canManage, viewerEmail, sessionCount, setNotice, flush, reload }, features);
 
   // With Me on, every session the viewer neither leads nor instructs in is dimmed.
   const notMine = useMemo(() => {

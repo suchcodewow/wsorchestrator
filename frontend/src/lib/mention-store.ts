@@ -106,10 +106,10 @@ export type MyMentionRow = {
   /** The bootcamp it is on, or null for an event's. */
   bootcampId: string | null;
   bootcampStartDate: string | null;
-  /** The event it is on, or null for a bootcamp's: only ever an event session's comment. */
+  /** The event it is on, or null for a bootcamp's: an event session's comment, or an event's checklist item. */
   eventId: string | null;
   eventName: string | null;
-  /** An event session's track, by name. */
+  /** An event session's or checklist item's track, by name. */
   eventTrackName: string | null;
   /** A bootcamp session comment's or a checklist item's; null for an eVals comment or an event's. */
   track: ScheduleTrack | null;
@@ -197,8 +197,8 @@ export async function listMyMentions(viewer: MentionViewer, query: ListQuery<MyM
     .leftJoin(events, eq(events.id, mentions.eventId))
     .leftJoin(scheduleSessionComments, eq(scheduleSessionComments.id, mentions.commentId))
     .leftJoin(scheduleSessions, eq(scheduleSessions.id, scheduleSessionComments.sessionId))
-    .leftJoin(eventTracks, eq(eventTracks.id, scheduleSessions.eventTrackId))
     .leftJoin(scheduleChecklistItems, eq(scheduleChecklistItems.id, mentions.checklistItemId))
+    .leftJoin(eventTracks, eq(eventTracks.id, sql`coalesce(${scheduleSessions.eventTrackId}, ${scheduleChecklistItems.eventTrackId})`))
     .leftJoin(evalsSubmissions, eq(evalsSubmissions.id, mentions.submissionId))
     .leftJoin(evalsAssessments, eq(evalsAssessments.id, evalsSubmissions.assessmentId))
     .leftJoin(evalsAssessmentCriteria, eq(evalsAssessmentCriteria.id, mentions.criterionId))

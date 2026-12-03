@@ -143,11 +143,12 @@ export function SessionDialog({
   const existing = target?.mode === "edit" ? target.session : null;
   const [look, setLook] = useState<SessionLook>(BLANK);
   const [typeId, setTypeId] = useState<string | null>(null);
-  const bootcampId = host.id;
   const [audience, setAudience] = useState<SessionAudience>("both");
   const [staff, setStaff] = useState<StaffRow[]>([]);
   const [roomId, setRoomId] = useState<string | null>(null);
   const [assessmentId, setAssessmentId] = useState<string | null>(null);
+  /** "No assessment" picked on purpose for a breakout. */
+  const [noAssessment, setNoAssessment] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [clashes, setClashes] = useState<Clash[]>([]);
@@ -174,6 +175,7 @@ export function SessionDialog({
       setStaff(s?.staff ?? []);
       setRoomId(s?.roomId ?? null);
       setAssessmentId(s?.assessmentId ?? null);
+      setNoAssessment(s?.noAssessment ?? false);
       setError(null);
       setClashes([]);
       setCommented(false);
@@ -299,6 +301,7 @@ export function SessionDialog({
         typeId,
         roomId: look.kind === "main" ? roomId : null,
         assessmentId: look.kind === "breakout" ? assessmentId : null,
+        noAssessment: look.kind === "breakout" && noAssessment,
         staff:
           look.kind === "unstructured"
             ? []
@@ -349,7 +352,7 @@ export function SessionDialog({
 
   /** Replaces the breakout's groups, leaving out any it can no longer keep; an error to show, or null. */
   async function saveGroups(sessionId: string, rows: GroupRow[]): Promise<string | null> {
-    const res = await fetch(`/api/scheduler/bootcamps/${bootcampId}/sessions/${sessionId}/groups`, {
+    const res = await fetch(`${host.api}/sessions/${sessionId}/groups`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -371,7 +374,7 @@ export function SessionDialog({
     setError(null);
     try {
       await flush();
-      const res = await fetch(`/api/scheduler/bootcamps/${bootcampId}/sessions/${existing.id}/slide`, { method: "POST" });
+      const res = await fetch(`${host.api}/sessions/${existing.id}/slide`, { method: "POST" });
       const body = (await res.json().catch(() => null)) as { url?: string; message?: string } | null;
       if (res.ok && body?.url) return setSlide({ making: false, url: body.url });
       setError(body?.message ?? `Could not make the slide (${res.status}).`);
@@ -588,13 +591,18 @@ export function SessionDialog({
             <div role="tabpanel" id="session-panel-groups" aria-labelledby="session-tab-groups" hidden={shown !== "groups"}>
               <BreakoutGroups
                 key={existing?.id ?? "new"}
-                bootcampId={bootcampId}
+                api={host.api}
                 sessionId={existing?.id ?? null}
                 track={where.track}
                 audience={audience}
                 assessments={assessments}
                 assessmentId={assessmentId}
-                onAssessment={setAssessmentId}
+                noAssessment={noAssessment || host.kind === "event"}
+                scored={host.kind === "bootcamp"}
+                onAssessment={(picked) => {
+                  setNoAssessment(picked === "none");
+                  setAssessmentId(picked === "none" ? null : picked);
+                }}
                 staff={staff}
                 rooms={rooms}
                 busyRooms={busy.rooms}

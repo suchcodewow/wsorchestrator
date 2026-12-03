@@ -102,7 +102,7 @@ export function eventHost(event: ScheduleEvent): ScheduleHost {
     startDate: event.startDate,
     tracks,
     dayCount: Math.max(1, ...tracks.map((t) => t.firstDay + t.days - 1)),
-    kinds: ["main", "unstructured"],
+    kinds: ["main", "breakout", "unstructured"],
     audiences: [
       { value: "both", label: "All" },
       { value: "general", label: "General" },
