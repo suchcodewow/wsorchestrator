@@ -8,7 +8,7 @@ import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
 import { WideView } from "@/components/wide-view";
 import { canManageTrainingSettings, type Access } from "@/lib/roles";
-import { mayEditBootcamp } from "@/lib/scheduler/judging";
+import { mayEditBootcamp } from "@/lib/scheduler/staff-access";
 import type { Schedule } from "@/lib/scheduler/schedule";
 import { ScheduleScreen } from "./schedule-screen";
 

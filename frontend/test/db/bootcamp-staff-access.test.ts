@@ -21,11 +21,11 @@ import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 
 import { db } from "@/db";
-import { bootcampJudges, bootcamps } from "@/db/schema";
+import { additionalStaff, bootcamps } from "@/db/schema";
 import { BOOTCAMP_LIST } from "@/lib/list-specs";
 import { parseListQuery } from "@/lib/paging";
 import { listBootcamps, updateBootcamp } from "@/lib/scheduler/bootcamps";
-import { bootcampStaffNow, isJudgingNow, mayEditBootcamp, mayReadBootcamp } from "@/lib/scheduler/judging";
+import { bootcampStaffNow, onActiveBootcampStaff, mayEditBootcamp, mayReadBootcamp } from "@/lib/scheduler/staff-access";
 import { PERSONAS } from "../support/access";
 import { testScope, type TestUser } from "../support/seed";
 
@@ -51,26 +51,26 @@ async function bootcamp(startDate: string): Promise<string> {
 before(async () => {
   await scope.setUp();
   alice = await scope.createUser("alice", PERSONAS.operator);
-  judge = await scope.createUser("judge", PERSONAS.guestJudge);
+  judge = await scope.createUser("judge", PERSONAS.activeBootcampStaff);
   activeId = await scope.activeBootcamp(alice.id);
   scheduledId = await bootcamp("2027-02-01");
   otherId = await bootcamp("2027-03-01");
   // On a later bootcamp as well, which they now read before it is active.
-  await db.insert(bootcampJudges).values({ bootcampId: scheduledId, email: judge.email }).onConflictDoNothing();
+  await db.insert(additionalStaff).values({ bootcampId: scheduledId, email: judge.email }).onConflictDoNothing();
   // Someone at Edit on the scheduled bootcamp only, with no role of any kind.
   editor = await scope.createUser("editor", { ...PERSONAS.nobody, bootcampStaff: "edit" });
   await scope.createEmployee("editor", editor.email);
-  await db.insert(bootcampJudges).values({ bootcampId: scheduledId, email: editor.email, level: "edit" });
+  await db.insert(additionalStaff).values({ bootcampId: scheduledId, email: editor.email, level: "edit" });
 });
 after(() => scope.tearDown());
 
 describe("judging", () => {
   test("someone on the active bootcamp's staff is judging", async () => {
-    assert.equal(await isJudgingNow(judge.email), true);
+    assert.equal(await onActiveBootcampStaff(judge.email), true);
   });
 
   test("someone on only a scheduled bootcamp's staff is not, whatever their level", async () => {
-    assert.equal(await isJudgingNow(editor.email), false);
+    assert.equal(await onActiveBootcampStaff(editor.email), false);
   });
 });
 
@@ -145,24 +145,24 @@ describe("saving a bootcamp's staff", () => {
   const levelOf = async (email: string) =>
     (
       await db
-        .select({ level: bootcampJudges.level })
-        .from(bootcampJudges)
-        .where(and(eq(bootcampJudges.bootcampId, scheduledId), eq(bootcampJudges.email, email)))
+        .select({ level: additionalStaff.level })
+        .from(additionalStaff)
+        .where(and(eq(additionalStaff.bootcampId, scheduledId), eq(additionalStaff.email, email)))
     )[0]?.level;
 
   test("someone named by email keeps their level; given one, they take it", async () => {
-    const kept = await updateBootcamp(alice.id, scheduledId, { judges: [editor.email, { email: judge.email, level: "edit" }] });
+    const kept = await updateBootcamp(alice.id, scheduledId, { staff: [editor.email, { email: judge.email, level: "edit" }] });
     assert.ok(kept.ok, JSON.stringify(kept));
     assert.equal(await levelOf(editor.email), "edit");
     assert.equal(await levelOf(judge.email), "edit");
-    const lowered = await updateBootcamp(alice.id, scheduledId, { judges: [{ email: editor.email, level: "view" }, judge.email] });
+    const lowered = await updateBootcamp(alice.id, scheduledId, { staff: [{ email: editor.email, level: "view" }, judge.email] });
     assert.ok(lowered.ok, JSON.stringify(lowered));
     assert.equal(await levelOf(editor.email), "view");
     assert.equal(await levelOf(judge.email), "edit");
   });
 
   test("anyone left out comes off it", async () => {
-    const saved = await updateBootcamp(alice.id, scheduledId, { judges: [judge.email] });
+    const saved = await updateBootcamp(alice.id, scheduledId, { staff: [judge.email] });
     assert.ok(saved.ok, JSON.stringify(saved));
     assert.equal(await levelOf(editor.email), undefined);
     assert.equal(await mayReadBootcamp(as(editor), scheduledId), false);

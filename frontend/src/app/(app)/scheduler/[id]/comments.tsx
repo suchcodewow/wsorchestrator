@@ -3,7 +3,7 @@
 /**
  * A session's comments, newest first, each with who wrote it and when.
  * Loaded a page at a time; a manager can add one, tagging administrators and
- * the bootcamp's guest judges with "@", and remove their own.
+ * the bootcamp's Additional Staff with "@", and remove their own.
  */
 
 import { useEffect, useState } from "react";

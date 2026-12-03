@@ -1,4 +1,4 @@
-/** The bootcamps the Scheduler plans, a page at a time, and scheduling another with its judges. */
+/** The bootcamps the Scheduler plans, a page at a time, and scheduling another with its Additional Staff. */
 
 import { NextResponse } from "next/server";
 import { requireCaller } from "@/lib/api-auth";

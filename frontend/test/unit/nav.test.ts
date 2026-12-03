@@ -89,7 +89,7 @@ const EXPECTED_SIDEBAR: Record<Persona, string[]> = {
     "Manage users",
   ],
   // The Scheduler, for the active bootcamp's schedule alone, and Cohorts → Current to mark participation; the rest of Training stays a Training Viewer's.
-  guestJudge: [...HOME, "[Training]", "Scheduler", "Cohorts", "[Assessments]", "eVals", "Coach Canary", "Reporting", ...ACCOUNT],
+  activeBootcampStaff: [...HOME, "[Training]", "Scheduler", "Cohorts", "[Assessments]", "eVals", "Coach Canary", "Reporting", ...ACCOUNT],
   // A Participant takes the Diagnostic's tests, and has nothing else beyond what everyone has.
   participant: [...HOME, "[Assessments]", "Diagnostic", "Coach Canary", "Reporting", ...ACCOUNT],
   // HiBob has people reporting to them: the Canary Wire as well as Bootcamp, under the Reporting everyone has.

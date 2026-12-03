@@ -20,7 +20,7 @@ const SESSION_ID: Field = { name: "sessionId", type: "string", required: true, n
 
 const TRACK_SHAPE =
   "{ id, name, startDate, endDate, startDay: number, days: number, hotelFrom: string | null, hotelTo: string | null, ruleGroupId: string | null, sessions: number }";
-const ACCESS_SHAPE = '{ email, level: "view" | "edit" | "admin", name: string | null }';
+const STAFF_SHAPE = '{ email, level: "view" | "edit" | "admin", name: string | null }';
 const QUESTION_SHAPE =
   '{ id, kind: "short" | "paragraph" | "choice" | "checkboxes" | "dropdown", title, description, required: boolean, options: string[], other: boolean, sensitive: boolean }';
 /** A session as the Training scheduler holds it; on an event, `track` is the event track's id and there are no breakouts. */
@@ -62,9 +62,9 @@ const EVENT_BODY: Field[] = [
       "ruleGroupId narrows the track to those of the roster that group matches. copyFrom, on a new track, is another event's track whose sessions it starts with.",
   },
   {
-    name: "access",
+    name: "staff",
     type: '{ email, level: "view" | "edit" | "admin" }[]',
-    note: `Additional Staff, up to ${EVENT_LIMITS.access}: anyone at all, employee or not, by email. It replaces the whole list. Only an Events Administrator adds or removes someone at admin.`,
+    note: `its Additional Staff, up to ${EVENT_LIMITS.staff}: anyone at all, employee or not, by email. It replaces the whole list. Only an Events Administrator adds or removes someone at admin. Still taken under its old name, access`,
   },
 ];
 
@@ -72,7 +72,7 @@ const EVENT_ERRORS = [
   { status: 400, error: "invalid", when: "the body is not that shape, or the tracks' dates are out of order or out of range" },
   { status: 400, error: "unknown_track", when: "a track id is not one of this event's, or copyFrom names a track you cannot open" },
   { status: 400, error: "unknown_reference", when: "the facility or a rule group does not exist" },
-  { status: 400, error: "duplicate_access", when: "an email appears twice in access" },
+  { status: 400, error: "duplicate_staff", when: "an email appears twice in staff" },
 ];
 
 const RULE_GROUP_BODY: Field[] = [
@@ -145,7 +145,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         access: "eventReader",
         token: true,
         params: [EVENT_ID],
-        returns: `{ id, name, location, startDate, endDate, status: "active" | "complete", facilityId, facilityName, ruleGroupId, ruleGroupName, rosterLocked, rosterRefreshedAt, rsvpOpen, rsvpIntroduction, rsvpQuestions: ${QUESTION_SHAPE}[], rsvpTemplateId, tracks: ${TRACK_SHAPE}[], access: ${ACCESS_SHAPE}[], level }`,
+        returns: `{ id, name, location, startDate, endDate, status: "active" | "complete", facilityId, facilityName, ruleGroupId, ruleGroupName, rosterLocked, rosterRefreshedAt, rsvpOpen, rsvpIntroduction, rsvpQuestions: ${QUESTION_SHAPE}[], rsvpTemplateId, tracks: ${TRACK_SHAPE}[], staff: ${STAFF_SHAPE}[], level }`,
         errors: [{ status: 404, error: "not_found", when: "no such event, or one you cannot open" }],
       },
       {
@@ -155,7 +155,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         access: "eventEditor",
         token: true,
         notes:
-          "Changing its tracks or rule group, or unlocking its roster, refreshes the roster. Someone at Edit changes everything but access, its Additional Staff, which is an admin's on the event.",
+          "Changing its tracks or rule group, or unlocking its roster, refreshes the roster. Someone at Edit changes everything but staff, its Additional Staff, which is an admin's on the event.",
         params: [EVENT_ID],
         body: { kind: "json", fields: EVENT_BODY.map((f) => ({ ...f, required: false })) },
         returns: "{ ok: true }",
@@ -164,7 +164,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           {
             status: 403,
             error: "admin_only",
-            when: "access is sent by someone below admin on the event, or adds or removes someone at admin and you are not an Events Administrator",
+            when: "staff is sent by someone below admin on the event, or adds or removes someone at admin and you are not an Events Administrator",
           },
           { status: 404, error: "not_found", when: "no such event, or one you cannot open" },
         ],
@@ -190,7 +190,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           "Who can run a session is every Events Administrator and everyone on the event's Additional Staff, at any level. " +
           "`day` in `days[trackId][d]` is d + 1 of that track; the track's `startDay` is the day of the event its day 1 falls on. " +
           "`outside` is every other bootcamp's and event's session, on a day this event runs, that one of its people leads or instructs in or that takes a room of its facility, at most 500: its `day` is the event's day it falls on, `where` names its bootcamp or event, and it is only for clashes.",
-        returns: `{ event: { id, name, startDate, facilityId: string | null, facilityName: string | null, tracks: { id, name, startDay, days }[] }, rooms: { id, name, capacity }[], instructors: { email, fullName, role: "administrator" | "judge" }[], days: Record<trackId, ${SESSION_SHAPE}[][]>, outside: { id, track, day: number, start: number, minutes: number, kind, audience, name, roomId: string | null, staff: { email, fullName, leader: boolean, roomId: string | null }[], where: string }[] }`,
+        returns: `{ event: { id, name, startDate, facilityId: string | null, facilityName: string | null, tracks: { id, name, startDay, days }[] }, rooms: { id, name, capacity }[], instructors: { email, fullName, role: "administrator" | "staff" }[], days: Record<trackId, ${SESSION_SHAPE}[][]>, outside: { id, track, day: number, start: number, minutes: number, kind, audience, name, roomId: string | null, staff: { email, fullName, leader: boolean, roomId: string | null }[], where: string }[] }`,
         errors: [{ status: 404, error: "not_found", when: "no such event, or one you cannot open" }],
       },
       {

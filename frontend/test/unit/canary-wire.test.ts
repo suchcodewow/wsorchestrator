@@ -261,11 +261,11 @@ describe("scope", () => {
     training: null,
     assessments: null,
     platform: false,
-    judging: false,
+    activeBootcampStaff: false,
     manager: false,
     participating: false,
     events: null,
-    eventAccess: null,
+    eventStaff: null,
     bootcampStaff: null,
     ...over,
   });

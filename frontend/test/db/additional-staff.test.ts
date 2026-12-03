@@ -16,16 +16,18 @@ import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
 
 import { db } from "@/db";
-import { bootcamps, eventAccess, events, mentions } from "@/db/schema";
-import { createEvent, eventInputSchema, eventTracksOf, updateEvent } from "@/lib/events/events";
+import { bootcamps, additionalStaff, events, mentions } from "@/db/schema";
+import { eventStaffNow } from "@/lib/events/access";
+import { createEvent, eventInputSchema, eventPatchSchema, eventTracksOf, updateEvent } from "@/lib/events/events";
 import { eventInstructorPool } from "@/lib/events/schedule";
 import { createSessionOn } from "@/lib/scheduler/schedules";
-import { JUDGE_LIST, MY_MENTION_LIST } from "@/lib/list-specs";
+import { STAFF_LIST, MY_MENTION_LIST } from "@/lib/list-specs";
 import { listMyMentions } from "@/lib/mention-store";
 import { parseListQuery } from "@/lib/paging";
-import { updateBootcamp } from "@/lib/scheduler/bootcamps";
+import { bootcampPatchSchema, updateBootcamp } from "@/lib/scheduler/bootcamps";
+import { bootcampStaffNow, onActiveBootcampStaff } from "@/lib/scheduler/staff-access";
 import { addComment, addOwnedComment } from "@/lib/scheduler/comments";
-import { addJudge, listJudges, setJudgeLevel } from "@/lib/scheduler/judges";
+import { addStaff, listStaff, setStaffLevel } from "@/lib/scheduler/additional-staff";
 import { createSession } from "@/lib/scheduler/schedule";
 import { PERSONAS } from "../support/access";
 import { TEST_EMAIL_DOMAIN } from "../support/db";
@@ -54,7 +56,7 @@ before(async () => {
   assert.ok(created.ok, JSON.stringify(created));
   eventId = created.id;
   trackId = (await eventTracksOf(eventId))[0]!.id;
-  await db.insert(eventAccess).values({ eventId, email: staffer, level: "edit" });
+  await db.insert(additionalStaff).values({ eventId, email: staffer, level: "edit" });
   const [made] = await db.insert(bootcamps).values({ startDate: "2027-05-03", btcDays: 2, createdBy: admin.id }).returning();
   bootcampId = made!.id;
 });
@@ -63,8 +65,8 @@ after(() => scope.tearDown());
 describe("an event's Additional Staff", () => {
   test("someone at Edit changes the event, but not who is on its staff", async () => {
     assert.deepEqual(await updateEvent(eventId, admin.id, { name: "Staffed event, renamed" }, false, false), { ok: true });
-    assert.deepEqual(await updateEvent(eventId, admin.id, { access: [] }, false, false), { ok: false, error: "admin_only" });
-    const still = await db.select().from(eventAccess).where(eq(eventAccess.eventId, eventId));
+    assert.deepEqual(await updateEvent(eventId, admin.id, { staff: [] }, false, false), { ok: false, error: "admin_only" });
+    const still = await db.select().from(additionalStaff).where(eq(additionalStaff.eventId, eventId));
     assert.deepEqual(
       still.map((a) => [a.email, a.level]),
       [[staffer, "edit"]],
@@ -77,11 +79,11 @@ describe("an event's Additional Staff", () => {
       { email: staffer, level: "view" as const },
       { email: other, level: "edit" as const },
     ];
-    assert.deepEqual(await updateEvent(eventId, admin.id, { access }, false, true), { ok: true });
-    assert.deepEqual(await updateEvent(eventId, admin.id, { access: [{ email: staffer, level: "edit" as const }] }, false, true), {
+    assert.deepEqual(await updateEvent(eventId, admin.id, { staff: access }, false, true), { ok: true });
+    assert.deepEqual(await updateEvent(eventId, admin.id, { staff: [{ email: staffer, level: "edit" as const }] }, false, true), {
       ok: true,
     });
-    const now = await db.select().from(eventAccess).where(eq(eventAccess.eventId, eventId));
+    const now = await db.select().from(additionalStaff).where(eq(additionalStaff.eventId, eventId));
     assert.deepEqual(
       now.map((a) => [a.email, a.level]),
       [[staffer, "edit"]],
@@ -90,9 +92,9 @@ describe("an event's Additional Staff", () => {
 
   test("only an Events Administrator makes someone Admin", async () => {
     const admins = [{ email: staffer, level: "admin" as const }];
-    assert.deepEqual(await updateEvent(eventId, admin.id, { access: admins }, false, true), { ok: false, error: "admin_only" });
-    assert.deepEqual(await updateEvent(eventId, admin.id, { access: admins }, true, true), { ok: true });
-    assert.deepEqual(await updateEvent(eventId, admin.id, { access: [{ email: staffer, level: "edit" as const }] }, true, true), {
+    assert.deepEqual(await updateEvent(eventId, admin.id, { staff: admins }, false, true), { ok: false, error: "admin_only" });
+    assert.deepEqual(await updateEvent(eventId, admin.id, { staff: admins }, true, true), { ok: true });
+    assert.deepEqual(await updateEvent(eventId, admin.id, { staff: [{ email: staffer, level: "edit" as const }] }, true, true), {
       ok: true,
     });
   });
@@ -168,23 +170,23 @@ describe("comments on an event's sessions", () => {
 describe("a bootcamp's Additional Staff", () => {
   test("someone at Edit changes the bootcamp, but not who is on its staff", async () => {
     assert.deepEqual(await updateBootcamp(admin.id, bootcampId, { btcDays: 3 }, { managesStaff: false }), { ok: true });
-    assert.deepEqual(await updateBootcamp(admin.id, bootcampId, { judges: [staffer] }, { managesStaff: false }), {
+    assert.deepEqual(await updateBootcamp(admin.id, bootcampId, { staff: [staffer] }, { managesStaff: false }), {
       ok: false,
       error: "admin_only",
     });
   });
 
   test("is added at a level, which can be changed later", async () => {
-    const added = await addJudge(admin.id, bootcampId, { email: staffer, level: "edit" });
+    const added = await addStaff(admin.id, bootcampId, { email: staffer, level: "edit" });
     assert.ok(added.ok, JSON.stringify(added));
-    assert.equal(added.judge.level, "edit");
-    const listed = await listJudges(bootcampId, parseListQuery({}, JUDGE_LIST));
+    assert.equal(added.member.level, "edit");
+    const listed = await listStaff(bootcampId, parseListQuery({}, STAFF_LIST));
     assert.deepEqual(
       listed.rows.map((j) => [j.email, j.level]),
       [[staffer, "edit"]],
     );
-    assert.deepEqual(await setJudgeLevel(bootcampId, added.judge.id, "view"), { ok: true, email: staffer });
-    const after = await listJudges(bootcampId, parseListQuery({}, JUDGE_LIST));
+    assert.deepEqual(await setStaffLevel(bootcampId, added.member.id, "view"), { ok: true, email: staffer });
+    const after = await listStaff(bootcampId, parseListQuery({}, STAFF_LIST));
     assert.equal(after.rows[0]!.level, "view");
   });
 
@@ -210,6 +212,34 @@ describe("a bootcamp's Additional Staff", () => {
     assert.deepEqual([row!.bootcampId, row!.eventId], [bootcampId, null]);
     const [mention] = (await myMentions(staffer)).filter((m) => m.bootcampId === bootcampId);
     assert.deepEqual([mention?.bootcampStartDate, mention?.eventId, mention?.track], ["2027-05-03", null, "btc"]);
+  });
+});
+
+describe("one Additional Staff table for both", () => {
+  test("keeps someone's bootcamp and event places apart, each read only where it applies", async () => {
+    // By now the staffer is at Edit on the event and on the bootcamp's staff too.
+    const rows = await db.select().from(additionalStaff).where(eq(additionalStaff.email, staffer));
+    assert.ok(rows.length >= 2);
+    assert.ok(rows.every((r) => (r.bootcampId === null) !== (r.eventId === null)));
+    assert.equal(await eventStaffNow(staffer), "edit");
+    assert.ok(["view", "edit"].includes((await bootcampStaffNow(staffer)) ?? ""));
+    const [onlyEvent] = await Promise.all([scope.createEmployee("onlyevent")]);
+    await db.insert(additionalStaff).values({ eventId, email: onlyEvent, level: "admin" });
+    assert.equal(await bootcampStaffNow(onlyEvent), null);
+    assert.equal(await onActiveBootcampStaff(onlyEvent), false);
+  });
+
+  test("refuses Admin on a bootcamp, and a row on both or neither", async () => {
+    await assert.rejects(db.insert(additionalStaff).values({ bootcampId, email: `addstaff_x@${TEST_EMAIL_DOMAIN}`, level: "admin" }));
+    await assert.rejects(db.insert(additionalStaff).values({ bootcampId, eventId, email: `addstaff_y@${TEST_EMAIL_DOMAIN}` }));
+    await assert.rejects(db.insert(additionalStaff).values({ email: `addstaff_z@${TEST_EMAIL_DOMAIN}` }));
+  });
+
+  test("still takes the old names for the staff field, judges on a bootcamp and access on an event", () => {
+    assert.deepEqual((bootcampPatchSchema.parse({ judges: [staffer] }) as { staff?: unknown }).staff, [staffer]);
+    assert.deepEqual((eventPatchSchema.parse({ access: [{ email: staffer, level: "view" }] }) as { staff?: unknown }).staff, [
+      { email: staffer, level: "view" },
+    ]);
   });
 });
 

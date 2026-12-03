@@ -20,7 +20,7 @@ import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
 
 import { db } from "@/db";
-import { bootcampJudges, bootcamps, facilities, facilityRooms, scheduleSessions } from "@/db/schema";
+import { additionalStaff, bootcamps, facilities, facilityRooms, scheduleSessions } from "@/db/schema";
 import {
   availability,
   clashesOf,
@@ -68,7 +68,7 @@ before(async () => {
     .values({ startDate: "2027-08-02", btcDays: 4, intDays: 3, facilityId: facility!.id, createdBy: admin.id })
     .returning({ id: bootcamps.id });
   bootcampId = made!.id;
-  await db.insert(bootcampJudges).values({ bootcampId, email: judge });
+  await db.insert(additionalStaff).values({ bootcampId, email: judge });
 });
 after(() => scope.tearDown());
 
@@ -90,7 +90,7 @@ describe("a bootcamp's schedule", () => {
   test("its instructors are the Training administrators and its guest judges", async () => {
     const pool = new Map((await instructorPool(bootcampId)).map((i) => [i.email, i.role]));
     assert.equal(pool.get(admin.email), "administrator");
-    assert.equal(pool.get(judge), "judge");
+    assert.equal(pool.get(judge), "staff");
     assert.equal(pool.has(outsider), false);
   });
 });
@@ -248,14 +248,14 @@ describe("changing a session", () => {
   });
 
   test("someone already on it stays after they stop being an instructor", async () => {
-    await db.delete(bootcampJudges).where(eq(bootcampJudges.email, judge));
+    await db.delete(additionalStaff).where(eq(additionalStaff.email, judge));
     const changed = await updateSession(bootcampId, second, { name: "Second, renamed" });
     assert.ok(changed.ok, JSON.stringify(changed));
     assert.deepEqual(
       changed.session.staff.map((s) => s.email),
       [judge],
     );
-    await db.insert(bootcampJudges).values({ bootcampId, email: judge });
+    await db.insert(additionalStaff).values({ bootcampId, email: judge });
   });
 
   test("a session of another bootcamp cannot be reached through this one", async () => {

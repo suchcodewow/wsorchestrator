@@ -78,7 +78,7 @@ export type CreateTestAccountError = "production" | "forbidden" | "invalid" | "s
  * account with that address, once: its roles in each area, its theme and
  * calendar settings, and its Diagnostic track. Nothing else comes over: not their
  * Diagnostic sittings or Mimir progress, not their Harness credentials, and not
- * being a manager or a guest judge, which follow from a person's own address.
+ * being a manager or on Additional Staff, which follow from a person's own address.
  * An employee who has never signed in has no account to copy, so it starts as
  * they would: with no roles. Without `copyFrom`, the same, and the Users page
  * grants them.

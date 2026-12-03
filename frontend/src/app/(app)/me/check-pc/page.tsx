@@ -1,4 +1,4 @@
-/** Whether this computer can record an assessment: open to every account, since guest judges hold no role. */
+/** Whether this computer can record an assessment: open to every account, since Additional Staff may hold no role. */
 
 import { redirect } from "next/navigation";
 import { auth, signInPath } from "@/auth";

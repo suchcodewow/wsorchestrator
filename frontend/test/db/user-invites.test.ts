@@ -119,11 +119,11 @@ describe("using a link", () => {
           training: grant.trainingRole,
           assessments: grant.assessmentsRole,
           platform: false,
-          judging: false,
+          activeBootcampStaff: false,
           manager: false,
           participating: false,
           events: grant.eventsRole,
-          eventAccess: null,
+          eventStaff: null,
           bootcampStaff: null,
         },
         describeGrant(grant),
@@ -154,7 +154,7 @@ describe("using a link", () => {
     });
     // A guest judge, a people manager, a Diagnostic Participant and someone
     // named on one event hold no stored role, so a link applies to them as to nobody.
-    const roleless = ["nobody", "guestJudge", "peopleManager", "participant", "eventEditor", "eventGuest"];
+    const roleless = ["nobody", "activeBootcampStaff", "peopleManager", "participant", "eventEditor", "eventGuest"];
     for (const name of PERSONA_NAMES.filter((p) => !roleless.includes(p))) {
       const existing = await scope.createUser(`keep_${name}`, PERSONAS[name]);
       const result = await acceptInvite(existing.id, token);

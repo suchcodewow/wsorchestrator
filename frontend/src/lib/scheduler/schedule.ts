@@ -56,7 +56,7 @@ import { employeeNameOf } from "@/lib/evals/roster";
 import { taggerOf } from "@/lib/mention-store";
 import { classLists, type ClassLists } from "@/lib/scheduler/attendees";
 import { roomsOf as facilityRoomsOf, type RoomRow } from "@/lib/scheduler/facilities";
-import { judgePicks } from "@/lib/scheduler/judges";
+import { staffPicks } from "@/lib/scheduler/additional-staff";
 import { isForeignKeyViolation } from "@/lib/scheduler/pg-errors";
 import { sessionLookSchema } from "@/lib/scheduler/session-types";
 import {
@@ -133,8 +133,8 @@ export type ScheduleBootcamp = {
 export type Instructor = {
   email: string;
   fullName: string;
-  /** A Training administrator, or only a guest judge of this bootcamp. */
-  role: "administrator" | "judge";
+  /** An administrator of the schedule's area, or only on its Additional Staff. */
+  role: "administrator" | "staff";
 };
 
 /** An assessment a breakout can be scored on. */
@@ -452,7 +452,7 @@ export async function scheduleBootcamp(id: string): Promise<ScheduleBootcamp | n
   return row ?? null;
 }
 
-/** Everyone who can run a session at this bootcamp: Training administrators, then its guest judges. */
+/** Everyone who can run a session at this bootcamp: Training administrators, then its Additional Staff. */
 export async function instructorPool(bootcampId: string): Promise<Instructor[]> {
   const [admins, judges] = await Promise.all([
     db
@@ -461,12 +461,12 @@ export async function instructorPool(bootcampId: string): Promise<Instructor[]> 
       .where(and(sql`${users.email} is not null`, or(eq(users.trainingRole, "administrator"), eq(users.isPlatformAdmin, true))))
       .orderBy(sql`lower(coalesce(nullif(${users.name}, ''), ${users.email}))`)
       .limit(100),
-    judgePicks(bootcampId),
+    staffPicks(bootcampId),
   ]);
   const pool = new Map<string, Instructor>();
   for (const a of admins) pool.set(a.email, { email: a.email, fullName: a.name || a.email, role: "administrator" });
   for (const j of judges) {
-    if (!pool.has(j.email)) pool.set(j.email, { email: j.email, fullName: j.fullName || j.email, role: "judge" });
+    if (!pool.has(j.email)) pool.set(j.email, { email: j.email, fullName: j.fullName || j.email, role: "staff" });
   }
   return [...pool.values()];
 }

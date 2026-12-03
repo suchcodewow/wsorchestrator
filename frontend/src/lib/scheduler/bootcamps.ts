@@ -16,7 +16,7 @@ import { db } from "@/db";
 import {
   BOOTCAMP_LIMITS,
   BOOTCAMP_STATUSES,
-  bootcampJudges,
+  additionalStaff,
   bootcamps,
   evalsSubmissions,
   evalsTranscripts,
@@ -32,7 +32,7 @@ import { retrackOrg, unpinDeferred } from "@/lib/evals/tracks";
 import type { BootcampSort } from "@/lib/list-specs";
 import { pageWindow, toPage, type ListQuery, type Page } from "@/lib/paging";
 import { orderFor, searchAny } from "@/lib/paging-sql";
-import { judgePicks, resolveJudges, setJudges, staffEntrySchema, type JudgePick } from "@/lib/scheduler/judges";
+import { staffPicks, resolveStaff, setStaff, staffEntrySchema, type StaffPick } from "@/lib/scheduler/additional-staff";
 import { isForeignKeyViolation, isUniqueViolation } from "@/lib/scheduler/pg-errors";
 import { normalClasses } from "@/lib/scheduler/bootcamp-classes";
 
@@ -55,8 +55,8 @@ export type BootcampRow = {
   createdAt: Date;
 };
 
-/** One bootcamp with its guest judges, as its dialog edits it. */
-export type BootcampDetail = BootcampRow & { judges: JudgePick[] };
+/** One bootcamp with its Additional Staff, as its dialog edits it. */
+export type BootcampDetail = BootcampRow & { staff: StaffPick[] };
 
 /** The active bootcamp, as the Current tab shows it. */
 export type ActiveBootcamp = Pick<BootcampRow, "id" | "startDate" | "btcDays" | "intDays" | "btcStartDay" | "intStartDay">;
@@ -106,7 +106,7 @@ export async function listBootcamps(
         includeComplete ? undefined : ne(bootcamps.status, "complete"),
         staffOf === null
           ? undefined
-          : sql`exists (select 1 from ${bootcampJudges} j where j.bootcamp_id = ${bootcamps.id} and j.email = ${staffOf.toLowerCase()})`,
+          : sql`exists (select 1 from ${additionalStaff} j where j.bootcamp_id = ${bootcamps.id} and j.email = ${staffOf.toLowerCase()})`,
       ),
     )
     .orderBy(...orderFor(SORT_COLUMNS[query.sort], query.dir, sql`${bootcamps.startDate} desc`, bootcamps.id))
@@ -162,7 +162,7 @@ export async function upcomingBootcamps(): Promise<UpcomingBootcamp[]> {
     .limit(UPCOMING_LIMIT);
 }
 
-/** One bootcamp and its judges, or null. */
+/** One bootcamp and its Additional Staff, or null. */
 export async function getBootcamp(id: string): Promise<BootcampDetail | null> {
   const [row] = await db
     .select({
@@ -182,7 +182,7 @@ export async function getBootcamp(id: string): Promise<BootcampDetail | null> {
     .leftJoin(users, eq(users.id, bootcamps.createdBy))
     .leftJoin(facilities, eq(facilities.id, bootcamps.facilityId))
     .where(eq(bootcamps.id, id));
-  return row ? { ...row, judges: await judgePicks(id) } : null;
+  return row ? { ...row, staff: await staffPicks(id) } : null;
 }
 
 /** Whether a bootcamp with this id exists. */
@@ -215,7 +215,7 @@ const bootcampFields = z.object({
    * when new) or with their level; it replaces the set. Left out, the staff
    * stay as they are. Only a Training administrator may send it.
    */
-  judges: z.array(staffEntrySchema).max(BOOTCAMP_LIMITS.judges).optional(),
+  staff: z.array(staffEntrySchema).max(BOOTCAMP_LIMITS.staff).optional(),
   /**
    * With status active, the id of the bootcamp active now: it is marked
    * complete in the same write. Naming any other is refused as active_exists.
@@ -223,14 +223,24 @@ const bootcampFields = z.object({
   completeActive: z.string().uuid().optional(),
 });
 
+/** A body that still sends the Additional Staff as `judges`, as callers did before, sends them as `staff`. */
+function staffNamedJudges(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object" || !("judges" in raw) || "staff" in raw) return raw;
+  const { judges, ...rest } = raw as Record<string, unknown>;
+  return { ...rest, staff: judges };
+}
+
 /** A bootcamp holds at least one class. */
-export const bootcampInputSchema = bootcampFields.refine((b) => b.btcDays !== null || b.intDays !== null, {
-  message: "a bootcamp holds a Bootcamp class, an Intermediate class, or both",
-  path: ["btcDays"],
-});
+export const bootcampInputSchema = z.preprocess(
+  staffNamedJudges,
+  bootcampFields.refine((b) => b.btcDays !== null || b.intDays !== null, {
+    message: "a bootcamp holds a Bootcamp class, an Intermediate class, or both",
+    path: ["btcDays"],
+  }),
+);
 
 /** An edit changes only the fields it names; what it leaves must still hold a class, checked as it is saved. */
-export const bootcampPatchSchema = bootcampFields.partial();
+export const bootcampPatchSchema = z.preprocess(staffNamedJudges, bootcampFields.partial());
 
 type BootcampInput = z.infer<typeof bootcampInputSchema>;
 type BootcampPatch = z.infer<typeof bootcampPatchSchema>;
@@ -251,14 +261,14 @@ export type BootcampFailure = {
   error: BootcampError;
   /** For `active_exists`: the bootcamp that is active already. */
   active?: ActiveBootcamp;
-  /** For `not_employee`: the judge's email the employee list does not have. */
+  /** For `not_employee`: the email on its Additional Staff the employee list does not have. */
   email?: string;
 };
 
-/** The judges `emails` name, or the refusal; undefined leaves them alone. */
-async function judgesFor(emails: z.infer<typeof staffEntrySchema>[] | undefined) {
-  if (emails === undefined) return { ok: true as const, judges: undefined };
-  return resolveJudges(emails);
+/** The Additional Staff `emails` name, or the refusal; undefined leaves them alone. */
+async function staffFor(emails: z.infer<typeof staffEntrySchema>[] | undefined) {
+  if (emails === undefined) return { ok: true as const, staff: undefined };
+  return resolveStaff(emails);
 }
 
 /** Whether `facilityId` names a facility; null and undefined need none. */
@@ -315,12 +325,12 @@ function noteUnpinned(unpinned: string[] | null): void {
 }
 
 export async function createBootcamp(actorId: string, input: BootcampInput): Promise<{ ok: true; id: string } | BootcampFailure> {
-  const { judges: emails, completeActive, ...given } = input;
+  const { staff: emails, completeActive, ...given } = input;
   const classes = normalClasses({ ...given, btcStartDay: given.btcStartDay ?? 1, intStartDay: given.intStartDay ?? 1 });
   if (!classes) return { ok: false, error: "invalid" };
   const fields = { ...given, ...classes };
-  const judges = await judgesFor(emails);
-  if (!judges.ok) return judges;
+  const staff = await staffFor(emails);
+  if (!staff.ok) return staff;
   if (!(await facilityKnown(input.facilityId))) return { ok: false, error: "unknown_facility" };
   const conflict = await activeConflict(null, input.status, completeActive);
   if (conflict) return conflict;
@@ -331,7 +341,7 @@ export async function createBootcamp(actorId: string, input: BootcampInput): Pro
         .insert(bootcamps)
         .values({ ...fields, createdBy: actorId })
         .returning({ id: bootcamps.id });
-      if (judges.judges) await setJudges(tx, actorId, made!.id, judges.judges);
+      if (staff.staff) await setStaff(tx, actorId, made!.id, staff.staff);
       return { made, unpinned };
     });
     noteAudit({ target: row!.id, targetLabel: `Bootcamp starting ${fields.startDate}` });
@@ -359,9 +369,9 @@ export async function updateBootcamp(
 ): Promise<{ ok: true } | BootcampFailure> {
   const [before] = await db.select().from(bootcamps).where(eq(bootcamps.id, id));
   if (!before) return { ok: false, error: "not_found" };
-  if (patch.judges !== undefined && !managesStaff) return { ok: false, error: "admin_only" };
+  if (patch.staff !== undefined && !managesStaff) return { ok: false, error: "admin_only" };
   noteAudit({ target: id, targetLabel: `Bootcamp starting ${patch.startDate ?? before.startDate}` });
-  const { judges: emails, completeActive, ...given } = patch;
+  const { staff: emails, completeActive, ...given } = patch;
   const changesClasses = ["startDate", "btcDays", "intDays", "btcStartDay", "intStartDay"].some((k) => k in given);
   const classes = changesClasses
     ? normalClasses({
@@ -376,8 +386,8 @@ export async function updateBootcamp(
   const fields = { ...given, ...classes };
   const conflict = await activeConflict(id, patch.status, completeActive);
   if (conflict) return conflict;
-  const judges = await judgesFor(emails);
-  if (!judges.ok) return judges;
+  const staff = await staffFor(emails);
+  if (!staff.ok) return staff;
   if (!(await facilityKnown(patch.facilityId))) return { ok: false, error: "unknown_facility" };
   const moved = patch.facilityId !== undefined && patch.facilityId !== before.facilityId;
   try {
@@ -391,7 +401,7 @@ export async function updateBootcamp(
         .set({ ...fields, updatedAt: new Date() })
         .where(eq(bootcamps.id, id))
         .returning({ id: bootcamps.id });
-      if (rows.length > 0 && judges.judges) await setJudges(tx, actorId, id, judges.judges);
+      if (rows.length > 0 && staff.staff) await setStaff(tx, actorId, id, staff.staff);
       if (rows.length > 0 && moved) await clearRooms(tx, id);
       if (rows.length > 0 && was?.status === "active" && patch.status === "complete") unpinned = await unpinDeferred(tx);
       return { rows, unpinned };
@@ -408,7 +418,7 @@ export async function updateBootcamp(
 }
 
 /**
- * Removes a bootcamp and its judges. One that attendees were scored or
+ * Removes a bootcamp and its Additional Staff. One that attendees were scored or
  * recorded at is kept, with `has_scores`: removing it would take their
  * assessments and transcripts with it.
  */

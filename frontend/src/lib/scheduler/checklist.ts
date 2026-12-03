@@ -9,7 +9,7 @@
  * across every bootcamp is read a page at a time.
  *
  * Any Training administrator adds, edits, moves, ticks and removes items. An item's owner,
- * an administrator or guest judge of the bootcamp, can tick their own as well,
+ * an administrator or on the schedule's Additional Staff, can tick their own as well,
  * from their inbox, whatever other access they hold.
  *
  * An event's tracks have checklists too, in the same table, with no Prep Day;
@@ -212,7 +212,7 @@ export const checklistItemSchema = z.object({
     .min(0)
     .max(24 * 60 - 1)
     .nullish(),
-  /** An administrator or guest judge of the bootcamp; blank or absent for nobody. */
+  /** An administrator, or someone on the schedule's Additional Staff; blank or absent for nobody. */
   ownerEmail: z.string().trim().toLowerCase().max(320).nullish(),
   /** The emails of the people its name tags. */
   mentions: z.array(z.string().trim().toLowerCase().max(320)).max(SCHEDULE_LIMITS.mentions).optional(),

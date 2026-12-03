@@ -11,7 +11,7 @@
  * No view shows a score: Cohorts is who is in them, and eVals and Reporting
  * are how they did. The Current tab's one exception is the participation
  * popup, while a bootcamp is active: anyone in eVals reads it, and someone
- * who can score, a guest judge among them, moves its marks.
+ * who can score, the active bootcamp's Additional Staff among them, moves its marks.
  * The Current tab's Attendance column, beside each name, holds an RSVP mark if
  * they saved their stage's registration form, then a mark for each picked
  * Google meeting that is for them, and an eVals administrator can override
@@ -218,11 +218,11 @@ export function CurrentCohortView({
   canMarkAttendance?: boolean;
   /** Whether the viewer may open the participation popup; only with a bootcamp active. */
   canSeeParticipation?: boolean;
-  /** Whether the popup's marks have arrows: someone who scores, a guest judge among them. */
+  /** Whether the popup's marks have arrows: someone who scores, Additional Staff among them. */
   canMarkParticipation?: boolean;
   /** Whether the popup offers AI comments. */
   canRegenerateParticipation?: boolean;
-  /** Whether the viewer may open the name cards, which a guest judge may not. */
+  /** Whether the viewer may open the name cards, which Additional Staff alone may not. */
   canPrintNameCards?: boolean;
   /** Each person on the page's latest answers to each registration form, by lowercased email. */
   intakes: Record<string, IntakeOnFile[]>;

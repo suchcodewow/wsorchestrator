@@ -38,10 +38,10 @@ export const POST = audited(async function POST(req: Request) {
         assessments: result.grant.assessmentsRole,
         events: result.grant.eventsRole,
         platform: false,
-        judging: session.user.access.judging,
+        activeBootcampStaff: session.user.access.activeBootcampStaff,
         manager: session.user.access.manager,
         participating: session.user.access.participating,
-        eventAccess: session.user.access.eventAccess,
+        eventStaff: session.user.access.eventStaff,
         bootcampStaff: session.user.access.bootcampStaff,
       }
     : session.user.access;

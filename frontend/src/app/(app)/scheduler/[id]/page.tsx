@@ -5,7 +5,7 @@ import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { auth, signInPath } from "@/auth";
 import { canSeeScheduler } from "@/lib/roles";
-import { mayReadBootcamp } from "@/lib/scheduler/judging";
+import { mayReadBootcamp } from "@/lib/scheduler/staff-access";
 import { loadSchedule } from "@/lib/scheduler/schedule";
 import { SchedulePage } from "./schedule-page";
 

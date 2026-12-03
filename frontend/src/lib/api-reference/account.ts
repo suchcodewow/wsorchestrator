@@ -196,7 +196,7 @@ export const ACCOUNT_GROUPS: EndpointGroup[] = [
         access: "signedIn",
         token: true,
         returns:
-          '{ id, email: string | null, access: { event, training: string | null, assessments: string | null, iris: string | null, platform: boolean, judging: boolean, manager: boolean }, preferences: { themePreference: "light" | "dark" | "system", calendarScope: "own" | "all", favoriteTabs: { href: string, label: string }[], videoLanguage: "en" | "es" }, preferredName: string | null, nameOnRecord: string | null }',
+          '{ id, email: string | null, access: { event, training: string | null, assessments: string | null, iris: string | null, platform: boolean, activeBootcampStaff: boolean, manager: boolean }, preferences: { themePreference: "light" | "dark" | "system", calendarScope: "own" | "all", favoriteTabs: { href: string, label: string }[], videoLanguage: "en" | "es" }, preferredName: string | null, nameOnRecord: string | null }',
         notes:
           "preferredName is the first name you chose, null if none; nameOnRecord is the full name the app shows for you, null if you are not an employee.",
       },

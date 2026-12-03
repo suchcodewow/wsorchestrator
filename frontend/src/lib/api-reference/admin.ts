@@ -18,7 +18,7 @@ import {
   WORKDAY_EMPLOYEE_LIST,
   WORKDAY_SYNC_LIST,
   HISTORY_STATUSES,
-  JUDGE_LIST,
+  STAFF_LIST,
   LIVE_SESSIONS_SHOWS,
   ORGANIZATION_LIST,
   PREVIOUS_SESSION_LIST,
@@ -66,10 +66,10 @@ import { ACCESS_LABELS, type Endpoint, type EndpointGroup, type Field } from "./
 
 type EndpointError = NonNullable<Endpoint["errors"]>[number];
 
-const JUDGES_FIELD: Field = {
-  name: "judges",
+const STAFF_FIELD: Field = {
+  name: "staff",
   type: '(string | { email, level: "view" | "edit" })[]',
-  note: `its whole Additional Staff, up to ${BOOTCAMP_LIMITS.judges}, each in the employee list: an email keeps their level (View when new), an object sets it; replaces the set, left out keeps it, and only a Training Administrator may send it`,
+  note: `its whole Additional Staff, up to ${BOOTCAMP_LIMITS.staff}, each in the employee list: an email keeps their level (View when new), an object sets it; replaces the set, left out keeps it, and only a Training Administrator may send it. Still taken under its old name, judges`,
 };
 
 const COMPLETE_ACTIVE_FIELD: Field = {
@@ -156,7 +156,7 @@ const SESSION_STAFF_FIELDS: Field[] = [
   {
     name: "staff",
     type: "{ email, leader?: boolean, roomId?: string | null }[]",
-    note: `up to ${SCHEDULE_LIMITS.staff}, exactly one the leader; each a Training administrator or a guest judge of the bootcamp; roomId is a breakout instructor's room`,
+    note: `up to ${SCHEDULE_LIMITS.staff}, exactly one the leader; each a Training administrator or on the bootcamp's Additional Staff; roomId is a breakout instructor's room`,
   },
 ];
 
@@ -166,7 +166,7 @@ const SESSION_ERRORS: EndpointError[] = [
   {
     status: 400,
     error: "not_instructor",
-    when: "someone added is neither a Training administrator nor a guest judge of the bootcamp; email names them",
+    when: "someone added is neither a Training administrator nor on the bootcamp's Additional Staff; email names them",
   },
   { status: 400, error: "unknown_room", when: "a room is not one of the bootcamp's facility's" },
   { status: 400, error: "shared_room", when: "two breakout instructors are given the same room" },
@@ -183,7 +183,7 @@ const FILL_ERRORS: EndpointError[] = [
 const NOT_EMPLOYEE_ERROR: EndpointError = {
   status: 400,
   error: "not_employee",
-  when: "a judge is not at Harness, in the employee list; email names them",
+  when: "someone on its Additional Staff is not at Harness, in the employee list; email names them",
 };
 
 const ACTIVE_EXISTS_ERROR: EndpointError = {
@@ -524,7 +524,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "platform",
         token: false,
         notes:
-          "Its address is generated on test-account.invalid, which no Google account can have, so nobody can sign in as it. With copyFrom it starts with the roles in each area, theme and calendar settings, and Diagnostic track of the account with that address, copied once; an employee who has never signed in has no account, so it starts with no roles, as they would. Their Diagnostic sittings, Coach Canary progress and Harness credentials are not copied, nor being a manager or a guest judge, which follow from their own address. Change its roles afterwards with PATCH /api/users/{id}, and delete it with DELETE /api/users/{id}.",
+          "Its address is generated on test-account.invalid, which no Google account can have, so nobody can sign in as it. With copyFrom it starts with the roles in each area, theme and calendar settings, and Diagnostic track of the account with that address, copied once; an employee who has never signed in has no account, so it starts with no roles, as they would. Their Diagnostic sittings, Coach Canary progress and Harness credentials are not copied, nor being a manager or on Additional Staff, which follow from their own address. Change its roles afterwards with PATCH /api/users/{id}, and delete it with DELETE /api/users/{id}.",
         body: {
           kind: "json",
           fields: [
@@ -1382,7 +1382,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "scheduleReader",
         token: true,
         notes:
-          "intDays is null for a bootcamp with no intermediate class, btcDays for one that runs its intermediate alone. Each class starts on its own day of the bootcamp, btcStartDay and intStartDay, counting startDate, the earlier class's first day, as 1. At most one bootcamp is active; complete is one that has run. A guest judge with no training role is shown only the active bootcamp, the one they judge, and is refused every other bootcamp's routes with 403.",
+          "intDays is null for a bootcamp with no intermediate class, btcDays for one that runs its intermediate alone. Each class starts on its own day of the bootcamp, btcStartDay and intStartDay, counting startDate, the earlier class's first day, as 1. At most one bootcamp is active; complete is one that has run. Someone on a bootcamp's Additional Staff with no training role is shown only the bootcamps whose Additional Staff they are on, and is refused every other bootcamp's routes with 403.",
         query: [
           ...listQuery(BOOTCAMP_LIST.sorts, "the status, the facility, or who created it"),
           { name: "complete", type: '"true" | "false"', note: "false leaves out bootcamps with status complete. Default true." },
@@ -1392,7 +1392,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
       {
         method: "POST",
         path: "/api/scheduler/bootcamps",
-        summary: "Schedules a bootcamp, with its guest judges.",
+        summary: "Schedules a bootcamp, with its Additional Staff.",
         access: "trainingAdmin",
         token: true,
         notes:
@@ -1421,13 +1421,13 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
             { name: "intStartDay", type: "number", note: "the same for the intermediate class; default 1" },
             { name: "status", type: `"scheduled" | "active" | "complete"`, required: true },
             FACILITY_FIELD,
-            JUDGES_FIELD,
+            STAFF_FIELD,
             COMPLETE_ACTIVE_FIELD,
           ],
         },
         returns: "201 { id }",
         errors: [
-          { status: 400, error: "invalid", when: "the body is not that shape, or a judge's email is not an email address" },
+          { status: 400, error: "invalid", when: "the body is not that shape, or an Additional Staff email is not an email address" },
           NOT_EMPLOYEE_ERROR,
           UNKNOWN_FACILITY_ERROR,
           ACTIVE_EXISTS_ERROR,
@@ -1436,12 +1436,12 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
       {
         method: "GET",
         path: "/api/scheduler/bootcamps/{id}",
-        summary: "Reads one bootcamp and its guest judges.",
+        summary: "Reads one bootcamp and its Additional Staff.",
         access: "scheduleReader",
         token: true,
-        notes: `judges is every guest judge by name, up to ${BOOTCAMP_LIMITS.judges}; fullName is their name in the employee list, as of when they were added or the last HiBob sync since.`,
+        notes: `staff is everyone on its Additional Staff by name, with their level, up to ${BOOTCAMP_LIMITS.staff}; fullName is their name in the employee list, as of when they were added or the last HiBob sync since.`,
         params: [{ name: "id", type: "string", required: true, note: "the bootcamp's id" }],
-        returns: `{ id, startDate: "YYYY-MM-DD", btcDays: number | null, intDays: number | null, btcStartDay: number, intStartDay: number, status: "scheduled" | "active" | "complete", facilityId: string | null, facilityName: string | null, createdBy: string | null, createdAt: ISO 8601 string, judges: { email, fullName }[] }`,
+        returns: `{ id, startDate: "YYYY-MM-DD", btcDays: number | null, intDays: number | null, btcStartDay: number, intStartDay: number, status: "scheduled" | "active" | "complete", facilityId: string | null, facilityName: string | null, createdBy: string | null, createdAt: ISO 8601 string, staff: { email, fullName, level: "view" | "edit" }[] }`,
         errors: [{ status: 404, error: "not_found", when: "no such bootcamp" }],
       },
       {
@@ -1451,7 +1451,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "scheduleEditor",
         token: true,
         notes:
-          "Takes any of POST's fields and changes only those. Someone at Edit on its Additional Staff may change all of them but judges, which is a Training Administrator's. judges replaces the whole set: anyone left out is removed, and anyone kept keeps when and by whom they were added. Changing the active bootcamp's status to complete, or completing it through completeActive, hands everyone pinned to Deferred back to the rules, as POST does.",
+          "Takes any of POST's fields and changes only those. Someone at Edit on its Additional Staff may change all of them but staff, which is a Training Administrator's. staff replaces the whole set: anyone left out is removed, and anyone kept keeps when and by whom they were added. Changing the active bootcamp's status to complete, or completing it through completeActive, hands everyone pinned to Deferred back to the rules, as POST does.",
         params: [{ name: "id", type: "string", required: true, note: "the bootcamp's id" }],
         body: {
           kind: "json",
@@ -1463,16 +1463,16 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
             { name: "intStartDay", type: "number" },
             { name: "status", type: `"scheduled" | "active" | "complete"` },
             FACILITY_FIELD,
-            JUDGES_FIELD,
+            STAFF_FIELD,
             COMPLETE_ACTIVE_FIELD,
           ],
         },
         returns: "{ ok: true }",
         errors: [
-          { status: 400, error: "invalid", when: "the body is not that shape, or a judge's email is not an email address" },
+          { status: 400, error: "invalid", when: "the body is not that shape, or an Additional Staff email is not an email address" },
           NOT_EMPLOYEE_ERROR,
           UNKNOWN_FACILITY_ERROR,
-          { status: 403, error: "admin_only", when: "judges is sent by someone who is not a Training Administrator" },
+          { status: 403, error: "admin_only", when: "staff is sent by someone who is not a Training Administrator" },
           { status: 404, error: "not_found", when: "no such bootcamp" },
           ACTIVE_EXISTS_ERROR,
         ],
@@ -1493,20 +1493,20 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
       },
       {
         method: "GET",
-        path: "/api/scheduler/bootcamps/{id}/judges",
+        path: "/api/scheduler/bootcamps/{id}/staff",
         summary: "Lists one bootcamp's Additional Staff, a page at a time.",
         access: "scheduleReader",
         token: true,
         notes:
           "At either level they read the bootcamp's schedule and can run its sessions; at edit they change everything of it but its staff. While the bootcamp is active, each can see and submit assessments on the eVals page, whatever other access they have. fullName is their name in the employee list, as of when they were added or the last HiBob sync since. total counts all of them, whatever the search.",
         params: [{ name: "id", type: "string", required: true, note: "the bootcamp's id" }],
-        query: listQuery(JUDGE_LIST.sorts, "the name, the email or who added them"),
-        returns: `{ judges: { id, email, fullName, level: "view" | "edit", addedAt, addedBy: string | null }[], ${PAGE_FIELDS}, total: number }`,
+        query: listQuery(STAFF_LIST.sorts, "the name, the email or who added them"),
+        returns: `{ staff: { id, email, fullName, level: "view" | "edit", addedAt, addedBy: string | null }[], ${PAGE_FIELDS}, total: number }`,
         errors: [{ status: 404, error: "not_found", when: "no such bootcamp" }],
       },
       {
         method: "POST",
-        path: "/api/scheduler/bootcamps/{id}/judges",
+        path: "/api/scheduler/bootcamps/{id}/staff",
         summary: "Adds an employee to one bootcamp's Additional Staff.",
         access: "trainingAdmin",
         token: true,
@@ -1529,13 +1529,13 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
       },
       {
         method: "PATCH",
-        path: "/api/scheduler/bootcamps/{id}/judges/{judgeId}",
+        path: "/api/scheduler/bootcamps/{id}/staff/{staffId}",
         summary: "Changes what one of a bootcamp's Additional Staff may do there.",
         access: "trainingAdmin",
         token: true,
         params: [
           { name: "id", type: "string", required: true, note: "the bootcamp's id" },
-          { name: "judgeId", type: "string", required: true, note: "UUID" },
+          { name: "staffId", type: "string", required: true, note: "UUID" },
         ],
         body: { kind: "json", fields: [{ name: "level", type: '"view" | "edit"', required: true }] },
         returns: '{ ok: true, level: "view" | "edit" }',
@@ -1546,14 +1546,14 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
       },
       {
         method: "DELETE",
-        path: "/api/scheduler/bootcamps/{id}/judges/{judgeId}",
+        path: "/api/scheduler/bootcamps/{id}/staff/{staffId}",
         summary: "Takes one person off a bootcamp's Additional Staff.",
         access: "trainingAdmin",
         token: true,
         notes: "Scores they have already submitted are kept.",
         params: [
           { name: "id", type: "string", required: true, note: "the bootcamp's id" },
-          { name: "judgeId", type: "string", required: true, note: "UUID" },
+          { name: "staffId", type: "string", required: true, note: "UUID" },
         ],
         returns: "{ ok: true }",
         errors: [{ status: 404, error: "not_found", when: "either id is not a UUID, or no such person on that bootcamp's staff" }],
@@ -1567,7 +1567,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         token: true,
         notes: `days.btc[0] is day 1 of Bootcamp; each day's sessions are in start order, at most ${SCHEDULE_LIMITS.sessionsPerDay}. start is minutes after midnight, on the quarter hour, from 420 (7:00 AM); a session ends by midnight. lane is 0 for the track-day's main line, and 1 or 2 for a session run beside the ones it overlaps in the lanes before it; no two in one lane of a track-day overlap. Time nothing is scheduled in is unscheduled. The SE tracks run as many days as the class they break out of, and a track the bootcamp does not hold has no days. Day N of every track is the same calendar day. instructors is every Training administrator and everyone on the bootcamp's Additional Staff. outside is every other bootcamp's and event's session, on a day this one runs, that one of its instructors leads or instructs in or that takes a room of its facility, at most 500: day is this bootcamp's day it falls on, where names its bootcamp or event, and it is only for clashes, never one of this bootcamp's. assessments is every active assessment, and any inactive one a session here still names, at most 100. classes lists, by email, who each class is now on each track (at most ${SCHEDULE_LIMITS.groupPeople} each), and a session's assigned is everyone in its breakout groups, so a breakout can be checked for anyone it leaves out.`,
         params: [BOOTCAMP_ID],
-        returns: `{ bootcamp: { id, startDate, btcDays, intDays, btcStartDay, intStartDay, status, facilityId, facilityName }, rooms: { id, name, capacity }[], instructors: { email, fullName, role: "administrator" | "judge" }[], assessments: { id, name, stage: "bootcamp" | "intermediate", active: boolean }[], days: { btc, int, btc_se, int_se: ${SESSION_SHAPE}[][] }, classes: { bootcamp, intermediate: { sales: string[], engineer: string[] } }, outside: { id, track, day: number, start: number, minutes: number, kind, audience, name, roomId: string | null, staff: { email, fullName, leader: boolean, roomId: string | null }[], where: string }[] }`,
+        returns: `{ bootcamp: { id, startDate, btcDays, intDays, btcStartDay, intStartDay, status, facilityId, facilityName }, rooms: { id, name, capacity }[], instructors: { email, fullName, role: "administrator" | "staff" }[], assessments: { id, name, stage: "bootcamp" | "intermediate", active: boolean }[], days: { btc, int, btc_se, int_se: ${SESSION_SHAPE}[][] }, classes: { bootcamp, intermediate: { sales: string[], engineer: string[] } }, outside: { id, track, day: number, start: number, minutes: number, kind, audience, name, roomId: string | null, staff: { email, fullName, leader: boolean, roomId: string | null }[], where: string }[] }`,
         errors: [{ status: 404, error: "not_found", when: "no such bootcamp" }],
       },
       {
@@ -1621,7 +1621,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "scheduleEditor",
         token: true,
         notes:
-          "Copies every session, who runs it and the assessment a breakout is scored on, but not comments or breakout groups. Rooms come too only when both bootcamps are at the same facility. Days past the end of a track here are left out; notes says what was. The checklists of the days it copies, and Prep Day's, are added to this bootcamp's, every item to do; replace leaves its own items alone, and an item whose half-day (Day or Evening) here already has one of the same name is not added again. An owner or a tag who is not an administrator or guest judge of this bootcamp is left off, and notes names them.",
+          "Copies every session, who runs it and the assessment a breakout is scored on, but not comments or breakout groups. Rooms come too only when both bootcamps are at the same facility. Days past the end of a track here are left out; notes says what was. The checklists of the days it copies, and Prep Day's, are added to this bootcamp's, every item to do; replace leaves its own items alone, and an item whose half-day (Day or Evening) here already has one of the same name is not added again. An owner or a tag who is neither an administrator nor on this bootcamp's Additional Staff is left off, and notes names them.",
         params: [BOOTCAMP_ID],
         body: {
           kind: "json",
@@ -1919,11 +1919,15 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
               type: "number | null",
               note: "when it is due, in minutes after midnight (0 to 1439); omit for none. The schedule marks it at that time only in the Day half of a class-day; elsewhere it is kept, unused",
             },
-            { name: "ownerEmail", type: "string | null", note: "a Training administrator or guest judge of the bootcamp; omit for nobody" },
+            {
+              name: "ownerEmail",
+              type: "string | null",
+              note: "a Training administrator or on the bootcamp's Additional Staff; omit for nobody",
+            },
             {
               name: "mentions",
               type: "string[]",
-              note: `the emails of the people name tags with "@", up to ${SCHEDULE_LIMITS.mentions}; each an administrator or guest judge of the bootcamp`,
+              note: `the emails of the people name tags with "@", up to ${SCHEDULE_LIMITS.mentions}; each an administrator or on the bootcamp's Additional Staff`,
             },
           ],
         },
@@ -1938,7 +1942,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
           {
             status: 400,
             error: "not_instructor",
-            when: "ownerEmail or a mention is not an administrator or guest judge of the bootcamp; email names it",
+            when: "ownerEmail or a mention is neither an administrator nor on the bootcamp's Additional Staff; email names it",
           },
           { status: 404, error: "not_found", when: "no such bootcamp, or track or day is not one" },
           { status: 409, error: "full", when: `the day already has ${CHECKLIST_LIMITS.itemsPerDay} items` },
@@ -1971,7 +1975,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
             {
               name: "ownerEmail",
               type: "string | null",
-              note: "a Training administrator or guest judge of the bootcamp; null or blank for nobody",
+              note: "a Training administrator or on the bootcamp's Additional Staff; null or blank for nobody",
             },
             {
               name: "mentions",
@@ -1991,7 +1995,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
           {
             status: 400,
             error: "not_instructor",
-            when: "ownerEmail or a mention is not an administrator or guest judge of the bootcamp; email names it",
+            when: "ownerEmail or a mention is neither an administrator nor on the bootcamp's Additional Staff; email names it",
           },
           {
             status: 403,
@@ -3812,7 +3816,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "employeeSearch",
         token: true,
         notes:
-          "Training administrators read it to pick a bootcamp's guest judges. fullName and reportsToName are first and last name as the person's email spells them (first.last@), using HiBob's spelling of each word it has, with the first name replaced by the preferred first name the person gave on the Pre-Bootcamp form, when nameChosen is true (their official name is not changed); HiBob's full name is kept only for an email that is not first.last. total counts every stored employee, whatever the search.",
+          "Training administrators read it to pick a bootcamp's Additional Staff. fullName and reportsToName are first and last name as the person's email spells them (first.last@), using HiBob's spelling of each word it has, with the first name replaced by the preferred first name the person gave on the Pre-Bootcamp form, when nameChosen is true (their official name is not changed); HiBob's full name is kept only for an email that is not first.last. total counts every stored employee, whatever the search.",
         query: [
           {
             name: "match",

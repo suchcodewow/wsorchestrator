@@ -1,7 +1,7 @@
 /**
  * My inbox: the checklist items this account owns and everywhere it is
  * tagged, across every bootcamp, each a page at a time. Open to everyone
- * signed in, since a guest judge holds no Training role yet can own and be
+ * signed in, since someone on Additional Staff may hold no Training role yet can own and be
  * tagged.
  */
 

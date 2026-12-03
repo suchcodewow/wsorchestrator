@@ -144,8 +144,8 @@ export const SESSION_ATTENDEE_LIST = spec(["fullName"]);
 export const BOOTCAMP_LIST = spec(["startDate", "status", "createdBy"], "desc");
 export type BootcampSort = (typeof BOOTCAMP_LIST.sorts)[number];
 
-export const JUDGE_LIST = spec(["fullName", "email", "addedBy", "addedAt"]);
-export type JudgeSort = (typeof JUDGE_LIST.sorts)[number];
+export const STAFF_LIST = spec(["fullName", "email", "addedBy", "addedAt"]);
+export type StaffSort = (typeof STAFF_LIST.sorts)[number];
 
 export const FACILITY_LIST = spec(["name", "rooms", "capacity", "updatedAt"]);
 export type FacilitySort = (typeof FACILITY_LIST.sorts)[number];

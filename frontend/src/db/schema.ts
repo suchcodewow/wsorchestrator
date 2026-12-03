@@ -1657,8 +1657,8 @@ export const bootcamps = pgTable(
   ],
 );
 
-/** `judges` caps the guest judges one bootcamp's dialog sets at once; it is not a column. */
-export const BOOTCAMP_LIMITS = { minDays: 1, maxDays: 30, judges: 50, startDay: 60 } as const;
+/** `staff` caps the Additional Staff one bootcamp's dialog sets at once; it is not a column. */
+export const BOOTCAMP_LIMITS = { minDays: 1, maxDays: 30, staff: 50, startDay: 60 } as const;
 export const BOOTCAMP_DEFAULTS = { btcDays: 4, intDays: 4 } as const;
 
 export type Bootcamp = typeof bootcamps.$inferSelect;
@@ -2037,22 +2037,15 @@ export const meetingSyncChanges = pgTable(
   (t) => [index("meeting_sync_changes_run_idx").on(t.runId, t.at)],
 );
 
-/**
- * Guest judges for one bootcamp: anyone from the employee list, added in the
- * Scheduler. While that bootcamp is active they can score its attendees on
- * the eVals page, whatever other access they hold. Their names are read from
- * `employees`.
- */
-/** What someone on a bootcamp's or an event's Additional Staff may do there: read it, or change everything but its staff. */
+/** What someone on a bootcamp's Additional Staff may do there: read it, or change everything but its staff. */
 export const STAFF_LEVELS = ["view", "edit"] as const;
 export type StaffLevel = (typeof STAFF_LEVELS)[number];
 
 /**
- * A bootcamp's Additional Staff, once its guest judges: anyone from the
- * employee list, added by a Training administrator. At either level they read
- * the bootcamp's schedule and can run its sessions, and while it is active they
- * score its attendees on the eVals page (`judging.ts`); at `edit` they change
- * everything of it but who is on its staff.
+ * No longer read or written: a bootcamp's Additional Staff is in
+ * `additionalStaff` now, where `20261203121347_additional_staff.sql` copied
+ * these. The table stays until that copy has been checked in production, and
+ * is kept here so a local `db:push` does not drop it first.
  */
 export const bootcampJudges = pgTable(
   "bootcamp_judges",
@@ -2073,8 +2066,6 @@ export const bootcampJudges = pgTable(
     check("bootcamp_judges_level_check", sql`${t.level} in ('view', 'edit')`),
   ],
 );
-
-export type BootcampJudge = typeof bootcampJudges.$inferSelect;
 
 /**
  * A place bootcamps are held, set up in Scheduler settings → Facilities. A
@@ -2291,7 +2282,7 @@ export type ScheduleSession = typeof scheduleSessions.$inferSelect;
 
 /**
  * Who runs a session: exactly one leader, and any other instructors. Each is
- * an administrator or a guest judge of the bootcamp when added. In a breakout
+ * an administrator or on the schedule's Additional Staff when added. In a breakout
  * each has their own room. Names are read from `employees`, or for an
  * administrator from their account (`lib/scheduler/schedule.ts`).
  */
@@ -2375,7 +2366,7 @@ export type ChecklistPeriod = (typeof CHECKLIST_PERIODS)[number];
  * Something to do before one half of one day of one track starts, or on
  * Bootcamp's day 0 before the bootcamp does (`CHECKLIST_PREP_DAY`). The day's
  * limit counts both halves together. Its owner, if any, is
- * an administrator or guest judge of the bootcamp, kept by email; who wrote
+ * an administrator or on the schedule's Additional Staff, kept by email; who wrote
  * it and who ticked it are copied in, so they outlast the accounts.
  */
 export const scheduleChecklistItems = pgTable(
@@ -2768,7 +2759,7 @@ export const MENTION_KINDS = ["comment", "checklist", "score"] as const;
 export type MentionKind = (typeof MENTION_KINDS)[number];
 
 /**
- * Someone tagged with "@", kept by email since a guest judge may have no
+ * Someone tagged with "@", kept by email since someone on Additional Staff may have no
  * account, and listed on that person's inbox. Exactly one of `commentId`,
  * `checklistItemId` and `submissionId` is set. A score comment's tag names
  * the submission and the criterion rather than the score row, because a
@@ -3951,7 +3942,7 @@ export type GuestSpeakerRole = (typeof GUEST_SPEAKER_ROLES)[number];
  * Who taught, commentated or judged which session at a cohort kept outside
  * the Scheduler, such as those before it, entered by a Training
  * administrator on the Guest judges tab. A cohort run in the Scheduler keeps
- * its guest judges in `bootcamp_judges` instead.
+ * its Additional Staff in `additional_staff` instead.
  */
 export const guestSpeakerHistory = pgTable(
   "guest_speaker_history",
@@ -4313,7 +4304,7 @@ export const EVENT_LIMITS = {
   /** How far from the event's start a track may begin, in days. */
   trackStart: 60,
   /** People named on one event's Additional Staff. */
-  access: 200,
+  staff: 200,
   /** People on one event's roster. */
   roster: 10_000,
   /** Rule groups, RSVP templates. */
@@ -4449,7 +4440,11 @@ export const eventTracks = pgTable(
   ],
 );
 
-/** Someone named on one event's Additional Staff: anyone at all, by email, employee or not. */
+/**
+ * No longer read or written: an event's Additional Staff is in
+ * `additionalStaff` now, where `20261203121347_additional_staff.sql` copied
+ * these. Kept until that copy has been checked in production.
+ */
 export const eventAccess = pgTable(
   "event_access",
   {
@@ -4468,6 +4463,50 @@ export const eventAccess = pgTable(
     check("event_access_level_check", sql`${t.level} in ('view', 'edit', 'admin')`),
   ],
 );
+
+/** Every level someone on Additional Staff can hold: `admin` only on an event. */
+export const ADDITIONAL_STAFF_LEVELS = ["view", "edit", "admin"] as const;
+export type AdditionalStaffLevel = (typeof ADDITIONAL_STAFF_LEVELS)[number];
+
+/**
+ * Additional Staff: someone named on one bootcamp's or one event's staff, at
+ * the level they hold there. Exactly one of `bootcampId` and `eventId` is set.
+ *
+ * On a bootcamp they are from the employee list, added by a Training
+ * administrator, at `view` or `edit`: at either they read the bootcamp's
+ * schedule and can run its sessions, and while it is active they score its
+ * attendees on the eVals page (`lib/scheduler/staff-access.ts`); at `edit` they
+ * change everything of it but who is on its staff.
+ *
+ * On an event they are anyone at all, by email, employee or not: `view` reads
+ * it, `edit` changes it, and `admin` also reads the answers to its sensitive
+ * RSVP questions and changes who is on its staff (`lib/events/access.ts`).
+ */
+export const additionalStaff = pgTable(
+  "additional_staff",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    bootcampId: uuid("bootcamp_id").references(() => bootcamps.id, { onDelete: "cascade" }),
+    eventId: uuid("event_id").references(() => events.id, { onDelete: "cascade" }),
+    /** Lowercased. */
+    email: text("email").notNull(),
+    level: text("level").$type<AdditionalStaffLevel>().notNull().default("view"),
+    addedBy: text("added_by").references(() => users.id, { onDelete: "set null" }),
+    addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("additional_staff_bootcamp_email_idx").on(t.bootcampId, t.email),
+    uniqueIndex("additional_staff_event_email_idx").on(t.eventId, t.email),
+    index("additional_staff_email_idx").on(t.email),
+    check("additional_staff_owner_check", sql`num_nonnulls(${t.bootcampId}, ${t.eventId}) = 1`),
+    check(
+      "additional_staff_level_check",
+      sql`${t.level} in ('view', 'edit', 'admin') and (${t.level} <> 'admin' or ${t.eventId} is not null)`,
+    ),
+  ],
+);
+
+export type AdditionalStaffRow = typeof additionalStaff.$inferSelect;
 
 /** How someone came to be on a roster: matched by the event's rules, or added by hand. */
 export const ROSTER_SOURCES = ["rule", "added"] as const;

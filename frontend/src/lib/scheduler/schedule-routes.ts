@@ -46,7 +46,7 @@ import { classAttendees } from "@/lib/scheduler/attendees";
 import { addOwnedComment, commentInputSchema, deleteComment, listComments } from "@/lib/scheduler/comments";
 import { generateBreakoutSlide } from "@/lib/scheduler/breakout-slide";
 import { GROUPS_STATUS_FOR, groupsInputSchema, groupsOf, saveGroups } from "@/lib/scheduler/groups";
-import { mayEditBootcamp } from "@/lib/scheduler/judging";
+import { mayEditBootcamp } from "@/lib/scheduler/staff-access";
 import { requireBootcampEditor, requireBootcampReader } from "@/lib/scheduler/route-gate";
 import {
   FILL_STATUS_FOR,

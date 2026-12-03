@@ -1268,8 +1268,8 @@ function ItemForm({
   const [alarm, setAlarm] = useState(initial.alarm ?? DEFAULT_ALARM);
   const [pending, setPending] = useState(false);
   const admins = instructors.filter((i) => i.role === "administrator");
-  const judges = instructors.filter((i) => i.role === "judge");
-  // Someone who owns it but is no longer an administrator or guest judge here stays pickable, as they are.
+  const staff = instructors.filter((i) => i.role === "staff");
+  // Someone who owns it but is no longer an administrator or on the Additional Staff here stays pickable, as they are.
   const formerOwner = owner && !instructors.some((i) => i.email === owner) ? owner : null;
   const adding = !onDelete;
 
@@ -1323,9 +1323,9 @@ function ItemForm({
             ))}
           </optgroup>
         )}
-        {judges.length > 0 && (
+        {staff.length > 0 && (
           <optgroup label="Additional Staff">
-            {judges.map((i) => (
+            {staff.map((i) => (
               <option key={i.email} value={i.email}>
                 {i.fullName || i.email}
               </option>

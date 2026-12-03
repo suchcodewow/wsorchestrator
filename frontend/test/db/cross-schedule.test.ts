@@ -22,7 +22,7 @@ import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
 
 import { db } from "@/db";
-import { bootcampJudges, bootcamps, eventAccess, facilities, facilityRooms } from "@/db/schema";
+import { additionalStaff, bootcamps, facilities, facilityRooms } from "@/db/schema";
 import { createEvent, eventInputSchema, eventTracksOf } from "@/lib/events/events";
 import { eventSessionInputSchema, loadEventSchedule } from "@/lib/events/schedule";
 import { availabilityOn, createSessionOn, sessionWithClashesOn } from "@/lib/scheduler/schedules";
@@ -59,7 +59,7 @@ before(async () => {
     .values({ startDate: "2027-10-04", btcDays: 2, facilityId: facility!.id, createdBy: admin.id })
     .returning();
   bootcampId = camp!.id;
-  await db.insert(bootcampJudges).values([
+  await db.insert(additionalStaff).values([
     { bootcampId, email: shared },
     { bootcampId, email: bootcampOnly },
   ]);
@@ -78,7 +78,7 @@ before(async () => {
   assert.ok(created.ok, JSON.stringify(created));
   eventId = created.id;
   track = (await eventTracksOf(eventId)).find((t) => t.name === "Partners")!.id;
-  await db.insert(eventAccess).values({ eventId, email: shared, level: "view" });
+  await db.insert(additionalStaff).values({ eventId, email: shared, level: "view" });
 
   const b = await createSession(
     admin.id,

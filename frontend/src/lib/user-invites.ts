@@ -136,10 +136,10 @@ export async function readInvite(token: string): Promise<{ ok: true; invite: Inv
     assessments: row.creatorAssessments,
     events: row.creatorEvents,
     platform: row.creatorPlatform,
-    judging: false,
+    activeBootcampStaff: false,
     manager: false,
     participating: false,
-    eventAccess: null,
+    eventStaff: null,
     bootcampStaff: null,
   };
   if (!mayGrant(creator, grant)) return { ok: false, error: "revoked" };

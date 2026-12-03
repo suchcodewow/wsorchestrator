@@ -697,7 +697,7 @@ type PoolPerson = { email: string; fullName: string; role: Instructor["role"] | 
 
 const ROLE_LABELS: Record<PoolPerson["role"], string> = {
   administrator: "Admin",
-  judge: "Additional Staff",
+  staff: "Additional Staff",
   former: "No longer an instructor",
 };
 

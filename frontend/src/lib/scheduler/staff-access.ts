@@ -1,31 +1,31 @@
 /**
- * What a bootcamp's Additional Staff may do, and what makes someone a judge.
+ * What a bootcamp's Additional Staff may do.
  *
- * Someone on a bootcamp's Additional Staff (`bootcamp_judges`) reads that
+ * Someone on a bootcamp's Additional Staff (`additional_staff`) reads that
  * bootcamp's schedule whatever its status, and can lead or instruct its
  * sessions; at Edit they change everything of it but who is on its staff,
  * which stays a Training administrator's. While the bootcamp is active they
- * are judging: they score its attendees on the eVals page. Every one of these
+ * score its attendees on the eVals page. Every one of these
  * is read on every request, so taking someone off a bootcamp's staff, or the
  * bootcamp ending, takes effect on their next click.
  */
 
 import "server-only";
 
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { bootcampJudges, bootcamps, type StaffLevel } from "@/db/schema";
+import { additionalStaff, bootcamps, type StaffLevel } from "@/db/schema";
 import { canManageTrainingSettings, canUseTraining, type Access } from "@/lib/roles";
 
 /** Whether `email` is on the active bootcamp's Additional Staff, at either level: what lets them score. */
-export async function isJudgingNow(email: string | null | undefined): Promise<boolean> {
+export async function onActiveBootcampStaff(email: string | null | undefined): Promise<boolean> {
   if (!email) return false;
   const [row] = await db
-    .select({ id: bootcampJudges.id })
-    .from(bootcampJudges)
-    .innerJoin(bootcamps, eq(bootcamps.id, bootcampJudges.bootcampId))
-    .where(and(eq(bootcamps.status, "active"), eq(bootcampJudges.email, sql`lower(${email})`)))
+    .select({ id: additionalStaff.id })
+    .from(additionalStaff)
+    .innerJoin(bootcamps, eq(bootcamps.id, additionalStaff.bootcampId))
+    .where(and(eq(bootcamps.status, "active"), eq(additionalStaff.email, sql`lower(${email})`)))
     .limit(1);
   return Boolean(row);
 }
@@ -34,10 +34,10 @@ export async function isJudgingNow(email: string | null | undefined): Promise<bo
 export async function bootcampStaffNow(email: string | null | undefined): Promise<StaffLevel | null> {
   if (!email) return null;
   const [row] = await db
-    .select({ level: bootcampJudges.level })
-    .from(bootcampJudges)
-    .where(eq(bootcampJudges.email, sql`lower(${email})`))
-    .orderBy(sql`${bootcampJudges.level} = 'edit' desc`)
+    .select({ level: sql<StaffLevel>`${additionalStaff.level}` })
+    .from(additionalStaff)
+    .where(and(isNotNull(additionalStaff.bootcampId), eq(additionalStaff.email, sql`lower(${email})`)))
+    .orderBy(sql`${additionalStaff.level} = 'edit' desc`)
     .limit(1);
   return row?.level ?? null;
 }
@@ -50,9 +50,9 @@ export async function staffLevelOn(viewer: Viewer, id: string): Promise<StaffLev
   const uuid = z.string().uuid().safeParse(id);
   if (!uuid.success) return null;
   const [row] = await db
-    .select({ level: bootcampJudges.level })
-    .from(bootcampJudges)
-    .where(and(eq(bootcampJudges.bootcampId, uuid.data), eq(bootcampJudges.email, viewer.email.toLowerCase())))
+    .select({ level: sql<StaffLevel>`${additionalStaff.level}` })
+    .from(additionalStaff)
+    .where(and(eq(additionalStaff.bootcampId, uuid.data), eq(additionalStaff.email, viewer.email.toLowerCase())))
     .limit(1);
   return row?.level ?? null;
 }

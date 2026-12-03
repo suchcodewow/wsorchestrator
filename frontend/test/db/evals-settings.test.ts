@@ -21,7 +21,7 @@ process.env.AUTH_SECRET ||= "evals-settings-test-secret-evals-settings";
 
 import { db } from "@/db";
 import {
-  bootcampJudges,
+  additionalStaff,
   bootcampRegistrations,
   bootcamps,
   cohortAdditions,
@@ -56,7 +56,7 @@ import {
 import { addSlackContact, deleteSlackContact, listSlackContacts } from "@/lib/evals/slack-contacts";
 import { addTitles, deleteTitle, listTitles, updateTitle } from "@/lib/evals/titles";
 import { retrackOrg, setTrack, sortUndecidedTitle } from "@/lib/evals/tracks";
-import { judgePicks } from "@/lib/scheduler/judges";
+import { staffPicks } from "@/lib/scheduler/additional-staff";
 import { resolveSlackUsers } from "@/lib/cohorts/slack-sync";
 import type { SlackClient } from "@/lib/slack";
 import { getSession } from "@/lib/scheduler/schedule";
@@ -547,7 +547,7 @@ describe("HiBob sync", () => {
       .values({ startDate: "2031-03-03", btcDays: 3, status: "scheduled", createdBy: admin.id })
       .returning({ id: bootcamps.id });
     try {
-      await db.insert(bootcampJudges).values([
+      await db.insert(additionalStaff).values([
         { bootcampId: camp!.id, email: judge },
         { bootcampId: camp!.id, email: trainer.email },
       ]);
@@ -590,7 +590,7 @@ describe("HiBob sync", () => {
           reportsToName: "Jo Judge",
         },
       );
-      const judges = await judgePicks(camp!.id);
+      const judges = await staffPicks(camp!.id);
       assert.deepEqual(judges.map((j) => j.fullName).sort(), ["Ann Trainer", "Jo Judge"]);
       const staff = (await getSession(camp!.id, session!.id))!.staff;
       // Anyone with an account goes by its name; anyone else as the employee list has them.
@@ -1102,7 +1102,14 @@ describe("bootcamps", () => {
 
     assert.deepEqual(await updateBootcamp(admin.id, second.id, { status: "scheduled" }), { ok: true });
     assert.deepEqual(await updateBootcamp(admin.id, first.id, { status: "active", intDays: null }), { ok: true });
-    assert.deepEqual(await activeBootcamp(), { id: first.id, startDate: "2031-03-03", btcDays: 4, intDays: null, btcStartDay: 1, intStartDay: 1 });
+    assert.deepEqual(await activeBootcamp(), {
+      id: first.id,
+      startDate: "2031-03-03",
+      btcDays: 4,
+      intDays: null,
+      btcStartDay: 1,
+      intStartDay: 1,
+    });
 
     const listed = (await listBootcamps({ ...BOOTCAMP_LIST, q: "", page: 1 })).rows.filter((b) => made.includes(b.id));
     assert.deepEqual(
@@ -1209,30 +1216,30 @@ describe("bootcamps", () => {
       btcDays: 4,
       intDays: 3,
       status: "scheduled",
-      judges: [` ${email("J-Ana").toUpperCase()}`, email("j-ana")],
+      staff: [` ${email("J-Ana").toUpperCase()}`, email("j-ana")],
     });
     assert.ok(made1.ok);
-    const names = async () => (await getBootcamp(made1.id))!.judges.map((j) => [j.email, j.fullName]);
+    const names = async () => (await getBootcamp(made1.id))!.staff.map((j) => [j.email, j.fullName]);
     assert.deepEqual(await names(), [[email("j-ana"), "Judge j-ana"]]);
 
-    assert.deepEqual(await updateBootcamp(admin.id, made1.id, { judges: [email("j-ben")] }), { ok: true });
+    assert.deepEqual(await updateBootcamp(admin.id, made1.id, { staff: [email("j-ben")] }), { ok: true });
     assert.deepEqual(await names(), [[email("j-ben"), "Judge j-ben"]]);
     // Left out, they stay.
     assert.deepEqual(await updateBootcamp(admin.id, made1.id, { btcDays: 5 }), { ok: true });
     assert.deepEqual(await names(), [[email("j-ben"), "Judge j-ben"]]);
 
-    assert.deepEqual(await updateBootcamp(admin.id, made1.id, { judges: [email("j-ben"), email("j-nobody")] }), {
+    assert.deepEqual(await updateBootcamp(admin.id, made1.id, { staff: [email("j-ben"), email("j-nobody")] }), {
       ok: false,
       error: "not_employee",
       email: email("j-nobody"),
     });
-    assert.deepEqual(await updateBootcamp(admin.id, made1.id, { judges: ["not an email"] }), {
+    assert.deepEqual(await updateBootcamp(admin.id, made1.id, { staff: ["not an email"] }), {
       ok: false,
       error: "invalid",
     });
     assert.deepEqual(await names(), [[email("j-ben"), "Judge j-ben"]]);
 
-    assert.deepEqual(await updateBootcamp(admin.id, made1.id, { judges: [] }), { ok: true });
+    assert.deepEqual(await updateBootcamp(admin.id, made1.id, { staff: [] }), { ok: true });
     assert.deepEqual(await names(), []);
   });
 

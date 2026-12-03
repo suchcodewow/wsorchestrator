@@ -1,4 +1,4 @@
-/** This account's own preferences: open to every account, since guest judges hold no role. */
+/** This account's own preferences: open to every account, since Additional Staff may hold no role. */
 
 import { redirect } from "next/navigation";
 import { auth, signInPath } from "@/auth";

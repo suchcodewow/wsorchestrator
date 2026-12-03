@@ -4,13 +4,12 @@
  */
 
 import { randomBytes } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { db, pool } from "@/db";
 import {
-  bootcampJudges,
+  additionalStaff,
   bootcamps,
   employees,
-  eventAccess,
   events,
   irisParticipants,
   evalsAssessmentCriteria,
@@ -62,16 +61,16 @@ export function testScope(name: string) {
       .insert(users)
       .values({ id, email: address, name: key, ...roles })
       .onConflictDoUpdate({ target: users.id, set: { email: address, ...roles } });
-    if (access.judging) {
+    if (access.activeBootcampStaff) {
       const bootcampId = await activeBootcampFor(id);
       // A judge must be at Harness, so they are on the employee list too.
       await db
         .insert(employees)
         .values({ id: `${id}_judge`, email: address, fullName: key, raw: {} })
         .onConflictDoUpdate({ target: employees.id, set: { email: address, active: true } });
-      await db.insert(bootcampJudges).values({ bootcampId, email: address }).onConflictDoNothing();
+      await db.insert(additionalStaff).values({ bootcampId, email: address }).onConflictDoNothing();
     } else {
-      await db.delete(bootcampJudges).where(eq(bootcampJudges.email, address));
+      await db.delete(additionalStaff).where(and(isNotNull(additionalStaff.bootcampId), eq(additionalStaff.email, address)));
       await db.delete(employees).where(eq(employees.id, `${id}_judge`));
     }
     // Nor is taking the Diagnostic: a Participant is added by hand, by address.
@@ -81,13 +80,13 @@ export function testScope(name: string) {
       await db.delete(irisParticipants).where(eq(irisParticipants.email, address));
     }
     // Nor is being named on an event: they are put on one of their own, at their level.
-    await db.delete(eventAccess).where(eq(eventAccess.email, address));
-    if (access.eventAccess) {
+    await db.delete(additionalStaff).where(and(isNotNull(additionalStaff.eventId), eq(additionalStaff.email, address)));
+    if (access.eventStaff) {
       const [event] = await db
         .insert(events)
         .values({ name: `${key}'s event`, startDate: "2026-12-01", createdBy: id })
         .returning({ id: events.id });
-      await db.insert(eventAccess).values({ eventId: event!.id, email: address, level: access.eventAccess });
+      await db.insert(additionalStaff).values({ eventId: event!.id, email: address, level: access.eventStaff });
     }
     // Managing people isn't stored on the user either: HiBob decides it, so a
     // manager is given one employee who reports to them.
@@ -254,15 +253,15 @@ export async function readRoles(id: string) {
       events: users.eventsRole,
       platform: users.isPlatformAdmin,
       // Spelled out: Drizzle leaves the table off a column in a one-table query.
-      judging: sql<boolean>`exists (
-        select 1 from ${bootcampJudges} j join ${bootcamps} b on b.id = j.bootcamp_id
+      activeBootcampStaff: sql<boolean>`exists (
+        select 1 from ${additionalStaff} j join ${bootcamps} b on b.id = j.bootcamp_id
         where j.email = ${users}.email and b.status = 'active'
       )`,
-      bootcampStaff: sql<StaffLevel | null>`(select j.level from ${bootcampJudges} j where j.email = lower(${users}.email)
+      bootcampStaff: sql<StaffLevel | null>`(select j.level from ${additionalStaff} j where j.bootcamp_id is not null and j.email = lower(${users}.email)
         order by j.level = 'edit' desc limit 1)`,
       manager: sql<boolean>`exists (select 1 from ${employees} e where e.reports_to_email = lower(${users}.email))`,
       participating: sql<boolean>`exists (select 1 from ${irisParticipants} p where p.email = lower(${users}.email))`,
-      eventAccess: sql<EventAccessLevel | null>`(select a.level from ${eventAccess} a where a.email = lower(${users}.email)
+      eventStaff: sql<EventAccessLevel | null>`(select a.level from ${additionalStaff} a where a.event_id is not null and a.email = lower(${users}.email)
         order by array_position(array['view', 'edit', 'admin'], a.level) desc limit 1)`,
     })
     .from(users)

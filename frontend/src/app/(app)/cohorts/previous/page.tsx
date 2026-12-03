@@ -18,7 +18,7 @@ export default async function PreviousCohortsPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  // The layout lets a guest judge in for Current; this tab is Training's alone.
+  // The layout lets the active bootcamp's Additional Staff in for Current; this tab is Training's alone.
   const session = await auth();
   if (!session?.user || !canUseTraining(session.user.access)) notFound();
   const params = await searchParams;

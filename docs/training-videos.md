@@ -86,7 +86,7 @@ knowing before the next one:
   substrings: `role=radio[name="Bootcamp"]` also matches "SE Bootcamp"; add
   `s` for an exact match.
 - **Narrate what the app does, not what you expect.** Submit in eVals returns
-  to the full attendee list, not Assigned to me. A guest judge can open a
+  to the full attendee list, not Assigned to me. Someone on Additional Staff can open a
   session card even though it looks read-only.
 - **Hide what only a dev server shows.** The capture hides the environment
   badge (`span[title$="not production"]`) and Next's indicator

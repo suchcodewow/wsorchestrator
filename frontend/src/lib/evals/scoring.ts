@@ -285,7 +285,7 @@ export type ScoringForm = {
     /** By criterion id; a criterion added since it was saved has none. */
     scores: Record<string, { score: number; comment: string; mentions: MentionPick[] }>;
   } | null;
-  /** Whom a criterion's comment can tag: anyone in eVals, and the bootcamp's guest judges; none without a bootcamp. */
+  /** Whom a criterion's comment can tag: anyone in eVals, and the bootcamp's Additional Staff; none without a bootcamp. */
   people: MentionPick[];
   /** Of every recording made of this attendee on this assessment at the bootcamp, oldest first; none without a bootcamp. */
   transcripts: Transcript[];

@@ -78,7 +78,7 @@ const judged = sql`(
       join schedule_sessions s on s.id = st.session_id
       where st.email = j.email and s.bootcamp_id = j.bootcamp_id
     ), '[]'::json) as sessions
-  from bootcamp_judges j
+  from additional_staff j
   join bootcamps b on b.id = j.bootcamp_id
   union all
   select 'history:' || h.cohort || ':' || coalesce(h.email, lower(h.full_name)), h.email, min(h.full_name),
@@ -195,12 +195,12 @@ const location = sql<
 // unqualified, and a bare "email" in here would be the report's own.
 const reports = sql<number>`(select count(*)::int from employees r where r.reports_to_email = "employees"."email" and r.active)`;
 
-/** A sales or sales engineering leader in the employee list who has never been on a bootcamp's guest judges. */
+/** A sales or sales engineering leader in the employee list who has never been on a bootcamp's Additional Staff. */
 const isProspect = and(
   eq(employees.active, true),
   inArray(employees.department, [...GUEST_JUDGE_DEPARTMENTS]),
   sql`${reports} > 0`,
-  sql`not exists (select 1 from bootcamp_judges j where j.email = "employees"."email")`,
+  sql`not exists (select 1 from additional_staff j where j.bootcamp_id is not null and j.email = "employees"."email")`,
   sql`not exists (select 1 from guest_speaker_history h where h.email = "employees"."email")`,
 );
 

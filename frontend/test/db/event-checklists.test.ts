@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
 
 import { db } from "@/db";
-import { eventAccess, mentions, scheduleChecklistItems } from "@/db/schema";
+import { additionalStaff, mentions, scheduleChecklistItems } from "@/db/schema";
 import { createEvent, eventInputSchema, eventTracksOf } from "@/lib/events/events";
 import {
   addChecklistItem,
@@ -60,7 +60,7 @@ before(async () => {
   const tracks = await eventTracksOf(eventId);
   main = tracks.find((t) => t.name === "Main")!.id;
   partners = tracks.find((t) => t.name === "Partners")!.id;
-  await db.insert(eventAccess).values({ eventId, email: staff.email.toLowerCase(), level: "view" });
+  await db.insert(additionalStaff).values({ eventId, email: staff.email.toLowerCase(), level: "view" });
 });
 after(() => scope.tearDown());
 

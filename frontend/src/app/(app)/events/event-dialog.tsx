@@ -41,14 +41,14 @@ type TrackDraft = {
   sessions: number;
 };
 
-type AccessDraft = { email: string; name: string | null; level: EventAccessLevel };
+type StaffDraft = { email: string; name: string | null; level: EventAccessLevel };
 
 const ERRORS: Record<string, string> = {
   invalid: "Check the name and every track: each needs a name and dates, and hotel nights that run forwards.",
   invalid_dates: "Check the tracks' dates.",
   unknown_track: "A track it copies from is no longer there; pick another.",
   unknown_reference: "The facility or a rule group was removed; pick another.",
-  duplicate_access: "Someone is on the Additional Staff twice.",
+  duplicate_staff: "Someone is on the Additional Staff twice.",
   admin_only: "Only an Events Administrator adds or removes someone at Admin.",
   not_found: "Someone removed this event.",
 };
@@ -178,7 +178,7 @@ function EventForm({
   const [ruleGroupId, setRuleGroupId] = useState<string | null>(null);
   const [rosterLocked, setRosterLocked] = useState(false);
   const [tracks, setTracks] = useState<TrackDraft[]>(() => [newTrack([])]);
-  const [access, setAccess] = useState<AccessDraft[]>([]);
+  const [staff, setStaff] = useState<StaffDraft[]>([]);
   const [sources, setSources] = useState<TrackSource[]>([]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -205,7 +205,7 @@ function EventForm({
           setRuleGroupId(e.ruleGroupId);
           setRosterLocked(e.rosterLocked);
           setTracks(e.tracks.map((t) => ({ key: t.id, id: t.id, ...draftOf(t) })));
-          setAccess(e.access.map((a) => ({ email: a.email, name: a.name, level: a.level })));
+          setStaff(e.staff.map((a) => ({ email: a.email, name: a.name, level: a.level })));
           setLoaded(true);
         }
       } catch {
@@ -266,7 +266,7 @@ function EventForm({
         ruleGroupId: t.ruleGroupId,
         ...(!t.id && t.copyFrom ? { copyFrom: t.copyFrom } : {}),
       })),
-      ...(managesStaff && { access: access.map(({ email, level }) => ({ email, level })) }),
+      ...(managesStaff && { staff: staff.map(({ email, level }) => ({ email, level })) }),
     };
     try {
       const res = await fetch(eventId ? `/api/events/${eventId}` : "/api/events", {
@@ -573,22 +573,22 @@ function EventForm({
               </h3>
               {managesStaff && (
                 <EmployeePicker
-                  id="ev-access"
+                  id="ev-staff"
                   label="Add someone"
                   placeholder="Name, or any email address"
                   busy={false}
                   allowAnyEmail
                   onAdd={async (email, fullName) => {
                     const address = email.trim().toLowerCase();
-                    if (access.some((a) => a.email === address)) return true;
-                    setAccess((list) => [...list, { email: address, name: fullName ?? null, level: "view" }]);
+                    if (staff.some((a) => a.email === address)) return true;
+                    setStaff((list) => [...list, { email: address, name: fullName ?? null, level: "view" }]);
                     return true;
                   }}
                 />
               )}
-              {access.length > 0 && (
+              {staff.length > 0 && (
                 <ul className="max-h-56 divide-y overflow-y-auto rounded-lg border">
-                  {access.map((a) => {
+                  {staff.map((a) => {
                     const fixed = !managesStaff || (a.level === "admin" && !grantsAdmin);
                     return (
                       <li key={a.email} className="flex items-center gap-3 px-3 py-1.5 text-sm">
@@ -597,11 +597,11 @@ function EventForm({
                           {a.name && <div className="truncate text-xs text-muted-foreground">{a.email}</div>}
                         </div>
                         <select
-                          aria-label={`${a.name || a.email}'s access`}
+                          aria-label={`${a.name || a.email}'s level`}
                           value={a.level}
                           disabled={fixed}
                           onChange={(e) =>
-                            setAccess((list) =>
+                            setStaff((list) =>
                               list.map((x) => (x.email === a.email ? { ...x, level: e.target.value as EventAccessLevel } : x)),
                             )
                           }
@@ -620,7 +620,7 @@ function EventForm({
                           aria-label={`Remove ${a.name || a.email}`}
                           disabled={fixed}
                           className="size-7 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                          onClick={() => setAccess((list) => list.filter((x) => x.email !== a.email))}
+                          onClick={() => setStaff((list) => list.filter((x) => x.email !== a.email))}
                         >
                           <X className="size-3.5" />
                         </Button>

@@ -33,7 +33,7 @@ const added: string[] = [];
 before(async () => {
   await scope.setUp();
   admin = await scope.createUser("admin", PERSONAS.trainingAdmin);
-  judge = await scope.createUser("judge", PERSONAS.guestJudge);
+  judge = await scope.createUser("judge", PERSONAS.activeBootcampStaff);
   bootcampId = await scope.activeBootcamp(admin.id);
 });
 

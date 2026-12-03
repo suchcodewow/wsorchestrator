@@ -20,7 +20,7 @@ export default async function DeferredCohortPage({
   // A hand-typed stage that isn't one shows both, as a bad sort does.
   const filter = { stage: isCandidateStage(params.stage) ? params.stage : null, track: "deferred" as const };
   const session = await auth();
-  // The layout lets a guest judge in for Current; this tab is Training's alone.
+  // The layout lets the active bootcamp's Additional Staff in for Current; this tab is Training's alone.
   if (!session?.user || !canUseTraining(session.user.access)) notFound();
   const [page, summary, active, intakeQuestions] = await Promise.all([
     listCurrentCohort(filter, query),

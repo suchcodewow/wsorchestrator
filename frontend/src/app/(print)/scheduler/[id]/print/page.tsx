@@ -9,7 +9,7 @@ import { z } from "zod";
 import { auth, signInPath } from "@/auth";
 import { SCHEDULE_TRACKS } from "@/db/schema";
 import { canSeeScheduler } from "@/lib/roles";
-import { mayReadBootcamp } from "@/lib/scheduler/judging";
+import { mayReadBootcamp } from "@/lib/scheduler/staff-access";
 import { loadSchedule } from "@/lib/scheduler/schedule";
 import { TRACK_LABELS, attendeeCount, trackDays, trackFirstDay } from "@/lib/scheduler/timeline";
 import { PrintSchedule, printColumns } from "./print-schedule";
@@ -48,7 +48,13 @@ export default async function PrintSchedulePage({
     startDate: bootcamp.startDate,
     tracks: SCHEDULE_TRACKS.filter((t) => (trackDays(t, bootcamp) ?? 0) > 0).map((t) => {
       const who = attendeeCount(schedule.classes, t);
-      return { key: t, label: TRACK_LABELS[t], days: trackDays(t, bootcamp) ?? 0, firstDay: trackFirstDay(t, bootcamp), who: `${who.count} ${who.noun}` };
+      return {
+        key: t,
+        label: TRACK_LABELS[t],
+        days: trackDays(t, bootcamp) ?? 0,
+        firstDay: trackFirstDay(t, bootcamp),
+        who: `${who.count} ${who.noun}`,
+      };
     }),
     days: schedule.days,
     rooms: schedule.rooms,

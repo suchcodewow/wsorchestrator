@@ -24,7 +24,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 
 import { db } from "@/db";
-import { eventAccess, facilities, facilityRooms, scheduleSessions } from "@/db/schema";
+import { additionalStaff, facilities, facilityRooms, scheduleSessions } from "@/db/schema";
 import { createEvent, eventInputSchema, eventTracksOf, updateEvent } from "@/lib/events/events";
 import { eventSessionInputSchema, loadEventSchedule } from "@/lib/events/schedule";
 import {
@@ -75,7 +75,7 @@ before(async () => {
   const tracks = await eventTracksOf(eventId);
   one = tracks.find((t) => t.name === "Track One")!.id;
   two = tracks.find((t) => t.name === "Track Two")!.id;
-  await db.insert(eventAccess).values({ eventId, email: staffer, level: "view" });
+  await db.insert(additionalStaff).values({ eventId, email: staffer, level: "view" });
 });
 after(() => scope.tearDown());
 
@@ -101,7 +101,7 @@ describe("loading an event's schedule", () => {
     const schedule = await loadEventSchedule(eventId);
     const pool = new Map(schedule!.instructors.map((i) => [i.email, i.role]));
     assert.equal(pool.get(admin.email), "administrator");
-    assert.equal(pool.get(staffer), "judge");
+    assert.equal(pool.get(staffer), "staff");
     assert.equal(pool.has(outsider), false);
   });
 
@@ -182,7 +182,14 @@ describe("what a session may be", () => {
 
   test("a breakout can be added, and an assessment is never taken", () => {
     assert.equal(eventSessionInputSchema.safeParse({ track: one, day: 1, kind: "breakout", name: "B", minutes: 60 }).success, true);
-    const parsed = eventSessionInputSchema.parse({ track: one, day: 1, kind: "breakout", name: "B", minutes: 60, assessmentId: randomUUID() });
+    const parsed = eventSessionInputSchema.parse({
+      track: one,
+      day: 1,
+      kind: "breakout",
+      name: "B",
+      minutes: 60,
+      assessmentId: randomUUID(),
+    });
     assert.equal("assessmentId" in parsed, false);
     assert.equal("noAssessment" in parsed, false);
   });

@@ -1,4 +1,4 @@
-/** One bootcamp and its judges: reading, changing or removing it. */
+/** One bootcamp and its Additional Staff: reading, changing or removing it. */
 
 import { NextResponse } from "next/server";
 import { requireBootcampEditor, requireBootcampReader } from "@/lib/scheduler/route-gate";

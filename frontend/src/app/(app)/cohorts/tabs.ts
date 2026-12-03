@@ -17,7 +17,7 @@ export const COHORTS_TABS: CohortsTab[] = [
   { href: "/cohorts/previous", label: "Previous", Icon: History, visible: canUseTraining },
 ];
 
-/** A guest judge with no training role sees Current alone. */
+/** Someone on the active bootcamp's Additional Staff with no training role sees Current alone. */
 export function visibleCohortsTabs(access: Access): CohortsTab[] {
   return COHORTS_TABS.filter((tab) => tab.visible?.(access) ?? true);
 }

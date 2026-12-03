@@ -23,10 +23,10 @@ import "../support/test-env";
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 
 import { db } from "@/db";
-import { eventAccess, users } from "@/db/schema";
+import { additionalStaff, users } from "@/db/schema";
 import { mintToken, revokeToken } from "@/lib/api-tokens";
 import { NAV_SECTIONS, canEditTour, visibleSections } from "@/lib/nav";
 import {
@@ -807,10 +807,10 @@ const ROUTES: RouteCase[] = [
   { method: "PATCH", path: `/api/scheduler/bootcamps/${MISSING}`, allowed: canManageTrainingSettings, body: () => ({}) },
   { method: "GET", path: `/api/scheduler/bootcamps/${MISSING}`, allowed: canUseTraining },
   { method: "DELETE", path: `/api/scheduler/bootcamps/${MISSING}`, allowed: canManageTrainingSettings },
-  { method: "GET", path: `/api/scheduler/bootcamps/${MISSING}/judges`, allowed: canUseTraining },
-  { method: "POST", path: `/api/scheduler/bootcamps/${MISSING}/judges`, allowed: canManageTrainingSettings, body: () => ({}) },
-  { method: "PATCH", path: `/api/scheduler/bootcamps/${MISSING}/judges/${MISSING}`, allowed: canManageTrainingSettings, body: () => ({}) },
-  { method: "DELETE", path: `/api/scheduler/bootcamps/${MISSING}/judges/${MISSING}`, allowed: canManageTrainingSettings },
+  { method: "GET", path: `/api/scheduler/bootcamps/${MISSING}/staff`, allowed: canUseTraining },
+  { method: "POST", path: `/api/scheduler/bootcamps/${MISSING}/staff`, allowed: canManageTrainingSettings, body: () => ({}) },
+  { method: "PATCH", path: `/api/scheduler/bootcamps/${MISSING}/staff/${MISSING}`, allowed: canManageTrainingSettings, body: () => ({}) },
+  { method: "DELETE", path: `/api/scheduler/bootcamps/${MISSING}/staff/${MISSING}`, allowed: canManageTrainingSettings },
   { method: "GET", path: `/api/scheduler/bootcamps/${MISSING}/schedule`, allowed: canUseTraining },
   { method: "PUT", path: `/api/scheduler/bootcamps/${MISSING}/schedule/layout`, allowed: canManageTrainingSettings, body: () => ({}) },
   { method: "GET", path: `/api/scheduler/bootcamps/${MISSING}/schedule/copy`, allowed: canManageTrainingSettings },
@@ -1234,9 +1234,9 @@ describe("someone named on an event", () => {
   // the seed names eventGuest (View) and eventEditor (Edit) on.
   const eventOf = async (p: Persona) => {
     const [row] = await db
-      .select({ id: eventAccess.eventId })
-      .from(eventAccess)
-      .where(eq(eventAccess.email, people[p].email.toLowerCase()));
+      .select({ id: sql<string>`${additionalStaff.eventId}` })
+      .from(additionalStaff)
+      .where(and(isNotNull(additionalStaff.eventId), eq(additionalStaff.email, people[p].email.toLowerCase())));
     return row!.id;
   };
 
@@ -1297,7 +1297,7 @@ describe("a guest judge in the Scheduler", () => {
 
   test("reads the active bootcamp's schedule, by session and by token", async () => {
     const wrong: string[] = [];
-    for (const as of ["guestJudge", { bearer: tokens.guestJudge }] as const) {
+    for (const as of ["activeBootcampStaff", { bearer: tokens.activeBootcampStaff }] as const) {
       for (const path of reads()) {
         const { status } = await send(as, "GET", path);
         if (status !== 200) wrong.push(`${typeof as === "string" ? "session" : "token"} GET ${path}: got ${status}`);
@@ -1307,7 +1307,7 @@ describe("a guest judge in the Scheduler", () => {
   });
 
   test("still changes nothing in it", async () => {
-    const { status } = await send("guestJudge", "PATCH", `/api/scheduler/bootcamps/${bootcampId}`, {});
+    const { status } = await send("activeBootcampStaff", "PATCH", `/api/scheduler/bootcamps/${bootcampId}`, {});
     assert.equal(status, 403);
   });
 });
@@ -1471,11 +1471,11 @@ describe("PATCH /api/users/:id", () => {
       training: null,
       assessments: null,
       platform: false,
-      judging: false,
+      activeBootcampStaff: false,
       manager: false,
       participating: false,
       events: null,
-      eventAccess: null,
+      eventStaff: null,
       bootcampStaff: null,
     });
   });
@@ -1490,11 +1490,11 @@ describe("PATCH /api/users/:id", () => {
       training: "viewer",
       assessments: null,
       platform: false,
-      judging: false,
+      activeBootcampStaff: false,
       manager: false,
       participating: false,
       events: null,
-      eventAccess: null,
+      eventStaff: null,
       bootcampStaff: null,
     });
   });
@@ -1509,11 +1509,11 @@ describe("PATCH /api/users/:id", () => {
       training: null,
       assessments: "viewer",
       platform: false,
-      judging: false,
+      activeBootcampStaff: false,
       manager: false,
       participating: false,
       events: null,
-      eventAccess: null,
+      eventStaff: null,
       bootcampStaff: null,
     });
   });
@@ -1530,10 +1530,10 @@ describe("PATCH /api/users/:id", () => {
       assessments: null,
       events: "viewer",
       platform: false,
-      judging: false,
+      activeBootcampStaff: false,
       manager: false,
       participating: false,
-      eventAccess: null,
+      eventStaff: null,
       bootcampStaff: null,
     });
   });
@@ -1562,11 +1562,11 @@ describe("PATCH /api/users/:id", () => {
       training: "administrator",
       assessments: "administrator",
       platform: true,
-      judging: false,
+      activeBootcampStaff: false,
       manager: false,
       participating: false,
       events: "administrator",
-      eventAccess: null,
+      eventStaff: null,
       bootcampStaff: null,
     });
   });
@@ -1696,11 +1696,11 @@ describe("invite links", () => {
       training: null,
       assessments: null,
       platform: false,
-      judging: false,
+      activeBootcampStaff: false,
       manager: false,
       participating: false,
       events: null,
-      eventAccess: null,
+      eventStaff: null,
       bootcampStaff: null,
     });
     assert.equal((await send({ cookie }, "GET", "/workshops")).status, 200);

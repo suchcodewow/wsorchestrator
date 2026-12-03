@@ -2,7 +2,7 @@
  * The gates the `/api/scheduler/bootcamps/{id}/…` routes go through: who the
  * caller is, and whether they may read or change that one bootcamp. A
  * Training role reaches every bootcamp; someone on a bootcamp's Additional
- * Staff reaches only theirs, and changes it only at Edit (`judging.ts`).
+ * Staff reaches only theirs, and changes it only at Edit (`staff-access.ts`).
  * Anyone else gets the 403 they always did.
  */
 
@@ -11,7 +11,7 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { requireCaller, type CallerGate } from "@/lib/api-auth";
 import { canSeeScheduler } from "@/lib/roles";
-import { mayEditBootcamp, mayReadBootcamp } from "@/lib/scheduler/judging";
+import { mayEditBootcamp, mayReadBootcamp } from "@/lib/scheduler/staff-access";
 
 const forbidden = (): CallerGate => ({ error: NextResponse.json({ error: "forbidden" }, { status: 403 }), user: null });
 

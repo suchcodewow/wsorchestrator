@@ -15,7 +15,7 @@ import {
   EVENT_LIMITS,
   EVENT_STATUSES,
   employees,
-  eventAccess,
+  additionalStaff,
   eventRoster,
   eventRuleGroups,
   scheduleSessionStaff,
@@ -119,7 +119,7 @@ export type TrackRow = {
   sessions: number;
 };
 
-export type AccessRow = { email: string; level: EventAccessLevel; name: string | null };
+export type EventStaffMember = { email: string; level: EventAccessLevel; name: string | null };
 
 export type EventDetail = {
   id: string;
@@ -139,7 +139,8 @@ export type EventDetail = {
   rsvpQuestions: EventQuestion[];
   rsvpTemplateId: string | null;
   tracks: TrackRow[];
-  access: AccessRow[];
+  /** Everyone on its Additional Staff, Admin first. */
+  staff: EventStaffMember[];
 };
 
 export async function eventTracksOf(eventId: string): Promise<TrackRow[]> {
@@ -164,19 +165,19 @@ export async function eventTracksOf(eventId: string): Promise<TrackRow[]> {
 }
 
 /** Everyone named on an event's Additional Staff, with the name HiBob or their account gives them. */
-export async function accessOf(eventId: string): Promise<AccessRow[]> {
+export async function staffOf(eventId: string): Promise<EventStaffMember[]> {
   return db
     .select({
-      email: eventAccess.email,
-      level: eventAccess.level,
+      email: additionalStaff.email,
+      level: additionalStaff.level,
       name: sql<string | null>`coalesce(
-        (select e.full_name from ${employees} e where e.email = ${eventAccess.email} order by e.active desc limit 1),
-        (select nullif(u.name, '') from ${users} u where lower(u.email) = ${eventAccess.email} limit 1))`,
+        (select e.full_name from ${employees} e where e.email = ${additionalStaff.email} order by e.active desc limit 1),
+        (select nullif(u.name, '') from ${users} u where lower(u.email) = ${additionalStaff.email} limit 1))`,
     })
-    .from(eventAccess)
-    .where(eq(eventAccess.eventId, eventId))
-    .orderBy(sql`array_position(array['admin', 'edit', 'view'], ${eventAccess.level})`, eventAccess.email)
-    .limit(EVENT_LIMITS.access);
+    .from(additionalStaff)
+    .where(eq(additionalStaff.eventId, eventId))
+    .orderBy(sql`array_position(array['admin', 'edit', 'view'], ${additionalStaff.level})`, additionalStaff.email)
+    .limit(EVENT_LIMITS.staff);
 }
 
 export async function getEvent(id: string): Promise<EventDetail | null> {
@@ -202,8 +203,8 @@ export async function getEvent(id: string): Promise<EventDetail | null> {
     .from(events)
     .where(eq(events.id, id));
   if (!row) return null;
-  const [tracks, access] = await Promise.all([eventTracksOf(id), accessOf(id)]);
-  return { ...row, tracks, access };
+  const [tracks, staff] = await Promise.all([eventTracksOf(id), staffOf(id)]);
+  return { ...row, tracks, staff };
 }
 
 /** The name an event goes by in audit records and dialogs. */
@@ -243,12 +244,19 @@ const tracksSchema = z
     if ("error" in counted) ctx.addIssue({ code: "custom", message: counted.error });
   });
 
-export const accessInputSchema = z.object({
+export const staffInputSchema = z.object({
   email: z.string().trim().toLowerCase().email().max(320),
   level: z.enum(EVENT_ACCESS_LEVELS),
 });
 
-export const eventInputSchema = z.object({
+/** A body that still sends the Additional Staff as `access`, as callers did before, sends them as `staff`. */
+function staffNamedAccess(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object" || !("access" in raw) || "staff" in raw) return raw;
+  const { access, ...rest } = raw as Record<string, unknown>;
+  return { ...rest, staff: access };
+}
+
+const eventFields = z.object({
   name: z.string().trim().min(1).max(EVENT_LIMITS.name),
   location: z.string().trim().max(EVENT_LIMITS.location).default(""),
   status: z.enum(EVENT_STATUSES).default("active"),
@@ -256,32 +264,37 @@ export const eventInputSchema = z.object({
   ruleGroupId: z.string().uuid().nullable().default(null),
   rosterLocked: z.boolean().default(false),
   tracks: tracksSchema,
-  access: z.array(accessInputSchema).max(EVENT_LIMITS.access).default([]),
+  staff: z.array(staffInputSchema).max(EVENT_LIMITS.staff).default([]),
 });
 
-export const eventPatchSchema = z
-  .object({
-    name: z.string().trim().min(1).max(EVENT_LIMITS.name),
-    location: z.string().trim().max(EVENT_LIMITS.location),
-    status: z.enum(EVENT_STATUSES),
-    facilityId: z.string().uuid().nullable(),
-    ruleGroupId: z.string().uuid().nullable(),
-    rosterLocked: z.boolean(),
-    tracks: tracksSchema,
-    access: z.array(accessInputSchema).max(EVENT_LIMITS.access),
-  })
-  .partial();
+export const eventInputSchema = z.preprocess(staffNamedAccess, eventFields);
+
+export const eventPatchSchema = z.preprocess(
+  staffNamedAccess,
+  z
+    .object({
+      name: z.string().trim().min(1).max(EVENT_LIMITS.name),
+      location: z.string().trim().max(EVENT_LIMITS.location),
+      status: z.enum(EVENT_STATUSES),
+      facilityId: z.string().uuid().nullable(),
+      ruleGroupId: z.string().uuid().nullable(),
+      rosterLocked: z.boolean(),
+      tracks: tracksSchema,
+      staff: z.array(staffInputSchema).max(EVENT_LIMITS.staff),
+    })
+    .partial(),
+);
 
 export type EventInput = z.infer<typeof eventInputSchema>;
 export type EventPatch = z.infer<typeof eventPatchSchema>;
 
-export type EventError = "not_found" | "unknown_track" | "unknown_reference" | "duplicate_access" | "admin_only" | "invalid_dates";
+export type EventError = "not_found" | "unknown_track" | "unknown_reference" | "duplicate_staff" | "admin_only" | "invalid_dates";
 
 export const EVENT_STATUS_FOR: Record<EventError, number> = {
   not_found: 404,
   unknown_track: 400,
   unknown_reference: 400,
-  duplicate_access: 400,
+  duplicate_staff: 400,
   admin_only: 403,
   invalid_dates: 400,
 };
@@ -361,27 +374,27 @@ async function setTracks(tx: Tx, eventId: string, actorId: string, input: z.infe
 }
 
 /**
- * Makes `access` exactly the event's Additional Staff. Unless `grantsAdmin`,
+ * Makes `staff` exactly the event's Additional Staff. Unless `grantsAdmin`,
  * anyone at Admin stays at Admin and nobody new is made one.
  */
-async function setAccess(tx: Tx, eventId: string, actorId: string, access: z.infer<typeof accessInputSchema>[], grantsAdmin: boolean) {
-  if (new Set(access.map((a) => a.email)).size !== access.length) throw new Refused("duplicate_access");
+async function setStaff(tx: Tx, eventId: string, actorId: string, staff: z.infer<typeof staffInputSchema>[], grantsAdmin: boolean) {
+  if (new Set(staff.map((a) => a.email)).size !== staff.length) throw new Refused("duplicate_staff");
   const before = await tx
-    .select({ email: eventAccess.email, level: eventAccess.level })
-    .from(eventAccess)
-    .where(eq(eventAccess.eventId, eventId))
-    .limit(EVENT_LIMITS.access);
+    .select({ email: additionalStaff.email, level: additionalStaff.level })
+    .from(additionalStaff)
+    .where(eq(additionalStaff.eventId, eventId))
+    .limit(EVENT_LIMITS.staff);
   if (!grantsAdmin) {
     const admins = new Set(before.filter((a) => a.level === "admin").map((a) => a.email));
-    const after = new Set(access.filter((a) => a.level === "admin").map((a) => a.email));
+    const after = new Set(staff.filter((a) => a.level === "admin").map((a) => a.email));
     if (admins.size !== after.size || [...admins].some((e) => !after.has(e))) throw new Refused("admin_only");
   }
-  await tx.delete(eventAccess).where(eq(eventAccess.eventId, eventId));
-  if (access.length > 0) {
+  await tx.delete(additionalStaff).where(eq(additionalStaff.eventId, eventId));
+  if (staff.length > 0) {
     const was = new Map(before.map((a) => [a.email, a]));
     await tx
-      .insert(eventAccess)
-      .values(access.map((a) => ({ eventId, email: a.email, level: a.level, addedBy: was.has(a.email) ? undefined : actorId })));
+      .insert(additionalStaff)
+      .values(staff.map((a) => ({ eventId, email: a.email, level: a.level, addedBy: was.has(a.email) ? undefined : actorId })));
   }
 }
 
@@ -414,12 +427,12 @@ export async function createEvent(actorId: string, input: EventInput): Promise<{
         })
         .returning({ id: events.id });
       await setTracks(tx, row!.id, actorId, input.tracks);
-      await setAccess(tx, row!.id, actorId, input.access, true);
+      await setStaff(tx, row!.id, actorId, input.staff, true);
       return { ok: true as const, id: row!.id };
     }),
   );
   if (!result.ok) return result;
-  noteAudit({ target: result.id, detail: { tracks: input.tracks.length, access: input.access.length } });
+  noteAudit({ target: result.id, detail: { tracks: input.tracks.length, staff: input.staff.length } });
   await refreshAfterSave(result.id);
   return result;
 }
@@ -452,11 +465,11 @@ export async function updateEvent(
 ): Promise<{ ok: true } | Failure> {
   const name = await eventName(id);
   if (name === null) return { ok: false, error: "not_found" };
-  if (patch.access !== undefined && !managesStaff) return { ok: false, error: "admin_only" };
+  if (patch.staff !== undefined && !managesStaff) return { ok: false, error: "admin_only" };
   noteAudit({ target: id, targetLabel: patch.name ?? name });
   const result = await guarded(() =>
     db.transaction(async (tx) => {
-      const { tracks, access, ...fields } = patch;
+      const { tracks, staff, ...fields } = patch;
       if (Object.keys(fields).length > 0)
         await tx
           .update(events)
@@ -464,7 +477,7 @@ export async function updateEvent(
           .where(eq(events.id, id));
       else await tx.update(events).set({ updatedAt: new Date() }).where(eq(events.id, id));
       if (tracks) await setTracks(tx, id, actorId, tracks);
-      if (access) await setAccess(tx, id, actorId, access, grantsAdmin);
+      if (staff) await setStaff(tx, id, actorId, staff, grantsAdmin);
       return { ok: true as const };
     }),
   );
@@ -473,7 +486,7 @@ export async function updateEvent(
     detail: {
       ...patch,
       ...(patch.tracks && { tracks: patch.tracks.length }),
-      ...(patch.access && { access: patch.access.map((a) => `${a.email}:${a.level}`) }),
+      ...(patch.staff && { staff: patch.staff.map((a) => `${a.email}:${a.level}`) }),
     },
   });
   if (patch.tracks || patch.ruleGroupId !== undefined || patch.rosterLocked === false) await refreshAfterSave(id);

@@ -166,7 +166,7 @@ export const NAV_SECTIONS: NavSection[] = [
         settings: "/scheduler-settings",
         label: "Scheduler",
         Icon: CalendarClock,
-        description: "Bootcamp schedules, sessions, judges and day checklists.",
+        description: "Bootcamp schedules, sessions, Additional Staff and day checklists.",
         visible: canSeeScheduler,
       },
       {

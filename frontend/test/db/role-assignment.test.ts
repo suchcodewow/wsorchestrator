@@ -187,11 +187,11 @@ describe("the edges", () => {
       training: "viewer",
       assessments: "viewer",
       platform: true,
-      judging: false,
+      activeBootcampStaff: false,
       manager: false,
       participating: false,
       events: null,
-      eventAccess: null,
+      eventStaff: null,
       bootcampStaff: null,
     });
   });
@@ -204,11 +204,11 @@ describe("the edges", () => {
       training: "viewer",
       assessments: null,
       platform: true,
-      judging: false,
+      activeBootcampStaff: false,
       manager: false,
       participating: false,
       events: null,
-      eventAccess: null,
+      eventStaff: null,
       bootcampStaff: null,
     });
     await setUserRole(admin, target.id, { area: "platform", value: false });
@@ -217,11 +217,11 @@ describe("the edges", () => {
       training: "viewer",
       assessments: null,
       platform: false,
-      judging: false,
+      activeBootcampStaff: false,
       manager: false,
       participating: false,
       events: null,
-      eventAccess: null,
+      eventStaff: null,
       bootcampStaff: null,
     });
   });
@@ -246,11 +246,11 @@ describe("listSiteUsers", () => {
       training: "viewer",
       assessments: "administrator",
       platform: false,
-      judging: false,
+      activeBootcampStaff: false,
       manager: false,
       participating: false,
       events: null,
-      eventAccess: null,
+      eventStaff: null,
       bootcampStaff: null,
     });
     const boot = await scope.createUser("list_boot", PERSONAS.platform, MORE_BOOTSTRAP[1]);

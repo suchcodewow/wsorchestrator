@@ -106,7 +106,7 @@ before(async () => {
   await scope.setUp();
   await db.delete(employees).where(like(employees.id, `${TEST_PREFIX}%`));
   admin = await scope.createUser("admin", PERSONAS.assessmentsAdmin);
-  judge = await scope.createUser("judge", PERSONAS.guestJudge);
+  judge = await scope.createUser("judge", PERSONAS.activeBootcampStaff);
   bootcampId = await scope.activeBootcamp(admin.id);
   sales = await candidate("a_sales", "sales");
   engineer = await candidate("a_engineer", "engineer");

@@ -17,7 +17,7 @@ import "server-only";
 import { and, eq, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { EVENT_LIMITS, EVENT_SESSION_AUDIENCES, eventAccess, eventTracks, events, facilities, users } from "@/db/schema";
+import { EVENT_LIMITS, EVENT_SESSION_AUDIENCES, additionalStaff, eventTracks, events, facilities, users } from "@/db/schema";
 import { employeeNameOf } from "@/lib/evals/roster";
 import { rosterCounts, trackAttendees } from "@/lib/events/roster";
 import { roomsOf as facilityRoomsOf, type RoomRow } from "@/lib/scheduler/facilities";
@@ -91,20 +91,20 @@ export async function eventInstructorPool(eventId: string): Promise<Instructor[]
       .limit(100),
     db
       .select({
-        email: eventAccess.email,
+        email: additionalStaff.email,
         name: sql<string>`coalesce(
-          (select nullif(u.name, '') from ${users} u where lower(u.email) = ${eventAccess.email} order by u.id limit 1),
-          nullif(${employeeNameOf(sql`${eventAccess.email}`)}, ''),
-          ${eventAccess.email})`,
+          (select nullif(u.name, '') from ${users} u where lower(u.email) = ${additionalStaff.email} order by u.id limit 1),
+          nullif(${employeeNameOf(sql`${additionalStaff.email}`)}, ''),
+          ${additionalStaff.email})`,
       })
-      .from(eventAccess)
-      .where(eq(eventAccess.eventId, eventId))
-      .orderBy(eventAccess.email)
-      .limit(EVENT_LIMITS.access),
+      .from(additionalStaff)
+      .where(eq(additionalStaff.eventId, eventId))
+      .orderBy(additionalStaff.email)
+      .limit(EVENT_LIMITS.staff),
   ]);
   const pool = new Map<string, Instructor>();
   for (const a of admins) pool.set(a.email, { email: a.email, fullName: a.name || a.email, role: "administrator" });
-  for (const p of named) if (!pool.has(p.email)) pool.set(p.email, { email: p.email, fullName: p.name, role: "judge" });
+  for (const p of named) if (!pool.has(p.email)) pool.set(p.email, { email: p.email, fullName: p.name, role: "staff" });
   return [...pool.values()];
 }
 

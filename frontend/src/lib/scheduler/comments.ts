@@ -1,7 +1,7 @@
 /**
  * Notes on a schedule session, each kept with who wrote it and when. Any
  * Training administrator can add one; only its author can remove it. A note
- * can tag the bootcamp's administrators and guest judges with "@", and each
+ * can tag the schedule's administrators and Additional Staff with "@", and each
  * person tagged finds it in their inbox.
  */
 
