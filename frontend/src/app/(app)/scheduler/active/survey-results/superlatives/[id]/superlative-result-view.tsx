@@ -15,10 +15,10 @@ import type { SuperlativeResult } from "@/lib/surveys/superlatives";
 
 export function SuperlativeResultView({
   survey,
-  back = { href: "/survey-results", label: "Survey Results" },
+  back = { href: "/scheduler/active/survey-results", label: "Survey Results" },
 }: {
   survey: SuperlativeResult;
-  /** Where the link above the title goes: Survey Results, or the event's surveys. */
+  /** Where the link above the title goes: the active bootcamp's Survey Results tab, or the event's. */
   back?: { href: string; label: string };
 }) {
   return (

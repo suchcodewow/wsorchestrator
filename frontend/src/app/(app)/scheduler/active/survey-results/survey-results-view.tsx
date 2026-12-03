@@ -59,17 +59,13 @@ export function SurveyResultsView({
   const { set } = useListParams();
   return (
     <motion.div variants={staggerParent(0.05)} initial="hidden" animate="show" className="space-y-6">
-      <motion.h1 variants={riseChild} className="text-3xl font-medium tracking-tight">
-        Survey Results
-      </motion.h1>
-
       {!query.q && superlatives.length > 0 && (
         <motion.section variants={riseChild} className="space-y-3">
           <h2 className="text-sm font-medium text-muted-foreground">Superlatives</h2>
           <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {superlatives.map((r) => (
               <li key={r.id}>
-                <Link href={`/survey-results/superlatives/${r.id}`} className={CARD}>
+                <Link href={`/scheduler/active/survey-results/superlatives/${r.id}`} className={CARD}>
                   <div className="space-y-0.5">
                     <p className="text-xs text-muted-foreground">{surveyMonth(r.startDate)}</p>
                     <p className="flex items-center gap-1.5 font-medium group-hover:underline">
@@ -119,7 +115,7 @@ export function SurveyResultsView({
         <motion.ul variants={staggerParent(0.03)} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {page.rows.map((r) => (
             <motion.li key={r.id} variants={riseChild}>
-              <Link href={`/survey-results/${r.id}`} className={CARD}>
+              <Link href={`/scheduler/active/survey-results/${r.id}`} className={CARD}>
                 <div className="space-y-0.5">
                   <p className="text-xs text-muted-foreground">{surveyMonth(r.startDate)}</p>
                   <p className="font-medium group-hover:underline">{surveyGroupLabel(r.stage, r.audience)}</p>

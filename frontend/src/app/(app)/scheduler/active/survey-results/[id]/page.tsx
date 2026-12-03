@@ -7,6 +7,7 @@ import { parseListQuery } from "@/lib/paging";
 import { canManageTrainingSettings } from "@/lib/roles";
 import { getSurveyResult, listSurveyResponses } from "@/lib/surveys/surveys";
 import { SurveyResultView } from "./survey-result-view";
+import { activeTabGate } from "../../gate";
 
 export const dynamic = "force-dynamic";
 
@@ -17,10 +18,11 @@ export default async function SurveyResultPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  await activeTabGate("/scheduler/active/survey-results");
   const survey = await getSurveyResult((await params).id);
   if (!survey) notFound();
   // An event's survey is read on the event, by whoever can view it.
-  if (survey.eventId) redirect(`/events/${survey.eventId}/surveys/${survey.id}`);
+  if (survey.eventId) redirect(`/events/${survey.eventId}/survey-results/${survey.id}`);
   const query = parseListQuery(await searchParams, SURVEY_RESPONSE_LIST);
   const session = await auth();
   return (

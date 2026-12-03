@@ -23,6 +23,10 @@ const nextConfig: NextConfig = {
       to("/cohort-settings/channel-contacts", "/scheduler/active/channel-contacts"),
       to("/cohort-settings/slack/:path*", "/scheduler/active/slack/:path*"),
       to("/logistics-settings/superlatives", "/scheduler/active/superlatives"),
+      to("/survey-results", "/scheduler/active/survey-results"),
+      to("/survey-results/:path*", "/scheduler/active/survey-results/:path*"),
+      to("/events/:id/surveys", "/events/:id/survey-results"),
+      to("/events/:id/surveys/:path*", "/events/:id/survey-results/:path*"),
     ];
   },
 };

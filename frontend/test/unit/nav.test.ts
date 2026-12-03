@@ -44,7 +44,6 @@ const TRAINING_ADMIN = [
   "Logistics settings",
   "Async Recordings",
   "Presentations",
-  "Survey Results",
   "Games",
   "Games settings",
 ];
@@ -56,17 +55,7 @@ const EXPECTED_SIDEBAR: Record<Persona, string[]> = {
   operator: [...HOME, ...WORKSHOPS_USER, ...MIMIR_ONLY, ...ACCOUNT],
   manager: [...HOME, ...WORKSHOPS_MANAGER, ...MIMIR_ONLY, ...ACCOUNT],
   workshopAdmin: [...HOME, ...WORKSHOPS_ADMIN, ...MIMIR_ONLY, ...ACCOUNT, "[Administration]", "Manage users"],
-  trainingViewer: [
-    ...HOME,
-    "[Training]",
-    "Scheduler",
-    "Logistics",
-    "Async Recordings",
-    "Presentations",
-    "Survey Results",
-    ...MIMIR_ONLY,
-    ...ACCOUNT,
-  ],
+  trainingViewer: [...HOME, "[Training]", "Scheduler", "Logistics", "Async Recordings", "Presentations", ...MIMIR_ONLY, ...ACCOUNT],
   trainingAdmin: [...HOME, ...TRAINING_ADMIN, ...MIMIR_ONLY, ...ACCOUNT, "[Administration]", "Manage users"],
   // Diagnostic is part of the assessments area: an administrator runs it, and only a Participant takes it;
   // an administrator still sees Diagnostic, since whoever sees an entry's settings sees the entry.

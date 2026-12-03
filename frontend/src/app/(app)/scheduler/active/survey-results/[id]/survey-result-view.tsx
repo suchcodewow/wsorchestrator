@@ -36,13 +36,13 @@ export function SurveyResultView({
   query,
   page,
   canSummarize,
-  back = { href: "/survey-results", label: "Survey Results" },
+  back = { href: "/scheduler/active/survey-results", label: "Survey Results" },
 }: {
   survey: SurveyResult;
   query: ListQuery<SurveyResponseSort>;
   page: Page<SurveyResponseRow>;
   canSummarize: boolean;
-  /** Where the link above the title goes: Survey Results, or the event's surveys. */
+  /** Where the link above the title goes: the active bootcamp's Survey Results tab, or the event's. */
   back?: { href: string; label: string };
 }) {
   const router = useRouter();

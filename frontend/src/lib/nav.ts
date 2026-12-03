@@ -21,7 +21,6 @@ import {
   ListFilter,
   Luggage,
   MessageSquareShare,
-  MessageSquareText,
   Presentation,
   ScrollText,
   Settings,
@@ -203,13 +202,6 @@ export const NAV_SECTIONS: NavSection[] = [
         label: "Presentations",
         Icon: Presentation,
         description: "Google Slides decks to present full screen, with speaker notes in a tab of their own.",
-        visible: canUseTraining,
-      },
-      {
-        href: "/survey-results",
-        label: "Survey Results",
-        Icon: MessageSquareText,
-        description: "What attendees said about each day's sessions in the daily surveys.",
         visible: canUseTraining,
       },
       {

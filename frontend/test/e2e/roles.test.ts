@@ -221,9 +221,17 @@ const PAGES: Record<string, PageCase> = {
   "/scheduler/<unknown>/print": { path: () => `/scheduler/${MISSING}/print`, expect: () => 404 },
   "/scheduler/<unknown>": { path: () => `/scheduler/${MISSING}`, expect: () => 404 },
   "/scheduler/<not an id>": { path: () => "/scheduler/nonsense", expect: () => 404 },
-  "/survey-results": { path: () => "/survey-results", expect: gated(canUseTraining) },
-  "/survey-results/<unknown>": { path: () => `/survey-results/${MISSING}`, expect: () => 404 },
-  "/survey-results/superlatives/<unknown>": { path: () => `/survey-results/superlatives/${MISSING}`, expect: () => 404 },
+  "/scheduler/active/survey-results": { path: () => "/scheduler/active/survey-results", expect: gated(canUseTraining) },
+  "/scheduler/active/survey-results/<unknown>": { path: () => `/scheduler/active/survey-results/${MISSING}`, expect: () => 404 },
+  "/scheduler/active/survey-results/superlatives/<unknown>": {
+    path: () => `/scheduler/active/survey-results/superlatives/${MISSING}`,
+    expect: () => 404,
+  },
+  "/survey-results": {
+    path: () => "/survey-results",
+    expect: () => ({ to: "/scheduler/active/survey-results" }),
+    signedOut: { to: "/scheduler/active/survey-results" },
+  },
   "/events": { path: () => "/events", expect: gated(canUseEvents) },
   "/events?past": { path: () => "/events?past=1", expect: gated(canUseEvents) },
   // An event someone cannot open is not there, whoever they are.
@@ -232,14 +240,14 @@ const PAGES: Record<string, PageCase> = {
   "/events/<unknown>/roster": { path: () => `/events/${MISSING}/roster`, expect: () => 404 },
   "/events/<unknown>/rsvp": { path: () => `/events/${MISSING}/rsvp`, expect: () => 404 },
   "/events/<unknown>/responses": { path: () => `/events/${MISSING}/responses`, expect: () => 404 },
-  "/events/<unknown>/surveys": { path: () => `/events/${MISSING}/surveys`, expect: () => 404 },
+  "/events/<unknown>/survey-results": { path: () => `/events/${MISSING}/survey-results`, expect: () => 404 },
   "/events/<unknown>/print": { path: () => `/events/${MISSING}/print`, expect: () => 404 },
   "/events/<unknown>/slack": { path: () => `/events/${MISSING}/slack`, expect: () => 404 },
   "/events/<unknown>/superlatives": { path: () => `/events/${MISSING}/superlatives`, expect: () => 404 },
   "/events/<unknown>/slack/<unknown>": { path: () => `/events/${MISSING}/slack/${MISSING}`, expect: () => 404 },
-  "/events/<unknown>/surveys/<unknown>": { path: () => `/events/${MISSING}/surveys/${MISSING}`, expect: () => 404 },
-  "/events/<unknown>/surveys/superlatives/<unknown>": {
-    path: () => `/events/${MISSING}/surveys/superlatives/${MISSING}`,
+  "/events/<unknown>/survey-results/<unknown>": { path: () => `/events/${MISSING}/survey-results/${MISSING}`, expect: () => 404 },
+  "/events/<unknown>/survey-results/superlatives/<unknown>": {
+    path: () => `/events/${MISSING}/survey-results/superlatives/${MISSING}`,
     expect: () => 404,
   },
   "/events/<not an id>": { path: () => "/events/nonsense", expect: () => 404 },
@@ -1277,7 +1285,7 @@ describe("someone named on an event", () => {
       ["eventGuest", "GET", `/events/${guestEvent}/roster`, undefined, 200],
       ["eventGuest", "GET", `/api/events/${guestEvent}/rsvp/summary`, undefined, 200],
       // Survey results are for everyone who can view the event; sending them takes Edit.
-      ["eventGuest", "GET", `/events/${guestEvent}/surveys`, undefined, 200],
+      ["eventGuest", "GET", `/events/${guestEvent}/survey-results`, undefined, 200],
       ["eventGuest", "GET", `/api/events/${guestEvent}/survey-results`, undefined, 200],
       ["eventGuest", "GET", `/api/events/${guestEvent}/surveys`, undefined, 200],
       ["eventGuest", "POST", `/api/events/${guestEvent}/surveys`, {}, 403],
