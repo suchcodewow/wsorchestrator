@@ -40,7 +40,7 @@ import { PAGE_SIZE, pageWindow, toPage, type ListQuery, type Page } from "@/lib/
 import { orderFor, searchAny } from "@/lib/paging-sql";
 import { surveyAttendees } from "@/lib/scheduler/attendees";
 import { sessionLeaderName } from "@/lib/scheduler/schedule";
-import { TRACK_LABELS, dayDate, stageOf, trackDays } from "@/lib/scheduler/timeline";
+import { TRACK_LABELS, stageOf, trackDayDate, trackDays } from "@/lib/scheduler/timeline";
 import {
   STAGE_TRACKS,
   SURVEY_STAGE_LABELS,
@@ -115,7 +115,13 @@ export async function assignDaySurveys(
   day: number,
 ): Promise<{ ok: true; value: AssignedSurvey[] } | { ok: false; error: AssignError }> {
   const [bootcamp] = await db
-    .select({ startDate: bootcamps.startDate, btcDays: bootcamps.btcDays, intDays: bootcamps.intDays })
+    .select({
+      startDate: bootcamps.startDate,
+      btcDays: bootcamps.btcDays,
+      intDays: bootcamps.intDays,
+      btcStartDay: bootcamps.btcStartDay,
+      intStartDay: bootcamps.intStartDay,
+    })
     .from(bootcamps)
     .where(eq(bootcamps.id, bootcampId));
   if (!bootcamp) return { ok: false, error: "not_found" };
@@ -182,7 +188,7 @@ export async function assignDaySurveys(
 
   noteAudit({
     target: bootcampId,
-    targetLabel: `Daily surveys: ${TRACK_LABELS[track]}, Day ${day} (${dayDate(bootcamp.startDate, day)})`,
+    targetLabel: `Daily surveys: ${TRACK_LABELS[track]}, Day ${day} (${trackDayDate(bootcamp.startDate, bootcamp, track, day)})`,
     detail: { track, day, surveys: value.map((v) => ({ group: surveyGroupLabel(stage, v.audience), sent: v.sent })) },
   });
   return { ok: true, value };
@@ -222,7 +228,10 @@ export async function unassignDaySurveys(
   track: ScheduleTrack,
   day: number,
 ): Promise<{ ok: true; value: { unassigned: number } } | { ok: false; error: AssignError }> {
-  const [bootcamp] = await db.select({ startDate: bootcamps.startDate }).from(bootcamps).where(eq(bootcamps.id, bootcampId));
+  const [bootcamp] = await db
+    .select({ startDate: bootcamps.startDate, btcStartDay: bootcamps.btcStartDay, intStartDay: bootcamps.intStartDay })
+    .from(bootcamps)
+    .where(eq(bootcamps.id, bootcampId));
   if (!bootcamp) return { ok: false, error: "not_found" };
   const stage = stageOf(track);
   const rows = await db
@@ -240,14 +249,16 @@ export async function unassignDaySurveys(
     .returning({ id: s.id });
   noteAudit({
     target: bootcampId,
-    targetLabel: `Daily surveys unassigned: ${TRACK_LABELS[track]}, Day ${day} (${dayDate(bootcamp.startDate, day)})`,
+    targetLabel: `Daily surveys unassigned: ${TRACK_LABELS[track]}, Day ${day} (${trackDayDate(bootcamp.startDate, bootcamp, track, day)})`,
     detail: { track, day, unassigned: rows.length },
   });
   return { ok: true, value: { unassigned: rows.length } };
 }
 
 /** The date a survey is about, YYYY-MM-DD: its bootcamp's day, or its event track's; needs the survey left-joined to `bootcamps`, `events` and `eventTracks`. */
-const surveyDateSql = sql<string>`to_char(coalesce(${bootcamps.startDate} + ${s.day} - 1, ${events.startDate} + ${eventTracks.startDay} + ${s.day} - 2), 'YYYY-MM-DD')`;
+/** A bootcamp survey's date: day `day` of its stage's class, which starts on its own day of the bootcamp. */
+const bootcampSurveyDate = sql`(${bootcamps.startDate} + (case ${s.stage} when 'intermediate' then ${bootcamps.intStartDay} else ${bootcamps.btcStartDay} end) + ${s.day} - 2)`;
+const surveyDateSql = sql<string>`to_char(coalesce(${bootcampSurveyDate}, ${events.startDate} + ${eventTracks.startDay} + ${s.day} - 2), 'YYYY-MM-DD')`;
 
 /** What a survey's owner adds to it, read alongside: needs the survey left-joined to `bootcamps`, `events` and `eventTracks`. */
 const ownerColumns = {
@@ -432,7 +443,7 @@ const average = sql<number>`avg(${a.dayRating})::float`;
 const resultText = sql`to_char(${bootcamps.startDate}, 'FMMonth YYYY') || ' ' || initcap(${s.stage}) || ' ' || case ${s.audience} when 'engineer' then 'Engineers' else 'Sales' end`;
 
 const RESULT_SORTS: Record<SurveyResultSort, ReturnType<typeof sql>> = {
-  date: sql`${bootcamps.startDate} + ${s.day}`,
+  date: bootcampSurveyDate,
   average,
   responses,
 };
@@ -449,6 +460,7 @@ export async function listSurveyResults(query: ListQuery<SurveyResultSort>, toda
       stage: sql<IntakeFormId>`${s.stage}`,
       audience: sql<SurveyAudience>`${s.audience}`,
       day: s.day,
+      surveyDate: sql<string>`to_char(${bootcampSurveyDate}, 'YYYY-MM-DD')`,
       sessions: sql<number>`jsonb_array_length(${s.sessions})::int`,
       assigned: sql<number>`count(${a.id})::int`,
       responses,
@@ -460,16 +472,16 @@ export async function listSurveyResults(query: ListQuery<SurveyResultSort>, toda
     .where(
       and(
         searchAny(query.q, [resultText]),
-        today ? sql`${bootcamps.startDate} + ${s.day} - 1 = ${new Date().toISOString().slice(0, 10)}::date` : undefined,
+        today ? sql`${bootcampSurveyDate} = ${new Date().toISOString().slice(0, 10)}::date` : undefined,
       ),
     )
-    .groupBy(s.id, bootcamps.startDate)
+    .groupBy(s.id, bootcamps.id)
     .having(sql`count(${a.submittedAt}) > 0`)
     .orderBy(...orderFor(RESULT_SORTS[query.sort], query.dir, sql`${bootcamps.startDate} desc`, s.day, s.stage, s.audience))
     .limit(limit)
     .offset(offset);
   return toPage(
-    rows.map((r) => ({ ...r, date: dayDate(r.startDate, r.day) })),
+    rows.map(({ surveyDate, ...r }) => ({ ...r, date: surveyDate })),
     query.page,
   );
 }
@@ -533,7 +545,7 @@ export async function getSurveyResult(id: string): Promise<SurveyResult | null> 
     .leftJoin(eventTracks, eq(eventTracks.id, s.eventTrackId))
     .leftJoin(a, eq(a.surveyId, s.id))
     .where(eq(s.id, id))
-    .groupBy(s.id, bootcamps.startDate, events.startDate, events.name, eventTracks.startDay, eventTracks.name);
+    .groupBy(s.id, bootcamps.id, events.id, eventTracks.id);
   if (!row) return null;
 
   // One row per session asked about, which a day caps at `SCHEDULE_LIMITS.sessionsPerDay` a track.

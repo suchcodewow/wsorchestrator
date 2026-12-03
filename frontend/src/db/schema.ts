@@ -1614,10 +1614,15 @@ export const bootcamps = pgTable(
   "bootcamps",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    /** Its first day: the earlier of its classes' first days. */
     startDate: date("start_date", { mode: "string" }).notNull(),
-    btcDays: integer("btc_days").notNull(),
+    /** Null when this bootcamp holds no Bootcamp class; it then runs its intermediate alone. */
+    btcDays: integer("btc_days"),
     /** Null when this bootcamp holds no intermediate class. */
     intDays: integer("int_days"),
+    /** The day of the bootcamp each class's day 1 falls on, counted from `startDate`; 1 unless one class starts later. */
+    btcStartDay: integer("btc_start_day").notNull().default(1),
+    intStartDay: integer("int_start_day").notNull().default(1),
     status: text("status").$type<BootcampStatus>().notNull().default("scheduled"),
     /** Where it is held; its rooms are the ones its sessions can use. */
     facilityId: uuid("facility_id").references((): AnyPgColumn => facilities.id, {
@@ -1647,11 +1652,13 @@ export const bootcamps = pgTable(
     check("bootcamps_status_check", sql`${t.status} in ('scheduled', 'active', 'complete')`),
     check("bootcamps_btc_days_check", sql`${t.btcDays} between 1 and 30`),
     check("bootcamps_int_days_check", sql`${t.intDays} between 1 and 30`),
+    check("bootcamps_classes_check", sql`${t.btcDays} is not null or ${t.intDays} is not null`),
+    check("bootcamps_start_days_check", sql`${t.btcStartDay} between 1 and 60 and ${t.intStartDay} between 1 and 60`),
   ],
 );
 
 /** `judges` caps the guest judges one bootcamp's dialog sets at once; it is not a column. */
-export const BOOTCAMP_LIMITS = { minDays: 1, maxDays: 30, judges: 50 } as const;
+export const BOOTCAMP_LIMITS = { minDays: 1, maxDays: 30, judges: 50, startDay: 60 } as const;
 export const BOOTCAMP_DEFAULTS = { btcDays: 4, intDays: 4 } as const;
 
 export type Bootcamp = typeof bootcamps.$inferSelect;

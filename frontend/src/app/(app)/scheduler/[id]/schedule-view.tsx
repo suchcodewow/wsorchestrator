@@ -154,7 +154,7 @@ function useScheduleExtras(ctx: ExtrasContext, features: ScheduleFeatures): Extr
   const [editingBootcamp, setEditingBootcamp] = useState(false);
   const checklistButtons = useChecklistButtons({
     bootcampId: bootcamp?.id ?? "",
-    bootcamp: bootcamp ?? { startDate: event!.startDate, btcDays: 0, intDays: null },
+    bootcamp: bootcamp ?? { startDate: event!.startDate, btcDays: null, intDays: null, btcStartDay: 1, intStartDay: 1 },
     counts: features.checklist?.counts ?? [],
     marks: features.checklist?.marks ?? [],
     canManage,
@@ -390,14 +390,9 @@ export function ScheduleView({
   }, [save.state]);
 
   // ── What clashes ────────────────────────────────────────────────────────
-  // Each session at the schedule's day, so an event's tracks are compared by when they really run; on a bootcamp it is the same day.
+  // Each session at the schedule's day, so tracks starting on different days are compared by when they really run.
   const placed = useMemo(
-    () =>
-      place(
-        host.kind === "bootcamp"
-          ? everyDay(days)
-          : everyDay(days).map((d) => d.map((s) => ({ ...s, day: scheduleDay(host, s.track, s.day) }))),
-      ),
+    () => place(everyDay(days).map((d) => d.map((s) => ({ ...s, day: scheduleDay(host, s.track, s.day) })))),
     [days, host],
   );
   // Other bootcamps' and events' sessions this schedule's people or rooms are in: checked against, never drawn.
@@ -422,7 +417,14 @@ export function ScheduleView({
   // ── The columns on show ─────────────────────────────────────────────────
   const shownTrack = tracks.includes(track) ? track : tracks[0]!;
   const shown = trackOf(host, shownTrack);
-  const attendeesOf = (t: ScheduleTrack) => (host.kind === "bootcamp" ? attendeeCount(classes, t) : undefined);
+  // A bootcamp's tracks are taught to its classes; an event's to everyone on the roster attending the track.
+  const attendeesOf = (t: ScheduleTrack) => {
+    if ("attendees" in schedule) {
+      const n = schedule.attendees[t] ?? 0;
+      return { count: String(n), noun: n === 1 ? "attendee" : "attendees" };
+    }
+    return attendeeCount(classes, t);
+  };
   const columns: BoardColumn[] =
     view === "week"
       ? Array.from({ length: shown?.days ?? 0 }, (_, i) => ({
@@ -617,7 +619,7 @@ export function ScheduleView({
     // Opened now, while the click still counts, so a popup blocker lets it through.
     const tab = window.open("", "_blank");
     await flush();
-    const url = `/scheduler/${host.id}/print?${query}`;
+    const url = `${host.kind === "bootcamp" ? `/scheduler/${host.id}` : `/events/${host.id}`}/print?${query}`;
     if (tab) tab.location.href = url;
     else window.open(url, "_blank");
   };
@@ -719,18 +721,16 @@ export function ScheduleView({
             </span>
             hours
           </Button>
-          {host.kind === "bootcamp" && (
-            <Button
-              variant="outline"
-              size="icon"
-              className="size-8 rounded-full"
-              aria-label={view === "week" ? `Print ${trackLabel(host, shownTrack)}, every day` : `Print Day ${day}, every track`}
-              title={view === "week" ? `Print ${trackLabel(host, shownTrack)}, every day` : `Print Day ${day}, every track`}
-              onClick={() => void printView(view === "week" ? `track=${shownTrack}` : `day=${day}`)}
-            >
-              <Printer />
-            </Button>
-          )}
+          <Button
+            variant="outline"
+            size="icon"
+            className="size-8 rounded-full"
+            aria-label={view === "week" ? `Print ${trackLabel(host, shownTrack)}, every day` : `Print Day ${day}, every track`}
+            title={view === "week" ? `Print ${trackLabel(host, shownTrack)}, every day` : `Print Day ${day}, every track`}
+            onClick={() => void printView(view === "week" ? `track=${shownTrack}` : `day=${day}`)}
+          >
+            <Printer />
+          </Button>
         </div>
 
         <div className="flex flex-wrap items-center gap-3 text-sm">

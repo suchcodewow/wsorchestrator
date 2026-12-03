@@ -18,6 +18,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { EVENT_LIMITS, EVENT_SESSION_AUDIENCES, eventAccess, eventTracks, events, facilities, users } from "@/db/schema";
 import { employeeNameOf } from "@/lib/evals/roster";
+import { rosterCounts } from "@/lib/events/roster";
 import { roomsOf as facilityRoomsOf, type RoomRow } from "@/lib/scheduler/facilities";
 import {
   layoutSchemaFor,
@@ -115,6 +116,8 @@ export type EventSchedule = {
   days: Record<string, SessionRow[][]>;
   /** Other bootcamps' and events' sessions its people or rooms are in on its days, for clashes across schedules. */
   outside: OutsideSession[];
+  /** How many on the roster attend each track, by track id, as its columns count them. */
+  attendees: Record<string, number>;
 };
 
 /** The whole schedule, as the schedule page draws it. */
@@ -122,12 +125,13 @@ export async function loadEventSchedule(eventId: string): Promise<EventSchedule 
   const event = await scheduleEvent(eventId);
   if (!event) return null;
   const owner = eventOwner(event);
-  const [rooms, instructors, days] = await Promise.all([
+  const [rooms, instructors, days, counts] = await Promise.all([
     event.facilityId ? facilityRoomsOf(event.facilityId) : Promise.resolve([]),
     eventInstructorPool(eventId),
     loadOwnedDays(owner),
+    rosterCounts(eventId),
   ]);
-  return { event, rooms, instructors, days, outside: await outsideOf(owner, instructors) };
+  return { event, rooms, instructors, days, outside: await outsideOf(owner, instructors), attendees: counts.tracks };
 }
 
 // ─── Editing ────────────────────────────────────────────────────────────────

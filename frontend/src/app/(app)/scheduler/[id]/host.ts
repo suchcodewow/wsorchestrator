@@ -12,7 +12,17 @@
 import { SESSION_AUDIENCES, SCHEDULE_TRACKS, type ScheduleTrack, type SessionKind } from "@/db/schema";
 import type { ScheduleEvent } from "@/lib/events/schedule";
 import type { ScheduleBootcamp } from "@/lib/scheduler/schedule";
-import { AUDIENCE_LABELS, TRACK_LABELS, dayDate, describeClash, formatClock, trackDays, type Clash } from "@/lib/scheduler/timeline";
+import {
+  AUDIENCE_LABELS,
+  TRACK_LABELS,
+  bootcampDayCount,
+  dayDate,
+  describeClash,
+  formatClock,
+  trackDays,
+  trackFirstDay,
+  type Clash,
+} from "@/lib/scheduler/timeline";
 
 export type HostTrack = { key: ScheduleTrack; label: string; days: number; firstDay: number };
 
@@ -58,7 +68,8 @@ export function describeOn(host: ScheduleHost, c: Omit<Clash, "what">): string {
   const date = () => WEEKDAY.format(new Date(`${dayDate(host.startDate, c.day)}T00:00:00Z`));
   // On another bootcamp or event: that schedule's name, and the date, since its days are numbered its own way.
   if (c.where) return `${c.name} · ${c.where}, ${date()}, ${formatClock(c.start)}–${formatClock(c.end)}`;
-  if (host.kind === "bootcamp") return describeClash(c);
+  // A bootcamp's clash names its track's own day, as its columns do.
+  if (host.kind === "bootcamp") return describeClash({ ...c, day: c.day - (trackOf(host, c.track)?.firstDay ?? 1) + 1 });
   return `${c.name} · ${trackLabel(host, c.track)}, ${date()}, ${formatClock(c.start)}–${formatClock(c.end)}`;
 }
 
@@ -72,9 +83,9 @@ export function bootcampHost(bootcamp: ScheduleBootcamp): ScheduleHost {
       key,
       label: TRACK_LABELS[key],
       days: trackDays(key, bootcamp) ?? 0,
-      firstDay: 1,
+      firstDay: trackFirstDay(key, bootcamp),
     })),
-    dayCount: Math.max(bootcamp.btcDays, bootcamp.intDays ?? 0),
+    dayCount: bootcampDayCount(bootcamp),
     kinds: ["main", "breakout", "unstructured"],
     audiences: SESSION_AUDIENCES.map((value) => ({ value, label: AUDIENCE_LABELS[value] })),
     poolNoun: "a Training administrator or on this bootcamp's Additional Staff",

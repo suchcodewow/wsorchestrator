@@ -532,7 +532,7 @@ describe("Sync Now", () => {
       .select({ btcDays: bootcamps.btcDays, intDays: bootcamps.intDays })
       .from(bootcamps)
       .where(eq(bootcamps.id, bootcamp.id));
-    const lastDay = new Date(`${bootcamp.startDate}T00:00:00Z`).getTime() + (Math.max(row!.btcDays, row!.intDays ?? 0, 1) - 1) * DAY;
+    const lastDay = new Date(`${bootcamp.startDate}T00:00:00Z`).getTime() + (Math.max(row!.btcDays ?? 0, row!.intDays ?? 0, 1) - 1) * DAY;
     const afterDays = Math.ceil((lastDay - Date.now()) / DAY) + 2;
     if (afterDays > 55) return t.skip("the active bootcamp ends past the calendar's 60 days");
     event("e1", afterDays);
@@ -592,7 +592,7 @@ describe("Sync Now", () => {
       .select({ btcDays: bootcamps.btcDays, intDays: bootcamps.intDays })
       .from(bootcamps)
       .where(eq(bootcamps.id, bootcamp.id));
-    const lastDay = new Date(`${bootcamp.startDate}T00:00:00Z`).getTime() + (Math.max(row!.btcDays, row!.intDays ?? 0, 1) - 1) * DAY;
+    const lastDay = new Date(`${bootcamp.startDate}T00:00:00Z`).getTime() + (Math.max(row!.btcDays ?? 0, row!.intDays ?? 0, 1) - 1) * DAY;
     const afterDays = Math.ceil((lastDay - Date.now()) / DAY) + 2;
     if (afterDays > 55) return t.skip("the active bootcamp ends past the calendar's 60 days");
     await connect();

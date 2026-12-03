@@ -22,8 +22,10 @@ import { bootcampHost, dateOf, describeOn, eventHost, scheduleDay, trackLabel } 
 const bootcamp = {
   id: "b1",
   startDate: "2027-08-02",
-  btcDays: 4,
-  intDays: 3,
+  btcDays: 4 as number | null,
+  intDays: 3 as number | null,
+  btcStartDay: 1,
+  intStartDay: 1,
   status: "scheduled" as const,
   facilityId: null,
   facilityName: null,
@@ -58,6 +60,28 @@ describe("a bootcamp's host", () => {
     );
     assert.equal(host.dayCount, 4);
     assert.equal(host.api, "/api/scheduler/bootcamps/b1");
+  });
+
+  test("starts each class's tracks on its own first day, and runs to the later-ending one", () => {
+    const later = bootcampHost({ ...bootcamp, intStartDay: 3 });
+    assert.deepEqual(
+      later.tracks.map((t) => [t.key, t.firstDay]),
+      [
+        ["btc", 1],
+        ["int", 3],
+        ["btc_se", 1],
+        ["int_se", 3],
+      ],
+    );
+    assert.equal(later.dayCount, 5);
+    assert.equal(dateOf(later, "int", 1), "2027-08-04");
+  });
+
+  test("runs an intermediate alone, without the Bootcamp tracks", () => {
+    assert.deepEqual(
+      bootcampHost({ ...bootcamp, btcDays: null }).tracks.map((t) => t.key),
+      ["int", "int_se"],
+    );
   });
 
   test("leaves out the intermediate tracks of a bootcamp without them", () => {

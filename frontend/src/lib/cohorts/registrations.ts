@@ -74,10 +74,12 @@ export function registeredFor(bootcampId: string | SQL, stages: SQL): SQL {
  * `nextClassOf` as a subquery, null when none is active or scheduled.
  */
 function nextClassSql(stage: SQL): SQL {
+  // The class's own first day: a bootcamp's classes can start on different days of it.
+  const classStart = sql`(nb.start_date + (case when ${stage} = 'bootcamp' then nb.btc_start_day else nb.int_start_day end) - 1)`;
   return sql`(select nb.id from ${bootcamps} nb
-     where (nb.status = 'active' or (nb.status = 'scheduled' and nb.start_date >= current_date))
-       and (${stage} = 'bootcamp' or nb.int_days is not null)
-     order by (nb.status = 'active') desc, nb.start_date
+     where (nb.status = 'active' or (nb.status = 'scheduled' and ${classStart} >= current_date))
+       and (case when ${stage} = 'bootcamp' then nb.btc_days else nb.int_days end) is not null
+     order by (nb.status = 'active') desc, ${classStart}
      limit 1)`;
 }
 

@@ -1377,12 +1377,12 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "scheduleReader",
         token: true,
         notes:
-          "intDays is null for a bootcamp with no intermediate class. At most one bootcamp is active; complete is one that has run. A guest judge with no training role is shown only the active bootcamp, the one they judge, and is refused every other bootcamp's routes with 403.",
+          "intDays is null for a bootcamp with no intermediate class, btcDays for one that runs its intermediate alone. Each class starts on its own day of the bootcamp, btcStartDay and intStartDay, counting startDate, the earlier class's first day, as 1. At most one bootcamp is active; complete is one that has run. A guest judge with no training role is shown only the active bootcamp, the one they judge, and is refused every other bootcamp's routes with 403.",
         query: [
           ...listQuery(BOOTCAMP_LIST.sorts, "the status, the facility, or who created it"),
           { name: "complete", type: '"true" | "false"', note: "false leaves out bootcamps with status complete. Default true." },
         ],
-        returns: `{ bootcamps: { id, startDate: "YYYY-MM-DD", btcDays: number, intDays: number | null, status: "scheduled" | "active" | "complete", facilityId: string | null, facilityName: string | null, createdBy: string | null, createdAt: ISO 8601 string }[], ${PAGE_FIELDS} }`,
+        returns: `{ bootcamps: { id, startDate: "YYYY-MM-DD", btcDays: number | null, intDays: number | null, btcStartDay: number, intStartDay: number, status: "scheduled" | "active" | "complete", facilityId: string | null, facilityName: string | null, createdBy: string | null, createdAt: ISO 8601 string }[], ${PAGE_FIELDS} }`,
       },
       {
         method: "POST",
@@ -1396,8 +1396,24 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
           kind: "json",
           fields: [
             { name: "startDate", type: `"YYYY-MM-DD"`, required: true },
-            { name: "btcDays", type: "number", required: true, note: "a whole number from 1 to 30" },
-            { name: "intDays", type: "number | null", required: true, note: "1 to 30, or null for no intermediate class" },
+            {
+              name: "btcDays",
+              type: "number | null",
+              required: true,
+              note: "1 to 30, or null for no Bootcamp class, to run the intermediate alone",
+            },
+            {
+              name: "intDays",
+              type: "number | null",
+              required: true,
+              note: "1 to 30, or null for no intermediate class; one of btcDays and intDays must be set",
+            },
+            {
+              name: "btcStartDay",
+              type: "number",
+              note: "the bootcamp's day the Bootcamp class starts on, counting startDate as 1; default 1. startDate is moved to the earlier class's first day, so that class starts on 1",
+            },
+            { name: "intStartDay", type: "number", note: "the same for the intermediate class; default 1" },
             { name: "status", type: `"scheduled" | "active" | "complete"`, required: true },
             FACILITY_FIELD,
             JUDGES_FIELD,
@@ -1420,7 +1436,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         token: true,
         notes: `judges is every guest judge by name, up to ${BOOTCAMP_LIMITS.judges}; fullName is their name in the employee list, as of when they were added or the last HiBob sync since.`,
         params: [{ name: "id", type: "string", required: true, note: "the bootcamp's id" }],
-        returns: `{ id, startDate: "YYYY-MM-DD", btcDays: number, intDays: number | null, status: "scheduled" | "active" | "complete", facilityId: string | null, facilityName: string | null, createdBy: string | null, createdAt: ISO 8601 string, judges: { email, fullName }[] }`,
+        returns: `{ id, startDate: "YYYY-MM-DD", btcDays: number | null, intDays: number | null, btcStartDay: number, intStartDay: number, status: "scheduled" | "active" | "complete", facilityId: string | null, facilityName: string | null, createdBy: string | null, createdAt: ISO 8601 string, judges: { email, fullName }[] }`,
         errors: [{ status: 404, error: "not_found", when: "no such bootcamp" }],
       },
       {
@@ -1436,8 +1452,10 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
           kind: "json",
           fields: [
             { name: "startDate", type: `"YYYY-MM-DD"` },
-            { name: "btcDays", type: "number" },
+            { name: "btcDays", type: "number | null" },
             { name: "intDays", type: "number | null" },
+            { name: "btcStartDay", type: "number" },
+            { name: "intStartDay", type: "number" },
             { name: "status", type: `"scheduled" | "active" | "complete"` },
             FACILITY_FIELD,
             JUDGES_FIELD,
@@ -1544,7 +1562,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         token: true,
         notes: `days.btc[0] is day 1 of Bootcamp; each day's sessions are in start order, at most ${SCHEDULE_LIMITS.sessionsPerDay}. start is minutes after midnight, on the quarter hour, from 420 (7:00 AM); a session ends by midnight. lane is 0 for the track-day's main line, and 1 or 2 for a session run beside the ones it overlaps in the lanes before it; no two in one lane of a track-day overlap. Time nothing is scheduled in is unscheduled. The SE tracks run as many days as the class they break out of, and a track the bootcamp does not hold has no days. Day N of every track is the same calendar day. instructors is every Training administrator and everyone on the bootcamp's Additional Staff. outside is every other bootcamp's and event's session, on a day this one runs, that one of its instructors leads or instructs in or that takes a room of its facility, at most 500: day is this bootcamp's day it falls on, where names its bootcamp or event, and it is only for clashes, never one of this bootcamp's. assessments is every active assessment, and any inactive one a session here still names, at most 100. classes lists, by email, who each class is now on each track (at most ${SCHEDULE_LIMITS.groupPeople} each), and a session's assigned is everyone in its breakout groups, so a breakout can be checked for anyone it leaves out.`,
         params: [BOOTCAMP_ID],
-        returns: `{ bootcamp: { id, startDate, btcDays, intDays, status, facilityId, facilityName }, rooms: { id, name, capacity }[], instructors: { email, fullName, role: "administrator" | "judge" }[], assessments: { id, name, stage: "bootcamp" | "intermediate", active: boolean }[], days: { btc, int, btc_se, int_se: ${SESSION_SHAPE}[][] }, classes: { bootcamp, intermediate: { sales: string[], engineer: string[] } }, outside: { id, track, day: number, start: number, minutes: number, kind, audience, name, roomId: string | null, staff: { email, fullName, leader: boolean, roomId: string | null }[], where: string }[] }`,
+        returns: `{ bootcamp: { id, startDate, btcDays, intDays, btcStartDay, intStartDay, status, facilityId, facilityName }, rooms: { id, name, capacity }[], instructors: { email, fullName, role: "administrator" | "judge" }[], assessments: { id, name, stage: "bootcamp" | "intermediate", active: boolean }[], days: { btc, int, btc_se, int_se: ${SESSION_SHAPE}[][] }, classes: { bootcamp, intermediate: { sales: string[], engineer: string[] } }, outside: { id, track, day: number, start: number, minutes: number, kind, audience, name, roomId: string | null, staff: { email, fullName, leader: boolean, roomId: string | null }[], where: string }[] }`,
         errors: [{ status: 404, error: "not_found", when: "no such bootcamp" }],
       },
       {
@@ -3088,7 +3106,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         notes:
           "bootcamp is the active one, or null when none is, or, for intermediate, when the active one holds no intermediate class; nothing can be scored then.",
         query: [{ name: "stage", type: `"bootcamp" | "intermediate"`, required: true }, ...listQuery(ASSESSMENT_LIST.sorts, "the name")],
-        returns: `{ stage, bootcamp: { id, startDate, btcDays, intDays } | null, assessments: { id, name, stage, audience, active: true, updatedAt, criteria: number, submissions: number }[], ${PAGE_FIELDS} }`,
+        returns: `{ stage, bootcamp: { id, startDate, btcDays, intDays, btcStartDay, intStartDay } | null, assessments: { id, name, stage, audience, active: true, updatedAt, criteria: number, submissions: number }[], ${PAGE_FIELDS} }`,
         errors: [{ status: 400, error: "invalid", when: "stage is missing or not one of those" }],
       },
       {
@@ -3104,7 +3122,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
           ...listQuery(ASSESSMENT_ATTENDEE_LIST.sorts, "the name, email or title"),
           { name: "mine", type: `"1"`, note: "only the attendees the caller is assigned in a breakout, as mine counts them" },
         ],
-        returns: `{ assessment: { id, name, stage, audience }, bootcamp: { id, startDate, btcDays, intDays } | null, attendees: number, scored: number, mine: number, rooms: { roomName, sessionName, track, day, start }[], people: { id, email, fullName, title, track: "sales" | "engineer", averageScore: number | null, needsRescoring: boolean }[], ${PAGE_FIELDS} }`,
+        returns: `{ assessment: { id, name, stage, audience }, bootcamp: { id, startDate, btcDays, intDays, btcStartDay, intStartDay } | null, attendees: number, scored: number, mine: number, rooms: { roomName, sessionName, track, day, start }[], people: { id, email, fullName, title, track: "sales" | "engineer", averageScore: number | null, needsRescoring: boolean }[], ${PAGE_FIELDS} }`,
         errors: [
           { status: 400, error: "invalid", when: "mine is anything but 1" },
           { status: 404, error: "not_found", when: "assessmentId is not a UUID, or no such active assessment" },
@@ -3122,7 +3140,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
           { name: "assessmentId", type: "string", required: true, note: "UUID" },
           { name: "employeeId", type: "string", required: true, note: "the employee's HiBob id" },
         ],
-        returns: `{ assessment: { id, name, stage, audience }, criteria: { id, name, description }[], attendee: { id, email, fullName, title, track }, submission: { id, averageScore, positiveFeedback, constructiveFeedback, ownerId, ownerName, updatedAt, scores: Record<string, { score, comment, mentions: { email, fullName }[] }> } | null, people: { email, fullName }[], transcripts: { id, recordingId, recordedAt, durationMs, recordedByName: string | null, text }[], bootcamp: { id, startDate, btcDays, intDays } | null }`,
+        returns: `{ assessment: { id, name, stage, audience }, criteria: { id, name, description }[], attendee: { id, email, fullName, title, track }, submission: { id, averageScore, positiveFeedback, constructiveFeedback, ownerId, ownerName, updatedAt, scores: Record<string, { score, comment, mentions: { email, fullName }[] }> } | null, people: { email, fullName }[], transcripts: { id, recordingId, recordedAt, durationMs, recordedByName: string | null, text }[], bootcamp: { id, startDate, btcDays, intDays, btcStartDay, intStartDay } | null }`,
         errors: [{ status: 404, error: "not_found", when: "no such active assessment, or the attendee is not one it applies to" }],
       },
       {

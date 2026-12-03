@@ -7,6 +7,10 @@
  * them, and someone at Edit sees them read-only. Making it active while another is asks first, and on yes
  * marks that other one complete in the same save. A new bootcamp starts with
  * an empty schedule, or a copy of an earlier one's if one is picked.
+ *
+ * It holds a Bootcamp class, an Intermediate, or both, each with its own first
+ * and last date, as an event's tracks have; each class's SE track comes with
+ * it. The bootcamp runs from the earlier class's first date.
  */
 
 import { useEffect, useState } from "react";
@@ -22,6 +26,8 @@ import { SPRING_SNAPPY, riseChild, staggerParent } from "@/lib/motion";
 import type { ActiveBootcamp, BootcampRow } from "@/lib/scheduler/bootcamps";
 import type { JudgePick } from "@/lib/scheduler/judges";
 import type { CopySource } from "@/lib/scheduler/schedule";
+import { daysFrom, shiftDay } from "@/lib/events/track-dates";
+import { classesFromDrafts, draftOf, type ClassDraft } from "@/lib/scheduler/bootcamp-classes";
 import { cn } from "@/lib/utils";
 import { formatDate } from "../cohort-settings/format";
 
@@ -50,9 +56,82 @@ const SELECT_CLASS = cn(
   "focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30",
 );
 
-function validDays(text: string): number | null {
-  const n = Number(text);
-  return Number.isInteger(n) && n >= BOOTCAMP_LIMITS.minDays && n <= BOOTCAMP_LIMITS.maxDays ? n : null;
+/**
+ * One class's row: whether the bootcamp holds it, and its first and last
+ * dates. Moving the first date keeps the class's length; a new first date
+ * gives it its usual length.
+ */
+function ClassRow({
+  id,
+  label,
+  draft,
+  fallbackDays,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  draft: ClassDraft;
+  fallbackDays: number;
+  onChange: (next: ClassDraft) => void;
+}) {
+  const moveStart = (start: string) => {
+    if (!start) return onChange({ ...draft, start });
+    const length = draft.start && draft.end ? daysFrom(draft.start, draft.end) : fallbackDays - 1;
+    onChange({ ...draft, start, end: shiftDay(start, Math.max(length, 0)) });
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-3 px-4 py-2.5">
+      <motion.button
+        type="button"
+        role="checkbox"
+        aria-checked={draft.on}
+        aria-label={`Include ${label}`}
+        onClick={() => onChange({ ...draft, on: !draft.on })}
+        whileTap={{ scale: 0.97 }}
+        transition={SPRING_SNAPPY}
+        className="flex min-w-32 cursor-pointer items-center gap-2.5 text-left text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+      >
+        <span
+          className={cn(
+            "flex size-4.5 shrink-0 items-center justify-center rounded-[5px] border transition-colors",
+            draft.on ? "border-brand bg-brand text-brand-foreground" : "border-input",
+          )}
+        >
+          {draft.on && <Check className="size-3" strokeWidth={3} />}
+        </span>
+        <span className="font-medium">{label}</span>
+      </motion.button>
+      <label className="sr-only" htmlFor={`${id}-start`}>
+        {label} first date
+      </label>
+      <Input
+        id={`${id}-start`}
+        type="date"
+        value={draft.start}
+        disabled={!draft.on}
+        onChange={(e) => moveStart(e.target.value)}
+        className="w-36"
+      />
+      <span className={cn("text-sm text-muted-foreground", !draft.on && "opacity-50")}>to</span>
+      <label className="sr-only" htmlFor={`${id}-end`}>
+        {label} last date
+      </label>
+      <Input
+        id={`${id}-end`}
+        type="date"
+        value={draft.end}
+        min={draft.start || undefined}
+        disabled={!draft.on}
+        onChange={(e) => onChange({ ...draft, end: e.target.value })}
+        className="w-36"
+      />
+      {draft.on && draft.start && draft.end && daysFrom(draft.start, draft.end) >= 0 && (
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {daysFrom(draft.start, draft.end) + 1} {daysFrom(draft.start, draft.end) === 0 ? "day" : "days"}
+        </span>
+      )}
+    </div>
+  );
 }
 
 export function BootcampDialog({
@@ -67,7 +146,7 @@ export function BootcampDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** The bootcamp to change; null to schedule a new one. */
-  editing: Pick<BootcampRow, "id" | "startDate" | "btcDays" | "intDays" | "status" | "facilityId"> | null;
+  editing: Pick<BootcampRow, "id" | "startDate" | "btcDays" | "intDays" | "btcStartDay" | "intStartDay" | "status" | "facilityId"> | null;
   facilities: { id: string; name: string }[];
   /** Earlier schedules a new bootcamp can start from, latest first. */
   sources: CopySource[];
@@ -77,10 +156,8 @@ export function BootcampDialog({
   canManageStaff?: boolean;
 }) {
   const router = useRouter();
-  const [startDate, setStartDate] = useState("");
-  const [btcDays, setBtcDays] = useState(String(BOOTCAMP_DEFAULTS.btcDays));
-  const [includeInt, setIncludeInt] = useState(true);
-  const [intDays, setIntDays] = useState(String(BOOTCAMP_DEFAULTS.intDays));
+  const [btc, setBtc] = useState<ClassDraft>({ on: true, start: "", end: "" });
+  const [int, setInt] = useState<ClassDraft>({ on: true, start: "", end: "" });
   const [status, setStatus] = useState<BootcampStatus>("scheduled");
   const [facilityId, setFacilityId] = useState("");
   /** For a new bootcamp: the schedule to copy, or "" to start empty. */
@@ -97,10 +174,8 @@ export function BootcampDialog({
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
-      setStartDate(editing?.startDate ?? "");
-      setBtcDays(String(editing?.btcDays ?? BOOTCAMP_DEFAULTS.btcDays));
-      setIncludeInt(editing ? editing.intDays !== null : true);
-      setIntDays(String(editing?.intDays ?? BOOTCAMP_DEFAULTS.intDays));
+      setBtc(draftOf(editing?.startDate, editing?.btcDays, editing?.btcStartDay, BOOTCAMP_DEFAULTS.btcDays));
+      setInt(draftOf(editing?.startDate, editing?.intDays, editing?.intStartDay, BOOTCAMP_DEFAULTS.intDays));
       setStatus(editing?.status ?? "scheduled");
       setFacilityId(editing ? (editing.facilityId ?? "") : facilities.length === 1 ? facilities[0]!.id : "");
       setCopyFrom("");
@@ -141,12 +216,8 @@ export function BootcampDialog({
 
   /** Saves the form; `completeActive` is the active bootcamp the user agreed to complete. */
   async function save(completeActive?: string) {
-    const btc = validDays(btcDays);
-    const int = includeInt ? validDays(intDays) : null;
-    const range = `${BOOTCAMP_LIMITS.minDays} and ${BOOTCAMP_LIMITS.maxDays}`;
-    if (!startDate) return setError("Pick a start date.");
-    if (btc === null) return setError(`Enter a number of bootcamp days between ${range}.`);
-    if (includeInt && int === null) return setError(`Enter a number of intermediate days between ${range}.`);
+    const classes = classesFromDrafts(btc, int);
+    if ("error" in classes) return setError(classes.error);
 
     setPending(true);
     setError(null);
@@ -155,9 +226,7 @@ export function BootcampDialog({
         method: editing ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          startDate,
-          btcDays: btc,
-          intDays: int,
+          ...classes,
           status,
           facilityId: facilityId || null,
           ...(judges && canManageStaff && { judges: judges.map((j) => ({ email: j.email, level: j.level ?? "view" })) }),
@@ -223,77 +292,20 @@ export function BootcampDialog({
           className="contents"
         >
           <DialogBody className="grid gap-5">
-            <motion.div variants={riseChild} className="grid gap-4 sm:grid-cols-[1fr_auto]">
-              <div className="grid gap-1.5">
-                <label htmlFor="bc-start" className="text-sm font-medium">
-                  Bootcamp start date
-                </label>
-                <Input id="bc-start" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required autoFocus />
-              </div>
-              <div className="grid gap-1.5">
-                <label htmlFor="bc-days" className="text-sm font-medium">
-                  Number of days
-                </label>
-                <Input
-                  id="bc-days"
-                  type="number"
-                  inputMode="numeric"
-                  min={BOOTCAMP_LIMITS.minDays}
-                  max={BOOTCAMP_LIMITS.maxDays}
-                  step={1}
-                  value={btcDays}
-                  onChange={(e) => setBtcDays(e.target.value)}
-                  required
-                  className="tnum w-28"
-                />
-              </div>
-            </motion.div>
-
-            <motion.div variants={riseChild} className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
-              <motion.button
-                type="button"
-                role="checkbox"
-                aria-checked={includeInt}
-                onClick={() => setIncludeInt((v) => !v)}
-                whileTap={{ scale: 0.99 }}
-                transition={SPRING_SNAPPY}
-                className={cn(
-                  "flex h-9 cursor-pointer items-center gap-3 rounded-lg border px-3 text-left text-sm transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                  includeInt ? "border-brand-border bg-brand/8" : "hover:border-brand-border/60 hover:bg-accent/40",
-                )}
-              >
-                <span
-                  className={cn(
-                    "flex size-4.5 shrink-0 items-center justify-center rounded-[5px] border transition-colors",
-                    includeInt ? "border-brand bg-brand text-brand-foreground" : "border-input",
-                  )}
-                >
-                  {includeInt && (
-                    <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={SPRING_SNAPPY}>
-                      <Check className="size-3" strokeWidth={3} />
-                    </motion.span>
-                  )}
-                </span>
-                <span className="font-medium">Include Intermediate</span>
-              </motion.button>
-              <div className="grid gap-1.5">
-                <label htmlFor="int-days" className={cn("text-sm font-medium", !includeInt && "text-muted-foreground")}>
-                  Number of days
-                </label>
-                <Input
-                  id="int-days"
-                  type="number"
-                  inputMode="numeric"
-                  min={BOOTCAMP_LIMITS.minDays}
-                  max={BOOTCAMP_LIMITS.maxDays}
-                  step={1}
-                  value={intDays}
-                  onChange={(e) => setIntDays(e.target.value)}
-                  disabled={!includeInt}
-                  required={includeInt}
-                  className="tnum w-28"
-                />
-              </div>
+            <motion.div variants={riseChild} className="divide-y overflow-hidden rounded-xl border">
+              <ClassRow
+                id="btc"
+                label="Bootcamp"
+                draft={btc}
+                fallbackDays={BOOTCAMP_DEFAULTS.btcDays}
+                onChange={(next) => {
+                  setBtc(next);
+                  // The intermediate starts with the Bootcamp class until it is given dates of its own.
+                  if (next.start && int.on && !int.start)
+                    setInt({ on: true, start: next.start, end: shiftDay(next.start, BOOTCAMP_DEFAULTS.intDays - 1) });
+                }}
+              />
+              <ClassRow id="int" label="Intermediate" draft={int} fallbackDays={BOOTCAMP_DEFAULTS.intDays} onChange={setInt} />
             </motion.div>
 
             <motion.div variants={riseChild} className="grid gap-1.5">

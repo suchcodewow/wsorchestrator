@@ -71,6 +71,7 @@ import {
   settle,
   stageOf,
   trackDays,
+  trackFirstDay,
   type Clash,
 } from "@/lib/scheduler/timeline";
 
@@ -114,9 +115,14 @@ export type SessionRow = {
 
 export type ScheduleBootcamp = {
   id: string;
+  /** Its first day: the earlier of its classes' first days. */
   startDate: string;
-  btcDays: number;
+  /** Null when it holds no Bootcamp class. */
+  btcDays: number | null;
   intDays: number | null;
+  /** The day of the bootcamp each class's day 1 falls on; its SE track's too. */
+  btcStartDay: number;
+  intStartDay: number;
   status: BootcampStatus;
   facilityId: string | null;
   facilityName: string | null;
@@ -244,7 +250,7 @@ export function bootcampOwner(bootcamp: ScheduleBootcamp): ScheduleOwner {
     startDate: bootcamp.startDate,
     facilityId: bootcamp.facilityId,
     pool: () => instructorPool(bootcamp.id),
-    tracks: SCHEDULE_TRACKS.map((key) => ({ key, days: trackDays(key, bootcamp) ?? 0, firstDay: 1 })),
+    tracks: SCHEDULE_TRACKS.map((key) => ({ key, days: trackDays(key, bootcamp) ?? 0, firstDay: trackFirstDay(key, bootcamp) })),
     label: (s) => `${s.name} (bootcamp starting ${bootcamp.startDate}, ${s.track} day ${s.day})`,
     scheduleLabel: `Schedule of the bootcamp starting ${bootcamp.startDate}`,
   };
@@ -309,9 +315,14 @@ export type OutsideSession = {
 /** The most other schedules' sessions one schedule is checked against. */
 const OUTSIDE_LIMIT = 500;
 
-/** A session's calendar date, whichever kind of schedule it is on: `day` counts from its bootcamp's start, or its event track's. */
+/**
+ * A session's calendar date, whichever kind of schedule it is on: `day`
+ * counts from the first day of its bootcamp class, or of its event track.
+ */
 const sessionDate = sql<string>`coalesce(
-  ${bootcamps.startDate} + (${scheduleSessions.day} - 1),
+  ${bootcamps.startDate}
+    + (case when ${scheduleSessions.track} in ('int', 'int_se') then ${bootcamps.intStartDay} else ${bootcamps.btcStartDay} end - 1)
+    + (${scheduleSessions.day} - 1),
   ${events.startDate} + (${eventTracks.startDay} - 1) + (${scheduleSessions.day} - 1)
 )`;
 
@@ -426,6 +437,8 @@ export async function scheduleBootcamp(id: string): Promise<ScheduleBootcamp | n
       startDate: bootcamps.startDate,
       btcDays: bootcamps.btcDays,
       intDays: bootcamps.intDays,
+      btcStartDay: bootcamps.btcStartDay,
+      intStartDay: bootcamps.intStartDay,
       status: bootcamps.status,
       facilityId: bootcamps.facilityId,
       facilityName: facilities.name,

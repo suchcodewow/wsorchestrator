@@ -69,10 +69,14 @@ test("audiences read as a person would say them", () => {
 
 const BOOTCAMP: MeetingBootcamp = { startDate: "2026-11-02", lastDay: "2026-11-05", nextIntermediate: "2027-02-01" };
 
-test("a bootcamp's last day is its longer class's", () => {
-  assert.equal(bootcampLastDay("2026-11-02", 4, 3), "2026-11-05");
-  assert.equal(bootcampLastDay("2026-11-02", 3, 5), "2026-11-06");
-  assert.equal(bootcampLastDay("2026-11-02", 4, null), "2026-11-05");
+test("a bootcamp's last day is where its later-ending class ends", () => {
+  const classes = (btcDays: number | null, intDays: number | null, intStartDay = 1) => ({ btcDays, intDays, btcStartDay: 1, intStartDay });
+  assert.equal(bootcampLastDay("2026-11-02", classes(4, 3)), "2026-11-05");
+  assert.equal(bootcampLastDay("2026-11-02", classes(3, 5)), "2026-11-06");
+  assert.equal(bootcampLastDay("2026-11-02", classes(4, null)), "2026-11-05");
+  // An intermediate starting on day 3 for three days ends on day 5.
+  assert.equal(bootcampLastDay("2026-11-02", classes(4, 3, 3)), "2026-11-06");
+  assert.equal(bootcampLastDay("2026-11-02", classes(null, 2)), "2026-11-03");
 });
 
 test("an intermediate meeting waits until after the bootcamp for anyone at it, and runs until the next intermediate class", () => {

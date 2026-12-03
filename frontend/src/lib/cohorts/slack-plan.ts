@@ -36,10 +36,20 @@ export function channelSuffix(startDate: string): string {
   return `${month}-${match[1]}`;
 }
 
-/** The bootcamp's channels, the intermediate ones only when it holds an intermediate class; the test group's suffix, if any, ends each name. */
-export function cohortChannels(startDate: string, holdsIntermediate: boolean, testSuffix?: string | null): CohortChannel[] {
+/**
+ * The bootcamp's channels: each class's it holds, named for the bootcamp's
+ * first day. `holds` is the classes, or, as a boolean, whether it holds an
+ * intermediate beside its Bootcamp class. The test group's suffix, if any,
+ * ends each name.
+ */
+export function cohortChannels(
+  startDate: string,
+  holds: boolean | { bootcamp: boolean; intermediate: boolean },
+  testSuffix?: string | null,
+): CohortChannel[] {
   const suffix = channelSuffix(startDate) + (testSuffix ? `-${testSuffix}` : "");
-  const stages: CohortStage[] = holdsIntermediate ? ["bootcamp", "intermediate"] : ["bootcamp"];
+  const classes = typeof holds === "boolean" ? { bootcamp: true, intermediate: holds } : holds;
+  const stages = (["bootcamp", "intermediate"] as CohortStage[]).filter((stage) => classes[stage]);
   return stages.flatMap((stage) =>
     (["sales", "se"] as const).map((prefix) => ({
       kind: `${prefix}_${stage}` as CohortChannelKind,

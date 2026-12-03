@@ -67,9 +67,10 @@ import {
   checklistAlarmApplies,
   checklistDayLabel,
   checklistMarked,
-  dayDate,
+  trackDayDate,
   formatClock,
   trackDays,
+  type BootcampClasses,
 } from "@/lib/scheduler/timeline";
 import { cn } from "@/lib/utils";
 import { formatWhen } from "../../cohort-settings/format";
@@ -91,7 +92,7 @@ type Item = Omit<ChecklistItemRow, "doneAt" | "createdAt"> & { doneAt: string | 
 
 type Count = Pick<ChecklistDayCount, "total" | "done">;
 
-type BootcampDays = { startDate: string; btcDays: number; intDays: number | null };
+type BootcampDays = BootcampClasses & { startDate: string };
 
 /** What the board opens on: a track, and the half-day to light, or the cards in it to light. */
 type Focus = { track: ChecklistTrack; day: number; period: ChecklistPeriod; items?: string[] };
@@ -344,7 +345,7 @@ function HalfButton({
 // ─── The board ──────────────────────────────────────────────────────────────
 
 /** A track's days on the board: Prep Day first on Bootcamp. */
-function boardDays(track: ChecklistTrack, bootcamp: Omit<BootcampDays, "startDate">): number[] {
+function boardDays(track: ChecklistTrack, bootcamp: Pick<BootcampDays, "btcDays" | "intDays">): number[] {
   const days = Array.from({ length: trackDays(track, bootcamp) ?? 0 }, (_, i) => i + 1);
   return track === CHECKLIST_PREP_DAY.track ? [CHECKLIST_PREP_DAY.day, ...days] : days;
 }
@@ -705,7 +706,7 @@ function ChecklistBoard({
             >
               <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto px-6 pb-6">
                 {days.map((day) => {
-                  const date = dayDate(bootcamp.startDate, day);
+                  const date = trackDayDate(bootcamp.startDate, bootcamp, track, day);
                   const here = items.filter((i) => i.day === day);
                   const full = dayTotal(day) >= CHECKLIST_LIMITS.itemsPerDay;
                   return (

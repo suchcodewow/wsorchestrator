@@ -331,8 +331,14 @@ export function CurrentCohortView({
           ) : activeBootcamp ? (
             <>
               Active bootcamp: <span className="font-medium text-foreground">{formatDate(activeBootcamp.startDate)}</span>,{" "}
-              {activeBootcamp.btcDays} days
-              {activeBootcamp.intDays !== null && `, with ${activeBootcamp.intDays} days of intermediate`}.
+              {[
+                activeBootcamp.btcDays !== null && `${activeBootcamp.btcDays} days of bootcamp`,
+                activeBootcamp.intDays !== null &&
+                  `${activeBootcamp.intDays} days of intermediate${activeBootcamp.intStartDay > 1 ? ` from day ${activeBootcamp.intStartDay}` : ""}`,
+              ]
+                .filter(Boolean)
+                .join(", with ")}
+              .
             </>
           ) : (
             <>

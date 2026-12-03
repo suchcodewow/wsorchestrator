@@ -37,6 +37,7 @@
  */
 
 import type { MeetingAttendance, MeetingInviteRole, MeetingStage, MeetingTrack } from "@/db/schema";
+import { bootcampDayCount, type BootcampClasses } from "@/lib/scheduler/timeline";
 import { utcOffsetMinutes } from "@/lib/timezones";
 
 export const MEETING_STAGE_LABELS: Record<MeetingStage, string> = {
@@ -129,9 +130,9 @@ const normal = (email: string) => email.trim().toLowerCase();
 /** The active bootcamp as the meetings read it: its first and last days, and when the next intermediate class after it starts. */
 export type MeetingBootcamp = { startDate: string; lastDay: string; nextIntermediate: string | null };
 
-/** A bootcamp's last day: its longer class runs from its first day for that class's days. */
-export function bootcampLastDay(startDate: string, btcDays: number, intDays: number | null): string {
-  return addDays(startDate, Math.max(btcDays, intDays ?? 0, 1) - 1);
+/** A bootcamp's last day: where the later-ending of its classes ends, counting from its first day. */
+export function bootcampLastDay(startDate: string, bootcamp: BootcampClasses): string {
+  return addDays(startDate, bootcampDayCount(bootcamp) - 1);
 }
 
 /** The days an occurrence can fall on to be offered to someone: on or after `notBefore`, when there is one, and before `cutoff`. */

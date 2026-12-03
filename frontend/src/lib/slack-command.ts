@@ -6,6 +6,7 @@
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { UpcomingBootcamp } from "@/lib/scheduler/bootcamps";
+import { classesLabel } from "@/lib/scheduler/timeline";
 
 /** How far a request's timestamp may be from now, as Slack advises, so a captured one cannot be replayed later. */
 const TOLERANCE_SECONDS = 300;
@@ -37,8 +38,6 @@ function formatRange(start: string, end: string): string {
 /** The Welcome page's Upcoming Sessions as a Slack message. */
 export function upcomingMessage(sessions: UpcomingBootcamp[]): string {
   if (sessions.length === 0) return "No sessions are scheduled.";
-  const lines = sessions.map(
-    (s) => `• *${formatRange(s.startDate, s.endDate)}*: ${s.intDays === null ? "Bootcamp" : "Bootcamp and Intermediate"}`,
-  );
+  const lines = sessions.map((s) => `• *${formatRange(s.startDate, s.endDate)}*: ${classesLabel(s)}`);
   return `*Upcoming Sessions*\n${lines.join("\n")}`;
 }

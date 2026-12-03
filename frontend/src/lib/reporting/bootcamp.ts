@@ -404,6 +404,8 @@ export type CohortBootcamp = {
   startDate: string;
   /** False when it holds no intermediate class. */
   intermediate: boolean;
+  /** False when it holds no Bootcamp class, so runs its intermediate alone. */
+  holdsBootcamp: boolean;
   released: Record<ReleaseStage, { at: Date; byName: string | null } | null>;
 };
 
@@ -422,6 +424,7 @@ export async function cohortBootcamp(): Promise<CohortBootcamp | null> {
     .select({
       id: bootcamps.id,
       startDate: bootcamps.startDate,
+      btcDays: bootcamps.btcDays,
       intDays: bootcamps.intDays,
       btcReleasedAt: bootcamps.btcReleasedAt,
       btcReleasedBy: sql<string | null>`${btcReleaser}`,
@@ -442,6 +445,7 @@ export async function cohortBootcamp(): Promise<CohortBootcamp | null> {
     id: row.id,
     startDate: row.startDate,
     intermediate: row.intDays !== null,
+    holdsBootcamp: row.btcDays !== null,
     released: {
       bootcamp: row.btcReleasedAt ? { at: row.btcReleasedAt, byName: row.btcReleasedBy } : null,
       intermediate: row.intReleasedAt ? { at: row.intReleasedAt, byName: row.intReleasedBy } : null,
@@ -456,7 +460,9 @@ export async function cohortBootcamp(): Promise<CohortBootcamp | null> {
  */
 export function classStages(reader: BootcampReader, bootcamp: CohortBootcamp): ReleaseStage[] {
   if (!reader.all) return [];
-  const held: ReleaseStage[] = bootcamp.intermediate ? ["bootcamp", "intermediate"] : ["bootcamp"];
+  const held = (["bootcamp", "intermediate"] as ReleaseStage[]).filter((stage) =>
+    stage === "bootcamp" ? bootcamp.holdsBootcamp : bootcamp.intermediate,
+  );
   return held.filter((stage) => bootcamp.released[stage] === null);
 }
 

@@ -58,6 +58,7 @@ import { forgetTestArtifact, getTestGroup, outboundCohort, recordTestArtifact, t
 import type { SlackSyncChangeSort, SlackSyncSort } from "@/lib/list-specs";
 import { pageWindow, toPage, type ListQuery, type Page } from "@/lib/paging";
 import { orderFor, searchAny } from "@/lib/paging-sql";
+import { heldClasses } from "@/lib/scheduler/timeline";
 import { nextBootcamp } from "@/lib/evals/tracks";
 import { activeBootcamp } from "@/lib/scheduler/bootcamps";
 import { SlackError, SlackOutOfTime, slackClient, slackToken, type SlackClient } from "@/lib/slack";
@@ -484,7 +485,7 @@ async function syncChannels(slack: SlackClient | null, runId: string, dryRun: bo
 
   // With the test group on, its own channels and its own people; the channel contacts are real people, so none.
   const { cohort, testSuffix } = await outboundCohort();
-  const channels = cohortChannels(bootcamp.startDate, bootcamp.intDays !== null, testSuffix);
+  const channels = cohortChannels(bootcamp.startDate, heldClasses(bootcamp), testSuffix);
   const contacts = testSuffix === null ? await allChannelContacts() : [];
   if (testSuffix !== null && !dryRun) {
     for (const channel of channels) await recordTestArtifact("slack_channel", channel.name);
@@ -799,7 +800,7 @@ export async function activeCohortChannels(): Promise<{
 } | null> {
   const bootcamp = await activeBootcamp();
   if (!bootcamp) return null;
-  const channels = cohortChannels(bootcamp.startDate, bootcamp.intDays !== null);
+  const channels = cohortChannels(bootcamp.startDate, heldClasses(bootcamp));
   const stored = new Map(
     (
       await db

@@ -1086,7 +1086,7 @@ describe("bootcamps", () => {
     const first = await create({ startDate: "2031-03-03", btcDays: 4, intDays: 3, status: "scheduled" });
     const second = await create({ startDate: "2031-06-02", btcDays: 5, intDays: null, status: "active" });
     assert.ok(first.ok && second.ok);
-    const active = { id: second.id, startDate: "2031-06-02", btcDays: 5, intDays: null };
+    const active = { id: second.id, startDate: "2031-06-02", btcDays: 5, intDays: null, btcStartDay: 1, intStartDay: 1 };
     assert.deepEqual(await activeBootcamp(), active);
 
     assert.deepEqual(await create({ startDate: "2031-09-01", btcDays: 4, intDays: 3, status: "active" }), {
@@ -1102,7 +1102,7 @@ describe("bootcamps", () => {
 
     assert.deepEqual(await updateBootcamp(admin.id, second.id, { status: "scheduled" }), { ok: true });
     assert.deepEqual(await updateBootcamp(admin.id, first.id, { status: "active", intDays: null }), { ok: true });
-    assert.deepEqual(await activeBootcamp(), { id: first.id, startDate: "2031-03-03", btcDays: 4, intDays: null });
+    assert.deepEqual(await activeBootcamp(), { id: first.id, startDate: "2031-03-03", btcDays: 4, intDays: null, btcStartDay: 1, intStartDay: 1 });
 
     const listed = (await listBootcamps({ ...BOOTCAMP_LIST, q: "", page: 1 })).rows.filter((b) => made.includes(b.id));
     assert.deepEqual(

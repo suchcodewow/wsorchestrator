@@ -119,7 +119,7 @@ export async function meetingBootcamp(): Promise<MeetingBootcamp | null> {
     .limit(1);
   return {
     startDate: active.startDate,
-    lastDay: bootcampLastDay(active.startDate, active.btcDays, active.intDays),
+    lastDay: bootcampLastDay(active.startDate, active),
     nextIntermediate: next?.startDate ?? null,
   };
 }

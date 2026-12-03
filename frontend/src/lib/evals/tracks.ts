@@ -58,33 +58,46 @@ export async function nextBootcampStart(): Promise<string | null> {
   return (await nextBootcamp())?.startDate ?? null;
 }
 
-/** `nextBootcampStart`, with how many days its Bootcamp class runs. */
+/** The first day of a bootcamp's Bootcamp class, and of its intermediate, as SQL; each a later day when that class starts later. */
+const btcStart = sql<string>`(${bootcamps.startDate} + ${bootcamps.btcStartDay} - 1)`;
+const intStart = sql<string>`(${bootcamps.startDate} + ${bootcamps.intStartDay} - 1)`;
+
+/**
+ * `nextBootcampStart`, with how many days its Bootcamp class runs: the active
+ * bootcamp's class if it holds one, else the soonest scheduled one not yet
+ * started. `startDate` is the class's first day.
+ */
 export async function nextBootcamp(): Promise<{ id: string; startDate: string; btcDays: number } | null> {
   const [next] = await db
-    .select({ id: bootcamps.id, startDate: bootcamps.startDate, btcDays: bootcamps.btcDays })
+    .select({ id: bootcamps.id, startDate: sql<string>`to_char(${btcStart}, 'YYYY-MM-DD')`, btcDays: bootcamps.btcDays })
     .from(bootcamps)
-    .where(or(eq(bootcamps.status, "active"), and(eq(bootcamps.status, "scheduled"), gte(bootcamps.startDate, sql`current_date`))))
-    .orderBy(sql`(${bootcamps.status} = 'active') desc`, asc(bootcamps.startDate))
+    .where(
+      and(
+        isNotNull(bootcamps.btcDays),
+        or(eq(bootcamps.status, "active"), and(eq(bootcamps.status, "scheduled"), gte(btcStart, sql`current_date`))),
+      ),
+    )
+    .orderBy(sql`(${bootcamps.status} = 'active') desc`, asc(btcStart))
     .limit(1);
-  return next ?? null;
+  return next && next.btcDays !== null ? { id: next.id, startDate: next.startDate, btcDays: next.btcDays } : null;
 }
 
 /**
  * The next intermediate class: the active bootcamp's if it holds one, else the
- * soonest scheduled one that has not started yet and holds one. It runs from
- * the bootcamp's first day for `intDays` days, which can differ from `btcDays`.
+ * soonest scheduled one whose intermediate has not started yet. It runs from
+ * `startDate`, its own first day, for `intDays` days, which can differ from `btcDays`.
  */
 export async function nextIntermediate(): Promise<{ id: string; startDate: string; intDays: number } | null> {
   const [next] = await db
-    .select({ id: bootcamps.id, startDate: bootcamps.startDate, intDays: bootcamps.intDays })
+    .select({ id: bootcamps.id, startDate: sql<string>`to_char(${intStart}, 'YYYY-MM-DD')`, intDays: bootcamps.intDays })
     .from(bootcamps)
     .where(
       and(
         isNotNull(bootcamps.intDays),
-        or(eq(bootcamps.status, "active"), and(eq(bootcamps.status, "scheduled"), gte(bootcamps.startDate, sql`current_date`))),
+        or(eq(bootcamps.status, "active"), and(eq(bootcamps.status, "scheduled"), gte(intStart, sql`current_date`))),
       ),
     )
-    .orderBy(sql`(${bootcamps.status} = 'active') desc`, asc(bootcamps.startDate))
+    .orderBy(sql`(${bootcamps.status} = 'active') desc`, asc(intStart))
     .limit(1);
   return next && next.intDays !== null ? { id: next.id, startDate: next.startDate, intDays: next.intDays } : null;
 }

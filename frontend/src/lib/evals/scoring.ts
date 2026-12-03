@@ -53,7 +53,7 @@ const s = evalsSubmissions;
 export async function scoringBootcamp(stage: EvalsAssessmentStage): Promise<ActiveBootcamp | null> {
   const bootcamp = await activeBootcamp();
   if (!bootcamp) return null;
-  if (stage === "intermediate" && bootcamp.intDays === null) return null;
+  if ((stage === "intermediate" ? bootcamp.intDays : bootcamp.btcDays) === null) return null;
   return bootcamp;
 }
 

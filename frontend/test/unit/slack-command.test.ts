@@ -35,11 +35,13 @@ describe("slackSignatureValid", () => {
 describe("upcomingMessage", () => {
   test("lists each bootcamp's dates and classes", () => {
     const text = upcomingMessage([
-      { id: "a", startDate: "2026-11-09", endDate: "2026-11-12", intDays: null },
-      { id: "b", startDate: "2026-12-07", endDate: "2026-12-11", intDays: 2 },
+      { id: "a", startDate: "2026-11-09", endDate: "2026-11-12", btcDays: 4, intDays: null },
+      { id: "b", startDate: "2026-12-07", endDate: "2026-12-11", btcDays: 5, intDays: 2 },
+      { id: "c", startDate: "2027-01-11", endDate: "2027-01-12", btcDays: null, intDays: 2 },
     ]);
     assert.match(text, /Nov 9.{1,3}12, 2026\*: Bootcamp$/m);
     assert.match(text, /Dec 7.{1,3}11, 2026\*: Bootcamp and Intermediate/);
+    assert.match(text, /Jan 11.{1,3}12, 2027\*: Intermediate$/m);
   });
   test("says so when nothing is scheduled", () => {
     assert.equal(upcomingMessage([]), "No sessions are scheduled.");
