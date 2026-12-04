@@ -419,7 +419,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         path: "/api/events/{id}/roster",
         summary: "Lists the event's roster a page at a time, with its counts and the rooms needed each night.",
         notes:
-          "updatedAt is when anything about someone on the roster last changed: being put on it, by hand or the first time the rules find them in HiBob; being taken off or put back; their space, tracks, notes or details; leaving or coming back; and each RSVP they save.",
+          "updatedAt is when anything about someone on the roster last changed: being put on it, by hand or the first time the rules find them in HiBob; being taken off or put back; their type, tracks, notes or details; leaving or coming back; and each RSVP they save.",
         access: "eventReader",
         token: true,
         params: [EVENT_ID],
@@ -428,7 +428,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           {
             name: "filter",
             type: '"in" | "required" | "optional" | "declined" | "excluded" | "left" | "all"',
-            note: "default in: neither taken off nor left. required and optional narrow in to that space; declined is the required who said they cannot attend",
+            note: "default in: neither taken off nor left. required and optional narrow in to that type; declined is the required who said they cannot attend",
           },
           { name: "track", type: "string", note: "only those on this track" },
         ],
@@ -456,7 +456,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
             {
               name: "attendance",
               type: '"required" | "optional"',
-              note: "their space; default required. The rules never change it, and an Ignored group does not take them off",
+              note: "their type; default required. The rules never change it, and an Ignored group does not take them off",
             },
           ],
         },
@@ -494,7 +494,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
       {
         method: "PATCH",
         path: "/api/events/{id}/roster/{rosterId}",
-        summary: "Takes someone off the roster or puts them back, picks their tracks or space, or changes a guest's details.",
+        summary: "Takes someone off the roster or puts them back, picks their tracks or type, or changes a guest's details.",
         access: "eventEditor",
         token: true,
         params: [EVENT_ID, { name: "rosterId", type: "string", required: true }],
@@ -506,7 +506,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
             {
               name: "attendance",
               type: '"required" | "optional" | null',
-              note: "their space, picked by hand and kept through refreshes; null goes back to what the rules give them",
+              note: "their type, picked by hand and kept through refreshes; null goes back to what the rules give them",
             },
             { name: "notes", type: "string" },
             { name: "firstName", type: "string", note: "a guest's only" },
@@ -643,7 +643,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         token: true,
         params: [EVENT_ID],
         notes:
-          "tracks are the tracks you are on, in the event's order. hotel is the hotel Harness books, from its first check-in to its last check-out, or null for none. required is whether you are in its Required space, and so give a declineReason if you cannot attend.",
+          "tracks are the tracks you are on, in the event's order. hotel is the hotel Harness books, from its first check-in to its last check-out, or null for none. required is whether your type is required, and so whether you give a declineReason if you cannot attend.",
         returns: `{ eventId, name, location, startDate, endDate, open, tracks: { name, startDate, endDate }[], hotel: { from, to } | null, form: { introduction, questions: ${QUESTION_SHAPE}[] }, required: boolean, attending: boolean | null, declineReason, answers, hotelArrival: string | null, hotelDeparture: string | null, submittedAt }`,
         errors: [{ status: 404, error: "not_found", when: "no such event, or you are not on its roster" }],
       },

@@ -4,7 +4,7 @@
  * An event's roster: who is in scope, required or optional, and their tracks;
  * filterable to the required who have declined, with their reasons. Its counts
  * and the hotel's rooms are on the Summary tab. Whoever can change the event adds employees
- * and guests by hand, takes people off, picks their tracks and space, and
+ * and guests by hand, takes people off, picks their tracks and type, and
  * brings the roster up to date with its rules.
  */
 
@@ -190,7 +190,7 @@ export function RosterView({
                 <PlainHeader>Department</PlainHeader>
                 <PlainHeader>Tracks</PlainHeader>
                 <SortHeader column="attendance" {...sortProps}>
-                  Space
+                  Type
                 </SortHeader>
                 <SortHeader column="source" {...sortProps}>
                   Source

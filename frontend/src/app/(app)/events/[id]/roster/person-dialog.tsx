@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * One person on the roster: whether they are on it, whether they are required or optional, their tracks, notes,
+ * One person on the roster: whether they are on it, their type (required or optional), their tracks, notes,
  * why they cannot attend if they are required and declined, and a guest's own details.
  */
 
@@ -60,7 +60,7 @@ function PersonForm({
 }) {
   const router = useRouter();
   const [excluded, setExcluded] = useState(p.excluded);
-  /** Their space as picked by hand, or null to follow the rules. */
+  /** Their type, required or optional, as picked by hand, or null to follow the rules. */
   const [space, setSpace] = useState<RosterAttendance | null>(p.attendancePinned ? p.attendance : null);
   const [picked, setPicked] = useState<string[] | null>(p.tracksPinned ? p.tracks : null);
   const [notes, setNotes] = useState(p.notes);
@@ -150,7 +150,7 @@ function PersonForm({
           )}
           <fieldset className="grid gap-1.5">
             <legend className="mb-1.5 flex w-full items-center justify-between text-sm font-medium">
-              Space
+              Type
               {space !== null && canEdit && p.source === "rule" && (
                 <button
                   type="button"

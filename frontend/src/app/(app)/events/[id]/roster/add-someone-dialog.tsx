@@ -167,7 +167,7 @@ function AddForm({ eventId, tracks, onClose }: { eventId: string; tracks: { id: 
           )}
 
           <fieldset className="grid gap-1.5">
-            <legend className="mb-1.5 text-sm font-medium">Space</legend>
+            <legend className="mb-1.5 text-sm font-medium">Type</legend>
             <div className="flex gap-4">
               {ROSTER_ATTENDANCE.map((a) => (
                 <label key={a} className="flex items-center gap-2 text-sm">

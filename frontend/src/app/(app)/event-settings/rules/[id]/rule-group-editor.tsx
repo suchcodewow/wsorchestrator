@@ -10,7 +10,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
-import { ArrowLeft, Loader2, Plus, Save, Trash2, X } from "lucide-react";
+import { ArrowLeft, Loader2, Plus, Save, Search, Trash2, X } from "lucide-react";
 import { QUESTION_SELECT } from "@/components/question-list-editor";
 import { Button } from "@/components/ui/button";
 import { confirmDialog } from "@/components/ui/confirm";
@@ -253,10 +253,15 @@ type Preview = {
   hasMore: boolean;
 };
 
-/** Who the rules match now, a page of 100 at a time, refreshed as they change. */
+/**
+ * Who the rules match now, a page of 100 at a time, refreshed as they change, and narrowed by a search of their
+ * names, emails and titles. The count is everyone the rules match, whatever the search.
+ */
 function MatchPreview({ match, rules, complete }: { match: RuleMatch; rules: EventRule[]; complete: boolean }) {
-  const key = JSON.stringify({ match, rules });
-  // A change to the rules starts again at page 1.
+  const [q, setQ] = useState("");
+  const search = q.trim();
+  const key = JSON.stringify({ match, rules, search });
+  // A change to the rules or the search starts again at page 1.
   const [paging, setPaging] = useState({ key, page: 1 });
   const page = paging.key === key ? paging.page : 1;
   const setPage = (next: number) => setPaging({ key, page: next });
@@ -272,7 +277,7 @@ function MatchPreview({ match, rules, complete }: { match: RuleMatch; rules: Eve
         const res = await fetch("/api/event-settings/rule-groups/preview", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ match, rules, page }),
+          body: JSON.stringify({ match, rules, page, q: search }),
           signal: ctrl.signal,
         });
         if (res.ok) setPreview(await res.json());
@@ -300,6 +305,20 @@ function MatchPreview({ match, rules, complete }: { match: RuleMatch; rules: Eve
         </span>
         {loading && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
       </div>
+      {complete && rules.length > 0 && (
+        <div className="relative px-5 py-2">
+          <Search className="pointer-events-none absolute top-1/2 left-7.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            type="search"
+            aria-label="Search the people the rules match"
+            placeholder="Search by name, email or title"
+            value={q}
+            maxLength={200}
+            onChange={(e) => setQ(e.target.value)}
+            className="h-8 pl-7"
+          />
+        </div>
+      )}
       {!complete || rules.length === 0 ? (
         <p className="px-5 py-6 text-center text-sm text-muted-foreground">
           {rules.length === 0 ? "No rules: matches nobody." : "Give every rule a value to see who it matches."}
@@ -313,7 +332,9 @@ function MatchPreview({ match, rules, complete }: { match: RuleMatch; rules: Eve
                 <div className="truncate text-xs text-muted-foreground">{[p.title, p.department, p.site].filter(Boolean).join(" · ")}</div>
               </li>
             ))}
-            {preview && preview.people.length === 0 && <li className="px-5 py-6 text-center text-sm text-muted-foreground">Nobody.</li>}
+            {preview && preview.people.length === 0 && (
+              <li className="px-5 py-6 text-center text-sm text-muted-foreground">{search ? "Nobody matching that search." : "Nobody."}</li>
+            )}
           </ul>
           {preview && (preview.page > 1 || preview.hasMore) && (
             <div className="flex items-center justify-between px-5 py-2 text-sm">
