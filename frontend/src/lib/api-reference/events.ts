@@ -89,7 +89,7 @@ const RULE_GROUP_BODY: Field[] = [
     name: "rules",
     type: `${RULE_SHAPE}[]`,
     required: true,
-    note: `up to ${EVENT_LIMITS.rules}. A rule with several values matches any of them. Fields and their operators: ${fieldList}. matches takes * as a wildcard. A date takes one YYYY-MM-DD; a yes/no takes Yes or No; a person or chain takes emails.`,
+    note: `up to ${EVENT_LIMITS.rules}. A rule with several values matches any of them. Fields and their operators: ${fieldList}. contains finds a value anywhere in the field. A date takes one YYYY-MM-DD; a yes/no takes Yes or No; a person or chain takes emails.`,
   },
 ];
 

@@ -266,3 +266,48 @@ describe("across tracks", () => {
     }
   });
 });
+
+describe("a title rule", () => {
+  test("contains finds the text anywhere in the field, ignoring case, and does not contain is the rest", async () => {
+    const admin = await scope.createUser("contains", PERSONAS.eventsAdmin);
+    const [vp, eng] = await Promise.all(["c-vp", "c-eng"].map((n) => scope.createEmployee(n)));
+    await db.update(employees).set({ title: "Area Vice President, Enterprise Sales" }).where(eq(employees.email, vp));
+    await db.update(employees).set({ title: "Senior 100% Engineer" }).where(eq(employees.email, eng));
+    const titled = async (name: string, operator: string, values: string[]) => {
+      const made = await createRuleGroup(
+        admin.id,
+        ruleGroupInputSchema.parse({
+          name,
+          rules: [
+            { id: "r1", field: "email", operator: "is", values: [vp, eng] },
+            { id: "r2", field: "title", operator, values },
+          ],
+        }),
+      );
+      assert.ok(made.ok, JSON.stringify(made));
+      return made.id;
+    };
+    const contains = await titled(`${scope}-contains`, "contains", ["vice president"]);
+    const notContains = await titled(`${scope}-not-contains`, "not_contains", ["Vice President"]);
+    // % in a value is the character itself, not a wildcard.
+    const percent = await titled(`${scope}-percent`, "contains", ["100%"]);
+    const created = await createEvent(
+      admin.id,
+      eventInputSchema.parse({
+        name: "Titles",
+        tracks: [
+          { name: "Contains", startDate: "2027-03-01", endDate: "2027-03-01", spaces: { required: [contains] } },
+          { name: "Not", startDate: "2027-03-01", endDate: "2027-03-01", spaces: { required: [notContains] } },
+          { name: "Percent", startDate: "2027-03-01", endDate: "2027-03-01", spaces: { required: [percent] } },
+        ],
+      }),
+    );
+    assert.ok(created.ok, JSON.stringify(created));
+    try {
+      const names = new Map((await eventTracksOf(created.id)).map((t) => [t.id, t.name]));
+      assert.deepEqual(await rosterOf(created.id, names), [`${eng}: rule, Not+Percent`, `${vp}: rule, Contains`]);
+    } finally {
+      await db.delete(events).where(eq(events.id, created.id));
+    }
+  });
+});

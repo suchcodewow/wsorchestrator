@@ -69,7 +69,7 @@ function ChipValues({
   const q = text.trim();
   const full = rule.values.length >= EVENT_LIMITS.values;
   const employees = useEmployeeSearch(q, people && open && q.length > 0);
-  const suggestions = useFieldValues(rule.field, q, !people && open && rule.operator !== "matches" && rule.operator !== "not_matches");
+  const suggestions = useFieldValues(rule.field, q, !people && open && rule.operator !== "contains" && rule.operator !== "not_contains");
 
   function add(value: string, name?: string) {
     const v = value.trim();
@@ -112,8 +112,8 @@ function ChipValues({
           placeholder={
             people
               ? "Name or email, then Enter"
-              : rule.operator === "matches" || rule.operator === "not_matches"
-                ? "A pattern, * for anything, then Enter"
+              : rule.operator === "contains" || rule.operator === "not_contains"
+                ? "Any part of it, then Enter"
                 : "A value, then Enter"
           }
           onChange={(e) => {
