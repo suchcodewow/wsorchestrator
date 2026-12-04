@@ -4401,6 +4401,10 @@ export const events = pgTable(
     slackEnabled: boolean("slack_enabled").notNull().default(false),
     /** Its Slack channel's name; blank for the one made from its own name (`eventChannelName`). */
     slackChannel: text("slack_channel").notNull().default(""),
+    /** Its daily RSVP reminders, direct messages to everyone on the roster who has not answered; only ever on while Slack is. */
+    slackRsvpReminders: boolean("slack_rsvp_reminders").notNull().default(false),
+    /** The America/New_York day its reminders last went out, so a retried tick does not message anyone twice. */
+    slackRsvpRemindedOn: date("slack_rsvp_reminded_on", { mode: "string" }),
     rsvpIntroduction: text("rsvp_introduction").notNull().default(""),
     rsvpQuestions: jsonb("rsvp_questions").$type<EventQuestion[]>().notNull().default([]),
     /** The template its form was last started from; nothing follows from it afterwards. */
@@ -4414,6 +4418,7 @@ export const events = pgTable(
     index("events_start_idx").on(t.startDate),
     index("events_status_idx").on(t.status, t.startDate),
     check("events_status_check", sql`${t.status} in ('active', 'complete')`),
+    check("events_slack_reminders_check", sql`not ${t.slackRsvpReminders} or ${t.slackEnabled}`),
     check("events_slack_channel_check", sql`${t.slackChannel} = '' or ${t.slackChannel} ~ '^[a-z0-9][a-z0-9_-]{0,79}$'`),
     check(
       "events_hotel_check",

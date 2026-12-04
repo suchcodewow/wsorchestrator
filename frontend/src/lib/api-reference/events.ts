@@ -745,9 +745,10 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         access: "eventReader",
         token: true,
         notes:
-          "channel is blank while the event uses defaultChannel, the name made from its own (lowercased, with each run of anything but letters and digits made a hyphen). live is whether the Slack sync is live (PUT /api/settings/slack-mode); in dry run, Sync now only logs what it would do. connected is whether Slack is connected; running whether one of this event's syncs is under way.",
+          "rsvpReminders is whether Daily RSVP Reminders are on: each day, everyone on the roster, required or optional, with no RSVP yet is sent a Slack message with a link to it; it is only ever on while enabled is. channel is blank while the event uses defaultChannel, the name made from its own (lowercased, with each run of anything but letters and digits made a hyphen). live is whether the Slack sync is live (PUT /api/settings/slack-mode); in dry run, Sync now only logs what it would do. connected is whether Slack is connected; running whether one of this event's syncs is under way.",
         params: [EVENT_ID],
-        returns: "{ enabled: boolean, channel, defaultChannel, live: boolean, connected: boolean, running: boolean }",
+        returns:
+          "{ enabled: boolean, rsvpReminders: boolean, channel, defaultChannel, live: boolean, connected: boolean, running: boolean }",
       },
       {
         method: "PATCH",
@@ -759,7 +760,12 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         body: {
           kind: "json",
           fields: [
-            { name: "enabled", type: "boolean", note: "off until turned on; Sync now does nothing while it is off" },
+            {
+              name: "enabled",
+              type: "boolean",
+              note: "off until turned on; Sync now does nothing while it is off; turning it off turns rsvpReminders off too",
+            },
+            { name: "rsvpReminders", type: "boolean", note: "Daily RSVP Reminders; off until turned on, and only while enabled is on" },
             {
               name: "channel",
               type: "string",
@@ -767,8 +773,12 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
             },
           ],
         },
-        returns: "{ enabled: boolean, channel, defaultChannel, live: boolean, connected: boolean, running: boolean }",
-        errors: [{ status: 400, error: "invalid", when: "neither field is given, or channel is not a name Slack takes" }],
+        returns:
+          "{ enabled: boolean, rsvpReminders: boolean, channel, defaultChannel, live: boolean, connected: boolean, running: boolean }",
+        errors: [
+          { status: 400, error: "invalid", when: "no field is given, or channel is not a name Slack takes" },
+          { status: 409, error: "off", when: "rsvpReminders is turned on while the event's Slack is off" },
+        ],
       },
       {
         method: "POST",

@@ -60,7 +60,7 @@ describe("an event's Slack tab", () => {
   test("names its channel only as Slack takes one", async () => {
     assert.equal(eventSlackPatchSchema.safeParse({ channel: "Has Spaces" }).success, false);
     assert.equal(eventSlackPatchSchema.safeParse({}).success, false);
-    assert.ok(await saveEventSlackSettings(eventId, eventSlackPatchSchema.parse({ channel: "  Evslack-Partners " })));
+    assert.equal(await saveEventSlackSettings(eventId, eventSlackPatchSchema.parse({ channel: "  Evslack-Partners " })), "saved");
     assert.equal((await eventSlackSettings(eventId))!.channel, "evslack-partners");
   });
 
@@ -74,7 +74,7 @@ describe("an event's Slack tab", () => {
 
   test("turned on, syncs: logged as the event's run, with everyone on the roster to invite", async (t) => {
     if (connected) return t.skip("a Slack token is set; not sending a sync to a real workspace");
-    assert.ok(await saveEventSlackSettings(eventId, { enabled: true }));
+    assert.equal(await saveEventSlackSettings(eventId, { enabled: true }), "saved");
     const run = await runEventSlackSync(eventId, admin.id, Date.now() + 60_000);
     assert.ok(run.ok, JSON.stringify(run));
     const changes = await listSlackSyncChanges(run.runId, parseListQuery({}, SLACK_SYNC_CHANGE_LIST), null);

@@ -19,6 +19,7 @@ import { runSlackSync } from "@/lib/cohorts/slack-sync";
 import { STATUS_FOR, syncHibobEmployees } from "@/lib/evals/hibob";
 import { syncWorkdayEmployees } from "@/lib/evals/workday";
 import { runMeetingSync, SYNC_STATUS_FOR } from "@/lib/evals/meeting-sync";
+import { runEventRsvpReminders } from "@/lib/events/rsvp-reminders";
 import { REMINDER_STATUS_FOR, runDiagnosticReminders } from "@/lib/iris/reminders";
 
 export type TimedJobContext = {
@@ -78,6 +79,20 @@ export const TIMED_JOB_RUNS: Record<string, TimedJobRun> = {
     describe: (body) => {
       if (typeof body.invited !== "number" || typeof body.removed !== "number") return null;
       const summary = `${body.invited} invited, ${body.removed} removed`;
+      return body.dryRun === true ? `Dry run: ${summary}` : summary;
+    },
+  },
+
+  /** Each event's Daily RSVP Reminders, on its Slack tab; a dry run while the Slack sync is. */
+  "event-rsvp-reminders": {
+    async run({ appUrl, deadline }) {
+      const result = await runEventRsvpReminders(deadline, appUrl);
+      if (result.events === 0 && result.note === null) return NextResponse.json({ skipped: "No event had reminders due" });
+      return NextResponse.json(result);
+    },
+    describe: (body) => {
+      if (typeof body.messaged !== "number") return null;
+      const summary = `${body.messaged} reminded, ${body.notInSlack} not in Slack, ${body.failed} failed`;
       return body.dryRun === true ? `Dry run: ${summary}` : summary;
     },
   },

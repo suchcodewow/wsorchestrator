@@ -59,14 +59,14 @@ export function EventSlackView({
   const rowLink = useRowLink();
   const sortProps = { sort: query.sort, dir: query.dir };
   const [channel, setChannel] = useState(settings.channel || settings.defaultChannel);
-  const [busy, setBusy] = useState<"switch" | "channel" | "sync" | "preview" | null>(null);
+  const [busy, setBusy] = useState<"switch" | "channel" | "reminders" | "sync" | "preview" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const runsHref = (id: string) => `/events/${eventId}/slack/${id}`;
   const shown = settings.channel || settings.defaultChannel;
   const typed = channel.trim().toLowerCase();
   const changed = typed !== shown;
 
-  async function save(patch: { enabled?: boolean; channel?: string }, what: "switch" | "channel") {
+  async function save(patch: { enabled?: boolean; rsvpReminders?: boolean; channel?: string }, what: "switch" | "channel" | "reminders") {
     setBusy(what);
     setError(null);
     try {
@@ -144,6 +144,18 @@ export function EventSlackView({
             onChange={(on) => void save({ enabled: on }, "switch")}
           />
         </div>
+        {settings.enabled && (
+          <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5">
+            <span className="text-sm font-medium">Daily RSVP Reminders</span>
+            <PillSwitch
+              label={settings.rsvpReminders ? "On" : "Off"}
+              on={settings.rsvpReminders}
+              disabled={!canManage || busy !== null}
+              title={canManage ? undefined : "Edit on this event turns it on or off"}
+              onChange={(on) => void save({ rsvpReminders: on }, "reminders")}
+            />
+          </div>
+        )}
         <form
           className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5"
           onSubmit={(e) => {
