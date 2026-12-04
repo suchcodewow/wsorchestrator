@@ -8,10 +8,14 @@ import { Pencil } from "lucide-react";
 import { TabNav } from "@/components/tab-nav";
 import { Button } from "@/components/ui/button";
 import { EventDialog } from "../event-dialog";
-import { eventTabs } from "./tabs";
+import { eventTabs, formTabs } from "./tabs";
 
 export function EventTabs({ id }: { id: string }) {
   return <TabNav tabs={eventTabs(id)} label="Event" />;
+}
+
+export function FormTabs({ id }: { id: string }) {
+  return <TabNav tabs={formTabs(id)} label="Forms" />;
 }
 
 export function EditEventButton({
