@@ -298,6 +298,15 @@ the page. `frontend/src/app/(app)/me/check-pc/check-pc-view.tsx` is the shape
 to copy. Separate cards are for things that really are separate, such as a
 status banner above the list.
 
+**A single item gets no box.** A card, bordered list or section header earns
+its border only when it holds two or more rows. One setting, one field or one
+person sits plainly in the form with its own label: the Hotel choice on an
+event is a checkbox line, not a card titled "Hotel" around it. A list that
+can hold one or many, such as an event's Additional Staff, draws its border
+only once it has a second row. Keep a picker or field with a suggestion list
+outside any box with `overflow-hidden`, which clips the list.
+`frontend/src/app/(app)/events/event-dialog.tsx` is the shape to copy.
+
 **A table row that opens something is clickable across its whole width.**
 If a row's name links to a detail page or opens an edit dialog, a click
 anywhere on the row must do the same, not just on the name. Give the `<tr>`

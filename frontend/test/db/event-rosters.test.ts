@@ -1,15 +1,16 @@
 /**
  * Rosters built from rule groups, against a real database.
  *
- * Creating an event that follows a rule group puts everyone the group matches
- * on its roster, each on the tracks whose own rules they meet; changing the
- * group takes off whom it no longer matches; someone who leaves the company
- * is marked left rather than removed.
+ * Each track's rule groups put people on it, and the roster is everyone some
+ * track puts on; a track with no group takes the whole roster. Changing a
+ * group takes off whom no track puts on any more; someone who leaves the
+ * company is marked left rather than removed.
  *
- * An event's groups sit in three spaces. Ignored beats the other two, and
- * Required beats Optional; someone added by hand keeps the space picked for
- * them whatever the rules say. A required person who declines gives a reason,
- * and the roster narrows to the required who have declined.
+ * A track's groups sit in three spaces. Ignored beats the other two, and
+ * Required beats Optional; someone is required if any track requires them.
+ * Someone added by hand keeps the space picked for them whatever the rules
+ * say. A required person who declines gives a reason, and the roster narrows
+ * to the required who have declined.
  */
 
 import "../support/test-env";
@@ -73,7 +74,7 @@ async function rosterOf(eventId: string, trackNames: Map<string, string>) {
 }
 
 describe("a roster from rules", () => {
-  test("follows its rule group and each track's own, drops whom the group stops matching, and marks leavers", async () => {
+  test("is everyone its tracks put on, each on theirs and on every track with no group, and marks leavers", async () => {
     const admin = await scope.createUser("admin", PERSONAS.eventsAdmin);
     const ana = await scope.createEmployee("ana");
     const ben = await scope.createEmployee("ben");
@@ -84,24 +85,25 @@ describe("a roster from rules", () => {
       admin.id,
       eventInputSchema.parse({
         name: "Rules",
-        rosterSpaces: { required: [everyone] },
         tracks: [
-          { name: "Main", startDate: "2026-12-15", endDate: "2026-12-16" },
-          { name: "Breakout", startDate: "2026-12-16", endDate: "2026-12-16", ruleGroupId: anaOnly },
+          { name: "Main", startDate: "2026-12-15", endDate: "2026-12-16", spaces: { required: [everyone] } },
+          { name: "Breakout", startDate: "2026-12-16", endDate: "2026-12-16", spaces: { required: [anaOnly] } },
+          { name: "Social", startDate: "2026-12-16", endDate: "2026-12-16" },
         ],
       }),
     );
     assert.ok(created.ok, JSON.stringify(created));
     const names = new Map((await eventTracksOf(created.id)).map((t) => [t.id, t.name]));
 
-    assert.deepEqual(await rosterOf(created.id, names), [`${ana}: rule, Breakout+Main`, `${ben}: rule, Main`]);
+    assert.deepEqual(await rosterOf(created.id, names), [`${ana}: rule, Breakout+Main+Social`, `${ben}: rule, Main+Social`]);
 
+    // Main no longer has Ana; Breakout still puts her on.
     assert.ok((await updateRuleGroup(everyone, { rules: people("x", [ben]).rules })).ok);
-    assert.deepEqual(await rosterOf(created.id, names), [`${ben}: rule, Main`]);
+    assert.deepEqual(await rosterOf(created.id, names), [`${ana}: rule, Breakout+Social`, `${ben}: rule, Main+Social`]);
 
     await db.update(employees).set({ active: false }).where(eq(employees.email, ben));
     await markLeavers(created.id);
-    assert.deepEqual(await rosterOf(created.id, names), [`${ben}: rule left, Main`]);
+    assert.deepEqual(await rosterOf(created.id, names), [`${ana}: rule, Breakout+Social`, `${ben}: rule left, Main+Social`]);
   });
 });
 
@@ -111,8 +113,9 @@ async function shown(eventId: string, filter: RosterFilter) {
   return page.rows.map((r) => `${r.email}: ${r.attendance}${r.declineReason ? ` (${r.declineReason})` : ""}`);
 }
 
-describe("a roster's three spaces", () => {
+describe("a track's three spaces", () => {
   let eventId: string;
+  let trackId: string;
   let adminId: string;
   let ana: string;
   let ben: string;
@@ -133,12 +136,19 @@ describe("a roster's three spaces", () => {
       admin.id,
       eventInputSchema.parse({
         name: "Spaces",
-        rosterSpaces: { required: [required], optional: [optional], ignored: [ignored] },
-        tracks: [{ name: "Main", startDate: "2027-02-08", endDate: "2027-02-11" }],
+        tracks: [
+          {
+            name: "Main",
+            startDate: "2027-02-08",
+            endDate: "2027-02-11",
+            spaces: { required: [required], optional: [optional], ignored: [ignored] },
+          },
+        ],
       }),
     );
     assert.ok(created.ok, JSON.stringify(created));
     eventId = created.id;
+    trackId = (await eventTracksOf(eventId))[0]!.id;
   });
   after(async () => {
     await db.delete(events).where(eq(events.id, eventId));
@@ -146,18 +156,17 @@ describe("a roster's three spaces", () => {
 
   test("Ignored beats Optional, and Required beats Optional", async () => {
     assert.deepEqual(await shown(eventId, "in"), [`${ana}: required`, `${ben}: required`, `${cal}: optional`]);
-    const spaces = (await getEvent(eventId))!.rosterSpaces;
+    const spaces = (await getEvent(eventId))!.tracks[0]!.spaces;
     assert.deepEqual(
       [spaces.required.map((g) => g.id), spaces.optional.map((g) => g.id), spaces.ignored.map((g) => g.id)],
       [[required], [optional], [ignored]],
     );
   });
 
-  test("refuses a group in two spaces", () => {
+  test("refuses a group in two spaces of one track", () => {
     const parsed = eventInputSchema.safeParse({
       name: "Twice",
-      rosterSpaces: { required: [required], optional: [required] },
-      tracks: [{ name: "Main", startDate: "2027-02-08", endDate: "2027-02-08" }],
+      tracks: [{ name: "Main", startDate: "2027-02-08", endDate: "2027-02-08", spaces: { required: [required], optional: [required] } }],
     });
     assert.equal(parsed.success, false);
   });
@@ -180,13 +189,22 @@ describe("a roster's three spaces", () => {
     assert.deepEqual(await shown(eventId, "required"), [`${ana}: required`]);
   });
 
-  test("previews and applies a change of spaces: whom an Ignored group takes off", async () => {
-    const preview = (await previewRosterChanges(eventId, { required: [required], optional: [optional], ignored: [ignored, optional] }))!;
-    assert.deepEqual(preview.joining.total, 0);
+  test("applies a change of a track's spaces: whom an Ignored group takes off", async () => {
+    assert.deepEqual((await previewRosterChanges(eventId))!.joining.total, 0);
     const moved = await updateEvent(
       eventId,
       adminId,
-      { rosterSpaces: { required: [required], optional: [], ignored: [ignored, optional] } },
+      {
+        tracks: [
+          {
+            id: trackId,
+            name: "Main",
+            startDate: "2027-02-08",
+            endDate: "2027-02-11",
+            spaces: { required: [required], optional: [], ignored: [ignored, optional] },
+          },
+        ],
+      },
       true,
     );
     assert.ok(moved.ok, JSON.stringify(moved));
@@ -219,5 +237,32 @@ describe("a roster's three spaces", () => {
     assert.deepEqual(await saveAttendance(eventId, ana, true), { ok: true });
     assert.equal((await myRsvp(eventId, ana))!.declineReason, "");
     assert.deepEqual(await shown(eventId, "declined"), []);
+  });
+});
+
+describe("across tracks", () => {
+  test("someone required on one track and optional on another is required", async () => {
+    const admin = await scope.createUser("across", PERSONAS.eventsAdmin);
+    const [eve, fay] = await Promise.all(["x-eve", "x-fay"].map((n) => scope.createEmployee(n)));
+    const both = await group(admin.id, `${scope}-both`, [eve, fay]);
+    const eveOnly = await group(admin.id, `${scope}-eve`, [eve]);
+    const created = await createEvent(
+      admin.id,
+      eventInputSchema.parse({
+        name: "Across",
+        tracks: [
+          { name: "SKO", startDate: "2027-02-08", endDate: "2027-02-10", spaces: { optional: [both] } },
+          { name: "QBR", startDate: "2027-02-11", endDate: "2027-02-12", spaces: { required: [eveOnly] } },
+        ],
+      }),
+    );
+    assert.ok(created.ok, JSON.stringify(created));
+    try {
+      assert.deepEqual(await shown(created.id, "in"), [`${eve}: required`, `${fay}: optional`]);
+      const names = new Map((await eventTracksOf(created.id)).map((t) => [t.id, t.name]));
+      assert.deepEqual(await rosterOf(created.id, names), [`${eve}: rule, QBR+SKO`, `${fay}: rule, SKO`]);
+    } finally {
+      await db.delete(events).where(eq(events.id, created.id));
+    }
   });
 });

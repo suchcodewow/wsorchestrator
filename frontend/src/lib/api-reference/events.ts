@@ -18,7 +18,8 @@ import type { EndpointGroup, Field } from "./types";
 const EVENT_ID: Field = { name: "id", type: "string", required: true, note: "the event's id" };
 const SESSION_ID: Field = { name: "sessionId", type: "string", required: true, note: "the session's id" };
 
-const TRACK_SHAPE = "{ id, name, startDate, endDate, startDay: number, days: number, ruleGroupId: string | null, sessions: number }";
+const TRACK_SHAPE =
+  "{ id, name, startDate, endDate, startDay: number, days: number, spaces: { required: { id, name }[], optional: { id, name }[], ignored: { id, name }[] }, sessions: number }";
 const STAFF_SHAPE = '{ email, level: "view" | "edit" | "admin", name: string | null }';
 const QUESTION_SHAPE =
   '{ id, kind: "short" | "paragraph" | "choice" | "checkboxes" | "dropdown", title, description, required: boolean, options: string[], other: boolean, sensitive: boolean }';
@@ -30,8 +31,6 @@ const CLASH_SHAPE =
   '{ sessionId, name, track: string, day: number, start: number, end: number, what: { kind: "person", email, fullName } | { kind: "room", roomId } | { kind: "audience", group }, where?: string }';
 const ROSTER_SHAPE =
   '{ id, email: string | null, external: boolean, name, firstName, lastName, role, department, site, source: "rule" | "added", attendance: "required" | "optional", attendancePinned: boolean, excluded: boolean, left: boolean, tracks: string[], tracksPinned: boolean, notes, rsvp: boolean | null, declineReason, addedAt }';
-/** Each space of a roster with the rule groups in it, as an event is read. */
-const SPACES_SHAPE = "{ required: { id, name }[], optional: { id, name }[], ignored: { id, name }[] }";
 const RULE_SHAPE = "{ id, field, operator, values: string[] }";
 const CHECKLIST_DAY: Field[] = [
   EVENT_ID,
@@ -50,11 +49,6 @@ const EVENT_BODY: Field[] = [
   { name: "status", type: '"active" | "complete"', note: "set by hand, any number active at once; default active" },
   { name: "facilityId", type: "string | null", note: "a Scheduler settings facility, whose rooms its sessions use" },
   {
-    name: "rosterSpaces",
-    type: "{ required?: string[], optional?: string[], ignored?: string[] }",
-    note: `the rule groups in each space of its roster, up to ${EVENT_LIMITS.spaceGroups} each, a group in one space at most. Whom an Ignored group matches is left off, whatever else matches them; of the rest, anyone a Required group matches is required, and anyone only an Optional one matches is optional.`,
-  },
-  {
     name: "hotelFrom",
     type: "string | null",
     note: "YYYY-MM-DD, the first day anyone may check in to the hotel Harness books for everyone on the roster; with hotelTo, or both null for no hotel. Each attendee picks their own days within it on the RSVP",
@@ -66,13 +60,13 @@ const EVENT_BODY: Field[] = [
   },
   {
     name: "tracks",
-    type: "{ id?, name, startDate, endDate, ruleGroupId, copyFrom? }[]",
+    type: "{ id?, name, startDate, endDate, spaces?: { required?: string[], optional?: string[], ignored?: string[] }, copyFrom? }[]",
     required: true,
     note:
       `1 to ${EVENT_LIMITS.tracks}, in order. Give a track's id to keep it, its schedule and who is on it; a track left out is removed with its schedule. ` +
       `startDate and endDate are YYYY-MM-DD, its first and last days, at most ${EVENT_LIMITS.trackDays} days apart; the event has no dates of its own and runs from its earliest track's first day, which every track starts within ${EVENT_LIMITS.trackStart} days of. ` +
       "A track's sessions keep their day of the track, so moving its dates moves its schedule; days a shorter track no longer has lose their sessions. " +
-      "ruleGroupId narrows the track to those of the roster that group matches. copyFrom, on a new track, is another event's track whose sessions it starts with.",
+      `spaces are the rule groups in each of the track's spaces, up to ${EVENT_LIMITS.spaceGroups} each, a group in one space of a track at most: whom an Ignored group matches is left off the track, whatever else matches them; of the rest, anyone a Required group matches is required on it, and anyone only an Optional one matches is optional. The roster is everyone some track puts on, required if any track requires them; a track with no Required or Optional group takes the whole roster. Left out, a track has no groups. copyFrom, on a new track, is another event's track whose sessions it starts with.`,
   },
   {
     name: "staff",
@@ -135,7 +129,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
       {
         method: "POST",
         path: "/api/events",
-        summary: "Creates an event with its tracks and Additional Staff, and fills its roster from its spaces' rule groups.",
+        summary: "Creates an event with its tracks and Additional Staff, and fills its roster from its tracks' rule groups.",
         access: "eventsAdmin",
         token: true,
         body: { kind: "json", fields: EVENT_BODY },
@@ -158,7 +152,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         access: "eventReader",
         token: true,
         params: [EVENT_ID],
-        returns: `{ id, name, location, startDate, endDate, status: "active" | "complete", facilityId, facilityName, rosterSpaces: ${SPACES_SHAPE}, hotelFrom: string | null, hotelTo: string | null, rosterRefreshedAt, rsvpOpen, rsvpIntroduction, rsvpQuestions: ${QUESTION_SHAPE}[], rsvpTemplateId, tracks: ${TRACK_SHAPE}[], staff: ${STAFF_SHAPE}[], level }`,
+        returns: `{ id, name, location, startDate, endDate, status: "active" | "complete", facilityId, facilityName, hotelFrom: string | null, hotelTo: string | null, rosterRefreshedAt, rsvpOpen, rsvpIntroduction, rsvpQuestions: ${QUESTION_SHAPE}[], rsvpTemplateId, tracks: ${TRACK_SHAPE}[], staff: ${STAFF_SHAPE}[], level }`,
         errors: [{ status: 404, error: "not_found", when: "no such event, or one you cannot open" }],
       },
       {
@@ -168,7 +162,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         access: "eventEditor",
         token: true,
         notes:
-          "Changing its tracks or rosterSpaces refreshes the roster. Give hotelFrom and hotelTo together. Someone at Edit changes everything but staff, its Additional Staff, which is an admin's on the event.",
+          "Changing its tracks refreshes the roster. Give hotelFrom and hotelTo together. Someone at Edit changes everything but staff, its Additional Staff, which is an admin's on the event.",
         params: [EVENT_ID],
         body: { kind: "json", fields: EVENT_BODY.map((f) => ({ ...f, required: false })) },
         returns: "{ ok: true }",
@@ -444,7 +438,8 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         summary: "Adds someone by hand: an employee by email, or a guest from outside the company.",
         access: "eventEditor",
         token: true,
-        notes: "An employee taken off earlier is put back. Without tracks, they go on every track that has no rule group of its own.",
+        notes:
+          "An employee taken off earlier is put back. Without tracks, they go on every track with no Required or Optional group, which takes the whole roster.",
         params: [EVENT_ID],
         body: {
           kind: "json",
@@ -478,13 +473,6 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         access: "eventReader",
         token: true,
         params: [EVENT_ID],
-        query: [
-          ...(["required", "optional", "ignored"] as const).map((s) => ({
-            name: s,
-            type: "string",
-            note: `comma-separated rule group ids for the ${s} space, in place of the event's own spaces; give any of the three to compare with those`,
-          })),
-        ],
         returns:
           "{ joining: { total, people: { email, fullName, title, department, site }[] }, leaving: { total, people: { email, name }[] } }",
       },
@@ -1152,6 +1140,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         token: true,
         query: listQuery(EVENT_RULE_GROUP_LIST.sorts, "the name"),
         returns: `{ ruleGroups: { id, name, match, rules: ${RULE_SHAPE}[], events: number, updatedAt }[], ${PAGE_FIELDS} }`,
+        notes: "events is how many event tracks have the group in one of their spaces.",
       },
       {
         method: "POST",
@@ -1199,7 +1188,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
       {
         method: "PATCH",
         path: "/api/event-settings/rule-groups/{id}",
-        summary: "Changes a rule group, then refreshes the roster of every event that follows it.",
+        summary: "Changes a rule group, then refreshes the roster of every event with a track that has it.",
         access: "eventsAdmin",
         token: true,
         params: [{ name: "id", type: "string", required: true }],
@@ -1214,7 +1203,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
       {
         method: "DELETE",
         path: "/api/event-settings/rule-groups/{id}",
-        summary: "Removes a rule group. Events that followed it keep their roster and follow no rules.",
+        summary: "Removes a rule group, from every track that had it. Their rosters stay as they stand until the next refresh.",
         access: "eventsAdmin",
         token: true,
         params: [{ name: "id", type: "string", required: true }],

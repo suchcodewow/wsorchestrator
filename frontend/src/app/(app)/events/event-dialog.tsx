@@ -2,8 +2,9 @@
 
 /**
  * Creates or changes an event: its name and region, whether it is active, the
- * rule groups in its roster's Required, Optional and Ignored spaces, the hotel Harness books for everyone on it, its
- * tracks with their dates, and its Additional Staff. The event has no dates of
+ * hotel Harness books for everyone on it, its tracks with their dates and the
+ * rule groups in each track's Required, Optional and Ignored spaces, and its
+ * Additional Staff. The roster is everyone some track puts on. The event has no dates of
  * its own; it runs from its earliest track's first day. Saving sends the whole
  * of it; someone at Edit sees the staff but cannot change them, and their save
  * leaves them be. Laid out as the Schedule a workshop form is: filled fields,
@@ -33,7 +34,8 @@ type TrackDraft = {
   /** `YYYY-MM-DD`, or empty until picked. */
   startDate: string;
   endDate: string;
-  ruleGroupId: string | null;
+  /** The rule groups in each of its spaces, by id. */
+  spaces: RosterSpaceDraft;
   copyFrom?: string;
   /** What copyFrom names, to show. */
   copyLabel?: string;
@@ -67,7 +69,7 @@ const newTrack = (list: TrackDraft[]): TrackDraft => ({
   name: list.length === 0 ? "Main" : `Track ${list.length + 1}`,
   startDate: list[0]?.startDate ?? "",
   endDate: list[0]?.endDate ?? "",
-  ruleGroupId: null,
+  spaces: EMPTY_SPACES,
   sessions: 0,
 });
 
@@ -76,7 +78,11 @@ const draftOf = (t: TrackRow): Omit<TrackDraft, "key"> => ({
   name: t.name,
   startDate: t.startDate,
   endDate: t.endDate,
-  ruleGroupId: t.ruleGroupId,
+  spaces: {
+    required: t.spaces.required.map((g) => g.id),
+    optional: t.spaces.optional.map((g) => g.id),
+    ignored: t.spaces.ignored.map((g) => g.id),
+  },
   sessions: t.sessions,
 });
 
@@ -169,7 +175,6 @@ function EventForm({
   const [location, setLocation] = useState("");
   const [status, setStatus] = useState<EventStatus>("active");
   const [facilityId, setFacilityId] = useState<string | null>(null);
-  const [rosterSpaces, setRosterSpaces] = useState<RosterSpaceDraft>(EMPTY_SPACES);
   const [hotel, setHotel] = useState(false);
   /** The first check-in and the last check-out. */
   const [hotelFrom, setHotelFrom] = useState("");
@@ -199,11 +204,6 @@ function EventForm({
           setLocation((EVENT_REGIONS as readonly string[]).includes(e.location) ? e.location : "");
           setStatus(e.status);
           setFacilityId(e.facilityId);
-          setRosterSpaces({
-            required: e.rosterSpaces.required.map((g) => g.id),
-            optional: e.rosterSpaces.optional.map((g) => g.id),
-            ignored: e.rosterSpaces.ignored.map((g) => g.id),
-          });
           setHotel(e.hotelFrom !== null);
           setHotelFrom(e.hotelFrom ?? "");
           setHotelTo(e.hotelTo ?? "");
@@ -271,7 +271,6 @@ function EventForm({
       location,
       status,
       facilityId,
-      rosterSpaces,
       hotelFrom: hotel ? hotelFrom : null,
       hotelTo: hotel ? hotelTo : null,
       tracks: tracks.map((t) => ({
@@ -279,7 +278,7 @@ function EventForm({
         name: t.name,
         startDate: t.startDate,
         endDate: t.endDate,
-        ruleGroupId: t.ruleGroupId,
+        spaces: t.spaces,
         ...(!t.id && t.copyFrom ? { copyFrom: t.copyFrom } : {}),
       })),
       ...(managesStaff && { staff: staff.map(({ email, level }) => ({ email, level })) }),
@@ -383,14 +382,8 @@ function EventForm({
               )}
             </motion.div>
 
-            <motion.div variants={riseChild} className={CARD}>
-              <Section title="Roster" />
-              <RosterSpacesRows ruleGroups={ruleGroups} value={rosterSpaces} onChange={setRosterSpaces} />
-            </motion.div>
-
-            <motion.div variants={riseChild} className={CARD}>
-              <Section title="Hotel" />
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-2.5 text-sm">
+            <motion.div variants={riseChild} className="grid gap-1">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
                 <label className="flex cursor-pointer items-center gap-3 font-medium">
                   <input type="checkbox" checked={hotel} onChange={(e) => bookHotel(e.target.checked)} className="size-3.5 accent-brand" />
                   Harness will book hotel for you between
@@ -419,7 +412,7 @@ function EventForm({
                 )}
               </div>
               {hotelError && (
-                <p role="alert" className="px-5 py-2 text-xs text-destructive">
+                <p role="alert" className="text-xs text-destructive">
                   {hotelError}
                 </p>
               )}
@@ -450,7 +443,7 @@ function EventForm({
                 </div>
                 {tracks.map((t, i) => (
                   <div key={t.key} className="grid gap-2 px-5 py-3">
-                    <div className="grid items-center gap-2 sm:grid-cols-[1fr_10rem_10rem_11rem_auto]">
+                    <div className="grid items-center gap-2 sm:grid-cols-[1fr_10rem_10rem_auto]">
                       <FloatingField
                         id={`tr-name-${t.key}`}
                         label="Track name"
@@ -477,19 +470,6 @@ function EventForm({
                         onChange={(e) => change(t.key, { endDate: e.target.value })}
                         className="datetime-field tabular-nums"
                       />
-                      <FloatingSelect
-                        id={`tr-rules-${t.key}`}
-                        label="Who"
-                        value={t.ruleGroupId ?? ""}
-                        onChange={(e) => change(t.key, { ruleGroupId: e.target.value || null })}
-                      >
-                        <option value="">Whole roster</option>
-                        {ruleGroups.map((g) => (
-                          <option key={g.id} value={g.id}>
-                            {g.name}
-                          </option>
-                        ))}
-                      </FloatingSelect>
                       <Button
                         type="button"
                         variant="ghost"
@@ -501,6 +481,14 @@ function EventForm({
                       >
                         <Trash2 className="size-3.5" />
                       </Button>
+                    </div>
+                    <div className="grid gap-1.5">
+                      <RosterSpacesRows
+                        idPrefix={`tr-spaces-${t.key}`}
+                        ruleGroups={ruleGroups}
+                        value={t.spaces}
+                        onChange={(spaces) => change(t.key, { spaces })}
+                      />
                     </div>
                     {((t.copyLabel && !t.id) || (t.id && t.sessions > 0)) && (
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
@@ -545,10 +533,10 @@ function EventForm({
               )}
             </motion.div>
 
-            <motion.div variants={riseChild} className={CARD}>
-              <Section title="Additional Staff (optional)" />
+            <motion.div variants={riseChild} className="grid gap-2">
+              <p className="text-sm font-medium">Additional Staff (optional)</p>
               {managesStaff && (
-                <div className="px-5 py-3">
+                <div>
                   <EmployeePicker
                     id="ev-staff"
                     label="Add someone"
@@ -564,13 +552,14 @@ function EventForm({
                   />
                 </div>
               )}
-              {staff.length === 0 && !managesStaff && <p className="px-5 py-2.5 text-xs text-muted-foreground">Nobody yet.</p>}
+              {staff.length === 0 && !managesStaff && <p className="text-xs text-muted-foreground">Nobody yet.</p>}
               {staff.length > 0 && (
-                <ul className="max-h-56 divide-y overflow-y-auto">
+                // One person needs no box of their own; a list of them does.
+                <ul className={cn("max-h-56 overflow-y-auto", staff.length > 1 && "divide-y rounded-2xl border")}>
                   {staff.map((a) => {
                     const fixed = !managesStaff || (a.level === "admin" && !grantsAdmin);
                     return (
-                      <li key={a.email} className="flex items-center gap-3 px-5 py-2 text-sm">
+                      <li key={a.email} className={cn("flex items-center gap-3 text-sm", staff.length > 1 ? "px-5 py-2" : "py-1")}>
                         <div className="min-w-0 flex-1">
                           <div className="truncate font-medium">{a.name || a.email}</div>
                           {a.name && <div className="truncate text-xs text-muted-foreground">{a.email}</div>}

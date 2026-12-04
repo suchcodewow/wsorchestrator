@@ -48,7 +48,11 @@ const resend = (t: Awaited<ReturnType<typeof eventTracksOf>>[number], change: Re
   name: t.name,
   startDate: t.startDate,
   endDate: t.endDate,
-  ruleGroupId: t.ruleGroupId,
+  spaces: {
+    required: t.spaces.required.map((g) => g.id),
+    optional: t.spaces.optional.map((g) => g.id),
+    ignored: t.spaces.ignored.map((g) => g.id),
+  },
   ...change,
 });
 

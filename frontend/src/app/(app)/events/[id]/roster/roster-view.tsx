@@ -17,7 +17,7 @@ import { EmployeePicker } from "@/components/employee-picker";
 import { QUESTION_SELECT } from "@/components/question-list-editor";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ROSTER_ATTENDANCE, ROSTER_SPACES, type RosterAttendance, type RosterSpace } from "@/db/schema";
+import { ROSTER_ATTENDANCE, type RosterAttendance } from "@/db/schema";
 import type { HotelNight, RosterCounts, RosterFilter, RosterRow } from "@/lib/events/roster";
 import type { EventRosterSort } from "@/lib/list-specs";
 import { riseChild, staggerParent } from "@/lib/motion";
@@ -33,8 +33,8 @@ import { PersonDialog } from "./person-dialog";
 export type RosterEvent = {
   id: string;
   startDate: string;
-  /** The names of the rule groups in each space of its roster. */
-  spaces: Record<RosterSpace, string[]>;
+  /** Whether any track has a rule group, and so a refresh can change the roster. */
+  followsRules: boolean;
   rosterRefreshedAt: string | null;
   tracks: { id: string; name: string }[];
 };
@@ -101,7 +101,6 @@ export function RosterView({
     left: counts.left,
     all: counts.in + counts.excluded + counts.left,
   };
-  const followsRules = ROSTER_SPACES.some((s) => event.spaces[s].length > 0);
 
   async function addEmployee(email: string) {
     setBusy("add");
@@ -166,9 +165,6 @@ export function RosterView({
           {event.tracks.map((t) => (
             <Row key={t.id} label={t.name} value={(counts.tracks[t.id] ?? 0).toLocaleString()} />
           ))}
-          {ROSTER_SPACES.map((s) => (
-            <Row key={s} label={SPACE_LABELS[s]} value={event.spaces[s].join(", ") || "None"} />
-          ))}
           {event.rosterRefreshedAt && <Row label="Last refreshed" value={formatWhen(event.rosterRefreshedAt)} />}
         </div>
         <div className="divide-y overflow-hidden rounded-2xl border bg-card text-sm shadow-sm">
@@ -209,7 +205,7 @@ export function RosterView({
               <UserPlus />
               Add a guest
             </Button>
-            {followsRules && (
+            {event.followsRules && (
               <>
                 <Button variant="outline" onClick={() => setShowChanges(true)}>
                   Preview changes

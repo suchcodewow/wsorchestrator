@@ -4313,7 +4313,7 @@ export const EVENT_LIMITS = {
   roster: 10_000,
   /** Rule groups, RSVP templates. */
   ruleGroups: 200,
-  /** Rule groups in one space (Required, Optional or Ignored) of one event's roster. */
+  /** Rule groups in one space (Required, Optional or Ignored) of one track. */
   spaceGroups: 20,
   /** Why someone required cannot attend. */
   declineReason: 1000,
@@ -4374,7 +4374,7 @@ export const eventRsvpTemplates = pgTable(
 /**
  * One event at one place. Its days are its tracks' days, counted from
  * `startDate`, which is the first day of its earliest track: `events.ts` sets
- * it from the tracks' dates whenever they are saved. Its roster follows its `eventRosterGroups` after every HiBob
+ * it from the tracks' dates whenever they are saved. Its roster follows its tracks' rule groups after every HiBob
  * sync; its RSVP form is its own copy, however it was started. Harness books a hotel for everyone on it from
  * `hotelFrom` to `hotelTo`, or for nobody while both are null; each attendee picks their own nights within them on
  * the RSVP.
@@ -4428,42 +4428,21 @@ export const events = pgTable(
 );
 
 /**
- * The spaces an event's roster has, each filled by its rule groups. Whom an Ignored group matches is left off the
- * roster, whatever else matches them; of the rest, anyone a Required group matches is required, and anyone only an
- * Optional group matches is optional.
+ * The spaces of a track, each filled by rule groups. Whom a track's Ignored group matches is left off that track,
+ * whatever else matches them; of the rest, anyone its Required group matches is required on it, and anyone only an
+ * Optional group matches is optional. An event's roster is everyone some track puts on it.
  */
 export const ROSTER_SPACES = ["required", "optional", "ignored"] as const;
 export type RosterSpace = (typeof ROSTER_SPACES)[number];
 
-/** How strongly someone on a roster is expected: the spaces a person can be in. */
+/** How strongly someone on a roster is expected: required if any track of theirs requires them. */
 export const ROSTER_ATTENDANCE = ["required", "optional"] as const;
 export type RosterAttendance = (typeof ROSTER_ATTENDANCE)[number];
 
-/** One rule group in one space of one event's roster. A group is in at most one space of an event. */
-export const eventRosterGroups = pgTable(
-  "event_roster_groups",
-  {
-    eventId: uuid("event_id")
-      .notNull()
-      .references(() => events.id, { onDelete: "cascade" }),
-    ruleGroupId: uuid("rule_group_id")
-      .notNull()
-      .references(() => eventRuleGroups.id, { onDelete: "cascade" }),
-    space: text("space").$type<RosterSpace>().notNull(),
-  },
-  (t) => [
-    primaryKey({ columns: [t.eventId, t.ruleGroupId] }),
-    index("event_roster_groups_group_idx").on(t.ruleGroupId),
-    check("event_roster_groups_space_check", sql`${t.space} in ('required', 'optional', 'ignored')`),
-  ],
-);
-
 /**
- * One track of an event, running `days` days from its `startDay`. With a rule
- * group, only those of the roster matching it are on the track; without one,
- * everyone on the roster is. `hotelFrom` and `hotelTo` are no longer read or
- * written: the hotel is the event's (`events.hotelFrom`), where
- * `20261204135644_event_hotel_regions.sql` copied them.
+ * One track of an event, running `days` days from its `startDay`. Its rule groups, in `eventTrackGroups`, say who
+ * is on it; with none, everyone on the roster is. `hotelFrom` and `hotelTo` are no longer read or written: the hotel
+ * is the event's (`events.hotelFrom`), where `20261204135644_event_hotel_regions.sql` copied them.
  */
 export const eventTracks = pgTable(
   "event_tracks",
@@ -4478,7 +4457,6 @@ export const eventTracks = pgTable(
     days: integer("days").notNull().default(1),
     hotelFrom: integer("hotel_from"),
     hotelTo: integer("hotel_to"),
-    ruleGroupId: uuid("rule_group_id").references(() => eventRuleGroups.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -4488,6 +4466,25 @@ export const eventTracks = pgTable(
       "event_tracks_hotel_check",
       sql`(${t.hotelFrom} is null) = (${t.hotelTo} is null) and (${t.hotelFrom} is null or ${t.hotelFrom} between 0 and 90 and ${t.hotelTo} between ${t.hotelFrom} and 90)`,
     ),
+  ],
+);
+
+/** One rule group in one space of one track. A group is in at most one space of a track. */
+export const eventTrackGroups = pgTable(
+  "event_track_groups",
+  {
+    trackId: uuid("track_id")
+      .notNull()
+      .references(() => eventTracks.id, { onDelete: "cascade" }),
+    ruleGroupId: uuid("rule_group_id")
+      .notNull()
+      .references(() => eventRuleGroups.id, { onDelete: "cascade" }),
+    space: text("space").$type<RosterSpace>().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.trackId, t.ruleGroupId] }),
+    index("event_track_groups_group_idx").on(t.ruleGroupId),
+    check("event_track_groups_space_check", sql`${t.space} in ('required', 'optional', 'ignored')`),
   ],
 );
 

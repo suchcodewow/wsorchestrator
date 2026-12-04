@@ -8,7 +8,7 @@ import "server-only";
 
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { EVENT_LIMITS, eventRosterGroups, eventRuleGroups, eventTracks, type EventRule, type RuleMatch } from "@/db/schema";
+import { EVENT_LIMITS, eventRuleGroups, eventTrackGroups, type EventRule, type RuleMatch } from "@/db/schema";
 import { noteAudit } from "@/lib/audit-context";
 import type { RuleGroupInput } from "@/lib/events/fields";
 import { refreshRostersUsing } from "@/lib/events/roster";
@@ -22,13 +22,12 @@ export type RuleGroupRow = {
   name: string;
   match: RuleMatch;
   rules: EventRule[];
-  /** Events that have it in a roster space, and event tracks that name it. */
+  /** Event tracks that have it in one of their spaces. */
   events: number;
   updatedAt: Date;
 };
 
-const eventCount = sql<number>`((select count(*) from ${eventRosterGroups} g where g.rule_group_id = ${eventRuleGroups}.id)
-  + (select count(*) from ${eventTracks} t where t.rule_group_id = ${eventRuleGroups}.id))::int`;
+const eventCount = sql<number>`(select count(*)::int from ${eventTrackGroups} g where g.rule_group_id = ${eventRuleGroups}.id)`;
 
 const SORT_COLUMNS = {
   name: sql`lower(${eventRuleGroups.name})`,
@@ -118,8 +117,8 @@ export async function updateRuleGroup(
 }
 
 /**
- * Removes a group, from every roster space and track that had it. Their rosters stay as they stand until their
- * next refresh, which follows whatever groups their spaces still hold.
+ * Removes a group, from every track that had it in a space. Their rosters stay as they stand until their next
+ * refresh, which follows whatever groups their tracks still hold.
  */
 export async function deleteRuleGroup(id: string): Promise<{ ok: true } | { ok: false; error: "not_found" }> {
   const [row] = await db.delete(eventRuleGroups).where(eq(eventRuleGroups.id, id)).returning({ name: eventRuleGroups.name });

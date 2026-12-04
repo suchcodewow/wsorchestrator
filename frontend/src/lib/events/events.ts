@@ -18,8 +18,8 @@ import {
   employees,
   additionalStaff,
   eventRoster,
-  eventRosterGroups,
   eventRuleGroups,
+  eventTrackGroups,
   scheduleSessionStaff,
   scheduleSessions,
   eventTracks,
@@ -33,7 +33,7 @@ import {
 import { noteAudit } from "@/lib/audit-context";
 import { namedOn } from "@/lib/events/access";
 import { refreshRoster } from "@/lib/events/roster";
-import { NO_SPACES, rosterSpacesOf, rosterSpacesSchema, setRosterSpaces, type RosterSpaceGroups } from "@/lib/events/roster-spaces";
+import { NO_SPACES, rosterSpacesSchema, setTrackSpaces, trackSpacesOf, type RosterSpaceGroups } from "@/lib/events/roster-spaces";
 import { hotelDatesError, trackDatesOf, trackDaysOf, type TrackDays } from "@/lib/events/track-dates";
 import type { EventSort } from "@/lib/list-specs";
 import { pageWindow, toPage, type ListQuery, type Page } from "@/lib/paging";
@@ -52,7 +52,7 @@ export type EventRow = {
   tracks: number;
   /** Everyone in scope, less anyone taken off or who has left. */
   roster: number;
-  /** The names of the rule groups in its Required space, in name order and comma-separated; null for none. */
+  /** The names of the rule groups in its tracks' Required spaces, in name order and comma-separated; null for none. */
   ruleGroupName: string | null;
 };
 
@@ -61,9 +61,9 @@ const lastDay = sql<number>`coalesce((select max(t.start_day + t.days - 1) from 
 export const endDate = sql<string>`(${events.startDate} + (${lastDay} - 1))::text`;
 const trackCount = sql<number>`(select count(*)::int from ${eventTracks} t where t.event_id = ${events}.id)`;
 const rosterCount = sql<number>`(select count(*)::int from ${eventRoster} r where r.event_id = ${events}.id and not r.excluded and not r."left")`;
-const groupName = sql<string | null>`(select string_agg(g.name, ', ' order by lower(g.name))
-    from ${eventRosterGroups} s join ${eventRuleGroups} g on g.id = s.rule_group_id
-   where s.event_id = ${events}.id and s.space = 'required')`;
+const groupName = sql<string | null>`(select string_agg(distinct g.name, ', ')
+    from ${eventTracks} t join ${eventTrackGroups} s on s.track_id = t.id join ${eventRuleGroups} g on g.id = s.rule_group_id
+   where t.event_id = ${events}.id and s.space = 'required')`;
 
 const SORT_COLUMNS = {
   startDate: events.startDate,
@@ -116,7 +116,8 @@ export type TrackRow = {
   endDate: string;
   startDay: number;
   days: number;
-  ruleGroupId: string | null;
+  /** The rule groups in each of its spaces; with no Required or Optional group, it takes the whole roster. */
+  spaces: RosterSpaceGroups;
   sessions: number;
 };
 
@@ -131,8 +132,6 @@ export type EventDetail = {
   status: EventStatus;
   facilityId: string | null;
   facilityName: string | null;
-  /** The rule groups in each space of its roster: Required, Optional and Ignored. */
-  rosterSpaces: RosterSpaceGroups;
   /** The first check-in and last check-out of the hotel Harness books; both null for none. */
   hotelFrom: string | null;
   hotelTo: string | null;
@@ -154,7 +153,6 @@ export async function eventTracksOf(eventId: string): Promise<TrackRow[]> {
       name: eventTracks.name,
       startDay: eventTracks.startDay,
       days: eventTracks.days,
-      ruleGroupId: eventTracks.ruleGroupId,
       sessions: sql<number>`(select count(*)::int from ${scheduleSessions} s where s.event_track_id = ${eventTracks}.id)`,
     })
     .from(eventTracks)
@@ -162,7 +160,8 @@ export async function eventTracksOf(eventId: string): Promise<TrackRow[]> {
     .where(eq(eventTracks.eventId, eventId))
     .orderBy(asc(eventTracks.position), eventTracks.createdAt)
     .limit(EVENT_LIMITS.tracks);
-  return rows.map(({ eventStart, ...t }) => ({ ...t, ...trackDatesOf(eventStart, t) }));
+  const spaces = await trackSpacesOf(rows.map((t) => t.id));
+  return rows.map(({ eventStart, ...t }) => ({ ...t, spaces: spaces.get(t.id)!, ...trackDatesOf(eventStart, t) }));
 }
 
 /** Everyone named on an event's Additional Staff, with the name HiBob or their account gives them. */
@@ -203,8 +202,8 @@ export async function getEvent(id: string): Promise<EventDetail | null> {
     .from(events)
     .where(eq(events.id, id));
   if (!row) return null;
-  const [tracks, staff, rosterSpaces] = await Promise.all([eventTracksOf(id), staffOf(id), rosterSpacesOf(id)]);
-  return { ...row, rosterSpaces, tracks, staff };
+  const [tracks, staff] = await Promise.all([eventTracksOf(id), staffOf(id)]);
+  return { ...row, tracks, staff };
 }
 
 /** The name an event goes by in audit records and dialogs. */
@@ -226,7 +225,8 @@ export const trackInputSchema = z.object({
   name: z.string().trim().min(1).max(EVENT_LIMITS.name),
   startDate: isoDay,
   endDate: isoDay,
-  ruleGroupId: z.string().uuid().nullable().default(null),
+  /** The rule groups in each of its spaces; with no Required or Optional group, it takes the whole roster. */
+  spaces: rosterSpacesSchema.default(NO_SPACES),
   /** For a new track: another event's track whose schedule it starts with. */
   copyFrom: z.string().uuid().optional(),
 });
@@ -269,7 +269,6 @@ const eventFields = z
     location: regionSchema.default(""),
     status: z.enum(EVENT_STATUSES).default("active"),
     facilityId: z.string().uuid().nullable().default(null),
-    rosterSpaces: rosterSpacesSchema.default(NO_SPACES),
     hotelFrom: isoDay.nullable().default(null),
     hotelTo: isoDay.nullable().default(null),
     tracks: tracksSchema,
@@ -287,7 +286,6 @@ export const eventPatchSchema = z.preprocess(
       location: regionSchema,
       status: z.enum(EVENT_STATUSES),
       facilityId: z.string().uuid().nullable(),
-      rosterSpaces: rosterSpacesSchema,
       hotelFrom: isoDay.nullable(),
       hotelTo: isoDay.nullable(),
       tracks: tracksSchema,
@@ -347,10 +345,10 @@ async function setTracks(tx: Tx, eventId: string, actorId: string, input: z.infe
       position,
       startDay: t.startDay,
       days: t.days,
-      ruleGroupId: t.ruleGroupId,
     };
     if (t.id) {
       await tx.update(eventTracks).set(values).where(eq(eventTracks.id, t.id));
+      await setTrackSpaces(tx, t.id, t.spaces);
       // Days a shorter track no longer has take their sessions with them.
       await tx.delete(scheduleSessions).where(and(eq(scheduleSessions.eventTrackId, t.id), sql`${scheduleSessions.day} > ${t.days}`));
       continue;
@@ -359,6 +357,7 @@ async function setTracks(tx: Tx, eventId: string, actorId: string, input: z.infe
       .insert(eventTracks)
       .values({ ...values, eventId })
       .returning({ id: eventTracks.id });
+    await setTrackSpaces(tx, made!.id, t.spaces);
     if (t.copyFrom) {
       // Each session comes across with its staff; rooms stay behind, since the
       // source may be held somewhere else.
@@ -436,7 +435,6 @@ export async function createEvent(actorId: string, input: EventInput): Promise<{
           createdBy: actorId,
         })
         .returning({ id: events.id });
-      await setRosterSpaces(tx, row!.id, input.rosterSpaces);
       await setTracks(tx, row!.id, actorId, input.tracks);
       await setStaff(tx, row!.id, actorId, input.staff, true);
       return { ok: true as const, id: row!.id };
@@ -480,14 +478,13 @@ export async function updateEvent(
   noteAudit({ target: id, targetLabel: patch.name ?? name });
   const result = await guarded(() =>
     db.transaction(async (tx) => {
-      const { tracks, staff, rosterSpaces, ...fields } = patch;
+      const { tracks, staff, ...fields } = patch;
       if (Object.keys(fields).length > 0)
         await tx
           .update(events)
           .set({ ...fields, updatedAt: new Date() })
           .where(eq(events.id, id));
       else await tx.update(events).set({ updatedAt: new Date() }).where(eq(events.id, id));
-      if (rosterSpaces) await setRosterSpaces(tx, id, rosterSpaces);
       if (tracks) await setTracks(tx, id, actorId, tracks);
       if (staff) await setStaff(tx, id, actorId, staff, grantsAdmin);
       return { ok: true as const };
@@ -501,7 +498,7 @@ export async function updateEvent(
       ...(patch.staff && { staff: patch.staff.map((a) => `${a.email}:${a.level}`) }),
     },
   });
-  if (patch.tracks || patch.rosterSpaces) await refreshAfterSave(id);
+  if (patch.tracks) await refreshAfterSave(id);
   return result;
 }
 

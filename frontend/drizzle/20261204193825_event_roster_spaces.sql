@@ -32,6 +32,13 @@ begin
     return;
   end if;
 
+  -- 20261204205523_event_track_spaces.sql moves the groups to tracks and drops
+  -- this table; once it has run, there is nothing more here to do.
+  if to_regclass('public.event_track_groups') is not null then
+    raise notice 'groups are on tracks already — nothing to migrate';
+    return;
+  end if;
+
   create table if not exists event_roster_groups (
     event_id uuid not null
       constraint event_roster_groups_event_id_events_id_fk references events (id) on delete cascade,
