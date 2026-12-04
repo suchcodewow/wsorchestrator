@@ -4,7 +4,13 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { auth, signInPath } from "@/auth";
 import { backupTarget, listBackups } from "@/lib/backups";
-import { listProductionBackups, localRunsHoldingResources, productionImportAvailable, productionSource } from "@/lib/production-import";
+import {
+  listProductionBackups,
+  localRunsHoldingResources,
+  productionImportAvailable,
+  productionSource,
+  recentProductionImports,
+} from "@/lib/production-import";
 import { canManageBackups } from "@/lib/roles";
 import { BackupsTable } from "./backups-table";
 import { ProductionBackups } from "./production-backups";
@@ -26,10 +32,10 @@ export default async function BackupsPage() {
 
   // QA only: production's backups, which it can import.
   const source = productionSource();
-  const [production, holding] =
+  const [production, holding, imports] =
     productionImportAvailable() && source && target
-      ? await Promise.all([listProductionBackups(), localRunsHoldingResources()])
-      : [null, []];
+      ? await Promise.all([listProductionBackups(), localRunsHoldingResources(), recentProductionImports()])
+      : [null, [], []];
 
   return (
     <BackupsTable
@@ -47,6 +53,7 @@ export default async function BackupsPage() {
           initial={production.ok ? production.backups : []}
           error={production.ok ? null : production.error}
           holding={holding}
+          lastImport={imports[0] ?? null}
         />
       )}
     </BackupsTable>
