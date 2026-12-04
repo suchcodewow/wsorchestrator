@@ -124,6 +124,39 @@ export async function meetingBootcamp(): Promise<MeetingBootcamp | null> {
   };
 }
 
+/**
+ * `meeting_selections.id`, written in full for a subquery's outer reference: in
+ * a single-table select drizzle writes `${s.id}` bare, which a subquery over
+ * occurrences or invites would read as their own `id`.
+ */
+const selectionId = sql.raw(`"meeting_selections"."id"`);
+
+/**
+ * Each picked meeting's numbers, as columns over `meeting_selections`: when the
+ * next occurrence starts, how many are still to start, how many of the cohort
+ * hold an invite to one of those, and how many attended one, by Zoom or by an
+ * administrator's word, which wins. Test-group invites are left out.
+ */
+function selectionCounts() {
+  // Written in full: in a single-table select drizzle writes `${id}` bare, which the subqueries would read as their own `id`.
+  const id = sql.raw(`"meeting_selections"."id"`);
+  return {
+    nextStartsAt: sql<Date | null>`(select min(${o.startsAt}) from ${o} where ${o.meetingId} = ${id} and ${o.startsAt} > now())`.mapWith(
+      (v: string | Date | null) => (v === null ? null : new Date(v)),
+    ),
+    upcoming: sql<number>`(select count(*) from ${o} where ${o.meetingId} = ${id} and ${o.startsAt} > now())::int`,
+    invited: sql<number>`(select count(distinct ${i.email}) from ${i} join ${o} on ${o.id} = ${i.occurrenceId}
+      where ${o.meetingId} = ${id} and ${o.startsAt} > now() and ${i.role} = 'member' and not ${i.test})::int`,
+    attended: sql<number>`(select count(*) from (
+        select ${i.email} as email from ${i} join ${o} on ${o.id} = ${i.occurrenceId}
+          where ${o.meetingId} = ${id} and ${i.attendance} = 'attended' and ${i.role} = 'member' and not ${i.test}
+            and not exists (select 1 from ${k} where ${k.meetingId} = ${id} and ${k.email} = ${i.email} and not ${k.attended})
+        union
+        select ${k.email} from ${k} where ${k.meetingId} = ${id} and ${k.attended}
+      ) as a)::int`,
+  };
+}
+
 const SORT_COLUMNS = {
   name: sql`lower(${s.name})`,
   stage: s.stage,
@@ -146,20 +179,7 @@ export async function listMeetingSelections(query: ListQuery<MeetingSelectionSor
       allOccurrences: s.allOccurrences,
       syncedAt: s.syncedAt,
       createdAt: s.createdAt,
-      nextStartsAt:
-        sql<Date | null>`(select min(${o.startsAt}) from ${o} where ${o.meetingId} = ${s.id} and ${o.startsAt} > now())`.mapWith(
-          (v: string | Date | null) => (v === null ? null : new Date(v)),
-        ),
-      upcoming: sql<number>`(select count(*) from ${o} where ${o.meetingId} = ${s.id} and ${o.startsAt} > now())::int`,
-      invited: sql<number>`(select count(distinct ${i.email}) from ${i} join ${o} on ${o.id} = ${i.occurrenceId}
-        where ${o.meetingId} = ${s.id} and ${o.startsAt} > now() and ${i.role} = 'member' and not ${i.test})::int`,
-      attended: sql<number>`(select count(*) from (
-          select ${i.email} as email from ${i} join ${o} on ${o.id} = ${i.occurrenceId}
-            where ${o.meetingId} = ${s.id} and ${i.attendance} = 'attended' and ${i.role} = 'member' and not ${i.test}
-              and not exists (select 1 from ${k} where ${k.meetingId} = ${s.id} and ${k.email} = ${i.email} and not ${k.attended})
-          union
-          select ${k.email} from ${k} where ${k.meetingId} = ${s.id} and ${k.attended}
-        ) as a)::int`,
+      ...selectionCounts(),
       addedByName: users.name,
       addedByEmail: users.email,
     })
@@ -173,6 +193,30 @@ export async function listMeetingSelections(query: ListQuery<MeetingSelectionSor
     rows.map(({ addedByName, addedByEmail, ...row }) => ({ ...row, addedBy: addedByName ?? addedByEmail })),
     query.page,
   );
+}
+
+/** One picked meeting as the Welcome page's Google Meetings cards sum it up. */
+export type MeetingSummary = Pick<MeetingSelectionRow, "id" | "name" | "track" | "nextStartsAt" | "upcoming" | "invited" | "attended"> & {
+  /** People from the cohort who accepted an invite to an occurrence still to start. */
+  accepted: number;
+};
+
+/** The meetings picked for one stage, by name, with their numbers; at most a page of them. */
+export async function meetingSummaries(stage: MeetingStage): Promise<MeetingSummary[]> {
+  return db
+    .select({
+      id: s.id,
+      name: s.name,
+      track: s.track,
+      ...selectionCounts(),
+      accepted: sql<number>`(select count(distinct ${i.email}) from ${i} join ${o} on ${o.id} = ${i.occurrenceId}
+        where ${o.meetingId} = ${selectionId} and ${o.startsAt} > now() and ${i.role} = 'member' and not ${i.test}
+          and ${i.responseStatus} = 'accepted')::int`,
+    })
+    .from(s)
+    .where(eq(s.stage, stage))
+    .orderBy(sql`lower(${s.name})`, s.id)
+    .limit(PAGE_SIZE);
 }
 
 /**

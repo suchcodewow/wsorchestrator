@@ -251,6 +251,18 @@ export const ACCOUNT_GROUPS: EndpointGroup[] = [
       },
       {
         method: "GET",
+        path: "/api/welcome/next-classes",
+        summary:
+          "Returns what the Welcome page's Next Classes cards show: for Bootcamp and for Intermediate, the Google Meetings picked for the people heading to it, and its next class.",
+        access: "evalsReader",
+        token: true,
+        notes:
+          "meetings are those picked on eVals Settings → Google Meetings for that stage, by name, at most 100. nextStartsAt is when the next occurrence starts, as of the last sync, or null with none to come; upcoming counts the occurrences still to start. invited and accepted count the cohort members holding, or having accepted, an invite to one of those; attended counts those Zoom saw join or an administrator marked attended. Test-group invites are left out. next is the active bootcamp's class of that stage if it holds one, else the soonest scheduled one not yet started, or null with neither; endDate is the class's last day and facility null before one is picked. attendees counts the current cohort in that stage on each track, and registered those of them who registered for it.",
+        returns:
+          '{ bootcamp: Class, intermediate: Class }, where Class is { meetings: { id, name, track: "sales" | "engineer" | "both", nextStartsAt: string | null, upcoming: number, invited: number, accepted: number, attended: number }[], next: { bootcampId, startDate: "YYYY-MM-DD", endDate: "YYYY-MM-DD", active: boolean, facility: string | null, attendees: { sales, engineer, other, undecided: number }, registered: number } | null }',
+      },
+      {
+        method: "GET",
         path: "/api/welcome/upcoming-sessions",
         summary:
           "Returns what the Welcome page's Upcoming Sessions card shows: every bootcamp that is not complete and has not ended, soonest first.",

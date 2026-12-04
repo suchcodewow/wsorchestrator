@@ -15,7 +15,7 @@ const RANGE = new Intl.DateTimeFormat("en-US", {
 });
 
 /** Two `YYYY-MM-DD` days as "Nov 9 – 12, 2026", or one as "Nov 9, 2026". */
-function formatRange(start: string, end: string): string {
+export function formatRange(start: string, end: string): string {
   const from = new Date(`${start}T00:00:00Z`);
   return start === end ? RANGE.format(from) : RANGE.formatRange(from, new Date(`${end}T00:00:00Z`));
 }
