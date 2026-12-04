@@ -44,6 +44,7 @@ import { averageScore, requiredFeedback, wholeScore } from "@/lib/evals/assessme
 import { assessedTrackOf } from "@/lib/evals/current-cohort";
 import { registeredFor } from "@/lib/cohorts/registrations";
 import { retrackEmployees } from "@/lib/evals/tracks";
+import { activeBootcamp, handOverActive, nextScheduledBootcamp, type Handover } from "@/lib/scheduler/bootcamps";
 import {
   isHistoryStatus,
   isLiveSessionsShow,
@@ -69,6 +70,7 @@ import {
   examAverage,
   examScore,
   isReleaseStage,
+  releasesLast,
   type BootcampLevel,
   type ClassSummary,
   type ReleaseStage,
@@ -791,7 +793,10 @@ export async function classAttendees(
  * so; releasing again changes nothing, and says when it was. `written`
  * counts the people scored in it. Everyone scored in it also loses the eye on
  * their card (`scorecard_views`): a manager who opened it before now has
- * results they have not seen.
+ * results they have not seen. Releasing the active bootcamp's last class
+ * (`releasesLast`) also completes it and makes the next scheduled bootcamp
+ * active (`handOverActive`), so its graduates are next placed in that one's
+ * classes, never in a class of the bootcamp they have just finished.
  */
 export async function releaseScores(
   actorId: string,
@@ -804,6 +809,8 @@ export async function releaseScores(
       written: number;
       /** Everyone scored in the class, lowercased, when this call released it; empty when it was already. */
       attendees: string[];
+      /** When this call released the active bootcamp's last class: it completed, and what became active. */
+      handover: Handover | null;
     }
   | { ok: false; error: ReleaseError }
 > {
@@ -812,7 +819,7 @@ export async function releaseScores(
   if (stage === "intermediate" && !bootcamp.intermediate) return { ok: false, error: "no_intermediate" };
   const done = { id: bootcamp.id, startDate: bootcamp.startDate };
   const already = bootcamp.released[stage];
-  if (already) return { ok: true, bootcamp: done, releasedAt: already.at, written: 0, attendees: [] };
+  if (already) return { ok: true, bootcamp: done, releasedAt: already.at, written: 0, attendees: [], handover: null };
   const blockers = await releaseBlockers(bootcamp, stage);
   if (blockers.unscored.total > 0) return { ok: false, error: "unscored" };
   if (blockers.noExitExam.total > 0) return { ok: false, error: "no_exit_exam" };
@@ -843,16 +850,31 @@ export async function releaseScores(
       releasedAt: (await cohortBootcamp())?.released[stage]?.at ?? now,
       written: 0,
       attendees: [],
+      handover: null,
     };
   }
   await retrackEmployees(result.emails);
+  // Read again, so a release of the other class made meanwhile still counts.
+  const after = await cohortBootcamp();
+  const last = after?.id === bootcamp.id && releasesLast(after, stage) && (await activeBootcamp())?.id === bootcamp.id;
   return {
     ok: true,
     bootcamp: done,
     releasedAt: result.releasedAt,
     written: result.emails.length,
     attendees: result.emails,
+    handover: last ? await handOverActive(bootcamp.id) : null,
   };
+}
+
+/** What the last release of the active bootcamp would hand over to, for its button to say; null when `stage` is not its last. */
+export async function releaseHandover(
+  bootcamp: CohortBootcamp,
+  stage: ReleaseStage,
+): Promise<{ next: { id: string; startDate: string } | null } | null> {
+  if (bootcamp.released[stage] || !releasesLast(bootcamp, stage)) return null;
+  if ((await activeBootcamp())?.id !== bootcamp.id) return null;
+  return { next: await nextScheduledBootcamp() };
 }
 
 const uuidSchema = z.string().uuid();

@@ -10,7 +10,7 @@
 
 import "server-only";
 
-import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import {
@@ -322,6 +322,50 @@ async function completeIfActive(tx: Pick<typeof db, "update">, id: string): Prom
 /** Names on the audit record who completing the active bootcamp handed back to the rules. */
 function noteUnpinned(unpinned: string[] | null): void {
   if (unpinned) noteAudit({ detail: { unpinnedDeferred: unpinned } });
+}
+
+/** The scheduled bootcamp starting soonest, today or later: the one the active bootcamp hands over to. */
+export async function nextScheduledBootcamp(): Promise<{ id: string; startDate: string } | null> {
+  const [row] = await db
+    .select({ id: bootcamps.id, startDate: bootcamps.startDate })
+    .from(bootcamps)
+    .where(and(eq(bootcamps.status, "scheduled"), gte(bootcamps.startDate, sql`current_date`)))
+    .orderBy(asc(bootcamps.startDate), asc(bootcamps.createdAt))
+    .limit(1);
+  return row ?? null;
+}
+
+export type Handover = {
+  /** False when `id` was no longer the active bootcamp, so nothing changed. */
+  completed: boolean;
+  /** The bootcamp made active in its place; null with none scheduled. */
+  activated: { id: string; startDate: string } | null;
+};
+
+/**
+ * Marks the active bootcamp `id` complete and makes the next scheduled one
+ * (`nextScheduledBootcamp`) active, in one write; with none scheduled, it is
+ * only completed. A release calls it once the bootcamp's last class is out.
+ */
+export async function handOverActive(id: string): Promise<Handover> {
+  const next = await nextScheduledBootcamp();
+  const { completed, activated, unpinned } = await db.transaction(async (tx) => {
+    const unpinned = await completeIfActive(tx, id);
+    if (unpinned === null) return { completed: false, activated: null, unpinned };
+    const made = next
+      ? await tx
+          .update(bootcamps)
+          .set({ status: "active", updatedAt: new Date() })
+          .where(and(eq(bootcamps.id, next.id), eq(bootcamps.status, "scheduled")))
+          .returning({ id: bootcamps.id })
+      : [];
+    return { completed: true, activated: made.length > 0 ? next : null, unpinned };
+  });
+  if (completed) {
+    noteUnpinned(unpinned);
+    await retrackOrg();
+  }
+  return { completed, activated };
 }
 
 export async function createBootcamp(actorId: string, input: BootcampInput): Promise<{ ok: true; id: string } | BootcampFailure> {

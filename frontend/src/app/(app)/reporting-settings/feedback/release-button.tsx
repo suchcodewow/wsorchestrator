@@ -6,6 +6,8 @@
  * assessment, an exit exam, and overall positive and constructive feedback,
  * and its tooltip names who is still waiting on each. Once released, it
  * opens the log of the Slack message to the class's managers as it goes.
+ * The bootcamp's last class to release also says which bootcamp becomes
+ * active in its place.
  */
 
 import { useState } from "react";
@@ -45,10 +47,14 @@ function WaitingList({ heading, waiting }: { heading: string; waiting: Waiting }
   );
 }
 
+/** Set when this class is the active bootcamp's last to release: the release completes it and makes the next one active. */
+export type ReleaseHandoverView = { nextStartDate: string | null } | null;
+
 export function ReleaseButton({
   stage,
   startDate,
   blockers,
+  handover,
   slackLive,
 }: {
   stage: ReleaseStage;
@@ -56,6 +62,7 @@ export function ReleaseButton({
   startDate: string;
   /** Who in the class is still waiting on a score, an exit exam or overall feedback; null when that is not known here. */
   blockers: ReleaseBlockers | null;
+  handover: ReleaseHandoverView;
   /** Whether Slack is live, so the message is sent rather than only logged. */
   slackLive: boolean;
 }) {
@@ -129,6 +136,14 @@ export function ReleaseButton({
               Only release once every assessment is in; a release cannot be taken back.
             </DialogDescription>
           </DialogHeader>
+          {handover && (
+            <p className="text-sm">
+              This is the bootcamp&apos;s last class to release, so it is marked complete
+              {handover.nextStartDate
+                ? ` and the bootcamp starting ${formatDate(handover.nextStartDate)} becomes active.`
+                : ". No bootcamp is scheduled, so none becomes active until one is made active in the Scheduler."}
+            </p>
+          )}
           {error && <p className="text-sm text-destructive">{error}</p>}
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)} disabled={pending}>

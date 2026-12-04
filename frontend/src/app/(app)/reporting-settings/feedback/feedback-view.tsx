@@ -23,6 +23,7 @@ import type { ReleaseStage } from "@/lib/reporting/bootcamp-values";
 import { formatDate, formatWhen } from "@/lib/format-values";
 import type { ViewBootcamp } from "../../reporting/bootcamp/bootcamp-view";
 import { ClassActions } from "./class-actions";
+import type { ReleaseHandoverView } from "./release-button";
 
 /** How often a page showing a run still sending reloads it. */
 export const REFRESH_MS = 2_000;
@@ -101,6 +102,7 @@ export function NoticeResult({ run }: { run: NoticeRun }) {
 export function FeedbackView({
   bootcamp,
   pending,
+  handover,
   slackLive,
   query,
   page,
@@ -108,6 +110,8 @@ export function FeedbackView({
   bootcamp: ViewBootcamp | null;
   /** What each class's Generate button would write, and who its release waits on; null for a class it can no longer run on. */
   pending: Record<ReleaseStage, StagePending | null>;
+  /** For the class whose release is the active bootcamp's last: what it hands over to. */
+  handover: Record<ReleaseStage, ReleaseHandoverView>;
   slackLive: boolean;
   query: ListQuery<ReleaseNoticeSort>;
   page: Page<NoticeRun>;
@@ -124,7 +128,7 @@ export function FeedbackView({
       </motion.div>
 
       <motion.div variants={riseChild}>
-        <ClassActions bootcamp={bootcamp} pending={pending} slackLive={slackLive} />
+        <ClassActions bootcamp={bootcamp} pending={pending} handover={handover} slackLive={slackLive} />
       </motion.div>
 
       <motion.div variants={riseChild} className="flex flex-wrap items-center justify-between gap-3">

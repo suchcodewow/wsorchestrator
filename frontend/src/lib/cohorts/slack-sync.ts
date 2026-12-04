@@ -6,7 +6,8 @@
  *   the active bootcamp's Cohort tab, and the Additional Channel Contacts, in
  *   that bootcamp's channels (see `slack-plan.ts` for which), and takes out
  *   anyone it invited who no longer belongs. Someone it did not invite is
- *   never removed.
+ *   never removed, and a class's channels are left alone once its scores
+ *   are released.
  * - Messages: the intake form's reminders that are due, one direct message
  *   to each person (see `lib/logistics/intake-reminders.ts` for whom, and when).
  *
@@ -30,6 +31,7 @@ import { and, desc, eq, inArray, isNull, lt, ne, or, sql, type SQL } from "drizz
 import { db } from "@/db";
 import {
   EVALS_SETTINGS_KEYS,
+  bootcamps,
   evalsSettings,
   slackChannelMembers,
   slackChannels,
@@ -54,7 +56,16 @@ import {
 import { INTAKE_FORM_HEADINGS, intakeInviteText, intakeReminderText } from "@/lib/logistics/intake-values";
 import { answeredIntake, getIntakeForm } from "@/lib/logistics/intake";
 import { cohortStageOf } from "@/lib/evals/current-cohort";
-import { channelAudience, cohortChannels, planMembership, type CohortChannel, type CohortChannelKind } from "@/lib/cohorts/slack-plan";
+import {
+  channelAudience,
+  cohortChannels,
+  openChannels,
+  planMembership,
+  type CohortChannel,
+  type CohortChannelKind,
+  type CohortStage,
+} from "@/lib/cohorts/slack-plan";
+import { classAttendees } from "@/lib/reporting/bootcamp";
 import { forgetTestArtifact, getTestGroup, outboundCohort, recordTestArtifact, testArtifacts } from "@/lib/cohorts/test-group";
 import type { SlackSyncChangeSort, SlackSyncSort } from "@/lib/list-specs";
 import { pageWindow, toPage, type ListQuery, type Page } from "@/lib/paging";
@@ -496,6 +507,20 @@ async function syncChannel(
  * it cannot see who is already in a channel: every channel the sync has not
  * found or made is one to create, and everyone it should hold is one to add.
  */
+/**
+ * Which of `bootcampId`'s classes have their scores released, and, once its
+ * Bootcamp class is, everyone scored in it, lowercased: they finished it.
+ */
+async function classProgress(bootcampId: string): Promise<{ released: Record<CohortStage, boolean>; finishedBootcamp: Set<string> }> {
+  const [row] = await db
+    .select({ btc: bootcamps.btcReleasedAt, int: bootcamps.intReleasedAt })
+    .from(bootcamps)
+    .where(eq(bootcamps.id, bootcampId));
+  const released = { bootcamp: Boolean(row?.btc), intermediate: Boolean(row?.int) };
+  const finishedBootcamp = new Set(released.bootcamp ? (await classAttendees(bootcampId, "bootcamp")).map((e) => e.toLowerCase()) : []);
+  return { released, finishedBootcamp };
+}
+
 async function syncChannels(slack: SlackClient | null, runId: string, dryRun: boolean, log: RunLog): Promise<string | null> {
   const bootcamp = await activeBootcamp();
   if (!bootcamp) return "No bootcamp is active in the Scheduler, so no channels were synced.";
@@ -503,12 +528,14 @@ async function syncChannels(slack: SlackClient | null, runId: string, dryRun: bo
 
   // With the test group on, its own channels and its own people; the channel contacts are real people, so none.
   const { cohort, testSuffix } = await outboundCohort();
-  const channels = cohortChannels(bootcamp.startDate, heldClasses(bootcamp), testSuffix);
+  const { released, finishedBootcamp } = await classProgress(bootcamp.id);
+  const channels = openChannels(cohortChannels(bootcamp.startDate, heldClasses(bootcamp), testSuffix), released);
+  if (channels.length === 0) return "Every class of the active bootcamp is released, so its channels were left as they are.";
   const contacts = testSuffix === null ? await allChannelContacts() : [];
   if (testSuffix !== null && !dryRun) {
     for (const channel of channels) await recordTestArtifact("slack_channel", channel.name);
   }
-  const audiences = new Map(channels.map((ch) => [ch.name, channelAudience(ch, cohort, contacts)]));
+  const audiences = new Map(channels.map((ch) => [ch.name, channelAudience(ch, cohort, contacts, finishedBootcamp)]));
 
   if (!slack) {
     const known = new Set(

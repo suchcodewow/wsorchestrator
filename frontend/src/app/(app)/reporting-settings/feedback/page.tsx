@@ -10,7 +10,7 @@ import { getSlackSyncLive } from "@/lib/cohorts/slack-sync";
 import { pendingParticipation } from "@/lib/evals/participation";
 import { RELEASE_NOTICE_LIST } from "@/lib/list-specs";
 import { parseListQuery } from "@/lib/paging";
-import { cohortBootcamp } from "@/lib/reporting/bootcamp";
+import { cohortBootcamp, releaseHandover } from "@/lib/reporting/bootcamp";
 import { listReleaseNotices } from "@/lib/reporting/release-notice";
 import { FeedbackView } from "./feedback-view";
 
@@ -28,6 +28,10 @@ export default async function FeedbackManagementPage({
     getSlackSyncLive(),
     listReleaseNotices(query),
   ]);
+  const [btcHandover, intHandover] = bootcamp
+    ? await Promise.all([releaseHandover(bootcamp, "bootcamp"), releaseHandover(bootcamp, "intermediate")])
+    : [null, null];
+  const toView = (h: typeof btcHandover) => h && { nextStartDate: h.next?.startDate ?? null };
 
   return (
     <FeedbackView
@@ -48,6 +52,7 @@ export default async function FeedbackManagementPage({
         }
       }
       pending={pending}
+      handover={{ bootcamp: toView(btcHandover), intermediate: toView(intHandover) }}
       slackLive={live}
       query={query}
       page={{
