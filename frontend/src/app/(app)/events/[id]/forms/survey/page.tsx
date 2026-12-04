@@ -1,4 +1,4 @@
-/** The Survey Results tab: every daily survey the event has sent, and its superlatives, for anyone who can view the event. */
+/** The Survey tab: every daily survey the event has sent, and its superlatives, for anyone who can view the event. */
 
 import { eventPageGate } from "@/lib/events/page-gate";
 import { listEventSurveyResults } from "@/lib/surveys/event-surveys";

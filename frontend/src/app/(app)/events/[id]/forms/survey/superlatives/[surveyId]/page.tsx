@@ -3,7 +3,7 @@
 import { notFound } from "next/navigation";
 import { eventPageGate } from "@/lib/events/page-gate";
 import { getSuperlativeResult } from "@/lib/surveys/superlatives";
-import { SuperlativeResultView } from "../../../../../scheduler/active/survey-results/superlatives/[id]/superlative-result-view";
+import { SuperlativeResultView } from "@/app/(app)/scheduler/active/survey-results/superlatives/[id]/superlative-result-view";
 
 export const dynamic = "force-dynamic";
 
@@ -12,5 +12,5 @@ export default async function EventSuperlativeResultPage({ params }: { params: P
   await eventPageGate(id);
   const survey = await getSuperlativeResult(surveyId);
   if (!survey || survey.eventId !== id) notFound();
-  return <SuperlativeResultView survey={survey} back={{ href: `/events/${id}/survey-results`, label: "Survey Results" }} />;
+  return <SuperlativeResultView survey={survey} back={{ href: `/events/${id}/forms/survey`, label: "Survey" }} />;
 }

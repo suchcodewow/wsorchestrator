@@ -6,7 +6,7 @@ import { eventPageGate } from "@/lib/events/page-gate";
 import { SURVEY_RESPONSE_LIST } from "@/lib/list-specs";
 import { parseListQuery } from "@/lib/paging";
 import { getSurveyResult, listSurveyResponses } from "@/lib/surveys/surveys";
-import { SurveyResultView } from "../../../../scheduler/active/survey-results/[id]/survey-result-view";
+import { SurveyResultView } from "@/app/(app)/scheduler/active/survey-results/[id]/survey-result-view";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +28,7 @@ export default async function EventSurveyResultPage({
       query={query}
       page={await listSurveyResponses(survey.id, query)}
       canSummarize={atLeast(level, "edit")}
-      back={{ href: `/events/${id}/survey-results`, label: "Survey Results" }}
+      back={{ href: `/events/${id}/forms/survey`, label: "Survey" }}
     />
   );
 }
