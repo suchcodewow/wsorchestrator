@@ -12,5 +12,5 @@ export default async function EventSuperlativeResultPage({ params }: { params: P
   await eventPageGate(id);
   const survey = await getSuperlativeResult(surveyId);
   if (!survey || survey.eventId !== id) notFound();
-  return <SuperlativeResultView survey={survey} back={{ href: `/events/${id}/forms/survey`, label: "Survey" }} />;
+  return <SuperlativeResultView survey={survey} back={{ href: `/events/${id}/responses/survey`, label: "Survey" }} />;
 }

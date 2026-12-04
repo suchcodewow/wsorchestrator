@@ -22,7 +22,7 @@ export default async function SurveyResultPage({
   const survey = await getSurveyResult((await params).id);
   if (!survey) notFound();
   // An event's survey is read on the event, by whoever can view it.
-  if (survey.eventId) redirect(`/events/${survey.eventId}/forms/survey/${survey.id}`);
+  if (survey.eventId) redirect(`/events/${survey.eventId}/responses/survey/${survey.id}`);
   const query = parseListQuery(await searchParams, SURVEY_RESPONSE_LIST);
   const session = await auth();
   return (

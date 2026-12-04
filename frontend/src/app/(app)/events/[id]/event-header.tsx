@@ -9,7 +9,7 @@ import { SubTabNav } from "@/components/sub-tab-nav";
 import { TabNav } from "@/components/tab-nav";
 import { Button } from "@/components/ui/button";
 import { EventDialog } from "../event-dialog";
-import { eventTabs, formTabs } from "./tabs";
+import { eventTabs, formTabs, responseTabs } from "./tabs";
 
 export function EventTabs({ id }: { id: string }) {
   return <TabNav tabs={eventTabs(id)} label="Event" />;
@@ -17,6 +17,10 @@ export function EventTabs({ id }: { id: string }) {
 
 export function FormTabs({ id }: { id: string }) {
   return <SubTabNav tabs={formTabs(id)} label="Forms" />;
+}
+
+export function ResponseTabs({ id }: { id: string }) {
+  return <SubTabNav tabs={responseTabs(id)} label="Responses" />;
 }
 
 export function EditEventButton({

@@ -25,7 +25,7 @@ export function EventSurveysView({
   superlatives: EventSuperlativesCard | null;
 }) {
   const rowLink = useRowLink();
-  const base = `/events/${eventId}/forms/survey`;
+  const base = `/events/${eventId}/responses/survey`;
   return (
     <motion.div variants={staggerParent(0.05)} initial="hidden" animate="show" className="space-y-6">
       {superlatives && (

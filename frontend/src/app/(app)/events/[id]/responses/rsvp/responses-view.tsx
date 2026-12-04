@@ -13,7 +13,7 @@ import { DIETARY_KEYS, DIETARY_OTHER, HAS_OPTIONS, isDietaryQuestion, type Intak
 import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
 import { cn } from "@/lib/utils";
-import { formatDays } from "../../format";
+import { formatDays } from "../../../format";
 import { formatWhen } from "@/lib/format-values";
 
 const SHOWN: { id: "yes" | "no" | null; label: string }[] = [

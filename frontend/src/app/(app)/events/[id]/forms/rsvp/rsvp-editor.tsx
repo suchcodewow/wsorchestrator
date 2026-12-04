@@ -202,7 +202,7 @@ export function RsvpEditor({
           />
         </motion.section>
         <motion.p variants={riseChild} className="rounded-xl border bg-card px-5 py-2.5 text-sm text-muted-foreground">
-          Every RSVP asks for dietary needs first, as the bootcamp forms do; their tally is on RSVP responses.
+          Every RSVP asks for dietary needs first, as the bootcamp forms do; their tally is on Responses.
         </motion.p>
         <QuestionListEditor
           questions={questions}

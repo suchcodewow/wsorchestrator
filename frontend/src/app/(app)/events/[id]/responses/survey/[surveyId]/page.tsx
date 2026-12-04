@@ -28,7 +28,7 @@ export default async function EventSurveyResultPage({
       query={query}
       page={await listSurveyResponses(survey.id, query)}
       canSummarize={atLeast(level, "edit")}
-      back={{ href: `/events/${id}/forms/survey`, label: "Survey" }}
+      back={{ href: `/events/${id}/responses/survey`, label: "Survey" }}
     />
   );
 }
