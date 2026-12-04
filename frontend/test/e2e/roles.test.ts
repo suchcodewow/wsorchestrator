@@ -1288,7 +1288,7 @@ describe("someone named on an event", () => {
       ["eventGuest", "GET", `/events/${guestEvent}/roster`, undefined, 200],
       ["eventGuest", "GET", `/api/events/${guestEvent}/rsvp/summary`, undefined, 200],
       // Survey results are for everyone who can view the event; sending them takes Edit.
-      ["eventGuest", "GET", `/events/${guestEvent}/survey-results`, undefined, 200],
+      ["eventGuest", "GET", `/events/${guestEvent}/forms/survey`, undefined, 200],
       ["eventGuest", "GET", `/api/events/${guestEvent}/survey-results`, undefined, 200],
       ["eventGuest", "GET", `/api/events/${guestEvent}/surveys`, undefined, 200],
       ["eventGuest", "POST", `/api/events/${guestEvent}/surveys`, {}, 403],
