@@ -13,6 +13,7 @@ import { db } from "@/db";
 import {
   EVENT_ACCESS_LEVELS,
   EVENT_LIMITS,
+  EVENT_REGIONS,
   EVENT_STATUSES,
   employees,
   additionalStaff,
@@ -31,7 +32,7 @@ import {
 import { noteAudit } from "@/lib/audit-context";
 import { namedOn } from "@/lib/events/access";
 import { refreshRoster } from "@/lib/events/roster";
-import { trackDatesOf, trackDaysOf, type TrackDays } from "@/lib/events/track-dates";
+import { hotelDatesError, trackDatesOf, trackDaysOf, type TrackDays } from "@/lib/events/track-dates";
 import type { EventSort } from "@/lib/list-specs";
 import { pageWindow, toPage, type ListQuery, type Page } from "@/lib/paging";
 import { orderFor, searchAny } from "@/lib/paging-sql";
@@ -102,10 +103,7 @@ export async function listEvents(
   return toPage(rows, query.page);
 }
 
-/**
- * One track: its dates, and the same as days of the event (`startDay` is the
- * event day its day 1 falls on). Its hotel nights are dates, the night of each.
- */
+/** One track: its dates, and the same as days of the event (`startDay` is the event day its day 1 falls on). */
 export type TrackRow = {
   id: string;
   name: string;
@@ -113,8 +111,6 @@ export type TrackRow = {
   endDate: string;
   startDay: number;
   days: number;
-  hotelFrom: string | null;
-  hotelTo: string | null;
   ruleGroupId: string | null;
   sessions: number;
 };
@@ -132,7 +128,9 @@ export type EventDetail = {
   facilityName: string | null;
   ruleGroupId: string | null;
   ruleGroupName: string | null;
-  rosterLocked: boolean;
+  /** The first check-in and last check-out of the hotel Harness books; both null for none. */
+  hotelFrom: string | null;
+  hotelTo: string | null;
   rosterRefreshedAt: Date | null;
   rsvpOpen: boolean;
   rsvpIntroduction: string;
@@ -151,8 +149,6 @@ export async function eventTracksOf(eventId: string): Promise<TrackRow[]> {
       name: eventTracks.name,
       startDay: eventTracks.startDay,
       days: eventTracks.days,
-      hotelFrom: eventTracks.hotelFrom,
-      hotelTo: eventTracks.hotelTo,
       ruleGroupId: eventTracks.ruleGroupId,
       sessions: sql<number>`(select count(*)::int from ${scheduleSessions} s where s.event_track_id = ${eventTracks}.id)`,
     })
@@ -193,7 +189,8 @@ export async function getEvent(id: string): Promise<EventDetail | null> {
       facilityName: sql<string | null>`(select f.name from ${facilities} f where f.id = ${events}.facility_id)`,
       ruleGroupId: events.ruleGroupId,
       ruleGroupName: groupName,
-      rosterLocked: events.rosterLocked,
+      hotelFrom: events.hotelFrom,
+      hotelTo: events.hotelTo,
       rosterRefreshedAt: events.rosterRefreshedAt,
       rsvpOpen: events.rsvpOpen,
       rsvpIntroduction: events.rsvpIntroduction,
@@ -226,9 +223,6 @@ export const trackInputSchema = z.object({
   name: z.string().trim().min(1).max(EVENT_LIMITS.name),
   startDate: isoDay,
   endDate: isoDay,
-  /** The first and last nights its attendees need a hotel room, each the night of that date; both null for none. */
-  hotelFrom: isoDay.nullable().default(null),
-  hotelTo: isoDay.nullable().default(null),
   ruleGroupId: z.string().uuid().nullable().default(null),
   /** For a new track: another event's track whose schedule it starts with. */
   copyFrom: z.string().uuid().optional(),
@@ -256,16 +250,29 @@ function staffNamedAccess(raw: unknown): unknown {
   return { ...rest, staff: access };
 }
 
-const eventFields = z.object({
-  name: z.string().trim().min(1).max(EVENT_LIMITS.name),
-  location: z.string().trim().max(EVENT_LIMITS.location).default(""),
-  status: z.enum(EVENT_STATUSES).default("active"),
-  facilityId: z.string().uuid().nullable().default(null),
-  ruleGroupId: z.string().uuid().nullable().default(null),
-  rosterLocked: z.boolean().default(false),
-  tracks: tracksSchema,
-  staff: z.array(staffInputSchema).max(EVENT_LIMITS.staff).default([]),
-});
+/** A region, or blank for none. */
+const regionSchema = z.union([z.enum(EVENT_REGIONS), z.literal("")]);
+
+/** The hotel's dates, when a body gives either, must be a pair `hotelDatesError` accepts. */
+function checkHotel(body: { hotelFrom?: string | null; hotelTo?: string | null }, ctx: z.RefinementCtx) {
+  if (body.hotelFrom === undefined && body.hotelTo === undefined) return;
+  const error = hotelDatesError(body.hotelFrom ?? null, body.hotelTo ?? null);
+  if (error) ctx.addIssue({ code: "custom", message: error, path: ["hotelTo"] });
+}
+
+const eventFields = z
+  .object({
+    name: z.string().trim().min(1).max(EVENT_LIMITS.name),
+    location: regionSchema.default(""),
+    status: z.enum(EVENT_STATUSES).default("active"),
+    facilityId: z.string().uuid().nullable().default(null),
+    ruleGroupId: z.string().uuid().nullable().default(null),
+    hotelFrom: isoDay.nullable().default(null),
+    hotelTo: isoDay.nullable().default(null),
+    tracks: tracksSchema,
+    staff: z.array(staffInputSchema).max(EVENT_LIMITS.staff).default([]),
+  })
+  .superRefine(checkHotel);
 
 export const eventInputSchema = z.preprocess(staffNamedAccess, eventFields);
 
@@ -274,15 +281,17 @@ export const eventPatchSchema = z.preprocess(
   z
     .object({
       name: z.string().trim().min(1).max(EVENT_LIMITS.name),
-      location: z.string().trim().max(EVENT_LIMITS.location),
+      location: regionSchema,
       status: z.enum(EVENT_STATUSES),
       facilityId: z.string().uuid().nullable(),
       ruleGroupId: z.string().uuid().nullable(),
-      rosterLocked: z.boolean(),
+      hotelFrom: isoDay.nullable(),
+      hotelTo: isoDay.nullable(),
       tracks: tracksSchema,
       staff: z.array(staffInputSchema).max(EVENT_LIMITS.staff),
     })
-    .partial(),
+    .partial()
+    .superRefine(checkHotel),
 );
 
 export type EventInput = z.infer<typeof eventInputSchema>;
@@ -335,8 +344,6 @@ async function setTracks(tx: Tx, eventId: string, actorId: string, input: z.infe
       position,
       startDay: t.startDay,
       days: t.days,
-      hotelFrom: t.hotelFrom,
-      hotelTo: t.hotelTo,
       ruleGroupId: t.ruleGroupId,
     };
     if (t.id) {
@@ -422,7 +429,8 @@ export async function createEvent(actorId: string, input: EventInput): Promise<{
           startDate: input.tracks[0]!.startDate,
           facilityId: input.facilityId,
           ruleGroupId: input.ruleGroupId,
-          rosterLocked: input.rosterLocked,
+          hotelFrom: input.hotelFrom,
+          hotelTo: input.hotelTo,
           createdBy: actorId,
         })
         .returning({ id: events.id });
@@ -489,7 +497,7 @@ export async function updateEvent(
       ...(patch.staff && { staff: patch.staff.map((a) => `${a.email}:${a.level}`) }),
     },
   });
-  if (patch.tracks || patch.ruleGroupId !== undefined || patch.rosterLocked === false) await refreshAfterSave(id);
+  if (patch.tracks || patch.ruleGroupId !== undefined) await refreshAfterSave(id);
   return result;
 }
 

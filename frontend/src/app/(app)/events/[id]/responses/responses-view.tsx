@@ -13,6 +13,7 @@ import { DIETARY_KEYS, DIETARY_OTHER, HAS_OPTIONS, isDietaryQuestion, type Intak
 import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
 import { cn } from "@/lib/utils";
+import { formatDays } from "../../format";
 import { formatWhen } from "@/lib/format-values";
 
 const SHOWN: { id: "yes" | "no" | null; label: string }[] = [
@@ -28,6 +29,7 @@ export function ResponsesView({
   page,
   questions,
   hidesSensitive,
+  hotel,
 }: {
   query: ListQuery<EventRsvpSort>;
   attending: "yes" | "no" | null;
@@ -35,6 +37,8 @@ export function ResponsesView({
   page: Page<RsvpRow>;
   questions: EventQuestion[];
   hidesSensitive: boolean;
+  /** Whether Harness books the event's hotel, so each RSVP may pick its nights. */
+  hotel: boolean;
 }) {
   const { set } = useListParams();
   const sortProps = { sort: query.sort, dir: query.dir };
@@ -117,6 +121,7 @@ export function ResponsesView({
                   <SortHeader column="attending" {...sortProps}>
                     Coming
                   </SortHeader>
+                  {hotel && <PlainHeader>Hotel</PlainHeader>}
                   {questions.map((q) => (
                     <PlainHeader key={q.id} className="max-w-60">
                       <span className="inline-flex items-center gap-1">
@@ -138,6 +143,15 @@ export function ResponsesView({
                       <div className="text-xs text-muted-foreground">{r.email}</div>
                     </td>
                     <td className="px-5 py-2.5">{r.attending ? "Yes" : "No"}</td>
+                    {hotel && (
+                      <td className="px-5 py-2.5 whitespace-nowrap tabular-nums">
+                        {r.hotelArrival && r.hotelDeparture ? (
+                          formatDays(r.hotelArrival, r.hotelDeparture)
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
+                    )}
                     {questions.map((q) => {
                       if (isDietaryQuestion(q)) {
                         const needs = dietaryNeeds(r.answers);
@@ -177,7 +191,7 @@ export function ResponsesView({
                 ))}
                 {page.rows.length === 0 && (
                   <tr>
-                    <td colSpan={questions.length + 3} className="px-5 py-8 text-center text-muted-foreground">
+                    <td colSpan={questions.length + (hotel ? 4 : 3)} className="px-5 py-8 text-center text-muted-foreground">
                       {query.q ? "No RSVP matches that search." : "No RSVPs yet."}
                     </td>
                   </tr>

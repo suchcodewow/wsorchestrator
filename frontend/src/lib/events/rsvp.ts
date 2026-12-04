@@ -5,6 +5,10 @@
  * (`RSVP_DIETARY_QUESTION`) and the event's own questions. An answer to a question marked sensitive (a
  * loyalty number, a passport name) is read only at the Admin level: by an
  * Events Administrator, or someone they named at Admin on that event.
+ *
+ * Every RSVP shows its reader the tracks they are on, with their dates. When
+ * Harness books the event's hotel, someone coming may pick the days they
+ * check in and out, within the event's hotel dates.
  */
 
 import "server-only";
@@ -12,9 +16,20 @@ import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { employees, eventRoster, eventRsvpResponses, eventRsvpTemplates, events, type EventQuestion } from "@/db/schema";
+import {
+  EVENT_LIMITS,
+  employees,
+  eventRoster,
+  eventRosterTracks,
+  eventRsvpResponses,
+  eventRsvpTemplates,
+  eventTracks,
+  events,
+  type EventQuestion,
+} from "@/db/schema";
 import { noteAudit } from "@/lib/audit-context";
 import { endDate } from "@/lib/events/events";
+import { trackDatesOf } from "@/lib/events/track-dates";
 import { keepAnswersTo, visibleQuestions, withRsvpDietary, type RsvpForm } from "@/lib/events/questions";
 import type { EventRsvpSort } from "@/lib/list-specs";
 import {
@@ -89,24 +104,47 @@ export type MyRsvp = {
   startDate: string;
   endDate: string;
   open: boolean;
+  /** The tracks they are on, in the event's order. */
+  tracks: { name: string; startDate: string; endDate: string }[];
+  /** The first check-in and last check-out of the hotel Harness books, or null if it books none. */
+  hotel: { from: string; to: string } | null;
   form: RsvpForm;
   attending: boolean | null;
   answers: IntakeAnswers;
+  hotelArrival: string | null;
+  hotelDeparture: string | null;
   submittedAt: Date | null;
 };
 
 /** Whether `email` is on an event's roster and not taken off it. */
 async function onRoster(eventId: string, email: string): Promise<boolean> {
+  return (await rosterIdOf(eventId, email)) !== null;
+}
+
+async function rosterIdOf(eventId: string, email: string): Promise<string | null> {
   const [row] = await db
     .select({ id: eventRoster.id })
     .from(eventRoster)
     .where(and(eq(eventRoster.eventId, eventId), eq(eventRoster.email, email.toLowerCase()), eq(eventRoster.excluded, false)));
-  return Boolean(row);
+  return row?.id ?? null;
+}
+
+/** The tracks one person on the roster is on, with their dates. */
+async function tracksOfPerson(rosterId: string, eventStart: string): Promise<MyRsvp["tracks"]> {
+  const rows = await db
+    .select({ name: eventTracks.name, startDay: eventTracks.startDay, days: eventTracks.days })
+    .from(eventRosterTracks)
+    .innerJoin(eventTracks, eq(eventTracks.id, eventRosterTracks.trackId))
+    .where(eq(eventRosterTracks.rosterId, rosterId))
+    .orderBy(eventTracks.position, eventTracks.createdAt)
+    .limit(EVENT_LIMITS.tracks);
+  return rows.map((t) => ({ name: t.name, ...trackDatesOf(eventStart, t) }));
 }
 
 /** Someone's RSVP as they would see it, or null if they are not on the roster. */
 export async function myRsvp(eventId: string, email: string): Promise<MyRsvp | null> {
-  if (!(await onRoster(eventId, email))) return null;
+  const rosterId = await rosterIdOf(eventId, email);
+  if (!rosterId) return null;
   const [event] = await db
     .select({
       name: events.name,
@@ -116,12 +154,21 @@ export async function myRsvp(eventId: string, email: string): Promise<MyRsvp | n
       open: events.rsvpOpen,
       introduction: events.rsvpIntroduction,
       questions: events.rsvpQuestions,
+      hotelFrom: events.hotelFrom,
+      hotelTo: events.hotelTo,
     })
     .from(events)
     .where(eq(events.id, eventId));
   if (!event) return null;
+  const tracks = await tracksOfPerson(rosterId, event.startDate);
   const [latest] = await db
-    .select({ attending: eventRsvpResponses.attending, answers: eventRsvpResponses.answers, submittedAt: eventRsvpResponses.submittedAt })
+    .select({
+      attending: eventRsvpResponses.attending,
+      answers: eventRsvpResponses.answers,
+      hotelArrival: eventRsvpResponses.hotelArrival,
+      hotelDeparture: eventRsvpResponses.hotelDeparture,
+      submittedAt: eventRsvpResponses.submittedAt,
+    })
     .from(eventRsvpResponses)
     .where(and(eq(eventRsvpResponses.eventId, eventId), eq(eventRsvpResponses.email, email.toLowerCase())))
     .orderBy(sql`${eventRsvpResponses.submittedAt} desc`)
@@ -133,16 +180,36 @@ export async function myRsvp(eventId: string, email: string): Promise<MyRsvp | n
     startDate: event.startDate,
     endDate: event.endDate,
     open: event.open,
+    tracks,
+    hotel: event.hotelFrom && event.hotelTo ? { from: event.hotelFrom, to: event.hotelTo } : null,
     form: { introduction: event.introduction, questions: withRsvpDietary(event.questions) },
     attending: latest?.attending ?? null,
     answers: latest?.answers ?? {},
+    hotelArrival: latest?.hotelArrival ?? null,
+    hotelDeparture: latest?.hotelDeparture ?? null,
     submittedAt: latest?.submittedAt ?? null,
   };
 }
 
-export const rsvpSubmissionSchema = intakeSubmissionSchema.extend({ attending: z.boolean() }).strict();
+const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
-export type RsvpError = AnswerProblem | { problem: "not_on_roster" } | { problem: "closed" };
+export const rsvpSubmissionSchema = intakeSubmissionSchema
+  .extend({
+    attending: z.boolean(),
+    /** The days they check in to and out of the hotel Harness books; both null, or left out, for no room. */
+    hotelArrival: isoDay.nullable().default(null),
+    hotelDeparture: isoDay.nullable().default(null),
+  })
+  .strict();
+
+export type RsvpError = AnswerProblem | { problem: "not_on_roster" } | { problem: "closed" } | { problem: "hotel_dates" };
+
+/** Whether picked hotel dates fit the event's: both or neither, checking out after checking in, all within its hotel. */
+function hotelDatesFit(arrival: string | null, departure: string | null, hotel: { from: string | null; to: string | null }): boolean {
+  if (arrival === null && departure === null) return true;
+  if (arrival === null || departure === null || !hotel.from || !hotel.to) return false;
+  return hotel.from <= arrival && arrival < departure && departure <= hotel.to;
+}
 
 /**
  * Saves `email`'s RSVP as a new row. Someone coming answers the form as it
@@ -152,22 +219,29 @@ export type RsvpError = AnswerProblem | { problem: "not_on_roster" } | { problem
 export async function saveRsvp(
   eventId: string,
   email: string,
-  input: z.infer<typeof rsvpSubmissionSchema>,
+  input: z.input<typeof rsvpSubmissionSchema>,
   savedBy: string | null = null,
 ): Promise<{ ok: true } | { ok: false; error: RsvpError }> {
   const address = email.toLowerCase();
   noteAudit({ target: eventId, targetLabel: `RSVP of ${address}`, detail: { attending: input.attending } });
   if (!(await onRoster(eventId, address))) return { ok: false, error: { problem: "not_on_roster" } };
-  const [event] = await db.select({ open: events.rsvpOpen, questions: events.rsvpQuestions }).from(events).where(eq(events.id, eventId));
+  const [event] = await db
+    .select({ open: events.rsvpOpen, questions: events.rsvpQuestions, hotelFrom: events.hotelFrom, hotelTo: events.hotelTo })
+    .from(events)
+    .where(eq(events.id, eventId));
   if (!event) return { ok: false, error: { problem: "not_on_roster" } };
   if (!event.open && !savedBy) return { ok: false, error: { problem: "closed" } };
   let answers: IntakeAnswers = {};
+  let hotel = { hotelArrival: null as string | null, hotelDeparture: null as string | null };
   if (input.attending) {
     const checked = checkAnswers({ introduction: "", questions: withRsvpDietary(event.questions) }, input.answers);
     if (!checked.ok) return { ok: false, error: checked.error };
     answers = checked.answers;
+    hotel = { hotelArrival: input.hotelArrival ?? null, hotelDeparture: input.hotelDeparture ?? null };
+    if (!hotelDatesFit(hotel.hotelArrival, hotel.hotelDeparture, { from: event.hotelFrom, to: event.hotelTo }))
+      return { ok: false, error: { problem: "hotel_dates" } };
   }
-  await db.insert(eventRsvpResponses).values({ eventId, email: address, attending: input.attending, answers, savedBy });
+  await db.insert(eventRsvpResponses).values({ eventId, email: address, attending: input.attending, answers, ...hotel, savedBy });
   return { ok: true };
 }
 
@@ -190,12 +264,23 @@ export async function saveAttendance(
   if (!event) return { ok: false, error: { problem: "not_on_roster" } };
   if (!event.open) return { ok: false, error: { problem: "closed" } };
   const [latest] = await db
-    .select({ answers: eventRsvpResponses.answers })
+    .select({
+      answers: eventRsvpResponses.answers,
+      hotelArrival: eventRsvpResponses.hotelArrival,
+      hotelDeparture: eventRsvpResponses.hotelDeparture,
+    })
     .from(eventRsvpResponses)
     .where(and(eq(eventRsvpResponses.eventId, eventId), eq(eventRsvpResponses.email, address)))
     .orderBy(sql`${eventRsvpResponses.submittedAt} desc`)
     .limit(1);
-  await db.insert(eventRsvpResponses).values({ eventId, email: address, attending, answers: attending ? (latest?.answers ?? {}) : {} });
+  await db.insert(eventRsvpResponses).values({
+    eventId,
+    email: address,
+    attending,
+    answers: attending ? (latest?.answers ?? {}) : {},
+    hotelArrival: attending ? (latest?.hotelArrival ?? null) : null,
+    hotelDeparture: attending ? (latest?.hotelDeparture ?? null) : null,
+  });
   return { ok: true };
 }
 
@@ -207,6 +292,9 @@ export type RsvpRow = {
   attending: boolean;
   /** Only the answers the reader may see. */
   answers: IntakeAnswers;
+  /** The days they check in to and out of the hotel; null for no room picked. */
+  hotelArrival: string | null;
+  hotelDeparture: string | null;
   submittedAt: Date;
 };
 
@@ -218,7 +306,7 @@ const SORT = {
 
 /** Each person's latest RSVP and who they are, as SQL rows `x`. */
 const latestRsvps = (eventId: string) => sql`
-  select distinct on (v.email) v.email, v.attending, v.answers, v.submitted_at,
+  select distinct on (v.email) v.email, v.attending, v.answers, v.hotel_arrival::text as hotel_arrival, v.hotel_departure::text as hotel_departure, v.submitted_at,
          coalesce(
            (select nullif(e.full_name, '') from ${employees} e where e.email = v.email order by e.active desc limit 1),
            (select nullif(trim(r.first_name || ' ' || r.last_name), '') from ${eventRoster} r where r.event_id = v.event_id and r.email = v.email),
@@ -248,6 +336,8 @@ export async function listRsvps(
     name: string;
     attending: boolean;
     answers: IntakeAnswers;
+    hotel_arrival: string | null;
+    hotel_departure: string | null;
     submitted_at: string | Date;
   }>(sql`
     select * from (${latestRsvps(eventId)}) x
@@ -262,6 +352,8 @@ export async function listRsvps(
       name: r.name,
       attending: r.attending,
       answers: keepVisible(r.answers, questions),
+      hotelArrival: r.hotel_arrival,
+      hotelDeparture: r.hotel_departure,
       submittedAt: new Date(r.submitted_at),
     })),
     query.page,

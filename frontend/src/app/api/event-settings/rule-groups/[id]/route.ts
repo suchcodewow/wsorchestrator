@@ -1,4 +1,4 @@
-/** One rule group: reading, changing or removing it. Changing it refreshes every unlocked roster that follows it. */
+/** One rule group: reading, changing or removing it. Changing it refreshes every roster that follows it. */
 
 import { NextResponse } from "next/server";
 import { z } from "zod";

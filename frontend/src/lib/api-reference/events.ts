@@ -18,8 +18,7 @@ import type { EndpointGroup, Field } from "./types";
 const EVENT_ID: Field = { name: "id", type: "string", required: true, note: "the event's id" };
 const SESSION_ID: Field = { name: "sessionId", type: "string", required: true, note: "the session's id" };
 
-const TRACK_SHAPE =
-  "{ id, name, startDate, endDate, startDay: number, days: number, hotelFrom: string | null, hotelTo: string | null, ruleGroupId: string | null, sessions: number }";
+const TRACK_SHAPE = "{ id, name, startDate, endDate, startDay: number, days: number, ruleGroupId: string | null, sessions: number }";
 const STAFF_SHAPE = '{ email, level: "view" | "edit" | "admin", name: string | null }';
 const QUESTION_SHAPE =
   '{ id, kind: "short" | "paragraph" | "choice" | "checkboxes" | "dropdown", title, description, required: boolean, options: string[], other: boolean, sensitive: boolean }';
@@ -45,20 +44,28 @@ const fieldList = Object.entries(EVENT_FIELDS)
 
 const EVENT_BODY: Field[] = [
   { name: "name", type: "string", required: true, note: `up to ${EVENT_LIMITS.name} characters` },
-  { name: "location", type: "string", note: `where it is held, up to ${EVENT_LIMITS.location} characters` },
+  { name: "location", type: '"US" | "EMEA" | "APAC" | "LATAM" | ""', note: "the region it is held in; blank for none" },
   { name: "status", type: '"active" | "complete"', note: "set by hand, any number active at once; default active" },
   { name: "facilityId", type: "string | null", note: "a Scheduler settings facility, whose rooms its sessions use" },
   { name: "ruleGroupId", type: "string | null", note: "the rule group its roster follows" },
-  { name: "rosterLocked", type: "boolean", note: "true keeps the roster as it is through HiBob syncs, apart from marking leavers" },
+  {
+    name: "hotelFrom",
+    type: "string | null",
+    note: "YYYY-MM-DD, the first day anyone may check in to the hotel Harness books for everyone on the roster; with hotelTo, or both null for no hotel. Each attendee picks their own days within it on the RSVP",
+  },
+  {
+    name: "hotelTo",
+    type: "string | null",
+    note: "YYYY-MM-DD, the last day anyone may check out, after hotelFrom and at most 90 nights from it",
+  },
   {
     name: "tracks",
-    type: "{ id?, name, startDate, endDate, hotelFrom, hotelTo, ruleGroupId, copyFrom? }[]",
+    type: "{ id?, name, startDate, endDate, ruleGroupId, copyFrom? }[]",
     required: true,
     note:
       `1 to ${EVENT_LIMITS.tracks}, in order. Give a track's id to keep it, its schedule and who is on it; a track left out is removed with its schedule. ` +
       `startDate and endDate are YYYY-MM-DD, its first and last days, at most ${EVENT_LIMITS.trackDays} days apart; the event has no dates of its own and runs from its earliest track's first day, which every track starts within ${EVENT_LIMITS.trackStart} days of. ` +
       "A track's sessions keep their day of the track, so moving its dates moves its schedule; days a shorter track no longer has lose their sessions. " +
-      "hotelFrom and hotelTo are YYYY-MM-DD, the first and last nights its attendees need a room, each the night of that date, from the night before the event's first day; both null for none. " +
       "ruleGroupId narrows the track to those of the roster that group matches. copyFrom, on a new track, is another event's track whose sessions it starts with.",
   },
   {
@@ -145,7 +152,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         access: "eventReader",
         token: true,
         params: [EVENT_ID],
-        returns: `{ id, name, location, startDate, endDate, status: "active" | "complete", facilityId, facilityName, ruleGroupId, ruleGroupName, rosterLocked, rosterRefreshedAt, rsvpOpen, rsvpIntroduction, rsvpQuestions: ${QUESTION_SHAPE}[], rsvpTemplateId, tracks: ${TRACK_SHAPE}[], staff: ${STAFF_SHAPE}[], level }`,
+        returns: `{ id, name, location, startDate, endDate, status: "active" | "complete", facilityId, facilityName, ruleGroupId, ruleGroupName, hotelFrom: string | null, hotelTo: string | null, rosterRefreshedAt, rsvpOpen, rsvpIntroduction, rsvpQuestions: ${QUESTION_SHAPE}[], rsvpTemplateId, tracks: ${TRACK_SHAPE}[], staff: ${STAFF_SHAPE}[], level }`,
         errors: [{ status: 404, error: "not_found", when: "no such event, or one you cannot open" }],
       },
       {
@@ -155,7 +162,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         access: "eventEditor",
         token: true,
         notes:
-          "Changing its tracks or rule group, or unlocking its roster, refreshes the roster. Someone at Edit changes everything but staff, its Additional Staff, which is an admin's on the event.",
+          "Changing its tracks or rule group refreshes the roster. Give hotelFrom and hotelTo together. Someone at Edit changes everything but staff, its Additional Staff, which is an admin's on the event.",
         params: [EVENT_ID],
         body: { kind: "json", fields: EVENT_BODY.map((f) => ({ ...f, required: false })) },
         returns: "{ ok: true }",
@@ -466,9 +473,11 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         summary: "Brings the roster up to date with its rules now, as a HiBob sync would.",
         access: "eventEditor",
         token: true,
-        notes: "A locked roster only has its leavers marked, unless force is true.",
         params: [EVENT_ID],
-        body: { kind: "json", fields: [{ name: "force", type: "boolean", note: "refresh a locked roster too" }] },
+        body: {
+          kind: "json",
+          fields: [{ name: "force", type: "boolean", note: "still taken, from when a roster could be locked; does nothing" }],
+        },
         returns: "{ joined: number, dropped: number }",
       },
       {
@@ -563,7 +572,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         notes: "Answers to sensitive questions are left out below admin.",
         params: [EVENT_ID],
         query: [...listQuery(EVENT_RSVP_LIST.sorts, "the name or email", "desc"), { name: "attending", type: '"yes" | "no"' }],
-        returns: `{ responses: { email, name, attending: boolean, answers: Record<questionId, string | string[]>, submittedAt }[], ${PAGE_FIELDS} }`,
+        returns: `{ responses: { email, name, attending: boolean, answers: Record<questionId, string | string[]>, hotelArrival: string | null, hotelDeparture: string | null, submittedAt }[], ${PAGE_FIELDS} }`,
       },
       {
         method: "PUT",
@@ -578,12 +587,27 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
             { name: "email", type: "string", required: true },
             { name: "attending", type: "boolean", required: true },
             { name: "answers", type: "Record<questionId, string | string[]>", required: true, note: "ignored when not attending" },
+            {
+              name: "hotelArrival",
+              type: "string | null",
+              note: "YYYY-MM-DD, the day they check in to the hotel Harness books, on or after the event's hotelFrom; with hotelDeparture, or both null or left out for no room. Ignored when not attending",
+            },
+            {
+              name: "hotelDeparture",
+              type: "string | null",
+              note: "YYYY-MM-DD, the day they check out, after hotelArrival and on or before the event's hotelTo",
+            },
           ],
         },
         returns: "{ ok: true }",
         errors: [
           { status: 400, error: "required", when: "a required question is unanswered; questionId names it" },
           { status: 400, error: "not_an_option", when: "an answer is not one of its question's options" },
+          {
+            status: 400,
+            error: "hotel_dates",
+            when: "only one hotel date is given, check-out is not after check-in, either is outside the event's hotel, or the event has no hotel",
+          },
           { status: 404, error: "not_on_roster", when: "they are not on the roster" },
         ],
       },
@@ -606,7 +630,9 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         access: "rosterMember",
         token: true,
         params: [EVENT_ID],
-        returns: `{ eventId, name, location, startDate, open, form: { introduction, questions: ${QUESTION_SHAPE}[] }, attending: boolean | null, answers, submittedAt }`,
+        notes:
+          "tracks are the tracks you are on, in the event's order. hotel is the hotel Harness books, from its first check-in to its last check-out, or null for none.",
+        returns: `{ eventId, name, location, startDate, endDate, open, tracks: { name, startDate, endDate }[], hotel: { from, to } | null, form: { introduction, questions: ${QUESTION_SHAPE}[] }, attending: boolean | null, answers, hotelArrival: string | null, hotelDeparture: string | null, submittedAt }`,
         errors: [{ status: 404, error: "not_found", when: "no such event, or you are not on its roster" }],
       },
       {
@@ -621,12 +647,27 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           fields: [
             { name: "attending", type: "boolean", required: true },
             { name: "answers", type: "Record<questionId, string | string[]>", required: true, note: "ignored when not attending" },
+            {
+              name: "hotelArrival",
+              type: "string | null",
+              note: "YYYY-MM-DD, the day they check in to the hotel Harness books, on or after the event's hotelFrom; with hotelDeparture, or both null or left out for no room. Ignored when not attending",
+            },
+            {
+              name: "hotelDeparture",
+              type: "string | null",
+              note: "YYYY-MM-DD, the day they check out, after hotelArrival and on or before the event's hotelTo",
+            },
           ],
         },
         returns: "{ ok: true }",
         errors: [
           { status: 400, error: "required", when: "a required question is unanswered; questionId names it" },
           { status: 400, error: "not_an_option", when: "an answer is not one of its question's options" },
+          {
+            status: 400,
+            error: "hotel_dates",
+            when: "only one hotel date is given, check-out is not after check-in, either is outside the event's hotel, or the event has no hotel",
+          },
           { status: 404, error: "not_on_roster", when: "you are not on the roster" },
           { status: 409, error: "closed", when: "the RSVP is not open" },
         ],
@@ -638,7 +679,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         access: "rosterMember",
         token: true,
         notes:
-          "A new row like PUT's, with no answers checked. Coming keeps the answers you last saved, for the form to start from; not coming keeps none. Answer the rest with PUT.",
+          "A new row like PUT's, with no answers checked. Coming keeps the answers and hotel dates you last saved, for the form to start from; not coming keeps none. Answer the rest with PUT.",
         params: [EVENT_ID],
         body: { kind: "json", fields: [{ name: "attending", type: "boolean", required: true }] },
         returns: "{ ok: true }",
@@ -1099,7 +1140,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
       {
         method: "PATCH",
         path: "/api/event-settings/rule-groups/{id}",
-        summary: "Changes a rule group, then refreshes the roster of every unlocked event that follows it.",
+        summary: "Changes a rule group, then refreshes the roster of every event that follows it.",
         access: "eventsAdmin",
         token: true,
         params: [{ name: "id", type: "string", required: true }],

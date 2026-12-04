@@ -4,19 +4,18 @@
  * An event's roster: who is in scope, how many on each track, and the rooms
  * each night needs. Whoever can change the event adds employees and guests by
  * hand, takes people off, picks their tracks, and brings the roster up to
- * date with its rules or locks it as it is.
+ * date with its rules.
  */
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
-import { Lock, LockOpen, Loader2, RefreshCw, UserPlus } from "lucide-react";
+import { Loader2, RefreshCw, UserPlus } from "lucide-react";
 import { HEADER_ROW, LINK_ROW, Pager, PlainHeader, SortHeader, TableSearch, useListParams, useRowLink } from "@/components/data-table";
 import { EmployeePicker } from "@/components/employee-picker";
 import { QUESTION_SELECT } from "@/components/question-list-editor";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { confirmDialog } from "@/components/ui/confirm";
 import type { HotelNight, RosterCounts, RosterFilter, RosterRow } from "@/lib/events/roster";
 import type { EventRosterSort } from "@/lib/list-specs";
 import { riseChild, staggerParent } from "@/lib/motion";
@@ -31,7 +30,6 @@ import { PersonDialog } from "./person-dialog";
 export type RosterEvent = {
   id: string;
   startDate: string;
-  rosterLocked: boolean;
   ruleGroupName: string | null;
   rosterRefreshedAt: string | null;
   tracks: { id: string; name: string }[];
@@ -67,7 +65,7 @@ export function RosterView({
   const router = useRouter();
   const rowLink = useRowLink();
   const { set } = useListParams();
-  const [busy, setBusy] = useState<"add" | "refresh" | "lock" | null>(null);
+  const [busy, setBusy] = useState<"add" | "refresh" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [person, setPerson] = useState<RosterRow | null>(null);
@@ -106,16 +104,7 @@ export function RosterView({
     }
   }
 
-  async function refresh(force: boolean) {
-    if (
-      force &&
-      !(await confirmDialog({
-        title: "Refresh a locked roster?",
-        description: "Everyone the rules now match joins it, and anyone they put on and no longer match comes off.",
-        confirmLabel: "Refresh",
-      }))
-    )
-      return;
+  async function refresh() {
     setBusy("refresh");
     setError(null);
     setNotice(null);
@@ -123,7 +112,7 @@ export function RosterView({
       const res = await fetch(`/api/events/${event.id}/roster/refresh`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ force }),
+        body: "{}",
       });
       const body = await res.json().catch(() => null);
       if (!res.ok) {
@@ -131,24 +120,6 @@ export function RosterView({
         return;
       }
       setNotice(`${body.joined} joined, ${body.dropped} dropped.`);
-      router.refresh();
-    } catch {
-      setError("Could not reach the server.");
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function setLocked(locked: boolean) {
-    setBusy("lock");
-    setError(null);
-    try {
-      const res = await fetch(`/api/events/${event.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rosterLocked: locked }),
-      });
-      if (!res.ok) setError(`Could not ${locked ? "lock" : "unlock"} it (${res.status}).`);
       router.refresh();
     } catch {
       setError("Could not reach the server.");
@@ -166,26 +137,13 @@ export function RosterView({
           {event.tracks.map((t) => (
             <Row key={t.id} label={t.name} value={(counts.tracks[t.id] ?? 0).toLocaleString()} />
           ))}
-          <Row
-            label="Rules"
-            value={
-              <span className="inline-flex items-center gap-1.5">
-                {event.ruleGroupName ?? "None"}
-                {event.rosterLocked && (
-                  <Badge variant="outline">
-                    <Lock className="size-3" />
-                    Locked
-                  </Badge>
-                )}
-              </span>
-            }
-          />
+          <Row label="Rules" value={event.ruleGroupName ?? "None"} />
           {event.rosterRefreshedAt && <Row label="Last refreshed" value={formatWhen(event.rosterRefreshedAt)} />}
         </div>
         <div className="divide-y overflow-hidden rounded-2xl border bg-card text-sm shadow-sm">
           <div className="px-5 py-2.5 font-medium">Hotel rooms</div>
           {nights.length === 0 ? (
-            <p className="px-5 py-2.5 text-muted-foreground">No track has hotel nights.</p>
+            <p className="px-5 py-2.5 text-muted-foreground">Harness is not booking a hotel for this event.</p>
           ) : (
             nights.map((n) => (
               <Row
@@ -211,16 +169,12 @@ export function RosterView({
                 <Button variant="outline" onClick={() => setShowChanges(true)}>
                   Preview changes
                 </Button>
-                <Button variant="outline" disabled={busy !== null} onClick={() => refresh(event.rosterLocked)}>
+                <Button variant="outline" disabled={busy !== null} onClick={() => refresh()}>
                   {busy === "refresh" ? <Loader2 className="animate-spin" /> : <RefreshCw />}
                   Refresh now
                 </Button>
               </>
             )}
-            <Button variant="outline" disabled={busy !== null} onClick={() => setLocked(!event.rosterLocked)}>
-              {busy === "lock" ? <Loader2 className="animate-spin" /> : event.rosterLocked ? <LockOpen /> : <Lock />}
-              {event.rosterLocked ? "Unlock" : "Lock"}
-            </Button>
           </div>
         </motion.div>
       )}

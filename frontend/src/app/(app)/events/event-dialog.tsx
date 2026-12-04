@@ -1,24 +1,26 @@
 "use client";
 
 /**
- * Creates or changes an event: where, whether it is active, the rules its
- * roster follows, its tracks with their dates, and its Additional Staff. The
- * event has no dates of its own; it runs from its earliest track's first day. Saving sends the whole of it; someone
- * at Edit sees the staff but cannot change them, and their save leaves them be.
+ * Creates or changes an event: its name and region, whether it is active, the
+ * rules its roster follows, the hotel Harness books for everyone on it, its
+ * tracks with their dates, and its Additional Staff. The event has no dates of
+ * its own; it runs from its earliest track's first day. Saving sends the whole
+ * of it; someone at Edit sees the staff but cannot change them, and their save
+ * leaves them be. Laid out as the Schedule a workshop form is: filled fields,
+ * and grouped rows in cards.
  */
 
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { Copy, Loader2, Plus, Trash2, X } from "lucide-react";
 import { EmployeePicker } from "@/components/employee-picker";
-import { QUESTION_SELECT } from "@/components/question-list-editor";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { EVENT_ACCESS_LEVELS, EVENT_LIMITS, EVENT_STATUSES, type EventAccessLevel, type EventStatus } from "@/db/schema";
+import { FloatingField, FloatingSelect } from "@/components/ui/floating-field";
+import { EVENT_ACCESS_LEVELS, EVENT_LIMITS, EVENT_REGIONS, EVENT_STATUSES, type EventAccessLevel, type EventStatus } from "@/db/schema";
 import type { EventDetail, TrackRow, TrackSource } from "@/lib/events/events";
 import { ACCESS_LEVEL_LABELS } from "@/lib/events/levels";
-import { daysFrom, shiftDay, trackDaysOf } from "@/lib/events/track-dates";
+import { daysFrom, hotelDatesError, shiftDay, trackDaysOf } from "@/lib/events/track-dates";
 import { riseChild, staggerParent } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { EVENT_STATUS_LABELS, formatDays } from "./format";
@@ -30,10 +32,6 @@ type TrackDraft = {
   /** `YYYY-MM-DD`, or empty until picked. */
   startDate: string;
   endDate: string;
-  hotel: boolean;
-  /** The first and last nights of its hotel, each the night of that date. */
-  hotelFrom: string;
-  hotelTo: string;
   ruleGroupId: string | null;
   copyFrom?: string;
   /** What copyFrom names, to show. */
@@ -43,8 +41,15 @@ type TrackDraft = {
 
 type StaffDraft = { email: string; name: string | null; level: EventAccessLevel };
 
+/** Every card in the form: one radius, clipped so a section header's fill follows the corners. */
+const CARD = "divide-y overflow-hidden rounded-2xl border";
+
+/** A small date field that sits in a card's row. */
+const ROW_DATE =
+  "datetime-field h-8 rounded-md border bg-field px-2 text-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/50";
+
 const ERRORS: Record<string, string> = {
-  invalid: "Check the name and every track: each needs a name and dates, and hotel nights that run forwards.",
+  invalid: "Check the name, the region, the hotel's dates and every track: each needs a name and dates.",
   invalid_dates: "Check the tracks' dates.",
   unknown_track: "A track it copies from is no longer there; pick another.",
   unknown_reference: "The facility or a rule group was removed; pick another.",
@@ -61,9 +66,6 @@ const newTrack = (list: TrackDraft[]): TrackDraft => ({
   name: list.length === 0 ? "Main" : `Track ${list.length + 1}`,
   startDate: list[0]?.startDate ?? "",
   endDate: list[0]?.endDate ?? "",
-  hotel: false,
-  hotelFrom: "",
-  hotelTo: "",
   ruleGroupId: null,
   sessions: 0,
 });
@@ -73,9 +75,6 @@ const draftOf = (t: TrackRow): Omit<TrackDraft, "key"> => ({
   name: t.name,
   startDate: t.startDate,
   endDate: t.endDate,
-  hotel: t.hotelFrom !== null,
-  hotelFrom: t.hotelFrom ?? "",
-  hotelTo: t.hotelTo ?? "",
   ruleGroupId: t.ruleGroupId,
   sessions: t.sessions,
 });
@@ -86,28 +85,16 @@ function today(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-/** Moves a track to start on `startDate`, keeping its length and its hotel nights where they fall against it. */
+/** Moves a track to start on `startDate`, keeping its length. */
 function movedTo(t: TrackDraft, startDate: string): Partial<TrackDraft> {
   if (!startDate || !t.startDate) return { startDate, endDate: t.endDate || startDate };
-  const by = daysFrom(t.startDate, startDate);
-  return {
-    startDate,
-    endDate: t.endDate ? shiftDay(t.endDate, by) : startDate,
-    ...(t.hotel && t.hotelFrom && t.hotelTo && { hotelFrom: shiftDay(t.hotelFrom, by), hotelTo: shiftDay(t.hotelTo, by) }),
-  };
+  return { startDate, endDate: t.endDate ? shiftDay(t.endDate, daysFrom(t.startDate, startDate)) : startDate };
 }
 
 /** The tracks' dates as the server will take them, or why not; null while one is still missing a date. */
 function countedDates(tracks: TrackDraft[]): ReturnType<typeof trackDaysOf> | null {
-  if (tracks.some((t) => !t.startDate || !t.endDate || (t.hotel && (!t.hotelFrom || !t.hotelTo)))) return null;
-  return trackDaysOf(
-    tracks.map((t) => ({
-      startDate: t.startDate,
-      endDate: t.endDate,
-      hotelFrom: t.hotel ? t.hotelFrom : null,
-      hotelTo: t.hotel ? t.hotelTo : null,
-    })),
-  );
+  if (tracks.some((t) => !t.startDate || !t.endDate)) return null;
+  return trackDaysOf(tracks.map((t) => ({ startDate: t.startDate, endDate: t.endDate })));
 }
 
 export function EventDialog({
@@ -182,7 +169,10 @@ function EventForm({
   const [status, setStatus] = useState<EventStatus>("active");
   const [facilityId, setFacilityId] = useState<string | null>(null);
   const [ruleGroupId, setRuleGroupId] = useState<string | null>(null);
-  const [rosterLocked, setRosterLocked] = useState(false);
+  const [hotel, setHotel] = useState(false);
+  /** The first check-in and the last check-out. */
+  const [hotelFrom, setHotelFrom] = useState("");
+  const [hotelTo, setHotelTo] = useState("");
   const [tracks, setTracks] = useState<TrackDraft[]>(() => [newTrack([])]);
   const [staff, setStaff] = useState<StaffDraft[]>([]);
   const [sources, setSources] = useState<TrackSource[]>([]);
@@ -205,11 +195,13 @@ function EventForm({
           }
           const e = (await eventRes.json()) as EventDetail;
           setName(e.name);
-          setLocation(e.location);
+          setLocation((EVENT_REGIONS as readonly string[]).includes(e.location) ? e.location : "");
           setStatus(e.status);
           setFacilityId(e.facilityId);
           setRuleGroupId(e.ruleGroupId);
-          setRosterLocked(e.rosterLocked);
+          setHotel(e.hotelFrom !== null);
+          setHotelFrom(e.hotelFrom ?? "");
+          setHotelTo(e.hotelTo ?? "");
           setTracks(e.tracks.map((t) => ({ key: t.id, id: t.id, ...draftOf(t) })));
           setStaff(e.staff.map((a) => ({ email: a.email, name: a.name, level: a.level })));
           setLoaded(true);
@@ -223,6 +215,22 @@ function EventForm({
 
   function change(k: string, patch: Partial<TrackDraft>) {
     setTracks((list) => list.map((t) => (t.key === k ? { ...t, ...patch } : t)));
+  }
+
+  /** Turns the hotel on from the night before the first day to the last day, or off. */
+  function bookHotel(on: boolean) {
+    setHotel(on);
+    if (!on || (hotelFrom && hotelTo)) return;
+    const starts = tracks.map((t) => t.startDate).filter(Boolean);
+    const ends = tracks.map((t) => t.endDate).filter(Boolean);
+    if (starts.length > 0)
+      setHotelFrom(
+        shiftDay(
+          starts.reduce((a, b) => (b < a ? b : a)),
+          -1,
+        ),
+      );
+    if (ends.length > 0) setHotelTo(ends.reduce((a, b) => (b > a ? b : a)));
   }
 
   function copyTracksOf(source: TrackSource) {
@@ -242,8 +250,6 @@ function EventForm({
           key: key(),
           startDate: shift(draft.startDate),
           endDate: shift(draft.endDate),
-          hotelFrom: shift(draft.hotelFrom),
-          hotelTo: shift(draft.hotelTo),
           copyFrom: t.id,
           copyLabel: `${source.eventName}: ${t.name}`,
         };
@@ -261,14 +267,13 @@ function EventForm({
       status,
       facilityId,
       ruleGroupId,
-      rosterLocked,
+      hotelFrom: hotel ? hotelFrom : null,
+      hotelTo: hotel ? hotelTo : null,
       tracks: tracks.map((t) => ({
         ...(t.id ? { id: t.id } : {}),
         name: t.name,
         startDate: t.startDate,
         endDate: t.endDate,
-        hotelFrom: t.hotel ? t.hotelFrom : null,
-        hotelTo: t.hotel ? t.hotelTo : null,
         ruleGroupId: t.ruleGroupId,
         ...(!t.id && t.copyFrom ? { copyFrom: t.copyFrom } : {}),
       })),
@@ -296,9 +301,11 @@ function EventForm({
   const levels = EVENT_ACCESS_LEVELS.filter((l) => grantsAdmin || l !== "admin");
   const counted = countedDates(tracks);
   const datesError = counted && "error" in counted ? counted.error : null;
+  const hotelError = hotel && hotelFrom && hotelTo ? hotelDatesError(hotelFrom, hotelTo) : null;
+  const hotelReady = !hotel || (hotelFrom !== "" && hotelTo !== "" && hotelError === null);
 
   return (
-    <DialogContent className="sm:max-w-3xl">
+    <DialogContent className="sm:max-w-4xl">
       <DialogHeader>
         <DialogTitle>{eventId ? name || "Event" : "New event"}</DialogTitle>
         {counted && "startDate" in counted && (
@@ -324,235 +331,203 @@ function EventForm({
           className="contents"
         >
           <DialogBody className="grid gap-6">
-            <motion.div variants={riseChild} className="grid gap-4 sm:grid-cols-2">
-              <Field id="ev-name" label="Name">
-                <Input
-                  id="ev-name"
-                  value={name}
-                  maxLength={EVENT_LIMITS.name}
-                  onChange={(e) => setName(e.target.value)}
-                  required
-                  autoFocus
-                />
-              </Field>
-              <Field id="ev-location" label="Location">
-                <Input
-                  id="ev-location"
-                  value={location}
-                  maxLength={EVENT_LIMITS.location}
-                  placeholder="City, venue"
-                  onChange={(e) => setLocation(e.target.value)}
-                />
-              </Field>
-              <Field id="ev-facility" label="Facility">
-                <select
-                  id="ev-facility"
-                  value={facilityId ?? ""}
-                  onChange={(e) => setFacilityId(e.target.value || null)}
-                  className={QUESTION_SELECT}
-                >
-                  <option value="">None</option>
-                  {facilities.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.name}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field id="ev-rules" label="Roster rules">
-                <select
-                  id="ev-rules"
-                  value={ruleGroupId ?? ""}
-                  onChange={(e) => setRuleGroupId(e.target.value || null)}
-                  className={QUESTION_SELECT}
-                >
-                  <option value="">None: people are added by hand</option>
-                  {ruleGroups.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.name}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              {eventId && (
-                <div className="grid gap-1.5">
-                  <span id="ev-status" className="text-sm font-medium">
-                    Status
-                  </span>
-                  <div role="radiogroup" aria-labelledby="ev-status" className="flex w-fit overflow-hidden rounded-md border">
-                    {EVENT_STATUSES.map((value) => (
-                      <button
-                        key={value}
-                        type="button"
-                        role="radio"
-                        aria-checked={status === value}
-                        className={cn(
-                          "px-4 py-1.5 text-sm transition-colors",
-                          status === value
-                            ? "bg-secondary text-secondary-foreground"
-                            : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
-                        )}
-                        onClick={() => setStatus(value)}
-                      >
-                        {EVENT_STATUS_LABELS[value]}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-              <label className="flex items-center gap-2 self-end pb-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={rosterLocked}
-                  onChange={(e) => setRosterLocked(e.target.checked)}
-                  className="size-4 accent-brand"
-                />
-                Lock the roster through HiBob syncs
-              </label>
+            <motion.div variants={riseChild} className="grid gap-3 sm:grid-cols-[1fr_12rem]">
+              <FloatingField
+                id="ev-name"
+                label="Event name"
+                value={name}
+                maxLength={EVENT_LIMITS.name}
+                onChange={(e) => setName(e.target.value)}
+                required
+                autoFocus
+              />
+              <FloatingSelect id="ev-location" label="Location" value={location} required onChange={(e) => setLocation(e.target.value)}>
+                <option value="" disabled hidden>
+                  Pick a region
+                </option>
+                {EVENT_REGIONS.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </FloatingSelect>
             </motion.div>
 
-            <motion.section variants={riseChild} className="grid gap-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-medium">Tracks</h3>
-                {sources.length > 0 && (
-                  <select
-                    aria-label="Copy tracks from another event"
-                    value=""
-                    onChange={(e) => {
-                      const source = sources.find((s) => s.eventId === e.target.value);
-                      if (source) copyTracksOf(source);
-                    }}
-                    className={cn(QUESTION_SELECT, "w-auto")}
-                  >
-                    <option value="">Copy tracks from…</option>
-                    {sources.map((s) => (
-                      <option key={s.eventId} value={s.eventId}>
-                        {s.eventName} ({s.tracks.length})
-                      </option>
-                    ))}
-                  </select>
+            <motion.div variants={riseChild} className={cn("grid gap-3", eventId ? "sm:grid-cols-[1fr_1fr_12rem]" : "sm:grid-cols-2")}>
+              <FloatingSelect
+                id="ev-facility"
+                label="Facility"
+                value={facilityId ?? ""}
+                onChange={(e) => setFacilityId(e.target.value || null)}
+              >
+                <option value="">None</option>
+                {facilities.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name}
+                  </option>
+                ))}
+              </FloatingSelect>
+              <FloatingSelect
+                id="ev-rules"
+                label="Roster rules"
+                value={ruleGroupId ?? ""}
+                onChange={(e) => setRuleGroupId(e.target.value || null)}
+              >
+                <option value="">None: people are added by hand</option>
+                {ruleGroups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+              </FloatingSelect>
+              {eventId && (
+                <FloatingSelect id="ev-status" label="Status" value={status} onChange={(e) => setStatus(e.target.value as EventStatus)}>
+                  {EVENT_STATUSES.map((value) => (
+                    <option key={value} value={value}>
+                      {EVENT_STATUS_LABELS[value]}
+                    </option>
+                  ))}
+                </FloatingSelect>
+              )}
+            </motion.div>
+
+            <motion.div variants={riseChild} className={CARD}>
+              <Section title="Hotel" />
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-2.5 text-sm">
+                <label className="flex cursor-pointer items-center gap-3 font-medium">
+                  <input type="checkbox" checked={hotel} onChange={(e) => bookHotel(e.target.checked)} className="size-3.5 accent-brand" />
+                  Harness will book hotel for you between
+                </label>
+                {hotel && (
+                  <span className="flex flex-wrap items-center gap-2 text-muted-foreground">
+                    <input
+                      type="date"
+                      aria-label="First check-in"
+                      value={hotelFrom}
+                      required
+                      onChange={(e) => setHotelFrom(e.target.value)}
+                      className={ROW_DATE}
+                    />
+                    and
+                    <input
+                      type="date"
+                      aria-label="Last check-out"
+                      value={hotelTo}
+                      min={hotelFrom ? shiftDay(hotelFrom, 1) : undefined}
+                      required
+                      onChange={(e) => setHotelTo(e.target.value)}
+                      className={ROW_DATE}
+                    />
+                  </span>
                 )}
               </div>
-              <div className="divide-y rounded-lg border">
+              {hotelError && (
+                <p role="alert" className="px-5 py-2 text-xs text-destructive">
+                  {hotelError}
+                </p>
+              )}
+            </motion.div>
+
+            <motion.div variants={riseChild} className="grid gap-2">
+              <div className={CARD}>
+                <div className="flex items-center justify-between gap-3 bg-muted/40 pr-2">
+                  <Section title="Tracks" className="bg-transparent" />
+                  {sources.length > 0 && (
+                    <select
+                      aria-label="Copy tracks from another event"
+                      value=""
+                      onChange={(e) => {
+                        const source = sources.find((s) => s.eventId === e.target.value);
+                        if (source) copyTracksOf(source);
+                      }}
+                      className="h-7 rounded-md bg-transparent px-2 text-xs text-muted-foreground hover:text-foreground"
+                    >
+                      <option value="">Copy tracks from…</option>
+                      {sources.map((s) => (
+                        <option key={s.eventId} value={s.eventId}>
+                          {s.eventName} ({s.tracks.length})
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
                 {tracks.map((t, i) => (
-                  <div key={t.key} className="grid gap-2 px-3 py-2.5">
-                    <div className="flex flex-wrap items-end gap-2">
-                      <Field id={`tr-name-${t.key}`} label="Name" className="min-w-32 flex-1">
-                        <Input
-                          id={`tr-name-${t.key}`}
-                          value={t.name}
-                          maxLength={EVENT_LIMITS.name}
-                          onChange={(e) => change(t.key, { name: e.target.value })}
-                        />
-                      </Field>
-                      <Field id={`tr-start-${t.key}`} label="Start date">
-                        <Input
-                          id={`tr-start-${t.key}`}
-                          type="date"
-                          value={t.startDate}
-                          required
-                          onChange={(e) => change(t.key, movedTo(t, e.target.value))}
-                          className="w-36 tabular-nums"
-                        />
-                      </Field>
-                      <Field id={`tr-end-${t.key}`} label="End date">
-                        <Input
-                          id={`tr-end-${t.key}`}
-                          type="date"
-                          value={t.endDate}
-                          min={t.startDate || undefined}
-                          required
-                          onChange={(e) => change(t.key, { endDate: e.target.value })}
-                          className="w-36 tabular-nums"
-                        />
-                      </Field>
-                      <Field id={`tr-rules-${t.key}`} label="Who">
-                        <select
-                          id={`tr-rules-${t.key}`}
-                          value={t.ruleGroupId ?? ""}
-                          onChange={(e) => change(t.key, { ruleGroupId: e.target.value || null })}
-                          className={cn(QUESTION_SELECT, "w-40")}
-                        >
-                          <option value="">Whole roster</option>
-                          {ruleGroups.map((g) => (
-                            <option key={g.id} value={g.id}>
-                              {g.name}
-                            </option>
-                          ))}
-                        </select>
-                      </Field>
+                  <div key={t.key} className="grid gap-2 px-5 py-3">
+                    <div className="grid items-center gap-2 sm:grid-cols-[1fr_10rem_10rem_11rem_auto]">
+                      <FloatingField
+                        id={`tr-name-${t.key}`}
+                        label="Track name"
+                        value={t.name}
+                        maxLength={EVENT_LIMITS.name}
+                        onChange={(e) => change(t.key, { name: e.target.value })}
+                      />
+                      <FloatingField
+                        id={`tr-start-${t.key}`}
+                        label="Start date"
+                        type="date"
+                        value={t.startDate}
+                        required
+                        onChange={(e) => change(t.key, movedTo(t, e.target.value))}
+                        className="datetime-field tabular-nums"
+                      />
+                      <FloatingField
+                        id={`tr-end-${t.key}`}
+                        label="End date"
+                        type="date"
+                        value={t.endDate}
+                        min={t.startDate || undefined}
+                        required
+                        onChange={(e) => change(t.key, { endDate: e.target.value })}
+                        className="datetime-field tabular-nums"
+                      />
+                      <FloatingSelect
+                        id={`tr-rules-${t.key}`}
+                        label="Who"
+                        value={t.ruleGroupId ?? ""}
+                        onChange={(e) => change(t.key, { ruleGroupId: e.target.value || null })}
+                      >
+                        <option value="">Whole roster</option>
+                        {ruleGroups.map((g) => (
+                          <option key={g.id} value={g.id}>
+                            {g.name}
+                          </option>
+                        ))}
+                      </FloatingSelect>
                       <Button
                         type="button"
                         variant="ghost"
                         size="icon"
                         aria-label={`Remove track ${t.name || i + 1}`}
                         disabled={tracks.length === 1}
-                        className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                        className="justify-self-end text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                         onClick={() => setTracks((list) => list.filter((x) => x.key !== t.key))}
                       >
                         <Trash2 className="size-3.5" />
                       </Button>
                     </div>
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-                      <label className="flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={t.hotel}
-                          onChange={(e) =>
-                            change(t.key, {
-                              hotel: e.target.checked,
-                              // The night before its first day to the night before its last.
-                              hotelFrom: t.startDate ? shiftDay(t.startDate, -1) : "",
-                              hotelTo: t.endDate ? shiftDay(t.endDate, -1) : "",
-                            })
-                          }
-                          className="size-3.5 accent-brand"
-                        />
-                        Hotel
-                      </label>
-                      {t.hotel && (
-                        <span className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
-                          nights of
-                          <Input
-                            type="date"
-                            aria-label={`${t.name} first hotel night`}
-                            value={t.hotelFrom}
-                            required
-                            onChange={(e) => change(t.key, { hotelFrom: e.target.value })}
-                            className="h-8 w-40 tabular-nums"
-                          />
-                          to
-                          <Input
-                            type="date"
-                            aria-label={`${t.name} last hotel night`}
-                            value={t.hotelTo}
-                            min={t.hotelFrom || undefined}
-                            required
-                            onChange={(e) => change(t.key, { hotelTo: e.target.value })}
-                            className="h-8 w-40 tabular-nums"
-                          />
-                        </span>
-                      )}
-                      {t.copyLabel && !t.id && (
-                        <span className="inline-flex items-center gap-1 text-muted-foreground">
-                          <Copy className="size-3.5" />
-                          Schedule from {t.copyLabel}
-                          <button
-                            type="button"
-                            aria-label="Don't copy its schedule"
-                            className="rounded p-0.5 hover:bg-muted hover:text-foreground"
-                            onClick={() => change(t.key, { copyFrom: undefined, copyLabel: undefined })}
-                          >
-                            <X className="size-3" />
-                          </button>
-                        </span>
-                      )}
-                      {t.id && t.sessions > 0 && (
-                        <span className="text-muted-foreground">
-                          {t.sessions} {t.sessions === 1 ? "session" : "sessions"}
-                        </span>
-                      )}
-                    </div>
+                    {((t.copyLabel && !t.id) || (t.id && t.sessions > 0)) && (
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                        {t.copyLabel && !t.id && (
+                          <span className="inline-flex items-center gap-1">
+                            <Copy className="size-3.5" />
+                            Schedule from {t.copyLabel}
+                            <button
+                              type="button"
+                              aria-label="Don't copy its schedule"
+                              className="rounded p-0.5 hover:bg-muted hover:text-foreground"
+                              onClick={() => change(t.key, { copyFrom: undefined, copyLabel: undefined })}
+                            >
+                              <X className="size-3" />
+                            </button>
+                          </span>
+                        )}
+                        {t.id && t.sessions > 0 && (
+                          <span>
+                            {t.sessions} {t.sessions === 1 ? "session" : "sessions"}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -571,33 +546,34 @@ function EventForm({
                   {datesError}
                 </p>
               )}
-            </motion.section>
+            </motion.div>
 
-            <motion.section variants={riseChild} className="grid gap-2">
-              <h3 className="text-sm font-medium">
-                Additional Staff <span className="font-normal text-muted-foreground">(optional)</span>
-              </h3>
+            <motion.div variants={riseChild} className={CARD}>
+              <Section title="Additional Staff (optional)" />
               {managesStaff && (
-                <EmployeePicker
-                  id="ev-staff"
-                  label="Add someone"
-                  placeholder="Name, or any email address"
-                  busy={false}
-                  allowAnyEmail
-                  onAdd={async (email, fullName) => {
-                    const address = email.trim().toLowerCase();
-                    if (staff.some((a) => a.email === address)) return true;
-                    setStaff((list) => [...list, { email: address, name: fullName ?? null, level: "view" }]);
-                    return true;
-                  }}
-                />
+                <div className="px-5 py-3">
+                  <EmployeePicker
+                    id="ev-staff"
+                    label="Add someone"
+                    placeholder="Name, or any email address"
+                    busy={false}
+                    allowAnyEmail
+                    onAdd={async (email, fullName) => {
+                      const address = email.trim().toLowerCase();
+                      if (staff.some((a) => a.email === address)) return true;
+                      setStaff((list) => [...list, { email: address, name: fullName ?? null, level: "view" }]);
+                      return true;
+                    }}
+                  />
+                </div>
               )}
+              {staff.length === 0 && !managesStaff && <p className="px-5 py-2.5 text-xs text-muted-foreground">Nobody yet.</p>}
               {staff.length > 0 && (
-                <ul className="max-h-56 divide-y overflow-y-auto rounded-lg border">
+                <ul className="max-h-56 divide-y overflow-y-auto">
                   {staff.map((a) => {
                     const fixed = !managesStaff || (a.level === "admin" && !grantsAdmin);
                     return (
-                      <li key={a.email} className="flex items-center gap-3 px-3 py-1.5 text-sm">
+                      <li key={a.email} className="flex items-center gap-3 px-5 py-2 text-sm">
                         <div className="min-w-0 flex-1">
                           <div className="truncate font-medium">{a.name || a.email}</div>
                           {a.name && <div className="truncate text-xs text-muted-foreground">{a.email}</div>}
@@ -611,7 +587,7 @@ function EventForm({
                               list.map((x) => (x.email === a.email ? { ...x, level: e.target.value as EventAccessLevel } : x)),
                             )
                           }
-                          className={cn(QUESTION_SELECT, "h-8 w-24")}
+                          className="h-8 w-24 rounded-md border bg-field px-2 text-sm disabled:opacity-60"
                         >
                           {(fixed ? EVENT_ACCESS_LEVELS : levels).map((l) => (
                             <option key={l} value={l}>
@@ -635,7 +611,7 @@ function EventForm({
                   })}
                 </ul>
               )}
-            </motion.section>
+            </motion.div>
           </DialogBody>
 
           {error && (
@@ -657,7 +633,9 @@ function EventForm({
             <Button
               type="submit"
               variant="brand"
-              disabled={pending || !name.trim() || !counted || datesError !== null || tracks.some((t) => !t.name.trim())}
+              disabled={
+                pending || !name.trim() || !location || !hotelReady || !counted || datesError !== null || tracks.some((t) => !t.name.trim())
+              }
             >
               {pending && <Loader2 className="animate-spin" />}
               {eventId ? "Save" : "Create event"}
@@ -669,14 +647,9 @@ function EventForm({
   );
 }
 
-function Field({ id, label, className, children }: { id: string; label: string; className?: string; children: React.ReactNode }) {
+function Section({ title, className }: { title: string; className?: string }) {
   return (
-    <div className={cn("grid gap-1.5", className)}>
-      <label htmlFor={id} className="text-sm font-medium">
-        {label}
-      </label>
-      {children}
-    </div>
+    <p className={cn("bg-muted/40 px-5 py-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground", className)}>{title}</p>
   );
 }
 

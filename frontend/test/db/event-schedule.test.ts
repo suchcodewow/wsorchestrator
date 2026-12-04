@@ -291,8 +291,6 @@ describe("changing the event's tracks", () => {
     name: t.name,
     startDate: t.startDate,
     endDate: t.endDate,
-    hotelFrom: null,
-    hotelTo: null,
     ruleGroupId: null,
   });
 
@@ -322,8 +320,6 @@ describe("changing the event's tracks", () => {
             name: "Copied",
             startDate: "2027-03-02",
             endDate: "2027-03-03",
-            hotelFrom: null,
-            hotelTo: null,
             ruleGroupId: null,
             copyFrom: two,
           },

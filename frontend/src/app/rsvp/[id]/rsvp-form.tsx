@@ -3,22 +3,26 @@
 /**
  * An RSVP as someone on the roster answers it, laid out as the bootcamp
  * registration forms are: the event's instructions first, then "Yes, I will
- * attend" or "No, I can't attend". Either is saved the moment it is pressed;
- * someone coming then answers the dietary checklist every RSVP asks and the
- * event's questions, starting from what they last saved. Each save is kept;
- * the latest is their answer.
+ * attend" or "No, I can't attend", with the tracks they are on and their
+ * dates always shown. Either is saved the moment it is pressed; someone coming
+ * then picks the days they check in and out when Harness books the hotel, and
+ * answers the dietary checklist every RSVP asks and the event's questions,
+ * starting from what they last saved. Each save is kept; the latest is their
+ * answer.
  */
 
 import { useState } from "react";
 import { motion } from "framer-motion";
 import { CheckCircle2, Loader2, Lock, Save, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import type { EventQuestion } from "@/db/schema";
 import { DIETARY_KEYS, HAS_OPTIONS, isDietaryQuestion, type IntakeAnswers } from "@/lib/logistics/intake-values";
 import { riseChild, staggerParent } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { Answer, DietaryChecklist, OTHER, Rich, unwrittenOther } from "../../intake/registration/intake-form";
 import { formatWhen } from "@/lib/format-values";
+import { shiftDay } from "@/lib/events/track-dates";
 import { formatDays } from "../../(app)/events/format";
 
 export type RsvpView = {
@@ -28,11 +32,19 @@ export type RsvpView = {
   startDate: string;
   endDate: string;
   open: boolean;
+  tracks: { name: string; startDate: string; endDate: string }[];
+  /** The first check-in and last check-out of the hotel Harness books, or null if it books none. */
+  hotel: { from: string; to: string } | null;
   form: { introduction: string; questions: EventQuestion[] };
   attending: boolean | null;
   answers: IntakeAnswers;
+  hotelArrival: string | null;
+  hotelDeparture: string | null;
   submittedAt: string | null;
 };
+
+/** The hotel's place in `missing`, alongside the questions'. */
+const HOTEL = "hotel";
 
 const ERRORS: Record<string, string> = {
   required: "Answer every question marked with *.",
@@ -40,6 +52,7 @@ const ERRORS: Record<string, string> = {
   not_a_name: "Give a first name only: letters, with no spaces.",
   closed: "The RSVP has closed.",
   not_on_roster: "You are no longer on this event's list.",
+  hotel_dates: "Pick both hotel dates, checking out after you check in, or neither.",
 };
 
 /** Saved answers as the inputs hold them: one a list question does not offer is its "Other". */
@@ -71,6 +84,8 @@ export function RsvpFiller({ rsvp }: { rsvp: RsvpView }) {
   const [attending, setAttending] = useState<boolean | null>(rsvp.attending);
   const [answers, setAnswers] = useState<IntakeAnswers>(start.answers);
   const [others, setOthers] = useState<Record<string, string>>(start.others);
+  const [arrival, setArrival] = useState(rsvp.hotelArrival ?? "");
+  const [departure, setDeparture] = useState(rsvp.hotelDeparture ?? "");
   const [missing, setMissing] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<"yes" | "no" | "save" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -128,22 +143,30 @@ export function RsvpFiller({ rsvp }: { rsvp: RsvpView }) {
     });
     const unwritten = questions.filter((q) => unwrittenOther(q, out));
     const wrong = [...unanswered, ...unwritten];
-    setMissing(new Set(wrong.map((q) => q.id)));
+    const hotelWrong = Boolean(rsvp.hotel) && (!arrival !== !departure || (arrival !== "" && departure <= arrival));
+    setMissing(new Set([...wrong.map((q) => q.id), ...(hotelWrong ? [HOTEL] : [])]));
     if (wrong.length > 0) {
       setError(ERRORS.required!);
       return;
     }
+    if (hotelWrong) {
+      setError(ERRORS.hotel_dates!);
+      return;
+    }
+    const hotelDates =
+      rsvp.hotel && arrival ? { hotelArrival: arrival, hotelDeparture: departure } : { hotelArrival: null, hotelDeparture: null };
     setBusy("save");
     setError(null);
     try {
       const res = await fetch(`/api/events/${rsvp.eventId}/rsvp/me`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ attending: true, answers: out }),
+        body: JSON.stringify({ attending: true, answers: out, ...hotelDates }),
       });
       const body = await res.json().catch(() => null);
       if (!res.ok) {
         if (body?.questionId) setMissing(new Set([body.questionId]));
+        if (body?.error === "hotel_dates") setMissing(new Set([HOTEL]));
         setError(ERRORS[body?.error ?? ""] ?? `Could not save (${res.status}).`);
         return;
       }
@@ -197,6 +220,20 @@ export function RsvpFiller({ rsvp }: { rsvp: RsvpView }) {
             </div>
           )}
 
+          {rsvp.tracks.length > 0 && (
+            <div className="space-y-1.5 px-5 py-4 text-sm">
+              <p className="font-medium">{rsvp.tracks.length === 1 ? "Your track" : "Your tracks"}</p>
+              <ul className="space-y-1">
+                {rsvp.tracks.map((t, i) => (
+                  <li key={i} className="flex flex-wrap justify-between gap-x-4">
+                    <span>{t.name}</span>
+                    <span className="text-muted-foreground tabular-nums">{formatDays(t.startDate, t.endDate)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {rsvp.open && attending === null && choice}
 
           {rsvp.open && attending === false && (
@@ -210,6 +247,43 @@ export function RsvpFiller({ rsvp }: { rsvp: RsvpView }) {
                 Yes, I will attend after all
               </Button>
             </div>
+          )}
+
+          {attending && rsvp.hotel && (
+            <fieldset className={cn("space-y-3 px-5 py-4", missing.has(HOTEL) && "bg-destructive/5")}>
+              <legend className="sr-only">Hotel</legend>
+              <p className="text-sm font-medium">
+                Harness will book the hotel. International attendees can book up to 2 days before the event.
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="grid gap-1.5 text-sm">
+                  <span className="text-muted-foreground">Arrival</span>
+                  <Input
+                    type="date"
+                    value={arrival}
+                    min={rsvp.hotel.from}
+                    max={shiftDay(rsvp.hotel.to, -1)}
+                    onChange={(e) => {
+                      setArrival(e.target.value);
+                      if (departure && e.target.value && departure <= e.target.value) setDeparture("");
+                    }}
+                    className="datetime-field tabular-nums"
+                  />
+                </label>
+                <label className="grid gap-1.5 text-sm">
+                  <span className="text-muted-foreground">Departure</span>
+                  <Input
+                    type="date"
+                    value={departure}
+                    min={arrival ? shiftDay(arrival, 1) : shiftDay(rsvp.hotel.from, 1)}
+                    max={rsvp.hotel.to}
+                    onChange={(e) => setDeparture(e.target.value)}
+                    className="datetime-field tabular-nums"
+                  />
+                </label>
+              </div>
+              {missing.has(HOTEL) && <p className="text-xs text-destructive">{ERRORS.hotel_dates}</p>}
+            </fieldset>
           )}
 
           {attending &&

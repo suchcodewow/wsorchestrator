@@ -3,8 +3,7 @@
  * HiBob employee list, as of the last refresh, and anyone added by hand,
  * employee or outside guest. Refreshing adds whoever the rules now match and
  * drops whoever they no longer do, except anyone added by hand; someone taken
- * off by hand stays off. A locked roster is not refreshed, though anyone who
- * has left the company is still marked so.
+ * off by hand stays off.
  *
  * Each person attends some of the event's tracks: those whose own rule group
  * they match, or every track without one, unless their tracks were picked by
@@ -255,25 +254,34 @@ export async function rosterCounts(eventId: string): Promise<RosterCounts> {
 export type HotelNight = {
   /** The day of the event whose night it is; 0 is the night before day 1. */
   night: number;
-  /** Everyone in on a track with a hotel that night, less anyone who has said they are not coming. */
+  /**
+   * Everyone in who has not said they are not coming and needs a room that night: on the nights they picked, or
+   * every night of the event's hotel until they pick.
+   */
   rooms: number;
-  /** Of those, who has said they are coming. */
+  /** Of those, who has said they are coming and picked that night. */
   confirmed: number;
 };
 
-/** Rooms each night, from the tracks' hotel nights, nights nobody is on yet included. Someone on two tracks that night needs one room. */
+/** Rooms each night of the event's hotel, nights nobody needs yet included; none without a hotel. */
 export async function hotelNights(eventId: string): Promise<HotelNight[]> {
   const { rows } = await db.execute<HotelNight>(sql`
-    select n.night, count(distinct r.id) filter (where rsvp.attending is distinct from false)::int as rooms,
-           count(distinct r.id) filter (where rsvp.attending)::int as confirmed
-      from ${eventTracks} t
-      cross join lateral generate_series(t.hotel_from, t.hotel_to) as n(night)
-      left join ${eventRosterTracks} rt on rt.track_id = t.id
-      left join ${eventRoster} r on r.id = rt.roster_id and not r.excluded and not r."left"
-      left join lateral (select v.attending from ${eventRsvpResponses} v
-                          where v.event_id = r.event_id and v.email = r.email order by v.submitted_at desc limit 1) rsvp on true
-     where t.event_id = ${eventId} and t.hotel_from is not null
-     group by n.night
+    with ev as (select start_date, hotel_from, hotel_to from ${events} where id = ${eventId} and hotel_from is not null),
+    people as (
+      select r.id, rsvp.attending, rsvp.hotel_arrival, rsvp.hotel_departure
+        from ${eventRoster} r
+        left join lateral (select v.attending, v.hotel_arrival, v.hotel_departure from ${eventRsvpResponses} v
+                            where v.event_id = r.event_id and v.email = r.email order by v.submitted_at desc limit 1) rsvp on true
+       where r.event_id = ${eventId} and not r.excluded and not r."left"
+    )
+    select (n.night::date - ev.start_date + 1)::int as night,
+           count(p.id) filter (where p.attending is distinct from false
+                                and (p.hotel_arrival is null or (n.night >= p.hotel_arrival and n.night < p.hotel_departure)))::int as rooms,
+           count(p.id) filter (where p.attending and n.night >= p.hotel_arrival and n.night < p.hotel_departure)::int as confirmed
+      from ev
+      cross join lateral generate_series(ev.hotel_from, ev.hotel_to - 1, interval '1 day') as n(night)
+      left join people p on true
+     group by n.night, ev.start_date
      order by n.night
      limit ${PAGE_SIZE}`);
   return rows;
@@ -514,7 +522,7 @@ async function assignTracks(eventId: string, rosterId?: string) {
   }
 }
 
-/** Marks who has left the company, on every roster, and who has come back. Runs even on a locked roster. */
+/** Marks who has left the company, on every roster, and who has come back. */
 export async function markLeavers(eventId?: string): Promise<void> {
   await db.execute(sql`
     update ${eventRoster} r
@@ -531,7 +539,7 @@ export type RosterChanges = {
   leaving: { total: number; people: { email: string; name: string }[] };
 };
 
-/** What a refresh would change, without changing it: for a locked roster, or before following a new rule group. */
+/** What a refresh would change, without changing it: before refreshing, or before following a new rule group. */
 export async function previewRosterChanges(eventId: string, ruleGroupId?: string | null): Promise<RosterChanges | null> {
   const [event] = await db.select({ ruleGroupId: events.ruleGroupId }).from(events).where(eq(events.id, eventId));
   if (!event) return null;
@@ -572,19 +580,13 @@ export async function previewRosterChanges(eventId: string, ruleGroupId?: string
  * Brings one roster up to date with its rules: whom they match now is on it,
  * whom they put on and no longer match is off, and everyone's tracks follow
  * their tracks' rules. Anyone added or taken off by hand stays as they are.
- * A locked roster only has its leavers marked, unless `force`.
  */
 export async function refreshRoster(
   eventId: string,
-  force = false,
 ): Promise<{ ok: true; joined: number; dropped: number } | { ok: false; error: "not_found" }> {
-  const [event] = await db
-    .select({ ruleGroupId: events.ruleGroupId, locked: events.rosterLocked })
-    .from(events)
-    .where(eq(events.id, eventId));
+  const [event] = await db.select({ ruleGroupId: events.ruleGroupId }).from(events).where(eq(events.id, eventId));
   if (!event) return { ok: false, error: "not_found" };
   await markLeavers(eventId);
-  if (event.locked && !force) return { ok: true, joined: 0, dropped: 0 };
 
   const group = await groupOf(event.ruleGroupId);
   let joined = 0;
@@ -606,12 +608,11 @@ export async function refreshRoster(
   return { ok: true, joined, dropped };
 }
 
-/** Refreshes every unlocked roster that follows `ruleGroupId`, itself or on a track; how many it refreshed. */
+/** Refreshes every roster that follows `ruleGroupId`, itself or on a track; how many it refreshed. */
 export async function refreshRostersUsing(ruleGroupId: string): Promise<number> {
   const rows = await db.execute<{ id: string }>(sql`
     select e.id from ${events} e
-     where not e.roster_locked
-       and (e.rule_group_id = ${ruleGroupId} or exists (select 1 from ${eventTracks} t where t.event_id = e.id and t.rule_group_id = ${ruleGroupId}))
+     where (e.rule_group_id = ${ruleGroupId} or exists (select 1 from ${eventTracks} t where t.event_id = e.id and t.rule_group_id = ${ruleGroupId}))
      order by e.start_date desc
      limit ${PAGE_SIZE}`);
   for (const r of rows.rows) await refreshRoster(r.id);
@@ -620,7 +621,7 @@ export async function refreshRostersUsing(ruleGroupId: string): Promise<number> 
 
 /**
  * After a HiBob sync: everyone who has left is marked on every roster, and
- * every unlocked roster of an event not long past follows its rules again.
+ * every roster of an event not long past follows its rules again.
  * A failure is logged rather than failing the sync, which has already saved.
  */
 export async function refreshRostersAfterSync(): Promise<void> {
@@ -628,7 +629,7 @@ export async function refreshRostersAfterSync(): Promise<void> {
     await markLeavers();
     const { rows } = await db.execute<{ id: string }>(sql`
       select id from ${events}
-       where not roster_locked and start_date >= current_date - 30
+       where start_date >= current_date - 30
        order by start_date
        limit ${PAGE_SIZE}`);
     for (const r of rows) await refreshRoster(r.id);

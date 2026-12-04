@@ -4294,6 +4294,10 @@ export type EventAccessLevel = (typeof EVENT_ACCESS_LEVELS)[number];
 /** An RSVP question: an intake question that may be marked sensitive, which only event admins read the answers to. */
 export type EventQuestion = IntakeQuestion & { sensitive: boolean };
 
+/** The regions an event is held in, which is all its location says. */
+export const EVENT_REGIONS = ["US", "EMEA", "APAC", "LATAM"] as const;
+export type EventRegion = (typeof EVENT_REGIONS)[number];
+
 export const EVENT_LIMITS = {
   name: 200,
   location: 300,
@@ -4366,15 +4370,16 @@ export const eventRsvpTemplates = pgTable(
 /**
  * One event at one place. Its days are its tracks' days, counted from
  * `startDate`, which is the first day of its earliest track: `events.ts` sets
- * it from the tracks' dates whenever they are saved. Its roster follows `ruleGroupId` after every HiBob sync until
- * `rosterLocked`; its RSVP form is its own copy, however it was started.
+ * it from the tracks' dates whenever they are saved. Its roster follows `ruleGroupId` after every HiBob sync; its
+ * RSVP form is its own copy, however it was started. Harness books a hotel for everyone on it from `hotelFrom` to
+ * `hotelTo`, or for nobody while both are null; each attendee picks their own nights within them on the RSVP.
  */
 export const events = pgTable(
   "events",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     name: text("name").notNull(),
-    /** Where it is held: a city, a hotel, an address. */
+    /** The region it is held in, one of `EVENT_REGIONS`, or blank for none given. */
     location: text("location").notNull().default(""),
     /** The rooms its sessions pick from, if it is held at one of Scheduler settings' facilities. */
     facilityId: uuid("facility_id").references(() => facilities.id, { onDelete: "set null" }),
@@ -4382,8 +4387,11 @@ export const events = pgTable(
     startDate: date("start_date", { mode: "string" }).notNull(),
     status: text("status").$type<EventStatus>().notNull().default("active"),
     ruleGroupId: uuid("rule_group_id").references(() => eventRuleGroups.id, { onDelete: "set null" }),
-    /** The roster stays as it is through HiBob syncs, apart from marking who has left. */
+    /** No longer read or written; `20261204135644_event_hotel_regions.sql` unlocked every roster. */
     rosterLocked: boolean("roster_locked").notNull().default(false),
+    /** The first date anyone may check in to the hotel Harness books, and the last they may check out. */
+    hotelFrom: date("hotel_from", { mode: "string" }),
+    hotelTo: date("hotel_to", { mode: "string" }),
     rsvpOpen: boolean("rsvp_open").notNull().default(false),
     /** Its Slack tab's switch: Sync now does nothing while it is off. */
     slackEnabled: boolean("slack_enabled").notNull().default(false),
@@ -4403,16 +4411,19 @@ export const events = pgTable(
     index("events_status_idx").on(t.status, t.startDate),
     check("events_status_check", sql`${t.status} in ('active', 'complete')`),
     check("events_slack_channel_check", sql`${t.slackChannel} = '' or ${t.slackChannel} ~ '^[a-z0-9][a-z0-9_-]{0,79}$'`),
+    check(
+      "events_hotel_check",
+      sql`(${t.hotelFrom} is null) = (${t.hotelTo} is null) and (${t.hotelFrom} is null or ${t.hotelTo} > ${t.hotelFrom})`,
+    ),
   ],
 );
 
 /**
- * One track of an event, running `days` days from its `startDay`. Its
- * attendees need a hotel room from the night of `hotelFrom` to the night of
- * `hotelTo`, each a day of the event (0 is the night before day 1); null for
- * no hotel. Each is a date in the API and the dialog; `events.ts` turns them
- * into these days from the event's day 1. With a rule group, only those of the roster matching it are on
- * the track; without one, everyone on the roster is.
+ * One track of an event, running `days` days from its `startDay`. With a rule
+ * group, only those of the roster matching it are on the track; without one,
+ * everyone on the roster is. `hotelFrom` and `hotelTo` are no longer read or
+ * written: the hotel is the event's (`events.hotelFrom`), where
+ * `20261204135644_event_hotel_regions.sql` copied them.
  */
 export const eventTracks = pgTable(
   "event_tracks",
@@ -4624,9 +4635,18 @@ export const eventRsvpResponses = pgTable(
     answers: jsonb("answers").$type<Record<string, string | string[]>>().notNull().default({}),
     /** Who saved it, when someone with edit access answered for them. */
     savedBy: text("saved_by").references(() => users.id, { onDelete: "set null" }),
+    /** The days they check in to and out of the hotel Harness books, within the event's; null for no room. */
+    hotelArrival: date("hotel_arrival", { mode: "string" }),
+    hotelDeparture: date("hotel_departure", { mode: "string" }),
     submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("event_rsvp_responses_event_email_idx").on(t.eventId, t.email, t.submittedAt)],
+  (t) => [
+    index("event_rsvp_responses_event_email_idx").on(t.eventId, t.email, t.submittedAt),
+    check(
+      "event_rsvp_responses_hotel_check",
+      sql`(${t.hotelArrival} is null) = (${t.hotelDeparture} is null) and (${t.hotelArrival} is null or ${t.hotelDeparture} > ${t.hotelArrival})`,
+    ),
+  ],
 );
 
 export type EventRecord = typeof events.$inferSelect;
