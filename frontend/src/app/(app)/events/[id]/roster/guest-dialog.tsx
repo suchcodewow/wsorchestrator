@@ -1,6 +1,9 @@
 "use client";
 
-/** Adds someone from outside the company to the roster: a first and last name and a role at the least. */
+/**
+ * Adds someone from outside the company to the roster: a first and last name and a role at the least, in the space
+ * the roster tab's "Add as" picks.
+ */
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -9,7 +12,7 @@ import { AutoGrowTextarea } from "@/components/auto-grow-textarea";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { EVENT_LIMITS } from "@/db/schema";
+import { EVENT_LIMITS, type RosterAttendance } from "@/db/schema";
 import { Labeled } from "./person-dialog";
 
 const ERRORS: Record<string, string> = {
@@ -23,20 +26,32 @@ export function GuestDialog({
   open,
   onOpenChange,
   tracks,
+  attendance,
 }: {
   eventId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   tracks: { id: string; name: string }[];
+  attendance: RosterAttendance;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      {open && <GuestForm eventId={eventId} tracks={tracks} onClose={() => onOpenChange(false)} />}
+      {open && <GuestForm eventId={eventId} tracks={tracks} attendance={attendance} onClose={() => onOpenChange(false)} />}
     </Dialog>
   );
 }
 
-function GuestForm({ eventId, tracks, onClose }: { eventId: string; tracks: { id: string; name: string }[]; onClose: () => void }) {
+function GuestForm({
+  eventId,
+  tracks,
+  attendance,
+  onClose,
+}: {
+  eventId: string;
+  tracks: { id: string; name: string }[];
+  attendance: RosterAttendance;
+  onClose: () => void;
+}) {
   const router = useRouter();
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -56,6 +71,7 @@ function GuestForm({ eventId, tracks, onClose }: { eventId: string; tracks: { id
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           guest: { firstName, lastName, role, email: email.trim() || null, notes },
+          attendance,
           ...(picked ? { tracks: picked } : {}),
         }),
       });

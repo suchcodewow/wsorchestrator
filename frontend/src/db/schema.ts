@@ -4313,6 +4313,10 @@ export const EVENT_LIMITS = {
   roster: 10_000,
   /** Rule groups, RSVP templates. */
   ruleGroups: 200,
+  /** Rule groups in one space (Required, Optional or Ignored) of one event's roster. */
+  spaceGroups: 20,
+  /** Why someone required cannot attend. */
+  declineReason: 1000,
   templates: 200,
   rules: 30,
   /** Values one rule matches against. */
@@ -4370,9 +4374,10 @@ export const eventRsvpTemplates = pgTable(
 /**
  * One event at one place. Its days are its tracks' days, counted from
  * `startDate`, which is the first day of its earliest track: `events.ts` sets
- * it from the tracks' dates whenever they are saved. Its roster follows `ruleGroupId` after every HiBob sync; its
- * RSVP form is its own copy, however it was started. Harness books a hotel for everyone on it from `hotelFrom` to
- * `hotelTo`, or for nobody while both are null; each attendee picks their own nights within them on the RSVP.
+ * it from the tracks' dates whenever they are saved. Its roster follows its `eventRosterGroups` after every HiBob
+ * sync; its RSVP form is its own copy, however it was started. Harness books a hotel for everyone on it from
+ * `hotelFrom` to `hotelTo`, or for nobody while both are null; each attendee picks their own nights within them on
+ * the RSVP.
  */
 export const events = pgTable(
   "events",
@@ -4386,6 +4391,7 @@ export const events = pgTable(
     /** Day 1 of the event: its earliest track's first day, never set on its own. */
     startDate: date("start_date", { mode: "string" }).notNull(),
     status: text("status").$type<EventStatus>().notNull().default("active"),
+    /** No longer read or written: `20261204193825_event_roster_spaces.sql` copied it to `eventRosterGroups` as Required. */
     ruleGroupId: uuid("rule_group_id").references(() => eventRuleGroups.id, { onDelete: "set null" }),
     /** No longer read or written; `20261204135644_event_hotel_regions.sql` unlocked every roster. */
     rosterLocked: boolean("roster_locked").notNull().default(false),
@@ -4415,6 +4421,37 @@ export const events = pgTable(
       "events_hotel_check",
       sql`(${t.hotelFrom} is null) = (${t.hotelTo} is null) and (${t.hotelFrom} is null or ${t.hotelTo} > ${t.hotelFrom})`,
     ),
+  ],
+);
+
+/**
+ * The spaces an event's roster has, each filled by its rule groups. Whom an Ignored group matches is left off the
+ * roster, whatever else matches them; of the rest, anyone a Required group matches is required, and anyone only an
+ * Optional group matches is optional.
+ */
+export const ROSTER_SPACES = ["required", "optional", "ignored"] as const;
+export type RosterSpace = (typeof ROSTER_SPACES)[number];
+
+/** How strongly someone on a roster is expected: the spaces a person can be in. */
+export const ROSTER_ATTENDANCE = ["required", "optional"] as const;
+export type RosterAttendance = (typeof ROSTER_ATTENDANCE)[number];
+
+/** One rule group in one space of one event's roster. A group is in at most one space of an event. */
+export const eventRosterGroups = pgTable(
+  "event_roster_groups",
+  {
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    ruleGroupId: uuid("rule_group_id")
+      .notNull()
+      .references(() => eventRuleGroups.id, { onDelete: "cascade" }),
+    space: text("space").$type<RosterSpace>().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.eventId, t.ruleGroupId] }),
+    index("event_roster_groups_group_idx").on(t.ruleGroupId),
+    check("event_roster_groups_space_check", sql`${t.space} in ('required', 'optional', 'ignored')`),
   ],
 );
 
@@ -4529,7 +4566,8 @@ export type RosterSource = (typeof ROSTER_SOURCES)[number];
  * company has at least a first name, last name and role, and an email only if
  * given. `excluded` is someone taken off by hand, whom the rules never put
  * back; `left` someone HiBob no longer sends. `tracksPinned` keeps the tracks
- * picked for them by hand through a rules refresh.
+ * picked for them by hand through a rules refresh, and `attendancePinned` the
+ * space picked for them, Required or Optional; anyone added by hand has one.
  */
 export const eventRoster = pgTable(
   "event_roster",
@@ -4549,6 +4587,8 @@ export const eventRoster = pgTable(
     excluded: boolean("excluded").notNull().default(false),
     left: boolean("left").notNull().default(false),
     tracksPinned: boolean("tracks_pinned").notNull().default(false),
+    attendance: text("attendance").$type<RosterAttendance>().notNull().default("required"),
+    attendancePinned: boolean("attendance_pinned").notNull().default(false),
     notes: text("notes").notNull().default(""),
     addedBy: text("added_by").references(() => users.id, { onDelete: "set null" }),
     addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
@@ -4559,6 +4599,7 @@ export const eventRoster = pgTable(
       .where(sql`${t.email} is not null`),
     index("event_roster_event_idx").on(t.eventId, t.addedAt),
     check("event_roster_source_check", sql`${t.source} in ('rule', 'added')`),
+    check("event_roster_attendance_check", sql`${t.attendance} in ('required', 'optional')`),
   ],
 );
 
@@ -4620,7 +4661,8 @@ export const eventSessions = pgTable(
 /**
  * One person's RSVP to one event, as its form stood when they saved it.
  * Changing it adds a row: the latest is their answer, the ones before it are
- * kept. `attending` is the answer to the question every RSVP opens with.
+ * kept. `attending` is the answer to the question every RSVP opens with;
+ * `declineReason` is why someone required cannot come, given when they say so.
  */
 export const eventRsvpResponses = pgTable(
   "event_rsvp_responses",
@@ -4632,6 +4674,7 @@ export const eventRsvpResponses = pgTable(
     /** Lowercased. */
     email: text("email").notNull(),
     attending: boolean("attending").notNull(),
+    declineReason: text("decline_reason").notNull().default(""),
     answers: jsonb("answers").$type<Record<string, string | string[]>>().notNull().default({}),
     /** Who saved it, when someone with edit access answered for them. */
     savedBy: text("saved_by").references(() => users.id, { onDelete: "set null" }),

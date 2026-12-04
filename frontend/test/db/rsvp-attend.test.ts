@@ -101,7 +101,9 @@ describe("an event's RSVP", () => {
   });
 
   test("saves No as coming no longer, with nothing kept, and refuses once closed", async () => {
-    assert.deepEqual(await saveAttendance(eventId, ben, false), { ok: true });
+    // Added by hand, Ben is required, so a No says why.
+    assert.deepEqual(await saveAttendance(eventId, ben, false), { ok: false, error: { problem: "reason_required" } });
+    assert.deepEqual(await saveAttendance(eventId, ben, false, "Customer visit"), { ok: true });
     const mine = (await myRsvp(eventId, ben))!;
     assert.deepEqual([mine.attending, mine.answers], [false, {}]);
     await setRsvpOpen(eventId, false);

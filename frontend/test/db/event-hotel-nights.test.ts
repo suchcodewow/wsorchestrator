@@ -120,7 +120,8 @@ describe("hotel dates on the RSVP", () => {
       await saveRsvp(eventId, ana, { attending: true, answers: {}, hotelArrival: "2026-12-15", hotelDeparture: "2026-12-16" }),
       { ok: true },
     );
-    assert.deepEqual(await saveRsvp(eventId, ben, { attending: false, answers: {} }), { ok: true });
+    // Added by hand, Ben is required, so a No says why.
+    assert.deepEqual(await saveRsvp(eventId, ben, { attending: false, answers: {}, declineReason: "On leave" }), { ok: true });
     // Ana: the night of Dec 15 alone. Ben: none. Cal, not answered: every night.
     assert.deepEqual(await hotelNights(eventId), [
       { night: 0, rooms: 1, confirmed: 0 },
@@ -132,7 +133,7 @@ describe("hotel dates on the RSVP", () => {
     const mine = (await myRsvp(eventId, ana))!;
     assert.deepEqual([mine.hotelArrival, mine.hotelDeparture], ["2026-12-15", "2026-12-16"]);
 
-    assert.deepEqual(await saveAttendance(eventId, ana, false), { ok: true });
+    assert.deepEqual(await saveAttendance(eventId, ana, false, "On leave"), { ok: true });
     const declined = (await myRsvp(eventId, ana))!;
     assert.deepEqual([declined.hotelArrival, declined.hotelDeparture], [null, null]);
   });

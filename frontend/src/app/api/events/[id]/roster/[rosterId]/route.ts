@@ -2,7 +2,7 @@
 
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { EVENT_LIMITS } from "@/db/schema";
+import { EVENT_LIMITS, ROSTER_ATTENDANCE } from "@/db/schema";
 import { audited } from "@/lib/audit";
 import { ROSTER_STATUS_FOR, getRosterEntry, removeRosterEntry, updateRosterEntry } from "@/lib/events/roster";
 import { requireEventLevel } from "@/lib/events/route-gate";
@@ -15,6 +15,8 @@ const patchSchema = z
   .object({
     excluded: z.boolean(),
     tracks: z.array(z.string().uuid()).max(EVENT_LIMITS.tracks).nullable(),
+    /** Required or optional by hand; null follows the rules again. */
+    attendance: z.enum(ROSTER_ATTENDANCE).nullable(),
     notes: z.string().max(EVENT_LIMITS.notes),
     firstName: z.string().trim().min(1).max(EVENT_LIMITS.personName),
     lastName: z.string().trim().min(1).max(EVENT_LIMITS.personName),

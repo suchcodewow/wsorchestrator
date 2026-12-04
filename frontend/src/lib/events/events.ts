@@ -18,6 +18,7 @@ import {
   employees,
   additionalStaff,
   eventRoster,
+  eventRosterGroups,
   eventRuleGroups,
   scheduleSessionStaff,
   scheduleSessions,
@@ -32,6 +33,14 @@ import {
 import { noteAudit } from "@/lib/audit-context";
 import { namedOn } from "@/lib/events/access";
 import { refreshRoster } from "@/lib/events/roster";
+import {
+  NO_SPACES,
+  rosterSpacesOf,
+  rosterSpacesSchema,
+  setRosterSpaces,
+  spacesFromRuleGroupId,
+  type RosterSpaceGroups,
+} from "@/lib/events/roster-spaces";
 import { hotelDatesError, trackDatesOf, trackDaysOf, type TrackDays } from "@/lib/events/track-dates";
 import type { EventSort } from "@/lib/list-specs";
 import { pageWindow, toPage, type ListQuery, type Page } from "@/lib/paging";
@@ -50,6 +59,7 @@ export type EventRow = {
   tracks: number;
   /** Everyone in scope, less anyone taken off or who has left. */
   roster: number;
+  /** The names of the rule groups in its Required space, in name order and comma-separated; null for none. */
   ruleGroupName: string | null;
 };
 
@@ -58,7 +68,9 @@ const lastDay = sql<number>`coalesce((select max(t.start_day + t.days - 1) from 
 export const endDate = sql<string>`(${events.startDate} + (${lastDay} - 1))::text`;
 const trackCount = sql<number>`(select count(*)::int from ${eventTracks} t where t.event_id = ${events}.id)`;
 const rosterCount = sql<number>`(select count(*)::int from ${eventRoster} r where r.event_id = ${events}.id and not r.excluded and not r."left")`;
-const groupName = sql<string | null>`(select g.name from ${eventRuleGroups} g where g.id = ${events}.rule_group_id)`;
+const groupName = sql<string | null>`(select string_agg(g.name, ', ' order by lower(g.name))
+    from ${eventRosterGroups} s join ${eventRuleGroups} g on g.id = s.rule_group_id
+   where s.event_id = ${events}.id and s.space = 'required')`;
 
 const SORT_COLUMNS = {
   startDate: events.startDate,
@@ -126,8 +138,8 @@ export type EventDetail = {
   status: EventStatus;
   facilityId: string | null;
   facilityName: string | null;
-  ruleGroupId: string | null;
-  ruleGroupName: string | null;
+  /** The rule groups in each space of its roster: Required, Optional and Ignored. */
+  rosterSpaces: RosterSpaceGroups;
   /** The first check-in and last check-out of the hotel Harness books; both null for none. */
   hotelFrom: string | null;
   hotelTo: string | null;
@@ -187,8 +199,6 @@ export async function getEvent(id: string): Promise<EventDetail | null> {
       status: events.status,
       facilityId: events.facilityId,
       facilityName: sql<string | null>`(select f.name from ${facilities} f where f.id = ${events}.facility_id)`,
-      ruleGroupId: events.ruleGroupId,
-      ruleGroupName: groupName,
       hotelFrom: events.hotelFrom,
       hotelTo: events.hotelTo,
       rosterRefreshedAt: events.rosterRefreshedAt,
@@ -200,8 +210,8 @@ export async function getEvent(id: string): Promise<EventDetail | null> {
     .from(events)
     .where(eq(events.id, id));
   if (!row) return null;
-  const [tracks, staff] = await Promise.all([eventTracksOf(id), staffOf(id)]);
-  return { ...row, tracks, staff };
+  const [tracks, staff, rosterSpaces] = await Promise.all([eventTracksOf(id), staffOf(id), rosterSpacesOf(id)]);
+  return { ...row, rosterSpaces, tracks, staff };
 }
 
 /** The name an event goes by in audit records and dialogs. */
@@ -266,7 +276,7 @@ const eventFields = z
     location: regionSchema.default(""),
     status: z.enum(EVENT_STATUSES).default("active"),
     facilityId: z.string().uuid().nullable().default(null),
-    ruleGroupId: z.string().uuid().nullable().default(null),
+    rosterSpaces: rosterSpacesSchema.default(NO_SPACES),
     hotelFrom: isoDay.nullable().default(null),
     hotelTo: isoDay.nullable().default(null),
     tracks: tracksSchema,
@@ -274,17 +284,20 @@ const eventFields = z
   })
   .superRefine(checkHotel);
 
-export const eventInputSchema = z.preprocess(staffNamedAccess, eventFields);
+/** What callers before now send, `access` for staff and one `ruleGroupId`, read as today's fields. */
+const fromEarlierBodies = (raw: unknown) => spacesFromRuleGroupId(staffNamedAccess(raw));
+
+export const eventInputSchema = z.preprocess(fromEarlierBodies, eventFields);
 
 export const eventPatchSchema = z.preprocess(
-  staffNamedAccess,
+  fromEarlierBodies,
   z
     .object({
       name: z.string().trim().min(1).max(EVENT_LIMITS.name),
       location: regionSchema,
       status: z.enum(EVENT_STATUSES),
       facilityId: z.string().uuid().nullable(),
-      ruleGroupId: z.string().uuid().nullable(),
+      rosterSpaces: rosterSpacesSchema,
       hotelFrom: isoDay.nullable(),
       hotelTo: isoDay.nullable(),
       tracks: tracksSchema,
@@ -428,12 +441,12 @@ export async function createEvent(actorId: string, input: EventInput): Promise<{
           // Day 1 until its tracks are saved, which set it.
           startDate: input.tracks[0]!.startDate,
           facilityId: input.facilityId,
-          ruleGroupId: input.ruleGroupId,
           hotelFrom: input.hotelFrom,
           hotelTo: input.hotelTo,
           createdBy: actorId,
         })
         .returning({ id: events.id });
+      await setRosterSpaces(tx, row!.id, input.rosterSpaces);
       await setTracks(tx, row!.id, actorId, input.tracks);
       await setStaff(tx, row!.id, actorId, input.staff, true);
       return { ok: true as const, id: row!.id };
@@ -477,13 +490,14 @@ export async function updateEvent(
   noteAudit({ target: id, targetLabel: patch.name ?? name });
   const result = await guarded(() =>
     db.transaction(async (tx) => {
-      const { tracks, staff, ...fields } = patch;
+      const { tracks, staff, rosterSpaces, ...fields } = patch;
       if (Object.keys(fields).length > 0)
         await tx
           .update(events)
           .set({ ...fields, updatedAt: new Date() })
           .where(eq(events.id, id));
       else await tx.update(events).set({ updatedAt: new Date() }).where(eq(events.id, id));
+      if (rosterSpaces) await setRosterSpaces(tx, id, rosterSpaces);
       if (tracks) await setTracks(tx, id, actorId, tracks);
       if (staff) await setStaff(tx, id, actorId, staff, grantsAdmin);
       return { ok: true as const };
@@ -497,7 +511,7 @@ export async function updateEvent(
       ...(patch.staff && { staff: patch.staff.map((a) => `${a.email}:${a.level}`) }),
     },
   });
-  if (patch.tracks || patch.ruleGroupId !== undefined) await refreshAfterSave(id);
+  if (patch.tracks || patch.rosterSpaces) await refreshAfterSave(id);
   return result;
 }
 

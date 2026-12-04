@@ -1,10 +1,11 @@
 "use client";
 
 /**
- * An event's roster: who is in scope, how many on each track, and the rooms
- * each night needs. Whoever can change the event adds employees and guests by
- * hand, takes people off, picks their tracks, and brings the roster up to
- * date with its rules.
+ * An event's roster: who is in scope, required or optional, how many on each
+ * track, and the rooms each night needs; filterable to the required who have
+ * declined, with their reasons. Whoever can change the event adds employees
+ * and guests by hand, takes people off, picks their tracks and space, and
+ * brings the roster up to date with its rules.
  */
 
 import { useState } from "react";
@@ -16,6 +17,7 @@ import { EmployeePicker } from "@/components/employee-picker";
 import { QUESTION_SELECT } from "@/components/question-list-editor";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ROSTER_ATTENDANCE, ROSTER_SPACES, type RosterAttendance, type RosterSpace } from "@/db/schema";
 import type { HotelNight, RosterCounts, RosterFilter, RosterRow } from "@/lib/events/roster";
 import type { EventRosterSort } from "@/lib/list-specs";
 import { riseChild, staggerParent } from "@/lib/motion";
@@ -23,6 +25,7 @@ import type { ListQuery, Page } from "@/lib/paging";
 import { cn } from "@/lib/utils";
 import { formatWhen } from "@/lib/format-values";
 import { nightLabel } from "../../format";
+import { SPACE_LABELS } from "../../roster-spaces-rows";
 import { ChangesDialog } from "./changes-dialog";
 import { GuestDialog } from "./guest-dialog";
 import { PersonDialog } from "./person-dialog";
@@ -30,12 +33,26 @@ import { PersonDialog } from "./person-dialog";
 export type RosterEvent = {
   id: string;
   startDate: string;
-  ruleGroupName: string | null;
+  /** The names of the rule groups in each space of its roster. */
+  spaces: Record<RosterSpace, string[]>;
   rosterRefreshedAt: string | null;
   tracks: { id: string; name: string }[];
 };
 
-const FILTER_LABELS: Record<RosterFilter, string> = { in: "In", excluded: "Taken off", left: "Left", all: "Everyone" };
+const FILTER_LABELS: Record<RosterFilter, string> = {
+  in: "In",
+  required: "Required",
+  optional: "Optional",
+  declined: "Required, declined",
+  excluded: "Taken off",
+  left: "Left",
+  all: "Everyone",
+};
+
+const EMPTY: Partial<Record<RosterFilter, string>> = {
+  in: "Nobody on the roster yet.",
+  declined: "No required person has declined.",
+};
 
 const ERRORS: Record<string, string> = {
   not_employee: "Nobody active on the employee list has that email; add them as a guest instead.",
@@ -71,14 +88,20 @@ export function RosterView({
   const [person, setPerson] = useState<RosterRow | null>(null);
   const [addingGuest, setAddingGuest] = useState(false);
   const [showChanges, setShowChanges] = useState(false);
+  /** The space someone added by hand goes in. */
+  const [addAs, setAddAs] = useState<RosterAttendance>("required");
   const sortProps = { sort: query.sort, dir: query.dir };
   const trackNames = new Map(event.tracks.map((t) => [t.id, t.name]));
   const filterCount: Record<RosterFilter, number> = {
     in: counts.in,
+    required: counts.required,
+    optional: counts.optional,
+    declined: counts.requiredDeclined,
     excluded: counts.excluded,
     left: counts.left,
     all: counts.in + counts.excluded + counts.left,
   };
+  const followsRules = ROSTER_SPACES.some((s) => event.spaces[s].length > 0);
 
   async function addEmployee(email: string) {
     setBusy("add");
@@ -87,7 +110,7 @@ export function RosterView({
       const res = await fetch(`/api/events/${event.id}/roster`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email, attendance: addAs }),
       });
       const body = await res.json().catch(() => null);
       if (!res.ok) {
@@ -132,12 +155,20 @@ export function RosterView({
     <motion.div variants={staggerParent(0.05)} initial="hidden" animate="show" className="space-y-6">
       <motion.div variants={riseChild} className="grid gap-4 lg:grid-cols-2">
         <div className="divide-y overflow-hidden rounded-2xl border bg-card text-sm shadow-sm">
-          <Row label="In scope" value={counts.in.toLocaleString()} />
-          <Row label="Coming" value={`${counts.attending.toLocaleString()} said yes, ${counts.declined.toLocaleString()} no`} />
+          <Row
+            label="In scope"
+            value={`${counts.in.toLocaleString()}: ${counts.required.toLocaleString()} required, ${counts.optional.toLocaleString()} optional`}
+          />
+          <Row
+            label="Coming"
+            value={`${counts.attending.toLocaleString()} said yes, ${counts.declined.toLocaleString()} no (${counts.requiredDeclined.toLocaleString()} required)`}
+          />
           {event.tracks.map((t) => (
             <Row key={t.id} label={t.name} value={(counts.tracks[t.id] ?? 0).toLocaleString()} />
           ))}
-          <Row label="Rules" value={event.ruleGroupName ?? "None"} />
+          {ROSTER_SPACES.map((s) => (
+            <Row key={s} label={SPACE_LABELS[s]} value={event.spaces[s].join(", ") || "None"} />
+          ))}
           {event.rosterRefreshedAt && <Row label="Last refreshed" value={formatWhen(event.rosterRefreshedAt)} />}
         </div>
         <div className="divide-y overflow-hidden rounded-2xl border bg-card text-sm shadow-sm">
@@ -158,13 +189,27 @@ export function RosterView({
 
       {canEdit && (
         <motion.div variants={riseChild} className="flex flex-wrap items-end justify-between gap-3">
-          <EmployeePicker id="roster-add" label="Add an employee" placeholder="Name or email" busy={busy === "add"} onAdd={addEmployee} />
+          <div className="flex flex-wrap items-end gap-2">
+            <EmployeePicker id="roster-add" label="Add an employee" placeholder="Name or email" busy={busy === "add"} onAdd={addEmployee} />
+            <select
+              aria-label="Add them as"
+              value={addAs}
+              onChange={(e) => setAddAs(e.target.value as RosterAttendance)}
+              className={cn(QUESTION_SELECT, "w-auto")}
+            >
+              {ROSTER_ATTENDANCE.map((a) => (
+                <option key={a} value={a}>
+                  as {SPACE_LABELS[a]}
+                </option>
+              ))}
+            </select>
+          </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => setAddingGuest(true)}>
               <UserPlus />
               Add a guest
             </Button>
-            {event.ruleGroupName && (
+            {followsRules && (
               <>
                 <Button variant="outline" onClick={() => setShowChanges(true)}>
                   Preview changes
@@ -192,7 +237,7 @@ export function RosterView({
 
       <motion.div variants={riseChild} className="flex flex-wrap items-center gap-3">
         <TableSearch value={query.q} placeholder="Search the roster" label="Search the roster" />
-        <div role="tablist" aria-label="Show" className="inline-flex rounded-lg border bg-card p-0.5 shadow-xs">
+        <div role="tablist" aria-label="Show" className="inline-flex flex-wrap rounded-lg border bg-card p-0.5 shadow-xs">
           {(Object.keys(FILTER_LABELS) as RosterFilter[]).map((f) => (
             <button
               key={f}
@@ -238,6 +283,9 @@ export function RosterView({
                 </SortHeader>
                 <PlainHeader>Department</PlainHeader>
                 <PlainHeader>Tracks</PlainHeader>
+                <SortHeader column="attendance" {...sortProps}>
+                  Space
+                </SortHeader>
                 <SortHeader column="source" {...sortProps}>
                   Source
                 </SortHeader>
@@ -270,20 +318,27 @@ export function RosterView({
                     {p.tracks.map((t) => trackNames.get(t) ?? "A removed track").join(", ") || "—"}
                     {p.tracksPinned && <span className="text-xs text-muted-foreground"> (picked)</span>}
                   </td>
-                  <td className="px-5 py-2.5 text-muted-foreground">{p.source === "rule" ? "Rules" : "Added"}</td>
                   <td className="px-5 py-2.5">
+                    {SPACE_LABELS[p.attendance]}
+                    {p.attendancePinned && p.source === "rule" && <span className="text-xs text-muted-foreground"> (picked)</span>}
+                  </td>
+                  <td className="px-5 py-2.5 text-muted-foreground">{p.source === "rule" ? "Rules" : "Added"}</td>
+                  <td className="max-w-72 px-5 py-2.5">
                     {p.rsvp === null ? <span className="text-muted-foreground">—</span> : p.rsvp ? "Coming" : "Not coming"}
+                    {p.rsvp === false && p.declineReason && (
+                      <div className="line-clamp-2 text-xs text-muted-foreground" title={p.declineReason}>
+                        {p.declineReason}
+                      </div>
+                    )}
                   </td>
                 </tr>
               ))}
               {page.rows.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="px-5 py-8 text-center text-muted-foreground">
+                  <td colSpan={7} className="px-5 py-8 text-center text-muted-foreground">
                     {query.q
                       ? "Nobody on the roster matches that search."
-                      : filter === "in"
-                        ? "Nobody on the roster yet."
-                        : `Nobody ${FILTER_LABELS[filter].toLowerCase()}.`}
+                      : (EMPTY[filter] ?? `Nobody ${FILTER_LABELS[filter].toLowerCase()}.`)}
                   </td>
                 </tr>
               )}
@@ -296,7 +351,9 @@ export function RosterView({
       </motion.div>
 
       <PersonDialog eventId={event.id} person={person} tracks={event.tracks} canEdit={canEdit} onClose={() => setPerson(null)} />
-      {canEdit && <GuestDialog eventId={event.id} open={addingGuest} onOpenChange={setAddingGuest} tracks={event.tracks} />}
+      {canEdit && (
+        <GuestDialog eventId={event.id} open={addingGuest} onOpenChange={setAddingGuest} tracks={event.tracks} attendance={addAs} />
+      )}
       {canEdit && showChanges && <ChangesDialog eventId={event.id} onClose={() => setShowChanges(false)} />}
     </motion.div>
   );

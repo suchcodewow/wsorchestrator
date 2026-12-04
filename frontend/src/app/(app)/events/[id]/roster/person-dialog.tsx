@@ -1,6 +1,9 @@
 "use client";
 
-/** One person on the roster: whether they are on it, their tracks, notes, and a guest's own details. */
+/**
+ * One person on the roster: whether they are on it, whether they are required or optional, their tracks, notes,
+ * why they cannot attend if they are required and declined, and a guest's own details.
+ */
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -10,8 +13,9 @@ import { Button } from "@/components/ui/button";
 import { confirmDialog } from "@/components/ui/confirm";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { EVENT_LIMITS } from "@/db/schema";
+import { EVENT_LIMITS, ROSTER_ATTENDANCE, type RosterAttendance } from "@/db/schema";
 import type { RosterRow } from "@/lib/events/roster";
+import { SPACE_LABELS } from "../../roster-spaces-rows";
 
 const ERRORS: Record<string, string> = {
   invalid: "Check the details: a guest needs a first name, a last name and a role.",
@@ -56,6 +60,8 @@ function PersonForm({
 }) {
   const router = useRouter();
   const [excluded, setExcluded] = useState(p.excluded);
+  /** Their space as picked by hand, or null to follow the rules. */
+  const [space, setSpace] = useState<RosterAttendance | null>(p.attendancePinned ? p.attendance : null);
   const [picked, setPicked] = useState<string[] | null>(p.tracksPinned ? p.tracks : null);
   const [notes, setNotes] = useState(p.notes);
   const [firstName, setFirstName] = useState(p.firstName);
@@ -71,6 +77,7 @@ function PersonForm({
     setError(null);
     const patch: Record<string, unknown> = { excluded, notes };
     if (picked !== null || p.tracksPinned) patch.tracks = picked;
+    if (space !== (p.attendancePinned ? p.attendance : null)) patch.attendance = space;
     if (p.external) Object.assign(patch, { firstName, lastName, role, email: email.trim() || null });
     try {
       const res = await fetch(`/api/events/${eventId}/roster/${p.id}`, {
@@ -134,6 +141,42 @@ function PersonForm({
       >
         <DialogBody className="grid gap-4">
           {p.left && <p className="text-sm text-amber-700 dark:text-amber-400">Left the company since being added.</p>}
+          {p.rsvp === false && p.declineReason && (
+            <Labeled id="pd-reason" label="Why they cannot attend">
+              <p id="pd-reason" className="text-sm whitespace-pre-wrap text-muted-foreground">
+                {p.declineReason}
+              </p>
+            </Labeled>
+          )}
+          <fieldset className="grid gap-1.5">
+            <legend className="mb-1.5 flex w-full items-center justify-between text-sm font-medium">
+              Space
+              {space !== null && canEdit && p.source === "rule" && (
+                <button
+                  type="button"
+                  className="text-xs font-normal text-muted-foreground underline underline-offset-2"
+                  onClick={() => setSpace(null)}
+                >
+                  Go back to the rules
+                </button>
+              )}
+            </legend>
+            <div className="flex gap-4">
+              {ROSTER_ATTENDANCE.map((a) => (
+                <label key={a} className="flex items-center gap-2 text-sm">
+                  <input
+                    type="radio"
+                    name="pd-space"
+                    disabled={readOnly}
+                    checked={(space ?? p.attendance) === a}
+                    onChange={() => setSpace(a)}
+                    className="size-3.5 accent-brand"
+                  />
+                  {SPACE_LABELS[a]}
+                </label>
+              ))}
+            </div>
+          </fieldset>
           {p.external && (
             <div className="grid gap-3 sm:grid-cols-2">
               <Labeled id="pd-first" label="First name">

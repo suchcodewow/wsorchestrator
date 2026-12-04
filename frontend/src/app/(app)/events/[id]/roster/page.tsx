@@ -39,7 +39,11 @@ export default async function EventRosterPage({
       event={{
         id,
         startDate: event.startDate,
-        ruleGroupName: event.ruleGroupName,
+        spaces: {
+          required: event.rosterSpaces.required.map((g) => g.name),
+          optional: event.rosterSpaces.optional.map((g) => g.name),
+          ignored: event.rosterSpaces.ignored.map((g) => g.name),
+        },
         rosterRefreshedAt: event.rosterRefreshedAt?.toISOString() ?? null,
         tracks: event.tracks.map((t) => ({ id: t.id, name: t.name })),
       }}

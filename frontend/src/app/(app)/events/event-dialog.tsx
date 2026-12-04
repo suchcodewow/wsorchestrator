@@ -2,7 +2,7 @@
 
 /**
  * Creates or changes an event: its name and region, whether it is active, the
- * rules its roster follows, the hotel Harness books for everyone on it, its
+ * rule groups in its roster's Required, Optional and Ignored spaces, the hotel Harness books for everyone on it, its
  * tracks with their dates, and its Additional Staff. The event has no dates of
  * its own; it runs from its earliest track's first day. Saving sends the whole
  * of it; someone at Edit sees the staff but cannot change them, and their save
@@ -24,6 +24,7 @@ import { daysFrom, hotelDatesError, shiftDay, trackDaysOf } from "@/lib/events/t
 import { riseChild, staggerParent } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { EVENT_STATUS_LABELS, formatDays } from "./format";
+import { EMPTY_SPACES, RosterSpacesRows, type RosterSpaceDraft } from "./roster-spaces-rows";
 
 type TrackDraft = {
   key: string;
@@ -168,7 +169,7 @@ function EventForm({
   const [location, setLocation] = useState("");
   const [status, setStatus] = useState<EventStatus>("active");
   const [facilityId, setFacilityId] = useState<string | null>(null);
-  const [ruleGroupId, setRuleGroupId] = useState<string | null>(null);
+  const [rosterSpaces, setRosterSpaces] = useState<RosterSpaceDraft>(EMPTY_SPACES);
   const [hotel, setHotel] = useState(false);
   /** The first check-in and the last check-out. */
   const [hotelFrom, setHotelFrom] = useState("");
@@ -198,7 +199,11 @@ function EventForm({
           setLocation((EVENT_REGIONS as readonly string[]).includes(e.location) ? e.location : "");
           setStatus(e.status);
           setFacilityId(e.facilityId);
-          setRuleGroupId(e.ruleGroupId);
+          setRosterSpaces({
+            required: e.rosterSpaces.required.map((g) => g.id),
+            optional: e.rosterSpaces.optional.map((g) => g.id),
+            ignored: e.rosterSpaces.ignored.map((g) => g.id),
+          });
           setHotel(e.hotelFrom !== null);
           setHotelFrom(e.hotelFrom ?? "");
           setHotelTo(e.hotelTo ?? "");
@@ -266,7 +271,7 @@ function EventForm({
       location,
       status,
       facilityId,
-      ruleGroupId,
+      rosterSpaces,
       hotelFrom: hotel ? hotelFrom : null,
       hotelTo: hotel ? hotelTo : null,
       tracks: tracks.map((t) => ({
@@ -353,7 +358,7 @@ function EventForm({
               </FloatingSelect>
             </motion.div>
 
-            <motion.div variants={riseChild} className={cn("grid gap-3", eventId ? "sm:grid-cols-[1fr_1fr_12rem]" : "sm:grid-cols-2")}>
+            <motion.div variants={riseChild} className={cn("grid gap-3", eventId && "sm:grid-cols-[1fr_12rem]")}>
               <FloatingSelect
                 id="ev-facility"
                 label="Facility"
@@ -367,19 +372,6 @@ function EventForm({
                   </option>
                 ))}
               </FloatingSelect>
-              <FloatingSelect
-                id="ev-rules"
-                label="Roster rules"
-                value={ruleGroupId ?? ""}
-                onChange={(e) => setRuleGroupId(e.target.value || null)}
-              >
-                <option value="">None: people are added by hand</option>
-                {ruleGroups.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.name}
-                  </option>
-                ))}
-              </FloatingSelect>
               {eventId && (
                 <FloatingSelect id="ev-status" label="Status" value={status} onChange={(e) => setStatus(e.target.value as EventStatus)}>
                   {EVENT_STATUSES.map((value) => (
@@ -389,6 +381,11 @@ function EventForm({
                   ))}
                 </FloatingSelect>
               )}
+            </motion.div>
+
+            <motion.div variants={riseChild} className={CARD}>
+              <Section title="Roster" />
+              <RosterSpacesRows ruleGroups={ruleGroups} value={rosterSpaces} onChange={setRosterSpaces} />
             </motion.div>
 
             <motion.div variants={riseChild} className={CARD}>

@@ -142,7 +142,14 @@ export function ResponsesView({
                       <div className="font-medium">{r.name}</div>
                       <div className="text-xs text-muted-foreground">{r.email}</div>
                     </td>
-                    <td className="px-5 py-2.5">{r.attending ? "Yes" : "No"}</td>
+                    <td className="max-w-72 px-5 py-2.5">
+                      {r.attending ? "Yes" : "No"}
+                      {!r.attending && r.declineReason && (
+                        <div className="line-clamp-2 text-xs text-muted-foreground" title={r.declineReason}>
+                          {r.declineReason}
+                        </div>
+                      )}
+                    </td>
                     {hotel && (
                       <td className="px-5 py-2.5 whitespace-nowrap tabular-nums">
                         {r.hotelArrival && r.hotelDeparture ? (

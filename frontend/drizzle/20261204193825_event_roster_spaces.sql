@@ -1,0 +1,59 @@
+-- An event's roster follows rule groups in three spaces instead of one group:
+-- Required, Optional and Ignored. Whom an Ignored group matches is left off,
+-- whatever else matches them; of the rest, anyone a Required group matches is
+-- required, and anyone only an Optional group matches is optional. Someone
+-- added by hand is in the space picked for them, which the rules never change.
+-- A required person who says they cannot attend gives a reason.
+--
+--   * event_roster_groups            one row per rule group in one space of
+--                                    one event; the group an event followed
+--                                    (events.rule_group_id) becomes Required
+--   * events.rule_group_id           left in place, no longer read or written
+--   * event_roster.attendance        'required' or 'optional'; everyone already
+--                                    on a roster is required
+--   * event_roster.attendance_pinned the space was picked by hand
+--   * event_rsvp_responses
+--       .decline_reason              why a required person cannot attend
+--
+-- Safe to run on any database:
+--   * fresh/empty      — skipped entirely; db:push creates the schema outright
+--   * before this      — table and columns added, each event's group copied
+--   * already migrated — nothing changes; a group already copied is kept
+
+begin;
+
+do $$
+begin
+  if to_regclass('public.events') is null or to_regclass('public.event_rule_groups') is null then
+    raise notice 'fresh database — nothing to migrate';
+    return;
+  end if;
+
+  create table if not exists event_roster_groups (
+    event_id uuid not null
+      constraint event_roster_groups_event_id_events_id_fk references events (id) on delete cascade,
+    rule_group_id uuid not null
+      constraint event_roster_groups_rule_group_id_event_rule_groups_id_fk references event_rule_groups (id) on delete cascade,
+    space text not null,
+    constraint event_roster_groups_event_id_rule_group_id_pk primary key (event_id, rule_group_id),
+    constraint event_roster_groups_space_check check (space in ('required', 'optional', 'ignored'))
+  );
+  create index if not exists event_roster_groups_group_idx on event_roster_groups (rule_group_id);
+
+  insert into event_roster_groups (event_id, rule_group_id, space)
+  select e.id, e.rule_group_id, 'required' from events e
+   where e.rule_group_id is not null
+  on conflict do nothing;
+
+  alter table event_roster add column if not exists attendance text not null default 'required';
+  alter table event_roster add column if not exists attendance_pinned boolean not null default false;
+  alter table event_roster drop constraint if exists event_roster_attendance_check;
+  alter table event_roster add constraint event_roster_attendance_check check (attendance in ('required', 'optional'));
+
+  -- Someone added by hand keeps the space they are in.
+  update event_roster set attendance_pinned = true where source = 'added' and not attendance_pinned;
+
+  alter table event_rsvp_responses add column if not exists decline_reason text not null default '';
+end $$;
+
+commit;
