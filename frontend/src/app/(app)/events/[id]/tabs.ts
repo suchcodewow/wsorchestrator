@@ -1,6 +1,6 @@
 /** The tabs across the top of an event, and the forms under its Forms tab. */
 
-import { CalendarClock, ClipboardList, FileText, Hash, Inbox, MessageSquareText, Trophy, Users, type LucideIcon } from "lucide-react";
+import { CalendarClock, FileText, Hash, Inbox, Users, type LucideIcon } from "lucide-react";
 
 export type EventTab = { href: string; label: string; Icon: LucideIcon };
 
@@ -14,10 +14,10 @@ export function eventTabs(id: string): EventTab[] {
   ];
 }
 
-export function formTabs(id: string): EventTab[] {
+export function formTabs(id: string): { href: string; label: string }[] {
   return [
-    { href: `/events/${id}/forms/rsvp`, label: "RSVP", Icon: ClipboardList },
-    { href: `/events/${id}/forms/survey`, label: "Survey", Icon: MessageSquareText },
-    { href: `/events/${id}/forms/superlatives`, label: "Superlatives", Icon: Trophy },
+    { href: `/events/${id}/forms/rsvp`, label: "RSVP" },
+    { href: `/events/${id}/forms/survey`, label: "Survey" },
+    { href: `/events/${id}/forms/superlatives`, label: "Superlatives" },
   ];
 }

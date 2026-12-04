@@ -5,6 +5,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Pencil } from "lucide-react";
+import { SubTabNav } from "@/components/sub-tab-nav";
 import { TabNav } from "@/components/tab-nav";
 import { Button } from "@/components/ui/button";
 import { EventDialog } from "../event-dialog";
@@ -15,7 +16,7 @@ export function EventTabs({ id }: { id: string }) {
 }
 
 export function FormTabs({ id }: { id: string }) {
-  return <TabNav tabs={formTabs(id)} label="Forms" />;
+  return <SubTabNav tabs={formTabs(id)} label="Forms" />;
 }
 
 export function EditEventButton({
