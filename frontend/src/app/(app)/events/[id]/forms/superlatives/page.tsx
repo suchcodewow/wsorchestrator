@@ -5,7 +5,7 @@ import { atLeast } from "@/lib/events/levels";
 import { eventPageGate } from "@/lib/events/page-gate";
 import { canManageTrainingSettings } from "@/lib/roles";
 import { getSuperlativeList, superlativeStatusOf } from "@/lib/surveys/superlatives";
-import { SuperlativesTab } from "../../../scheduler/[id]/superlatives-editor";
+import { SuperlativesTab } from "@/app/(app)/scheduler/[id]/superlatives-editor";
 
 export const metadata: Metadata = { title: "Superlatives" };
 export const dynamic = "force-dynamic";

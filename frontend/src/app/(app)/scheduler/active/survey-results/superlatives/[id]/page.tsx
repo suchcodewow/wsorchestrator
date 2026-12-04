@@ -12,6 +12,6 @@ export default async function SuperlativeResultPage({ params }: { params: Promis
   const survey = await getSuperlativeResult((await params).id);
   if (!survey) notFound();
   // An event's superlatives are read on the event, by whoever can view it.
-  if (survey.eventId) redirect(`/events/${survey.eventId}/survey-results/superlatives/${survey.id}`);
+  if (survey.eventId) redirect(`/events/${survey.eventId}/forms/survey/superlatives/${survey.id}`);
   return <SuperlativeResultView survey={survey} />;
 }
