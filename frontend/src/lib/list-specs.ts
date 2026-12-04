@@ -155,7 +155,7 @@ export const EVENT_LIST = spec(["startDate", "name", "location", "roster"], "des
 export type EventSort = (typeof EVENT_LIST.sorts)[number];
 
 /** One event's roster, by name. */
-export const EVENT_ROSTER_LIST = spec(["name", "email", "role", "attendance", "source", "rsvp", "addedAt"]);
+export const EVENT_ROSTER_LIST = spec(["name", "email", "role", "attendance", "source", "rsvp", "addedAt", "updatedAt"]);
 export type EventRosterSort = (typeof EVENT_ROSTER_LIST.sorts)[number];
 
 /** Each person's latest RSVP to one event, the most recently saved first. */

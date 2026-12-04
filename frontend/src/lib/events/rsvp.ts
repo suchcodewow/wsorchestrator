@@ -134,6 +134,11 @@ async function rosterEntryOf(eventId: string, email: string): Promise<{ id: stri
   return row ?? null;
 }
 
+/** Marks someone's place on the roster as changed now: an RSVP of theirs is a change to it. */
+async function touch(rosterId: string) {
+  await db.update(eventRoster).set({ updatedAt: new Date() }).where(eq(eventRoster.id, rosterId));
+}
+
 /** A reason as saved: trimmed, and only from someone required who is not coming. */
 function reasonFor(attendance: RosterAttendance, attending: boolean, reason: string | undefined): string {
   return attendance === "required" && !attending ? (reason ?? "").trim() : "";
@@ -272,6 +277,7 @@ export async function saveRsvp(
   await db
     .insert(eventRsvpResponses)
     .values({ eventId, email: address, attending: input.attending, declineReason: reason, answers, ...hotel, savedBy });
+  await touch(entry.id);
   return { ok: true };
 }
 
@@ -316,6 +322,7 @@ export async function saveAttendance(
     hotelArrival: attending ? (latest?.hotelArrival ?? null) : null,
     hotelDeparture: attending ? (latest?.hotelDeparture ?? null) : null,
   });
+  await touch(entry.id);
   return { ok: true };
 }
 

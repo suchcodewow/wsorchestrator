@@ -20,9 +20,9 @@ import type { RosterCounts, RosterFilter, RosterRow } from "@/lib/events/roster"
 import type { EventRosterSort } from "@/lib/list-specs";
 import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
+import { formatWhen } from "@/lib/format-values";
 import { cn } from "@/lib/utils";
 import { SPACE_LABELS } from "../../roster-spaces-rows";
-import { ChangesDialog } from "./changes-dialog";
 import { AddSomeoneDialog } from "./add-someone-dialog";
 import { PersonDialog } from "./person-dialog";
 
@@ -75,7 +75,6 @@ export function RosterView({
   const [notice, setNotice] = useState<string | null>(null);
   const [person, setPerson] = useState<RosterRow | null>(null);
   const [adding, setAdding] = useState(false);
-  const [showChanges, setShowChanges] = useState(false);
   const sortProps = { sort: query.sort, dir: query.dir };
   const trackNames = new Map(event.tracks.map((t) => [t.id, t.name]));
   const filterCount: Record<RosterFilter, number> = {
@@ -122,15 +121,10 @@ export function RosterView({
           </Button>
           <div className="flex flex-wrap gap-2">
             {event.followsRules && (
-              <>
-                <Button variant="outline" onClick={() => setShowChanges(true)}>
-                  Preview changes
-                </Button>
-                <Button variant="outline" disabled={busy !== null} onClick={() => refresh()}>
-                  {busy === "refresh" ? <Loader2 className="animate-spin" /> : <RefreshCw />}
-                  Refresh now
-                </Button>
-              </>
+              <Button variant="outline" disabled={busy !== null} onClick={() => refresh()}>
+                {busy === "refresh" ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+                Refresh now
+              </Button>
             )}
           </div>
         </motion.div>
@@ -204,6 +198,9 @@ export function RosterView({
                 <SortHeader column="rsvp" {...sortProps}>
                   RSVP
                 </SortHeader>
+                <SortHeader column="updatedAt" {...sortProps}>
+                  Updated
+                </SortHeader>
               </tr>
             </thead>
             <tbody>
@@ -243,11 +240,14 @@ export function RosterView({
                       </div>
                     )}
                   </td>
+                  <td className="px-5 py-2.5 whitespace-nowrap text-muted-foreground tabular-nums">
+                    {formatWhen(new Date(p.updatedAt).toISOString())}
+                  </td>
                 </tr>
               ))}
               {page.rows.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-5 py-8 text-center text-muted-foreground">
+                  <td colSpan={8} className="px-5 py-8 text-center text-muted-foreground">
                     {query.q
                       ? "Nobody on the roster matches that search."
                       : (EMPTY[filter] ?? `Nobody ${FILTER_LABELS[filter].toLowerCase()}.`)}
@@ -264,7 +264,6 @@ export function RosterView({
 
       <PersonDialog eventId={event.id} person={person} tracks={event.tracks} canEdit={canEdit} onClose={() => setPerson(null)} />
       {canEdit && <AddSomeoneDialog eventId={event.id} open={adding} onOpenChange={setAdding} tracks={event.tracks} />}
-      {canEdit && showChanges && <ChangesDialog eventId={event.id} onClose={() => setShowChanges(false)} />}
     </motion.div>
   );
 }

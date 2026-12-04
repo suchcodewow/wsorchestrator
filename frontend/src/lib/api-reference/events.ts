@@ -30,7 +30,7 @@ const COMMENT_SHAPE = "{ id, body, authorId: string | null, authorName, authorEm
 const CLASH_SHAPE =
   '{ sessionId, name, track: string, day: number, start: number, end: number, what: { kind: "person", email, fullName } | { kind: "room", roomId } | { kind: "audience", group }, where?: string }';
 const ROSTER_SHAPE =
-  '{ id, email: string | null, external: boolean, name, firstName, lastName, role, department, site, source: "rule" | "added", attendance: "required" | "optional", attendancePinned: boolean, excluded: boolean, left: boolean, tracks: string[], tracksPinned: boolean, notes, rsvp: boolean | null, declineReason, addedAt }';
+  '{ id, email: string | null, external: boolean, name, firstName, lastName, role, department, site, source: "rule" | "added", attendance: "required" | "optional", attendancePinned: boolean, excluded: boolean, left: boolean, tracks: string[], tracksPinned: boolean, notes, rsvp: boolean | null, declineReason, addedAt, updatedAt }';
 const RULE_SHAPE = "{ id, field, operator, values: string[] }";
 const CHECKLIST_DAY: Field[] = [
   EVENT_ID,
@@ -418,6 +418,8 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         method: "GET",
         path: "/api/events/{id}/roster",
         summary: "Lists the event's roster a page at a time, with its counts and the rooms needed each night.",
+        notes:
+          "updatedAt is when anything about someone on the roster last changed: being put on it, by hand or the first time the rules find them in HiBob; being taken off or put back; their space, tracks, notes or details; leaving or coming back; and each RSVP they save.",
         access: "eventReader",
         token: true,
         params: [EVENT_ID],
@@ -465,16 +467,6 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           { status: 409, error: "exists", when: "they are on the roster already" },
           { status: 409, error: "full", when: `the roster holds ${EVENT_LIMITS.roster.toLocaleString()} already` },
         ],
-      },
-      {
-        method: "GET",
-        path: "/api/events/{id}/roster/changes",
-        summary: "Shows whom a refresh would add and drop, the first 100 of each, without changing anything.",
-        access: "eventReader",
-        token: true,
-        params: [EVENT_ID],
-        returns:
-          "{ joining: { total, people: { email, fullName, title, department, site }[] }, leaving: { total, people: { email, name }[] } }",
       },
       {
         method: "POST",

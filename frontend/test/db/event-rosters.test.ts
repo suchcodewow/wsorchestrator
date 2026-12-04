@@ -28,7 +28,6 @@ import {
   addEmployee,
   listRoster,
   markLeavers,
-  previewRosterChanges,
   refreshRoster,
   rosterCounts,
   updateRosterEntry,
@@ -190,7 +189,6 @@ describe("a track's three spaces", () => {
   });
 
   test("applies a change of a track's spaces: whom an Ignored group takes off", async () => {
-    assert.deepEqual((await previewRosterChanges(eventId))!.joining.total, 0);
     const moved = await updateEvent(
       eventId,
       adminId,
@@ -308,6 +306,71 @@ describe("a title rule", () => {
       assert.deepEqual(await rosterOf(created.id, names), [`${eng}: rule, Not+Percent`, `${vp}: rule, Contains`]);
     } finally {
       await db.delete(events).where(eq(events.id, created.id));
+    }
+  });
+});
+
+describe("when someone on a roster last changed", () => {
+  test("moves on only for what changes them, a refresh's included, and for each RSVP", async () => {
+    const admin = await scope.createUser("updated", PERSONAS.eventsAdmin);
+    const [una, vic] = await Promise.all(["u-una", "u-vic"].map((n) => scope.createEmployee(n)));
+    const both = await group(admin.id, `${scope}-updated-both`, [una, vic]);
+    const unaOnly = await group(admin.id, `${scope}-updated-una`, [una]);
+    const created = await createEvent(
+      admin.id,
+      eventInputSchema.parse({
+        name: "Updated",
+        tracks: [
+          { name: "Main", startDate: "2027-04-05", endDate: "2027-04-06", spaces: { required: [both] } },
+          { name: "Extra", startDate: "2027-04-06", endDate: "2027-04-06", spaces: { optional: [unaOnly] } },
+        ],
+      }),
+    );
+    assert.ok(created.ok, JSON.stringify(created));
+    const eventId = created.id;
+    const stamps = async () => {
+      const rows = await db
+        .select({ email: eventRoster.email, id: eventRoster.id, updatedAt: eventRoster.updatedAt })
+        .from(eventRoster)
+        .where(eq(eventRoster.eventId, eventId));
+      return new Map(rows.map((r) => [r.email!, r]));
+    };
+    const pause = () => new Promise((r) => setTimeout(r, 20));
+    try {
+      const first = await stamps();
+      await pause();
+      assert.ok((await refreshRoster(eventId)).ok);
+      const same = await stamps();
+      assert.deepEqual(
+        [same.get(una)!.updatedAt.getTime(), same.get(vic)!.updatedAt.getTime()],
+        [first.get(una)!.updatedAt.getTime(), first.get(vic)!.updatedAt.getTime()],
+        "a refresh that changes nothing leaves them alone",
+      );
+
+      // Una no longer on Extra: her tracks change, Vic's do not.
+      await pause();
+      assert.ok((await updateRuleGroup(unaOnly, { rules: people("x", [vic]).rules })).ok);
+      const moved = await stamps();
+      assert.ok(moved.get(una)!.updatedAt > same.get(una)!.updatedAt, "Una's tracks changed");
+      assert.ok(moved.get(vic)!.updatedAt > same.get(vic)!.updatedAt, "Vic joined Extra");
+
+      await pause();
+      assert.ok((await updateRosterEntry(eventId, moved.get(una)!.id, { notes: "Vegan" })).ok);
+      await setRsvpOpen(eventId, true);
+      await pause();
+      assert.deepEqual(await saveAttendance(eventId, vic, true), { ok: true });
+      const after = await stamps();
+      assert.ok(after.get(una)!.updatedAt > moved.get(una)!.updatedAt, "a note is a change");
+      assert.ok(after.get(vic)!.updatedAt > moved.get(vic)!.updatedAt, "an RSVP is a change");
+
+      const sorted = await listRoster(eventId, parseListQuery(new URLSearchParams("sort=updatedAt&dir=desc"), EVENT_ROSTER_LIST));
+      assert.deepEqual(
+        sorted.rows.map((r) => r.email),
+        [vic, una],
+        "sorts by it",
+      );
+    } finally {
+      await db.delete(events).where(eq(events.id, eventId));
     }
   });
 });

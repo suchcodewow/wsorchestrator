@@ -4568,6 +4568,8 @@ export type RosterSource = (typeof ROSTER_SOURCES)[number];
  * back; `left` someone HiBob no longer sends. `tracksPinned` keeps the tracks
  * picked for them by hand through a rules refresh, and `attendancePinned` the
  * space picked for them, Required or Optional; anyone added by hand has one.
+ * `updatedAt` is when anything about them on the roster last changed, an RSVP
+ * of theirs included; `addedAt`, at first, the moment they were put on it.
  */
 export const eventRoster = pgTable(
   "event_roster",
@@ -4592,12 +4594,14 @@ export const eventRoster = pgTable(
     notes: text("notes").notNull().default(""),
     addedBy: text("added_by").references(() => users.id, { onDelete: "set null" }),
     addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex("event_roster_email_idx")
       .on(t.eventId, t.email)
       .where(sql`${t.email} is not null`),
     index("event_roster_event_idx").on(t.eventId, t.addedAt),
+    index("event_roster_updated_idx").on(t.eventId, t.updatedAt),
     check("event_roster_source_check", sql`${t.source} in ('rule', 'added')`),
     check("event_roster_attendance_check", sql`${t.attendance} in ('required', 'optional')`),
   ],
