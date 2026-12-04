@@ -1,6 +1,7 @@
 /**
  * The front door, for everyone: the upcoming bootcamps; for someone in
- * Training or Assessments, the steps of running a live training session,
+ * Assessments, the Google Meetings and the next class for Bootcamp and for
+ * Intermediate; for someone in Training or Assessments, the steps of running a live training session,
  * each with where it stands now; then Coach Canary, since everyone can use it. The sidebar has every other page.
  */
 
@@ -13,9 +14,11 @@ import { CoachCanaryArt } from "@/components/coach-canary-art";
 import { Button } from "@/components/ui/button";
 import { mapSummary } from "@/lib/mimir/map/summary";
 import { canSeeLiveTraining, liveTraining } from "@/lib/live-training";
-import { canUseMimir } from "@/lib/roles";
+import { nextClasses } from "@/lib/next-classes";
+import { canManageEvalsSettings, canSeeCurrentCohort, canUseEvals, canUseMimir } from "@/lib/roles";
 import { upcomingBootcamps } from "@/lib/scheduler/bootcamps";
 import { LiveTrainingSteps } from "./live-training";
+import { NextClasses } from "./next-classes";
 import { UpcomingSessions } from "./upcoming-sessions";
 
 export const metadata: Metadata = { title: "Welcome" };
@@ -28,8 +31,9 @@ export default async function WelcomePage() {
   const { access } = session.user;
 
   const mimir = canUseMimir(access);
-  const [summary, live, upcoming] = await Promise.all([
+  const [summary, classes, live, upcoming] = await Promise.all([
     mimir ? mapSummary(session.user.id) : null,
+    canUseEvals(access) ? nextClasses() : null,
     canSeeLiveTraining(access) ? liveTraining(access) : null,
     upcomingBootcamps(),
   ]);
@@ -45,6 +49,14 @@ export default async function WelcomePage() {
       </div>
 
       <UpcomingSessions sessions={upcoming} />
+
+      {classes && (
+        <NextClasses
+          classes={classes}
+          meetingsHref={canManageEvalsSettings(access) ? "/evals-settings/google-meetings" : null}
+          cohortHref={canSeeCurrentCohort(access) ? "/scheduler/active/cohort" : null}
+        />
+      )}
 
       {live && <LiveTrainingSteps {...live} />}
 
