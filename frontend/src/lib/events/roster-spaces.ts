@@ -48,17 +48,6 @@ export const rosterSpacesSchema = z
       }
   });
 
-/**
- * A body from before the three spaces sends one `ruleGroupId`: the group its roster follows, now Required, or null
- * for none at all. It is read as `rosterSpaces` unless the body sends those as well.
- */
-export function spacesFromRuleGroupId(raw: unknown): unknown {
-  if (!raw || typeof raw !== "object" || !("ruleGroupId" in raw)) return raw;
-  const { ruleGroupId, ...rest } = raw as Record<string, unknown>;
-  if ("rosterSpaces" in rest) return rest;
-  return { ...rest, rosterSpaces: { ...NO_SPACES, required: typeof ruleGroupId === "string" ? [ruleGroupId] : [] } };
-}
-
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /** Replaces an event's spaces. A group that does not exist fails on its foreign key. */

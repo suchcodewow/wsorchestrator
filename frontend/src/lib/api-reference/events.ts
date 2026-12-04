@@ -52,7 +52,7 @@ const EVENT_BODY: Field[] = [
   {
     name: "rosterSpaces",
     type: "{ required?: string[], optional?: string[], ignored?: string[] }",
-    note: `the rule groups in each space of its roster, up to ${EVENT_LIMITS.spaceGroups} each, a group in one space at most. Whom an Ignored group matches is left off, whatever else matches them; of the rest, anyone a Required group matches is required, and anyone only an Optional one matches is optional. A body that sends ruleGroupId instead, as callers did before, has that group alone in Required, or none for null`,
+    note: `the rule groups in each space of its roster, up to ${EVENT_LIMITS.spaceGroups} each, a group in one space at most. Whom an Ignored group matches is left off, whatever else matches them; of the rest, anyone a Required group matches is required, and anyone only an Optional one matches is optional.`,
   },
   {
     name: "hotelFrom",
@@ -484,7 +484,6 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
             type: "string",
             note: `comma-separated rule group ids for the ${s} space, in place of the event's own spaces; give any of the three to compare with those`,
           })),
-          { name: "ruleGroupId", type: "string", note: "as callers sent before the spaces: one group in Required and none elsewhere" },
         ],
         returns:
           "{ joining: { total, people: { email, fullName, title, department, site }[] }, leaving: { total, people: { email, name }[] } }",

@@ -33,14 +33,7 @@ import {
 import { noteAudit } from "@/lib/audit-context";
 import { namedOn } from "@/lib/events/access";
 import { refreshRoster } from "@/lib/events/roster";
-import {
-  NO_SPACES,
-  rosterSpacesOf,
-  rosterSpacesSchema,
-  setRosterSpaces,
-  spacesFromRuleGroupId,
-  type RosterSpaceGroups,
-} from "@/lib/events/roster-spaces";
+import { NO_SPACES, rosterSpacesOf, rosterSpacesSchema, setRosterSpaces, type RosterSpaceGroups } from "@/lib/events/roster-spaces";
 import { hotelDatesError, trackDatesOf, trackDaysOf, type TrackDays } from "@/lib/events/track-dates";
 import type { EventSort } from "@/lib/list-specs";
 import { pageWindow, toPage, type ListQuery, type Page } from "@/lib/paging";
@@ -284,13 +277,10 @@ const eventFields = z
   })
   .superRefine(checkHotel);
 
-/** What callers before now send, `access` for staff and one `ruleGroupId`, read as today's fields. */
-const fromEarlierBodies = (raw: unknown) => spacesFromRuleGroupId(staffNamedAccess(raw));
-
-export const eventInputSchema = z.preprocess(fromEarlierBodies, eventFields);
+export const eventInputSchema = z.preprocess(staffNamedAccess, eventFields);
 
 export const eventPatchSchema = z.preprocess(
-  fromEarlierBodies,
+  staffNamedAccess,
   z
     .object({
       name: z.string().trim().min(1).max(EVENT_LIMITS.name),

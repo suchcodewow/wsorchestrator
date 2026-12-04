@@ -84,7 +84,7 @@ describe("a roster from rules", () => {
       admin.id,
       eventInputSchema.parse({
         name: "Rules",
-        ruleGroupId: everyone,
+        rosterSpaces: { required: [everyone] },
         tracks: [
           { name: "Main", startDate: "2026-12-15", endDate: "2026-12-16" },
           { name: "Breakout", startDate: "2026-12-16", endDate: "2026-12-16", ruleGroupId: anaOnly },

@@ -1,27 +1,21 @@
 /**
  * Who a refresh would add to the roster and who it would drop, without changing it: by the event's own spaces, or
- * by `required`, `optional` and `ignored` given in their place, each a comma-separated list of rule group ids. A
- * `ruleGroupId` alone, as callers sent before the spaces, is one group in Required.
+ * by `required`, `optional` and `ignored` given in their place, each a comma-separated list of rule group ids.
  */
 
 import { NextResponse } from "next/server";
 import { ROSTER_SPACES } from "@/db/schema";
 import { previewRosterChanges } from "@/lib/events/roster";
-import { NO_SPACES, rosterSpacesSchema, type RosterSpaceIds } from "@/lib/events/roster-spaces";
+import { rosterSpacesSchema, type RosterSpaceIds } from "@/lib/events/roster-spaces";
 import { requireEventLevel, type IdParams } from "@/lib/events/route-gate";
 
 const ids = (value: string | null) => (value ? value.split(",").filter(Boolean) : []);
 
 /** The spaces asked for, null for the event's own, or "invalid" for ones that are not spaces. */
 function askedSpaces(search: URLSearchParams): RosterSpaceIds | null | "invalid" {
-  if (ROSTER_SPACES.some((s) => search.has(s))) {
-    const parsed = rosterSpacesSchema.safeParse(Object.fromEntries(ROSTER_SPACES.map((s) => [s, ids(search.get(s))])));
-    return parsed.success ? parsed.data : "invalid";
-  }
-  const legacy = search.get("ruleGroupId");
-  if (legacy === null) return null;
-  const parsed = rosterSpacesSchema.safeParse({ ...NO_SPACES, required: ids(legacy) });
-  return parsed.success ? parsed.data : { ...NO_SPACES };
+  if (!ROSTER_SPACES.some((s) => search.has(s))) return null;
+  const parsed = rosterSpacesSchema.safeParse(Object.fromEntries(ROSTER_SPACES.map((s) => [s, ids(search.get(s))])));
+  return parsed.success ? parsed.data : "invalid";
 }
 
 export async function GET(req: Request, { params }: IdParams) {

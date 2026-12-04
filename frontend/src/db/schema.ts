@@ -4391,8 +4391,6 @@ export const events = pgTable(
     /** Day 1 of the event: its earliest track's first day, never set on its own. */
     startDate: date("start_date", { mode: "string" }).notNull(),
     status: text("status").$type<EventStatus>().notNull().default("active"),
-    /** No longer read or written: `20261204193825_event_roster_spaces.sql` copied it to `eventRosterGroups` as Required. */
-    ruleGroupId: uuid("rule_group_id").references(() => eventRuleGroups.id, { onDelete: "set null" }),
     /** No longer read or written; `20261204135644_event_hotel_regions.sql` unlocked every roster. */
     rosterLocked: boolean("roster_locked").notNull().default(false),
     /** The first date anyone may check in to the hotel Harness books, and the last they may check out. */

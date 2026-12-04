@@ -8,7 +8,9 @@
 --   * event_roster_groups            one row per rule group in one space of
 --                                    one event; the group an event followed
 --                                    (events.rule_group_id) becomes Required
---   * events.rule_group_id           left in place, no longer read or written
+--   * events.rule_group_id           dropped once copied: nothing uses the
+--                                    Events pages yet, so no old reader of it
+--                                    is kept
 --   * event_roster.attendance        'required' or 'optional'; everyone already
 --                                    on a roster is required
 --   * event_roster.attendance_pinned the space was picked by hand
@@ -17,7 +19,8 @@
 --
 -- Safe to run on any database:
 --   * fresh/empty      — skipped entirely; db:push creates the schema outright
---   * before this      — table and columns added, each event's group copied
+--   * before this      — table and columns added, each event's group copied,
+--                        then events.rule_group_id dropped
 --   * already migrated — nothing changes; a group already copied is kept
 
 begin;
@@ -40,10 +43,14 @@ begin
   );
   create index if not exists event_roster_groups_group_idx on event_roster_groups (rule_group_id);
 
-  insert into event_roster_groups (event_id, rule_group_id, space)
-  select e.id, e.rule_group_id, 'required' from events e
-   where e.rule_group_id is not null
-  on conflict do nothing;
+  if exists (select 1 from information_schema.columns
+              where table_schema = 'public' and table_name = 'events' and column_name = 'rule_group_id') then
+    insert into event_roster_groups (event_id, rule_group_id, space)
+    select e.id, e.rule_group_id, 'required' from events e
+     where e.rule_group_id is not null
+    on conflict do nothing;
+    alter table events drop column rule_group_id;
+  end if;
 
   alter table event_roster add column if not exists attendance text not null default 'required';
   alter table event_roster add column if not exists attendance_pinned boolean not null default false;
