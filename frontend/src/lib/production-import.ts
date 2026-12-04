@@ -65,6 +65,70 @@ export async function localRunsHoldingResources(): Promise<{ id: string; name: s
   return rows;
 }
 
+export type ImportExecution = {
+  /** The execution's short name, e.g. `tf-runner-abc12`. */
+  name: string;
+  status: "running" | "succeeded" | "failed";
+  startedAt: string | null;
+  completedAt: string | null;
+  /** The production backup it imported, when the execution records it. */
+  backupId: string | null;
+  url: string;
+};
+
+type ExecutionsResponse = {
+  executions?: {
+    name?: string;
+    createTime?: string;
+    startTime?: string;
+    completionTime?: string;
+    succeededCount?: number;
+    failedCount?: number;
+    cancelledCount?: number;
+    template?: { containers?: { args?: string[]; env?: { name?: string; value?: string }[] }[] };
+  }[];
+};
+
+/**
+ * The most recent production imports, newest first, read from the job's own
+ * executions. The import replaces this database, so nothing here could hold
+ * the record; Cloud Run does. Empty when it cannot be read.
+ */
+export async function recentProductionImports(limit = 1): Promise<ImportExecution[]> {
+  const target = backupTarget();
+  const job = process.env.TF_RUNNER_JOB;
+  if (!productionImportAvailable() || !target || !job) return [];
+
+  const region = process.env.GCP_REGION ?? "us-central1";
+  try {
+    const client = await new GoogleAuth({
+      scopes: ["https://www.googleapis.com/auth/cloud-platform"],
+    }).getClient();
+    const res = await client.request<ExecutionsResponse>({
+      url: `https://${region}-run.googleapis.com/v2/projects/${target.project}/locations/${region}/jobs/${job}/executions?pageSize=100`,
+    });
+
+    const found: ImportExecution[] = [];
+    for (const execution of res.data.executions ?? []) {
+      const container = execution.template?.containers?.[0];
+      if (!container?.args?.includes("import-production") || !execution.name) continue;
+      const name = execution.name.split("/").pop() ?? execution.name;
+      const completedAt = execution.completionTime ?? null;
+      found.push({
+        name,
+        status: !completedAt ? "running" : (execution.succeededCount ?? 0) > 0 ? "succeeded" : "failed",
+        startedAt: execution.startTime ?? execution.createTime ?? null,
+        completedAt,
+        backupId: container.env?.find((e) => e.name === "BACKUP_ID")?.value ?? null,
+        url: `https://console.cloud.google.com/run/jobs/executions/details/${region}/${name}/logs?project=${target.project}`,
+      });
+    }
+    return found.sort((a, b) => (b.startedAt ?? "").localeCompare(a.startedAt ?? "")).slice(0, limit);
+  } catch {
+    return [];
+  }
+}
+
 export type ImportError = BackupsUnavailable | "not_found" | "not_restorable" | "confirmation_mismatch" | "runs_hold_resources";
 
 /** Start the import job. Its progress is in the job's logs, not here. */

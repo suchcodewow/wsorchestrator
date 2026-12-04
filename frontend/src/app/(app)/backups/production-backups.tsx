@@ -6,15 +6,18 @@
  * `lib/production-import.ts`.
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
-import { AlertTriangle, DatabaseZap, Loader2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, DatabaseZap, ExternalLink, Loader2, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import type { ImportExecution } from "@/lib/production-import";
 import { riseChild, staggerParent } from "@/lib/motion";
+import { cn } from "@/lib/utils";
 import { StatusChip, format, type BackupRun } from "./backups-table";
 
 type HoldingRun = { id: string; name: string; status: string };
@@ -33,6 +36,7 @@ export function ProductionBackups({
   initial,
   error,
   holding,
+  lastImport,
 }: {
   /** Production's project and instance. */
   source: { project: string; instance: string };
@@ -43,8 +47,18 @@ export function ProductionBackups({
   initial: BackupRun[];
   error: string | null;
   holding: HoldingRun[];
+  lastImport: ImportExecution | null;
 }) {
+  const router = useRouter();
   const [target, setTarget] = useState<BackupRun | null>(null);
+
+  // Follow a running import until it ends.
+  const running = lastImport?.status === "running";
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => router.refresh(), 20_000);
+    return () => clearInterval(timer);
+  }, [running, router]);
 
   return (
     <section className="mt-12">
@@ -59,6 +73,8 @@ export function ProductionBackups({
           deployment&apos;s runner never acts on them.
         </p>
       </div>
+
+      {lastImport && <LastImport execution={lastImport} />}
 
       <div className="mt-6 divide-y rounded-xl border bg-card/60 text-sm dark:bg-card">
         <div className="px-5 py-2.5">
@@ -125,9 +141,49 @@ export function ProductionBackups({
         project={project}
         region={region}
         holding={holding}
-        onClose={() => setTarget(null)}
+        onClose={() => {
+          setTarget(null);
+          router.refresh();
+        }}
       />
     </section>
+  );
+}
+
+function LastImport({ execution }: { execution: ImportExecution }) {
+  const { status } = execution;
+  const Icon = status === "running" ? Loader2 : status === "succeeded" ? CheckCircle2 : XCircle;
+
+  return (
+    <div
+      className={cn(
+        "mt-6 flex items-center gap-3 rounded-xl border p-4 text-sm",
+        status === "failed" ? "border-destructive/40 bg-destructive/5" : "border-brand-border/60 bg-brand/5",
+      )}
+    >
+      <Icon
+        className={cn(
+          "size-4 shrink-0",
+          status === "running" && "animate-spin text-muted-foreground",
+          status === "succeeded" && "text-brand",
+          status === "failed" && "text-destructive",
+        )}
+      />
+      <span className="min-w-0 flex-1">
+        Last import <span className="font-medium">{status}</span>
+        {execution.startedAt && <> — started {format(execution.startedAt)}</>}
+        {execution.completedAt && <>, ended {format(execution.completedAt)}</>}.
+      </span>
+      <a
+        href={execution.url}
+        target="_blank"
+        rel="noreferrer"
+        className="inline-flex shrink-0 items-center gap-1 text-foreground underline"
+      >
+        <code>{execution.name}</code>
+        <ExternalLink className="size-3.5" />
+      </a>
+    </div>
   );
 }
 
