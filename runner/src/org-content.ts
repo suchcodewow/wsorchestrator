@@ -9,7 +9,7 @@ import { openSecret, secretsConfigured } from "./secret-box.js";
  * The sources are the rows in Settings → Templates: organizations (or one
  * project inside one) in a Harness account somebody on the team authors in.
  * Everything org-shaped in them comes across — connectors, templates,
- * environments with their infrastructure definitions, org variables, and the
+ * environments with their infrastructure definitions, services, org variables, and the
  * governance around them (policies, policy sets and saved filters) — so a
  * workshop org opens with the content the labs were written against instead of
  * only the three cloud connectors the catalog builds.
@@ -1112,6 +1112,78 @@ async function copyInfrastructures(ctx: Copying, environment: string, blocked: s
 }
 
 /**
+ * Services — what a Deploy stage deploys: the manifests and where they come
+ * from. Without them a lab's Deploy stage that names `org.<service>` fails on
+ * the first run in every workshop org.
+ *
+ * Copied after the connectors, which a service's manifest store names, and
+ * with the same YAML-plus-columns body the environments use.
+ */
+async function copyServices(ctx: Copying): Promise<void> {
+  const { from, to } = ctx;
+  const listed = await listPages<{ service?: Json }>(from.token, "GET", "/ng/api/servicesV2", scopeQuery(from), {
+    page: "page",
+    size: "size",
+  });
+  if (!listed.ok) {
+    await listingFailed(ctx, "service", listed.detail);
+    return;
+  }
+
+  for (const entry of listed.items) {
+    const service = entry.service;
+    const identifier = service?.identifier;
+    if (!service || typeof identifier !== "string" || service.deleted === true) continue;
+
+    const name = typeof service.name === "string" ? service.name : identifier;
+    const yaml = typeof service.yaml === "string" ? service.yaml : null;
+    if (yaml === null) {
+      await ctx.record("service", identifier, {
+        outcome: "failed",
+        detail: "Harness returned no YAML for it, so there is nothing to copy",
+      });
+      continue;
+    }
+
+    let body: string;
+    try {
+      body = rescopeYaml(yaml, "service", {
+        name,
+        identifier,
+        orgIdentifier: to.org,
+        projectIdentifier: to.project,
+      });
+    } catch (err) {
+      await ctx.record("service", identifier, {
+        outcome: "failed",
+        detail: err instanceof Error ? err.message : "unreadable YAML",
+      });
+      continue;
+    }
+
+    const result = await createFillingGaps(ctx, () =>
+      request(
+        to.token,
+        "POST",
+        "/ng/api/servicesV2",
+        { accountIdentifier: to.accountId },
+        {
+          identifier,
+          name,
+          orgIdentifier: to.org,
+          projectIdentifier: to.project ?? undefined,
+          description: DESCRIPTION,
+          tags: { ...((service.tags as Json | undefined) ?? {}), ...TAGS },
+          yaml: body,
+        },
+      ),
+    );
+
+    await ctx.record("service", identifier, result);
+  }
+}
+
+/**
  * Org variables — the plain `<+variable.org.x>` values pipelines read.
  *
  * No tags and no description of ours: the variables API takes neither, and a
@@ -1156,16 +1228,17 @@ async function copyVariables(ctx: Copying): Promise<void> {
 
 /**
  * One source, in the order that lets each kind find what it references:
- * connectors before the templates and infrastructure that name them, variables
- * alongside them since nothing depends on a variable existing first, policies
- * before the policy sets that point at them, and filters last — a filter
- * selects over content, so the content it selects should already be there.
+ * connectors before the templates, infrastructure and services that name them,
+ * variables alongside them since nothing depends on a variable existing first,
+ * policies before the policy sets that point at them, and filters last — a
+ * filter selects over content, so the content it selects should already be there.
  */
 async function copySource(ctx: Copying): Promise<void> {
   await copyConnectors(ctx);
   await copyVariables(ctx);
   await copyTemplates(ctx);
   await copyEnvironments(ctx);
+  await copyServices(ctx);
   await copyPolicies(ctx);
   await copyPolicySets(ctx);
   await copyFilters(ctx);

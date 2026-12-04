@@ -29,6 +29,7 @@ export type DeployStep = {
     | "variable"
     | "environment"
     | "infrastructure"
+    | "service"
     | "policy"
     | "policy set"
     | "filter";
@@ -770,6 +771,99 @@ async function copyInfrastructures(
   }
 }
 
+/**
+ * Services — what a Deploy stage deploys. Copied after the connectors their
+ * manifest stores name. The runner's `copyServices` does the same for a
+ * workshop build; change the two together.
+ */
+async function copyServices(from: Scope, to: Scope, record: Record_): Promise<void> {
+  const listed = await listPages<{ service?: Json }>(from.token, "GET", "/ng/api/servicesV2", scopeQuery(from), {
+    page: "page",
+    size: "size",
+  });
+
+  if (!listed.ok) {
+    record({
+      scope: scopeLabel(to),
+      kind: "service",
+      identifier: `(all, from ${scopeLabel(from)})`,
+      outcome: "failed",
+      detail: `Could not list them: ${listed.detail}`,
+    });
+    return;
+  }
+
+  for (const entry of listed.items) {
+    const service = entry.service;
+    const identifier = service?.identifier;
+    if (!service || typeof identifier !== "string" || service.deleted === true) continue;
+
+    const name = typeof service.name === "string" ? service.name : identifier;
+    const yaml = typeof service.yaml === "string" ? service.yaml : null;
+    if (yaml === null) {
+      record({
+        scope: scopeLabel(to),
+        kind: "service",
+        identifier,
+        outcome: "skipped",
+        detail: "Harness returned no YAML for it, so there is nothing to copy.",
+      });
+      continue;
+    }
+
+    let body: string;
+    try {
+      body = rescopeYaml(yaml, "service", {
+        name,
+        identifier,
+        orgIdentifier: to.org,
+        projectIdentifier: to.project,
+      });
+    } catch (err) {
+      record({
+        scope: scopeLabel(to),
+        kind: "service",
+        identifier,
+        outcome: "skipped",
+        detail: err instanceof Error ? err.message : "Unreadable YAML.",
+      });
+      continue;
+    }
+
+    const outcome = await createFillingGaps(
+      from,
+      to,
+      () =>
+        harnessRequest(
+          to.token,
+          "POST",
+          "/ng/api/servicesV2",
+          { accountIdentifier: to.accountId },
+          {
+            identifier,
+            name,
+            orgIdentifier: to.org,
+            projectIdentifier: to.project ?? undefined,
+            description: DESCRIPTION,
+            tags: {
+              ...((service.tags as Json | undefined) ?? {}),
+              ...TAGS,
+            },
+            yaml: body,
+          },
+        ),
+      record,
+    );
+
+    record({
+      scope: scopeLabel(to),
+      kind: "service",
+      identifier,
+      ...outcome,
+    });
+  }
+}
+
 /* ------------------------------------------------------------------ *
  * Governance — policies, policy sets, filters
  * ------------------------------------------------------------------ */
@@ -1108,7 +1202,7 @@ async function copyFilters(from: Scope, to: Scope, record: Record_): Promise<voi
 
 /**
  * One scope, in the order that lets each kind find what it references:
- * connectors before the templates and infrastructure that name them, policies
+ * connectors before the templates, infrastructure and services that name them, policies
  * before the policy sets that point at them, and filters last — a filter selects
  * over content, so the content it selects should already be there.
  */
@@ -1117,6 +1211,7 @@ async function copyScope(from: Scope, to: Scope, record: Record_): Promise<void>
   await copyVariables(from, to, record);
   await copyTemplates(from, to, record);
   await copyEnvironments(from, to, record);
+  await copyServices(from, to, record);
   await copyPolicies(from, to, record);
   await copyPolicySets(from, to, record);
   await copyFilters(from, to, record);

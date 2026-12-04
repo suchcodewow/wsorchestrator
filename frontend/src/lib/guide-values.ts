@@ -10,7 +10,14 @@ import { and, eq } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { db } from "@/db";
 import { workshopAccounts, workshopRuns } from "@/db/schema";
-import { EMPTY_GUIDE_CONTEXT, GUIDE_CONTEXT_COOKIE, parseGuideContext, type GuideContext, type GuideValues } from "@/lib/guide-variables";
+import {
+  EMPTY_GUIDE_CONTEXT,
+  GUIDE_CONTEXT_COOKIE,
+  parseGuideContext,
+  withDerivedValues,
+  type GuideContext,
+  type GuideValues,
+} from "@/lib/guide-variables";
 
 /** Where a reader's values came from, so the page can say so and offer to change it. */
 export type GuideReader = {
@@ -120,12 +127,12 @@ export async function readGuideReader(): Promise<GuideReader> {
 
   const provisioned = context.runId !== null && context.accountId !== null ? await workshopValues(context.runId, context.accountId) : null;
 
-  const provided = provisioned?.values ?? {};
+  const provided = withDerivedValues(provisioned?.values ?? {});
 
   return {
     context,
     workshop: provisioned?.workshop ?? null,
     provided,
-    values: { ...provided, ...context.typed },
+    values: withDerivedValues({ ...provided, ...context.typed }),
   };
 }
