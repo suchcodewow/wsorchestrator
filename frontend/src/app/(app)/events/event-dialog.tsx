@@ -386,10 +386,11 @@ function EventForm({
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
                 <label className="flex cursor-pointer items-center gap-3 font-medium">
                   <input type="checkbox" checked={hotel} onChange={(e) => bookHotel(e.target.checked)} className="size-3.5 accent-brand" />
-                  Harness will book hotel for you between
+                  Harness booked hotel
                 </label>
                 {hotel && (
                   <span className="flex flex-wrap items-center gap-2 text-muted-foreground">
+                    starting
                     <input
                       type="date"
                       aria-label="First check-in"
@@ -398,7 +399,7 @@ function EventForm({
                       onChange={(e) => setHotelFrom(e.target.value)}
                       className={ROW_DATE}
                     />
-                    and
+                    ending
                     <input
                       type="date"
                       aria-label="Last check-out"
