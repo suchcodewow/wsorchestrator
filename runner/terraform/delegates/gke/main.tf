@@ -29,8 +29,31 @@ provider "helm" {
   }
 }
 
+# One root, two installs: the runner applies it once per kind, each with its own
+# state (delegate/<cloud> and delegate-runner/<cloud>), so either can fail
+# without touching the other.
 module "delegate" {
+  count  = var.delegate_kind == "legacy" ? 1 : 0
   source = "../../modules/harness-delegate"
+
+  delegate_name    = var.delegate_name
+  delegate_token   = var.delegate_token
+  account_id       = var.account_id
+  manager_endpoint = var.manager_endpoint
+  delegate_image   = var.delegate_image
+  delegate_tags    = var.delegate_tags
+}
+
+# Kept from before the delegate kinds, so an existing workshop's state still
+# owns its legacy delegate rather than replacing it.
+moved {
+  from = module.delegate
+  to   = module.delegate[0]
+}
+
+module "delegate_runner" {
+  count  = var.delegate_kind == "runner" ? 1 : 0
+  source = "../../modules/harness-delegate-runner"
 
   delegate_name    = var.delegate_name
   delegate_token   = var.delegate_token

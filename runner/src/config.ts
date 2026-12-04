@@ -501,6 +501,17 @@ export function harnessCfg() {
      * specific image.
      */
     delegateImage: process.env.HARNESS_DELEGATE_IMAGE ?? "",
+    /**
+     * Also install a Delegate 3.x (runner) beside each cluster's legacy
+     * delegate, for v1 (Harness 3.0) Deploy stages, which the legacy delegate
+     * cannot run. Off switch: HARNESS_RUNNER_DELEGATES_ENABLED=false.
+     */
+    runnerDelegatesEnabled: (process.env.HARNESS_RUNNER_DELEGATES_ENABLED ?? "true") !== "false",
+    /**
+     * The Delegate 3.x image. Pinned rather than looked up: Harness's
+     * supported-version lookup answers for the legacy delegate only.
+     */
+    runnerDelegateImage: process.env.HARNESS_RUNNER_DELEGATE_IMAGE ?? "us-docker.pkg.dev/gar-prod-setup/harness-public/harness/delegate:3.9.0",
   };
 }
 
