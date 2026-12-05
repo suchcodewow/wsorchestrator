@@ -507,6 +507,7 @@ async function installDelegates(run: RunRow, outputs: Record<string, unknown>): 
         // Tagged with its cloud — every delegate in the workshop registers at the
         // same org scope, so the tag is what lets a lab's pipeline select the
         // delegate running in the cluster that lab is about.
+        delegate_kind: "legacy",
         delegate_tags: target.cloud,
       });
       await initWithRetry(run, workDir, stateBucket(), `${run.state_prefix}/delegate/${target.cloud}`);
@@ -530,6 +531,63 @@ async function installDelegates(run: RunRow, outputs: Record<string, unknown>): 
           `not install (${summarize(err)}). The workshop is otherwise ready.`,
       );
     }
+
+    if (cfg.runnerDelegatesEnabled) await installRunnerDelegate(run, target, common, delegateName);
+  }
+}
+
+/**
+ * The Delegate 3.x beside a cluster's legacy delegate: v1 (Harness 3.0) Deploy
+ * stages run only on it. Same root as the legacy install with
+ * `delegate_kind = "runner"` and its own state, so it is as best-effort as the
+ * legacy one and independent of it.
+ *
+ * Tagged `harness-delegate` — the selector lab content's Kubernetes connectors
+ * use, and what a Delegate 3.x is tagged in a Harness-made install — and
+ * `<cloud>-runner`, but **not** with the bare cloud: legacy pipelines select
+ * `gcp`, `aws` or `azure`, and must not be handed to a delegate that cannot run
+ * them. It runs in the `harness` namespace, which the copied org variable
+ * `deploy_runner_namespace` names.
+ */
+async function installRunnerDelegate(
+  run: RunRow,
+  target: { cloud: Cloud; source: string; vars: Record<string, unknown> },
+  common: { account_id: string; delegate_token: string; manager_endpoint: string },
+  legacyName: string,
+): Promise<void> {
+  const cfg = harnessCfg();
+  const delegateName = `${legacyName.slice(0, 53).replace(/-+$/, "")}-runner`;
+  try {
+    await log(
+      run.id,
+      "system",
+      `Installing Delegate 3.x "${delegateName}" into the ${target.cloud.toUpperCase()} cluster ${target.vars.cluster_name}`,
+    );
+    const workDir = path.join(TF_ROOT, target.source);
+    writeDelegateTfvars(workDir, {
+      ...target.vars,
+      ...common,
+      delegate_kind: "runner",
+      delegate_name: delegateName,
+      delegate_image: cfg.runnerDelegateImage,
+      delegate_tags: `harness-delegate,${target.cloud}-runner`,
+    });
+    await initWithRetry(run, workDir, stateBucket(), `${run.state_prefix}/delegate-runner/${target.cloud}`);
+    await applyWithRetry(run, workDir);
+    await log(run.id, "stdout", `delegate ${delegateName} installed`);
+    await recordResource(run.id, {
+      kind: "harness_delegate",
+      key: `${target.cloud}-runner`,
+      label: `Harness Delegate 3.x (${target.cloud.toUpperCase()})`,
+      detail: delegateName,
+    });
+  } catch (err) {
+    await log(
+      run.id,
+      "stderr",
+      `Delegate 3.x for the ${target.cloud.toUpperCase()} cluster did not install (${summarize(err)}). ` +
+        `v1 Deploy stages there will not run; the workshop is otherwise ready.`,
+    );
   }
 }
 

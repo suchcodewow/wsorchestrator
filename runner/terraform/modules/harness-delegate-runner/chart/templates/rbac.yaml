@@ -1,0 +1,16 @@
+# As in Harness's own install manifest: the namespace's default service account
+# is cluster-admin. v1 Deploy stages run their step pod in this namespace as
+# that account, and the Kubernetes connector inherits its credentials, so the
+# rolling deploy can create attendee namespaces anywhere in the cluster.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ .Release.Name }}-cluster-admin
+subjects:
+  - kind: ServiceAccount
+    name: default
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  kind: ClusterRole
+  name: cluster-admin
+  apiGroup: rbac.authorization.k8s.io

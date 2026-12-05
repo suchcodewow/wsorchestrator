@@ -1,0 +1,6 @@
+delegateName: ""
+delegateToken: ""
+accountId: ""
+managerEndpoint: https://app.harness.io
+tags: ""
+image: us-docker.pkg.dev/gar-prod-setup/harness-public/harness/delegate:3.9.0

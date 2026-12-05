@@ -1,0 +1,5 @@
+apiVersion: v2
+name: harness-delegate-runner
+description: A Harness Delegate 3.x (runner) for a workshop cluster, from the manifest Harness gives for a Kubernetes install.
+type: application
+version: 0.1.0
