@@ -15,8 +15,7 @@ import { ChevronRight, History, Loader2, RotateCcw, Save, Undo2 } from "lucide-r
 import { HEADER_ROW, Pager, PlainHeader, SortHeader } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import { FloatingField, FloatingSelect, FloatingTextarea } from "@/components/ui/floating-field";
 import type { MimirMapSource } from "@/db/schema";
 import type { MapVersionSort } from "@/lib/list-specs";
 import type { MapVersionRow } from "@/lib/mimir/map/content";
@@ -27,10 +26,6 @@ import type { ListQuery, Page } from "@/lib/paging";
 import { cn } from "@/lib/utils";
 import { formatWhen } from "@/lib/format-values";
 
-const SELECT = cn(
-  "h-9 w-full rounded-md border border-input bg-field px-2 text-sm text-foreground shadow-xs outline-none",
-  "focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50",
-);
 const CARD = "overflow-hidden rounded-2xl border bg-card shadow-sm";
 const LEVELS: MapLevel[] = [1, 2, 3];
 const BANDS = [1, 2, 3, 4];
@@ -219,15 +214,6 @@ function where(m: MapContent, path: PropertyKey[]): string {
   return "";
 }
 
-function Field({ label, children, className }: { label: string; children: React.ReactNode; className?: string }) {
-  return (
-    <label className={cn("block space-y-1 text-xs text-muted-foreground", className)}>
-      <span>{label}</span>
-      {children}
-    </label>
-  );
-}
-
 function Sections({ draft, update }: { draft: MapContent; update: Update }) {
   const set = (i: number, patch: Partial<MapContent["sections"][number]>) =>
     update((m) => ({ ...m, sections: m.sections.map((s, j) => (j === i ? { ...s, ...patch } : s)) }));
@@ -241,24 +227,43 @@ function Sections({ draft, update }: { draft: MapContent; update: Update }) {
         {draft.sections.length === 0 && <p className="px-5 py-4 text-sm text-muted-foreground">This map has no sections.</p>}
         {draft.sections.map((s, i) => (
           <div key={i} className="grid gap-3 px-5 py-4 sm:grid-cols-[1fr_6rem_6rem_6rem]">
-            <Field label="Name">
-              <Input value={s.name} maxLength={80} onChange={(e) => set(i, { name: e.target.value })} />
-            </Field>
-            <Field label="From slide">
-              <Input type="number" min={1} value={s.from} onChange={(e) => set(i, { from: number(e.target.value) })} />
-            </Field>
-            <Field label="To slide">
-              <Input type="number" min={1} value={s.to} onChange={(e) => set(i, { to: number(e.target.value) })} />
-            </Field>
-            <Field label="Band">
-              <select className={SELECT} value={s.band} onChange={(e) => set(i, { band: Number(e.target.value) })}>
-                {BANDS.map((b) => (
-                  <option key={b} value={b}>
-                    {b}
-                  </option>
-                ))}
-              </select>
-            </Field>
+            <FloatingField
+              id={`map-section-${i}-name`}
+              label="Name"
+              value={s.name}
+              maxLength={80}
+              onChange={(e) => set(i, { name: e.target.value })}
+            />
+            <FloatingField
+              id={`map-section-${i}-from`}
+              label="From slide"
+              type="number"
+              min={1}
+              value={s.from}
+              onChange={(e) => set(i, { from: number(e.target.value) })}
+              className="tnum"
+            />
+            <FloatingField
+              id={`map-section-${i}-to`}
+              label="To slide"
+              type="number"
+              min={1}
+              value={s.to}
+              onChange={(e) => set(i, { to: number(e.target.value) })}
+              className="tnum"
+            />
+            <FloatingSelect
+              id={`map-section-${i}-band`}
+              label="Band"
+              value={s.band}
+              onChange={(e) => set(i, { band: Number(e.target.value) })}
+            >
+              {BANDS.map((b) => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
+            </FloatingSelect>
           </div>
         ))}
       </div>
@@ -281,25 +286,41 @@ function Groups({ draft, update }: { draft: MapContent; update: Update }) {
         {draft.buckets.map((g, i) => (
           <div key={`${g.id}|${g.sub ?? ""}`} className="space-y-3 px-5 py-4">
             <div className="grid gap-3 sm:grid-cols-[1fr_12rem_6rem]">
-              <Field label="Name">
-                <Input value={g.name} maxLength={120} onChange={(e) => set(i, { name: e.target.value })} />
-              </Field>
-              <Field label="Part (when split in two)">
-                <Input value={g.sub ?? ""} maxLength={80} onChange={(e) => set(i, { sub: e.target.value || undefined })} />
-              </Field>
-              <Field label="Level">
-                <select className={SELECT} value={g.level} onChange={(e) => set(i, { level: Number(e.target.value) as MapLevel })}>
-                  {LEVELS.map((l) => (
-                    <option key={l} value={l}>
-                      {l}
-                    </option>
-                  ))}
-                </select>
-              </Field>
+              <FloatingField
+                id={`map-group-${i}-name`}
+                label="Name"
+                value={g.name}
+                maxLength={120}
+                onChange={(e) => set(i, { name: e.target.value })}
+              />
+              <FloatingField
+                id={`map-group-${i}-sub`}
+                label="Part (when split in two)"
+                value={g.sub ?? ""}
+                maxLength={80}
+                onChange={(e) => set(i, { sub: e.target.value || undefined })}
+              />
+              <FloatingSelect
+                id={`map-group-${i}-level`}
+                label="Level"
+                value={g.level}
+                onChange={(e) => set(i, { level: Number(e.target.value) as MapLevel })}
+              >
+                {LEVELS.map((l) => (
+                  <option key={l} value={l}>
+                    {l}
+                  </option>
+                ))}
+              </FloatingSelect>
             </div>
-            <Field label="Description">
-              <Textarea rows={2} value={g.blurb} maxLength={400} onChange={(e) => set(i, { blurb: e.target.value })} />
-            </Field>
+            <FloatingTextarea
+              id={`map-group-${i}-blurb`}
+              label="Description"
+              rows={2}
+              value={g.blurb}
+              maxLength={400}
+              onChange={(e) => set(i, { blurb: e.target.value })}
+            />
             <p className="text-xs text-muted-foreground">
               {g.concepts.length === 1 ? "1 concept" : `${g.concepts.length} concepts`}:{" "}
               {g.concepts.map((id) => names.get(id) ?? id).join(", ")}
@@ -370,24 +391,38 @@ function ConceptForm({ id, draft, update }: { id: string; draft: MapContent; upd
   return (
     <div className="space-y-3 border-t bg-muted/20 px-5 py-4 pl-12">
       <div className="grid gap-3 sm:grid-cols-[1fr_16rem]">
-        <Field label="Name">
-          <Input value={concept.name} maxLength={120} onChange={(e) => set({ name: e.target.value })} />
-        </Field>
-        <Field label="Group">
-          <select className={SELECT} value={groupIndex} onChange={(e) => moveTo(Number(e.target.value))}>
-            {draft.buckets.map((g, j) => (
-              <option key={`${g.id}|${g.sub ?? ""}`} value={j}>
-                {groupLabel(g)} (level {g.level})
-              </option>
-            ))}
-          </select>
-        </Field>
+        <FloatingField
+          id={`concept-${concept.id}-name`}
+          label="Name"
+          value={concept.name}
+          maxLength={120}
+          onChange={(e) => set({ name: e.target.value })}
+        />
+        <FloatingSelect
+          id={`concept-${concept.id}-group`}
+          label="Group"
+          value={groupIndex}
+          onChange={(e) => moveTo(Number(e.target.value))}
+        >
+          {draft.buckets.map((g, j) => (
+            <option key={`${g.id}|${g.sub ?? ""}`} value={j}>
+              {groupLabel(g)} (level {g.level})
+            </option>
+          ))}
+        </FloatingSelect>
       </div>
-      <Field label="Explanation">
-        <Textarea rows={4} value={concept.explanation} maxLength={4000} onChange={(e) => set({ explanation: e.target.value })} />
-      </Field>
-      <Field label={`Main points, one a line (up to ${POINTS_MAX}; leave empty for the coach to write them)`}>
-        <Textarea
+      <FloatingTextarea
+        id={`concept-${concept.id}-explanation`}
+        label="Explanation"
+        rows={4}
+        value={concept.explanation}
+        maxLength={4000}
+        onChange={(e) => set({ explanation: e.target.value })}
+      />
+      <div className="space-y-1">
+        <FloatingTextarea
+          id={`concept-${concept.id}-points`}
+          label={`Main points, one a line (up to ${POINTS_MAX})`}
           rows={3}
           value={(concept.points ?? []).join("\n")}
           onChange={(e) => {
@@ -395,7 +430,8 @@ function ConceptForm({ id, draft, update }: { id: string; draft: MapContent; upd
             set({ points: points.some((p) => p.trim()) ? points : undefined });
           }}
         />
-      </Field>
+        <p className="text-xs text-muted-foreground">Leave empty for the coach to write them.</p>
+      </div>
       <fieldset className="space-y-2">
         <legend className="text-xs text-muted-foreground">Depends on (concepts at a lower level)</legend>
         {lower.length === 0 ? (

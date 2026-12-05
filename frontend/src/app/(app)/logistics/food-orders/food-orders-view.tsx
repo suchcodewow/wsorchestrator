@@ -15,8 +15,8 @@ import { FileText, Loader2, Pencil, Plus, Printer, Trash2 } from "lucide-react";
 import { HEADER_ROW, LINK_ROW, Pager, PlainHeader, SortHeader, TableSearch, useRowLink } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { FloatingField, FloatingTextarea } from "@/components/ui/floating-field";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { FOOD_ORDER_LIMITS } from "@/db/schema";
 import type { FoodOrderSort } from "@/lib/list-specs";
 import type { FoodOrderRow } from "@/lib/logistics/food-orders";
@@ -271,14 +271,11 @@ function FoodOrderDialog({ editing, onClose }: { editing: FoodOrderRow | "new" |
           className="grid gap-4"
         >
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <label htmlFor="order-vendor" className="text-sm font-medium">
-                From
-              </label>
-              <Input
+            <div>
+              <FloatingField
                 id="order-vendor"
+                label="From"
                 list="order-vendors"
-                placeholder="ezCater"
                 value={vendor}
                 maxLength={FOOD_ORDER_LIMITS.vendor}
                 autoFocus
@@ -288,26 +285,22 @@ function FoodOrderDialog({ editing, onClose }: { editing: FoodOrderRow | "new" |
                 <option value="ezCater" />
               </datalist>
             </div>
-            <div className="space-y-1.5">
-              <label htmlFor="order-arrives" className="text-sm font-medium">
-                Arrives
-              </label>
-              <Input id="order-arrives" type="datetime-local" value={arrives} onChange={(e) => setArrives(e.target.value)} />
-            </div>
-          </div>
-          <div className="space-y-1.5">
-            <label htmlFor="order-needs" className="text-sm font-medium">
-              What we need
-            </label>
-            <Textarea
-              id="order-needs"
-              rows={5}
-              placeholder={"Lunch for 40, 6 vegetarian\nPlates, napkins and serving utensils"}
-              value={needs}
-              maxLength={FOOD_ORDER_LIMITS.needs}
-              onChange={(e) => setNeeds(e.target.value)}
+            <FloatingField
+              id="order-arrives"
+              label="Arrives"
+              type="datetime-local"
+              value={arrives}
+              onChange={(e) => setArrives(e.target.value)}
             />
           </div>
+          <FloatingTextarea
+            id="order-needs"
+            label="What we need"
+            rows={5}
+            value={needs}
+            maxLength={FOOD_ORDER_LIMITS.needs}
+            onChange={(e) => setNeeds(e.target.value)}
+          />
           <div className="space-y-1.5">
             <label htmlFor="order-file" className="text-sm font-medium">
               PDF

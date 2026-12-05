@@ -589,11 +589,13 @@ goes to Claude Haiku 4.5. A conversation runs as long as the model can read
 it is not set up.
 
 **Events** — physical events (an SKO, a kickoff) held at one place over a few
-days, each with tracks at their own times and hotel nights. An event's roster
+days in a region (US, EMEA, APAC or LATAM), each with tracks at their own times
+and, when Harness books one, a hotel whose nights each attendee picks on their
+RSVP. An event's roster
 is built from HiBob: named rule groups on **Event Settings → Rules** (country,
 department, title, manager chain and so on) pick who is in scope, and every
 HiBob sync re-applies them. Someone the rules no longer match is marked left
-rather than removed, a roster can be locked against the sync, and the changes
+rather than removed, and the changes
 a refresh would make can be previewed first. Guests outside Harness are added
 by hand with at least a name and a role. Each event also has a schedule, an
 RSVP form (from a template on **Event Settings → RSVP Templates**, or its own

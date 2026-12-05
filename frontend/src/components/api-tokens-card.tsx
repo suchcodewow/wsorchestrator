@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { Check, Copy, Loader2, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { FloatingField } from "@/components/ui/floating-field";
 import { MAX_TOKENS_PER_USER, TOKEN_NAME_MAX } from "@/db/schema";
 import type { TokenSummary } from "@/lib/api-tokens";
 import { cn } from "@/lib/utils";
@@ -122,13 +122,14 @@ export function ApiTokensCard({
         )}
 
         <div className="flex flex-wrap items-center gap-2">
-          <Input
+          <FloatingField
+            id="api-token-name"
+            label="What is it for? e.g. laptop"
             value={name}
             maxLength={TOKEN_NAME_MAX}
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && create()}
-            placeholder="What is it for? e.g. laptop"
-            className="max-w-64"
+            wrapperClassName="w-64 max-w-full"
             disabled={atLimit}
           />
           <Button onClick={create} disabled={busy === "mint" || name.trim().length === 0 || atLimit}>

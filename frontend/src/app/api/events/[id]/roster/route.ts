@@ -2,7 +2,7 @@
 
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { EVENT_LIMITS } from "@/db/schema";
+import { EVENT_LIMITS, ROSTER_ATTENDANCE } from "@/db/schema";
 import { audited } from "@/lib/audit";
 import {
   ROSTER_FILTERS,
@@ -35,9 +35,11 @@ export async function GET(req: Request, { params }: IdParams) {
 }
 
 const tracks = z.array(z.string().uuid()).max(EVENT_LIMITS.tracks).optional();
+/** Required unless given as optional; the rules never change it. */
+const attendance = z.enum(ROSTER_ATTENDANCE).optional();
 
 const postSchema = z.union([
-  z.object({ email: z.string().trim().email().max(320), tracks }).strict(),
+  z.object({ email: z.string().trim().email().max(320), tracks, attendance }).strict(),
   z
     .object({
       guest: z
@@ -50,6 +52,7 @@ const postSchema = z.union([
         })
         .strict(),
       tracks,
+      attendance,
     })
     .strict(),
 ]);
@@ -63,8 +66,8 @@ export const POST = audited(async function POST(req: Request, { params }: IdPara
 
   const result =
     "email" in parsed.data
-      ? await addEmployee(gate.eventId, gate.user.id, parsed.data.email, parsed.data.tracks)
-      : await addGuest(gate.eventId, gate.user.id, parsed.data.guest, parsed.data.tracks);
+      ? await addEmployee(gate.eventId, gate.user.id, parsed.data.email, parsed.data.tracks, parsed.data.attendance)
+      : await addGuest(gate.eventId, gate.user.id, parsed.data.guest, parsed.data.tracks, parsed.data.attendance);
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: ROSTER_STATUS_FOR[result.error] });
   return NextResponse.json({ id: result.id }, { status: 201 });
 });

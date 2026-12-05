@@ -6,7 +6,7 @@ import { useState, type FormEvent } from "react";
 import { Eye, EyeOff, Loader2, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { FloatingField } from "@/components/ui/floating-field";
 import { MAX_HARNESS_TOKENS_PER_USER } from "@/db/schema";
 
 export function TokenEntryForm({
@@ -43,22 +43,22 @@ export function TokenEntryForm({
         <form onSubmit={submit} className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative min-w-64 flex-1">
-              <Input
+              <FloatingField
+                id="token-entry"
+                label="Harness platform token (pat.xxxxxxxx.xxxxxxxx.xxxxxxxx)"
                 type={reveal ? "text" : "password"}
                 value={token}
                 autoComplete="off"
                 spellCheck={false}
-                placeholder="pat.xxxxxxxx.xxxxxxxx.xxxxxxxx"
-                aria-label="Harness platform token"
                 disabled={closed}
-                className="pr-9 font-mono"
+                className="pr-12 font-mono"
                 onChange={(e) => setToken(e.target.value)}
               />
               <button
                 type="button"
                 onClick={() => setReveal((r) => !r)}
                 aria-label={reveal ? "Hide token" : "Show token"}
-                className="absolute right-0 top-0 flex h-9 w-9 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
+                className="absolute right-0 top-0 flex h-14 w-11 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
               >
                 {reveal ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
               </button>

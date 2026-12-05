@@ -8,7 +8,9 @@
  * the bootcamp holds an intermediate class, `sales-intermediate-nov-2026` and
  * `se-intermediate-nov-2026`: the month and year of its start date. A `sales-`
  * channel holds the stage's Sales and Engineer cohort and the Bootcamp
- * Contacts; an `se-` channel its Engineers and the Engineer Contacts.
+ * Contacts; an `se-` channel its Engineers and the Engineer Contacts. Once a
+ * class's scores are released its channels are no longer touched, and no one
+ * who finished the bootcamp's Bootcamp class joins its intermediate channels.
  */
 
 import type { ChannelContactKind } from "@/db/schema";
@@ -64,12 +66,33 @@ export function cohortChannels(
 export type CohortMember = { email: string; stage: CohortStage; track: "sales" | "engineer" | "other" };
 export type ChannelContact = { email: string; kind: ChannelContactKind };
 
-/** Each channel's emails, lowercased: its stage's cohort on the tracks it takes, then its contacts. */
-export function channelAudience(channel: CohortChannel, cohort: readonly CohortMember[], contacts: readonly ChannelContact[]): Set<string> {
+/**
+ * The channels the sync keeps in step: those of a class not yet released.
+ * A released class's channel is left as it is, so its graduates stay in it
+ * rather than being taken out for having finished.
+ */
+export function openChannels(channels: readonly CohortChannel[], released: Readonly<Record<CohortStage, boolean>>): CohortChannel[] {
+  return channels.filter((ch) => !released[ch.stage]);
+}
+
+/**
+ * Each channel's emails, lowercased: its stage's cohort on the tracks it
+ * takes, then its contacts. `finishedBootcamp` is everyone who finished this
+ * bootcamp's Bootcamp class: they are Intermediate candidates now, but for the
+ * next bootcamp's class, so they are left out of this one's intermediate channels.
+ */
+export function channelAudience(
+  channel: CohortChannel,
+  cohort: readonly CohortMember[],
+  contacts: readonly ChannelContact[],
+  finishedBootcamp: ReadonlySet<string> = new Set(),
+): Set<string> {
   const emails = new Set<string>();
   for (const m of cohort) {
+    const email = m.email.toLowerCase();
+    if (channel.stage === "intermediate" && finishedBootcamp.has(email)) continue;
     if (m.stage === channel.stage && (channel.prefix === "sales" || m.track === "engineer")) {
-      emails.add(m.email.toLowerCase());
+      emails.add(email);
     }
   }
   for (const c of contacts) {

@@ -12,7 +12,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { ExternalLink, Loader2, Save } from "lucide-react";
-import { AutoGrowTextarea } from "@/components/auto-grow-textarea";
+import { FloatingTextarea } from "@/components/ui/floating-field";
 import { QuestionListEditor, blankQuestion, questionsComplete } from "@/components/question-list-editor";
 import { Button } from "@/components/ui/button";
 import { INTAKE_LIMITS, type IntakeFormId, type IntakeQuestion } from "@/db/schema";
@@ -84,12 +84,10 @@ export function IntakeEditor({ id, form }: { id: IntakeFormId; form: IntakeFormV
 
       <motion.div variants={staggerParent(0.04)} className="divide-y overflow-hidden rounded-2xl border bg-card shadow-sm">
         <motion.section variants={riseChild} className="space-y-1.5 px-5 py-4">
-          <label htmlFor={`${id}-introduction`} className="text-sm font-medium">
-            Introduction
-          </label>
-          <AutoGrowTextarea
+          <FloatingTextarea
             id={`${id}-introduction`}
-            placeholder="Shown above the first question: dates, rules, what to bring"
+            label="Introduction: dates, rules, what to bring"
+            rows={4}
             value={introduction}
             maxLength={INTAKE_LIMITS.introduction}
             onChange={(e) => setIntroduction(e.target.value)}

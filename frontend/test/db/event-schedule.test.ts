@@ -291,9 +291,7 @@ describe("changing the event's tracks", () => {
     name: t.name,
     startDate: t.startDate,
     endDate: t.endDate,
-    hotelFrom: null,
-    hotelTo: null,
-    ruleGroupId: null,
+    spaces: { required: [], optional: [], ignored: [] },
   });
 
   test("a new track copied from another starts with its sessions and staff, but none of its rooms", async () => {
@@ -322,9 +320,7 @@ describe("changing the event's tracks", () => {
             name: "Copied",
             startDate: "2027-03-02",
             endDate: "2027-03-03",
-            hotelFrom: null,
-            hotelTo: null,
-            ruleGroupId: null,
+            spaces: { required: [], optional: [], ignored: [] },
             copyFrom: two,
           },
         ],

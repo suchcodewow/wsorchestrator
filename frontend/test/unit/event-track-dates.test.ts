@@ -1,21 +1,16 @@
 /**
  * An event's tracks by date and by day of the event, as the event dialog and
- * the server both count them: day 1 is the earliest track's first date, and a
- * hotel night is the night of its date, night 0 being the one before day 1.
+ * the server both count them: day 1 is the earliest track's first date. And
+ * the event's hotel dates, a first check-in and a last check-out.
  */
 
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
 import { EVENT_LIMITS } from "@/db/schema";
-import { daysFrom, shiftDay, trackDatesOf, trackDaysOf, type TrackDates } from "@/lib/events/track-dates";
+import { HOTEL_NIGHTS, daysFrom, hotelDatesError, shiftDay, trackDatesOf, trackDaysOf, type TrackDates } from "@/lib/events/track-dates";
 
-const track = (startDate: string, endDate: string, hotelFrom: string | null = null, hotelTo: string | null = null): TrackDates => ({
-  startDate,
-  endDate,
-  hotelFrom,
-  hotelTo,
-});
+const track = (startDate: string, endDate: string): TrackDates => ({ startDate, endDate });
 
 describe("dates", () => {
   test("count across a month and a year's end", () => {
@@ -34,18 +29,18 @@ describe("dates", () => {
 
 describe("trackDaysOf", () => {
   test("day 1 is the earliest track's first date, whichever track it is", () => {
-    const counted = trackDaysOf([track("2027-05-12", "2027-05-13"), track("2027-05-10", "2027-05-12", "2027-05-09", "2027-05-11")]);
+    const counted = trackDaysOf([track("2027-05-12", "2027-05-13"), track("2027-05-10", "2027-05-12")]);
     assert.deepEqual(counted, {
       startDate: "2027-05-10",
       tracks: [
-        { startDay: 3, days: 2, hotelFrom: null, hotelTo: null },
-        { startDay: 1, days: 3, hotelFrom: 0, hotelTo: 2 },
+        { startDay: 3, days: 2 },
+        { startDay: 1, days: 3 },
       ],
     });
   });
 
   test("undoes trackDatesOf", () => {
-    const dates = [track("2027-05-10", "2027-05-12", "2027-05-09", "2027-05-11"), track("2027-05-14", "2027-05-14")];
+    const dates = [track("2027-05-10", "2027-05-12"), track("2027-05-14", "2027-05-14")];
     const counted = trackDaysOf(dates);
     assert.ok("startDate" in counted);
     assert.deepEqual(
@@ -64,11 +59,20 @@ describe("trackDaysOf", () => {
     const late = shiftDay("2027-05-01", EVENT_LIMITS.trackStart);
     assert.ok("error" in trackDaysOf([track("2027-05-01", "2027-05-01"), track(late, late)]));
   });
+});
 
-  test("refuses hotel nights that run backwards, are half given, or fall before the night before day 1", () => {
-    assert.ok("error" in trackDaysOf([track("2027-05-10", "2027-05-12", "2027-05-11", "2027-05-10")]));
-    assert.ok("error" in trackDaysOf([track("2027-05-10", "2027-05-12", "2027-05-10", null)]));
-    assert.ok("error" in trackDaysOf([track("2027-05-10", "2027-05-12", "2027-05-08", "2027-05-10")]));
-    assert.ok("startDate" in trackDaysOf([track("2027-05-10", "2027-05-12", "2027-05-09", "2027-05-09")]));
+describe("hotelDatesError", () => {
+  test("takes no hotel, or a check-out after the check-in", () => {
+    assert.equal(hotelDatesError(null, null), null);
+    assert.equal(hotelDatesError("2027-05-09", "2027-05-10"), null);
+    assert.equal(hotelDatesError("2027-05-09", shiftDay("2027-05-09", HOTEL_NIGHTS)), null);
+  });
+
+  test("refuses half a pair, a check-out on or before the check-in, or too many nights", () => {
+    assert.ok(hotelDatesError("2027-05-09", null));
+    assert.ok(hotelDatesError(null, "2027-05-09"));
+    assert.ok(hotelDatesError("2027-05-09", "2027-05-09"));
+    assert.ok(hotelDatesError("2027-05-09", "2027-05-08"));
+    assert.ok(hotelDatesError("2027-05-09", shiftDay("2027-05-09", HOTEL_NIGHTS + 1)));
   });
 });

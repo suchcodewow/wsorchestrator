@@ -703,7 +703,7 @@ const ROLE_LABELS: Record<PoolPerson["role"], string> = {
 
 /** A dropdown's button, drawn as an input, as `SessionLookFields` draws its own. */
 const TRIGGER =
-  "flex h-9 w-full items-center gap-2 rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none transition-colors hover:bg-accent/40 focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-input/30";
+  "flex h-9 w-full items-center gap-2 rounded-t-md bg-field px-3 text-sm shadow-[inset_0_-1px_0_var(--muted-foreground)] outline-none transition-shadow focus-visible:shadow-[inset_0_-2px_0_var(--brand)] disabled:cursor-not-allowed disabled:opacity-60";
 
 /**
  * Who teaches it, as one dropdown: anyone free first, then anyone busy, each

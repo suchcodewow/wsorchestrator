@@ -295,7 +295,7 @@ export function CheckPcView({ viewerId }: { viewerId: string }) {
                   aria-label="Microphone"
                   value={deviceId ?? ""}
                   onChange={(e) => void listen(e.target.value || null)}
-                  className="h-8 max-w-full rounded-md border border-input bg-field px-2 text-sm"
+                  className="h-8 max-w-full rounded-t-md bg-field px-2 text-sm shadow-[inset_0_-1px_0_var(--muted-foreground)] focus-visible:shadow-[inset_0_-2px_0_var(--brand)] focus-visible:outline-none"
                 >
                   {deviceId === null && <option value="">Default microphone</option>}
                   {devices.map((d, i) => (

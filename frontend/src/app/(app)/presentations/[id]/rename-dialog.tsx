@@ -6,7 +6,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { FloatingField } from "@/components/ui/floating-field";
 import { PRESENTATION_LIMITS } from "@/db/schema";
 
 export function RenameDialog({ id, name, onClose }: { id: string; name: string; onClose: () => void }) {
@@ -51,8 +51,9 @@ export function RenameDialog({ id, name, onClose }: { id: string; name: string; 
             if (value.trim() && !busy) void save();
           }}
         >
-          <Input
-            aria-label="Name"
+          <FloatingField
+            id="presentation-rename"
+            label="Name"
             value={value}
             autoFocus
             disabled={busy}

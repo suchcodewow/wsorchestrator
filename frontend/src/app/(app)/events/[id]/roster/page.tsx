@@ -1,10 +1,10 @@
-/** The Roster tab: everyone in scope for the event, a page at a time, with its counts and the rooms needed each night. */
+/** The Roster tab: everyone in scope for the event, a page at a time, with the counts its filters show. */
 
 import { notFound } from "next/navigation";
 import { getEvent } from "@/lib/events/events";
 import { atLeast } from "@/lib/events/levels";
 import { eventPageGate } from "@/lib/events/page-gate";
-import { ROSTER_FILTERS, hotelNights, listRoster, rosterCounts, type RosterFilter } from "@/lib/events/roster";
+import { ROSTER_FILTERS, listRoster, rosterCounts, type RosterFilter } from "@/lib/events/roster";
 import { EVENT_ROSTER_LIST } from "@/lib/list-specs";
 import { parseListQuery, read } from "@/lib/paging";
 import { isUuid } from "@/lib/utils";
@@ -26,12 +26,7 @@ export default async function EventRosterPage({
   const askedTrack = read(search, "track");
   const track = askedTrack && isUuid(askedTrack) ? askedTrack : null;
 
-  const [event, page, counts, nights] = await Promise.all([
-    getEvent(id),
-    listRoster(id, query, filter, track),
-    rosterCounts(id),
-    hotelNights(id),
-  ]);
+  const [event, page, counts] = await Promise.all([getEvent(id), listRoster(id, query, filter, track), rosterCounts(id)]);
   if (!event) notFound();
 
   return (
@@ -39,8 +34,7 @@ export default async function EventRosterPage({
       event={{
         id,
         startDate: event.startDate,
-        rosterLocked: event.rosterLocked,
-        ruleGroupName: event.ruleGroupName,
+        followsRules: event.tracks.some((t) => t.spaces.required.length + t.spaces.optional.length + t.spaces.ignored.length > 0),
         rosterRefreshedAt: event.rosterRefreshedAt?.toISOString() ?? null,
         tracks: event.tracks.map((t) => ({ id: t.id, name: t.name })),
       }}
@@ -49,7 +43,6 @@ export default async function EventRosterPage({
       track={track}
       page={page}
       counts={counts}
-      nights={nights}
       canEdit={atLeast(level, "edit")}
     />
   );

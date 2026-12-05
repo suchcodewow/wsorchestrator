@@ -19,7 +19,7 @@ const EVENT_ID: Field = { name: "id", type: "string", required: true, note: "the
 const SESSION_ID: Field = { name: "sessionId", type: "string", required: true, note: "the session's id" };
 
 const TRACK_SHAPE =
-  "{ id, name, startDate, endDate, startDay: number, days: number, hotelFrom: string | null, hotelTo: string | null, ruleGroupId: string | null, sessions: number }";
+  "{ id, name, startDate, endDate, startDay: number, days: number, spaces: { required: { id, name }[], optional: { id, name }[], ignored: { id, name }[] }, sessions: number }";
 const STAFF_SHAPE = '{ email, level: "view" | "edit" | "admin", name: string | null }';
 const QUESTION_SHAPE =
   '{ id, kind: "short" | "paragraph" | "choice" | "checkboxes" | "dropdown", title, description, required: boolean, options: string[], other: boolean, sensitive: boolean }';
@@ -30,7 +30,7 @@ const COMMENT_SHAPE = "{ id, body, authorId: string | null, authorName, authorEm
 const CLASH_SHAPE =
   '{ sessionId, name, track: string, day: number, start: number, end: number, what: { kind: "person", email, fullName } | { kind: "room", roomId } | { kind: "audience", group }, where?: string }';
 const ROSTER_SHAPE =
-  '{ id, email: string | null, external: boolean, name, firstName, lastName, role, department, site, source: "rule" | "added", excluded: boolean, left: boolean, tracks: string[], tracksPinned: boolean, notes, rsvp: boolean | null, addedAt }';
+  '{ id, email: string | null, external: boolean, name, firstName, lastName, role, department, site, source: "rule" | "added", attendance: "required" | "optional", attendancePinned: boolean, excluded: boolean, left: boolean, tracks: string[], tracksPinned: boolean, notes, rsvp: boolean | null, declineReason, addedAt, updatedAt }';
 const RULE_SHAPE = "{ id, field, operator, values: string[] }";
 const CHECKLIST_DAY: Field[] = [
   EVENT_ID,
@@ -45,21 +45,28 @@ const fieldList = Object.entries(EVENT_FIELDS)
 
 const EVENT_BODY: Field[] = [
   { name: "name", type: "string", required: true, note: `up to ${EVENT_LIMITS.name} characters` },
-  { name: "location", type: "string", note: `where it is held, up to ${EVENT_LIMITS.location} characters` },
+  { name: "location", type: '"US" | "EMEA" | "APAC" | "LATAM" | ""', note: "the region it is held in; blank for none" },
   { name: "status", type: '"active" | "complete"', note: "set by hand, any number active at once; default active" },
   { name: "facilityId", type: "string | null", note: "a Scheduler settings facility, whose rooms its sessions use" },
-  { name: "ruleGroupId", type: "string | null", note: "the rule group its roster follows" },
-  { name: "rosterLocked", type: "boolean", note: "true keeps the roster as it is through HiBob syncs, apart from marking leavers" },
+  {
+    name: "hotelFrom",
+    type: "string | null",
+    note: "YYYY-MM-DD, the first day anyone may check in to the hotel Harness books for everyone on the roster; with hotelTo, or both null for no hotel. Each attendee picks their own days within it on the RSVP",
+  },
+  {
+    name: "hotelTo",
+    type: "string | null",
+    note: "YYYY-MM-DD, the last day anyone may check out, after hotelFrom and at most 90 nights from it",
+  },
   {
     name: "tracks",
-    type: "{ id?, name, startDate, endDate, hotelFrom, hotelTo, ruleGroupId, copyFrom? }[]",
+    type: "{ id?, name, startDate, endDate, spaces?: { required?: string[], optional?: string[], ignored?: string[] }, copyFrom? }[]",
     required: true,
     note:
       `1 to ${EVENT_LIMITS.tracks}, in order. Give a track's id to keep it, its schedule and who is on it; a track left out is removed with its schedule. ` +
       `startDate and endDate are YYYY-MM-DD, its first and last days, at most ${EVENT_LIMITS.trackDays} days apart; the event has no dates of its own and runs from its earliest track's first day, which every track starts within ${EVENT_LIMITS.trackStart} days of. ` +
       "A track's sessions keep their day of the track, so moving its dates moves its schedule; days a shorter track no longer has lose their sessions. " +
-      "hotelFrom and hotelTo are YYYY-MM-DD, the first and last nights its attendees need a room, each the night of that date, from the night before the event's first day; both null for none. " +
-      "ruleGroupId narrows the track to those of the roster that group matches. copyFrom, on a new track, is another event's track whose sessions it starts with.",
+      `spaces are the rule groups in each of the track's spaces, up to ${EVENT_LIMITS.spaceGroups} each, a group in one space of a track at most: whom an Ignored group matches is left off the track, whatever else matches them; of the rest, anyone a Required group matches is required on it, and anyone only an Optional one matches is optional. The roster is everyone some track puts on, required if any track requires them; a track with no Required or Optional group takes the whole roster. Left out, a track has no groups. copyFrom, on a new track, is another event's track whose sessions it starts with.`,
   },
   {
     name: "staff",
@@ -82,7 +89,7 @@ const RULE_GROUP_BODY: Field[] = [
     name: "rules",
     type: `${RULE_SHAPE}[]`,
     required: true,
-    note: `up to ${EVENT_LIMITS.rules}. A rule with several values matches any of them. Fields and their operators: ${fieldList}. matches takes * as a wildcard. A date takes one YYYY-MM-DD; a yes/no takes Yes or No; a person or chain takes emails.`,
+    note: `up to ${EVENT_LIMITS.rules}. A rule with several values matches any of them. Fields and their operators: ${fieldList}. contains finds a value anywhere in the field. A date takes one YYYY-MM-DD; a yes/no takes Yes or No; a person or chain takes emails.`,
   },
 ];
 
@@ -122,7 +129,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
       {
         method: "POST",
         path: "/api/events",
-        summary: "Creates an event with its tracks and Additional Staff, and fills its roster from its rule group.",
+        summary: "Creates an event with its tracks and Additional Staff, and fills its roster from its tracks' rule groups.",
         access: "eventsAdmin",
         token: true,
         body: { kind: "json", fields: EVENT_BODY },
@@ -145,7 +152,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         access: "eventReader",
         token: true,
         params: [EVENT_ID],
-        returns: `{ id, name, location, startDate, endDate, status: "active" | "complete", facilityId, facilityName, ruleGroupId, ruleGroupName, rosterLocked, rosterRefreshedAt, rsvpOpen, rsvpIntroduction, rsvpQuestions: ${QUESTION_SHAPE}[], rsvpTemplateId, tracks: ${TRACK_SHAPE}[], staff: ${STAFF_SHAPE}[], level }`,
+        returns: `{ id, name, location, startDate, endDate, status: "active" | "complete", facilityId, facilityName, hotelFrom: string | null, hotelTo: string | null, rosterRefreshedAt, rsvpOpen, rsvpIntroduction, rsvpQuestions: ${QUESTION_SHAPE}[], rsvpTemplateId, tracks: ${TRACK_SHAPE}[], staff: ${STAFF_SHAPE}[], level }`,
         errors: [{ status: 404, error: "not_found", when: "no such event, or one you cannot open" }],
       },
       {
@@ -155,7 +162,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         access: "eventEditor",
         token: true,
         notes:
-          "Changing its tracks or rule group, or unlocking its roster, refreshes the roster. Someone at Edit changes everything but staff, its Additional Staff, which is an admin's on the event.",
+          "Changing its tracks refreshes the roster. Give hotelFrom and hotelTo together. Someone at Edit changes everything but staff, its Additional Staff, which is an admin's on the event.",
         params: [EVENT_ID],
         body: { kind: "json", fields: EVENT_BODY.map((f) => ({ ...f, required: false })) },
         returns: "{ ok: true }",
@@ -411,15 +418,21 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         method: "GET",
         path: "/api/events/{id}/roster",
         summary: "Lists the event's roster a page at a time, with its counts and the rooms needed each night.",
+        notes:
+          "updatedAt is when anything about someone on the roster last changed: being put on it, by hand or the first time the rules find them in HiBob; being taken off or put back; their type, tracks, notes or details; leaving or coming back; and each RSVP they save.",
         access: "eventReader",
         token: true,
         params: [EVENT_ID],
         query: [
           ...listQuery(EVENT_ROSTER_LIST.sorts, "the name, email, role, department or site"),
-          { name: "filter", type: '"in" | "excluded" | "left" | "all"', note: "default in: neither taken off nor left" },
+          {
+            name: "filter",
+            type: '"in" | "required" | "optional" | "declined" | "excluded" | "left" | "all"',
+            note: "default in: neither taken off nor left. required and optional narrow in to that type; declined is the required who said they cannot attend",
+          },
           { name: "track", type: "string", note: "only those on this track" },
         ],
-        returns: `{ people: ${ROSTER_SHAPE}[], ${PAGE_FIELDS}, counts: { in, excluded, left, attending, declined, tracks: Record<trackId, number> }, nights: { night, rooms, confirmed }[] }`,
+        returns: `{ people: ${ROSTER_SHAPE}[], ${PAGE_FIELDS}, counts: { in, required, optional, excluded, left, attending, declined, requiredDeclined, tracks: Record<trackId, number> }, nights: { night, rooms, confirmed }[] }`,
       },
       {
         method: "POST",
@@ -427,7 +440,8 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         summary: "Adds someone by hand: an employee by email, or a guest from outside the company.",
         access: "eventEditor",
         token: true,
-        notes: "An employee taken off earlier is put back. Without tracks, they go on every track that has no rule group of its own.",
+        notes:
+          "An employee taken off earlier is put back. Without tracks, they go on every track with no Required or Optional group, which takes the whole roster.",
         params: [EVENT_ID],
         body: {
           kind: "json",
@@ -439,6 +453,11 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
               note: `someone from outside the company; names up to ${EVENT_LIMITS.personName} characters, role up to ${EVENT_LIMITS.role}`,
             },
             { name: "tracks", type: "string[]", note: "the tracks they attend, picked by hand" },
+            {
+              name: "attendance",
+              type: '"required" | "optional"',
+              note: "their type; default required. The rules never change it, and an Ignored group does not take them off",
+            },
           ],
         },
         returns: "201 { id }",
@@ -450,25 +469,16 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         ],
       },
       {
-        method: "GET",
-        path: "/api/events/{id}/roster/changes",
-        summary: "Shows whom a refresh would add and drop, the first 100 of each, without changing anything.",
-        access: "eventReader",
-        token: true,
-        params: [EVENT_ID],
-        query: [{ name: "ruleGroupId", type: "string", note: "a group to compare with in place of the event's own" }],
-        returns:
-          "{ joining: { total, people: { email, fullName, title, department, site }[] }, leaving: { total, people: { email, name }[] } }",
-      },
-      {
         method: "POST",
         path: "/api/events/{id}/roster/refresh",
         summary: "Brings the roster up to date with its rules now, as a HiBob sync would.",
         access: "eventEditor",
         token: true,
-        notes: "A locked roster only has its leavers marked, unless force is true.",
         params: [EVENT_ID],
-        body: { kind: "json", fields: [{ name: "force", type: "boolean", note: "refresh a locked roster too" }] },
+        body: {
+          kind: "json",
+          fields: [{ name: "force", type: "boolean", note: "still taken, from when a roster could be locked; does nothing" }],
+        },
         returns: "{ joined: number, dropped: number }",
       },
       {
@@ -484,7 +494,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
       {
         method: "PATCH",
         path: "/api/events/{id}/roster/{rosterId}",
-        summary: "Takes someone off the roster or puts them back, picks their tracks, or changes a guest's details.",
+        summary: "Takes someone off the roster or puts them back, picks their tracks or type, or changes a guest's details.",
         access: "eventEditor",
         token: true,
         params: [EVENT_ID, { name: "rosterId", type: "string", required: true }],
@@ -493,6 +503,11 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           fields: [
             { name: "excluded", type: "boolean", note: "taken off by hand; the rules never put them back" },
             { name: "tracks", type: "string[] | null", note: "picked by hand; null goes back to what the rules give them" },
+            {
+              name: "attendance",
+              type: '"required" | "optional" | null',
+              note: "their type, picked by hand and kept through refreshes; null goes back to what the rules give them",
+            },
             { name: "notes", type: "string" },
             { name: "firstName", type: "string", note: "a guest's only" },
             { name: "lastName", type: "string", note: "a guest's only" },
@@ -563,7 +578,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         notes: "Answers to sensitive questions are left out below admin.",
         params: [EVENT_ID],
         query: [...listQuery(EVENT_RSVP_LIST.sorts, "the name or email", "desc"), { name: "attending", type: '"yes" | "no"' }],
-        returns: `{ responses: { email, name, attending: boolean, answers: Record<questionId, string | string[]>, submittedAt }[], ${PAGE_FIELDS} }`,
+        returns: `{ responses: { email, name, attending: boolean, declineReason, answers: Record<questionId, string | string[]>, hotelArrival: string | null, hotelDeparture: string | null, submittedAt }[], ${PAGE_FIELDS} }`,
       },
       {
         method: "PUT",
@@ -577,13 +592,34 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           fields: [
             { name: "email", type: "string", required: true },
             { name: "attending", type: "boolean", required: true },
+            {
+              name: "declineReason",
+              type: "string",
+              note: `why they cannot attend, up to ${EVENT_LIMITS.declineReason} characters; needed when someone required is not attending, and kept for no one else`,
+            },
             { name: "answers", type: "Record<questionId, string | string[]>", required: true, note: "ignored when not attending" },
+            {
+              name: "hotelArrival",
+              type: "string | null",
+              note: "YYYY-MM-DD, the day they check in to the hotel Harness books, on or after the event's hotelFrom; with hotelDeparture, or both null or left out for no room. Ignored when not attending",
+            },
+            {
+              name: "hotelDeparture",
+              type: "string | null",
+              note: "YYYY-MM-DD, the day they check out, after hotelArrival and on or before the event's hotelTo",
+            },
           ],
         },
         returns: "{ ok: true }",
         errors: [
           { status: 400, error: "required", when: "a required question is unanswered; questionId names it" },
           { status: 400, error: "not_an_option", when: "an answer is not one of its question's options" },
+          {
+            status: 400,
+            error: "hotel_dates",
+            when: "only one hotel date is given, check-out is not after check-in, either is outside the event's hotel, or the event has no hotel",
+          },
+          { status: 400, error: "reason_required", when: "someone required is not attending and gave no declineReason" },
           { status: 404, error: "not_on_roster", when: "they are not on the roster" },
         ],
       },
@@ -606,7 +642,9 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         access: "rosterMember",
         token: true,
         params: [EVENT_ID],
-        returns: `{ eventId, name, location, startDate, open, form: { introduction, questions: ${QUESTION_SHAPE}[] }, attending: boolean | null, answers, submittedAt }`,
+        notes:
+          "tracks are the tracks you are on, in the event's order. hotel is the hotel Harness books, from its first check-in to its last check-out, or null for none. required is whether your type is required, and so whether you give a declineReason if you cannot attend.",
+        returns: `{ eventId, name, location, startDate, endDate, open, tracks: { name, startDate, endDate }[], hotel: { from, to } | null, form: { introduction, questions: ${QUESTION_SHAPE}[] }, required: boolean, attending: boolean | null, declineReason, answers, hotelArrival: string | null, hotelDeparture: string | null, submittedAt }`,
         errors: [{ status: 404, error: "not_found", when: "no such event, or you are not on its roster" }],
       },
       {
@@ -620,13 +658,34 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           kind: "json",
           fields: [
             { name: "attending", type: "boolean", required: true },
+            {
+              name: "declineReason",
+              type: "string",
+              note: `why they cannot attend, up to ${EVENT_LIMITS.declineReason} characters; needed when someone required is not attending, and kept for no one else`,
+            },
             { name: "answers", type: "Record<questionId, string | string[]>", required: true, note: "ignored when not attending" },
+            {
+              name: "hotelArrival",
+              type: "string | null",
+              note: "YYYY-MM-DD, the day they check in to the hotel Harness books, on or after the event's hotelFrom; with hotelDeparture, or both null or left out for no room. Ignored when not attending",
+            },
+            {
+              name: "hotelDeparture",
+              type: "string | null",
+              note: "YYYY-MM-DD, the day they check out, after hotelArrival and on or before the event's hotelTo",
+            },
           ],
         },
         returns: "{ ok: true }",
         errors: [
           { status: 400, error: "required", when: "a required question is unanswered; questionId names it" },
           { status: 400, error: "not_an_option", when: "an answer is not one of its question's options" },
+          {
+            status: 400,
+            error: "hotel_dates",
+            when: "only one hotel date is given, check-out is not after check-in, either is outside the event's hotel, or the event has no hotel",
+          },
+          { status: 400, error: "reason_required", when: "someone required is not attending and gave no declineReason" },
           { status: 404, error: "not_on_roster", when: "you are not on the roster" },
           { status: 409, error: "closed", when: "the RSVP is not open" },
         ],
@@ -638,12 +697,23 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         access: "rosterMember",
         token: true,
         notes:
-          "A new row like PUT's, with no answers checked. Coming keeps the answers you last saved, for the form to start from; not coming keeps none. Answer the rest with PUT.",
+          "A new row like PUT's, with no answers checked. Coming keeps the answers and hotel dates you last saved, for the form to start from; not coming keeps none. Answer the rest with PUT.",
         params: [EVENT_ID],
-        body: { kind: "json", fields: [{ name: "attending", type: "boolean", required: true }] },
+        body: {
+          kind: "json",
+          fields: [
+            { name: "attending", type: "boolean", required: true },
+            {
+              name: "declineReason",
+              type: "string",
+              note: `why they cannot attend, up to ${EVENT_LIMITS.declineReason} characters; needed when someone required is not attending, and kept for no one else`,
+            },
+          ],
+        },
         returns: "{ ok: true }",
         errors: [
           { status: 400, error: "invalid", when: "the body is not that shape" },
+          { status: 400, error: "reason_required", when: "someone required is not attending and gave no declineReason" },
           { status: 404, error: "not_on_roster", when: "no such event, or you are not on its roster" },
           { status: 409, error: "closed", when: "the RSVP is not open" },
         ],
@@ -655,9 +725,10 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         access: "eventReader",
         token: true,
         notes:
-          "channel is blank while the event uses defaultChannel, the name made from its own (lowercased, with each run of anything but letters and digits made a hyphen). live is whether the Slack sync is live (PUT /api/settings/slack-mode); in dry run, Sync now only logs what it would do. connected is whether Slack is connected; running whether one of this event's syncs is under way.",
+          "rsvpReminders is whether Daily RSVP Reminders are on: each day, everyone on the roster, required or optional, with no RSVP yet is sent a Slack message with a link to it; it is only ever on while enabled is. channel is blank while the event uses defaultChannel, the name made from its own (lowercased, with each run of anything but letters and digits made a hyphen). live is whether the Slack sync is live (PUT /api/settings/slack-mode); in dry run, Sync now only logs what it would do. connected is whether Slack is connected; running whether one of this event's syncs is under way.",
         params: [EVENT_ID],
-        returns: "{ enabled: boolean, channel, defaultChannel, live: boolean, connected: boolean, running: boolean }",
+        returns:
+          "{ enabled: boolean, rsvpReminders: boolean, channel, defaultChannel, live: boolean, connected: boolean, running: boolean }",
       },
       {
         method: "PATCH",
@@ -669,7 +740,12 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         body: {
           kind: "json",
           fields: [
-            { name: "enabled", type: "boolean", note: "off until turned on; Sync now does nothing while it is off" },
+            {
+              name: "enabled",
+              type: "boolean",
+              note: "off until turned on; Sync now does nothing while it is off; turning it off turns rsvpReminders off too",
+            },
+            { name: "rsvpReminders", type: "boolean", note: "Daily RSVP Reminders; off until turned on, and only while enabled is on" },
             {
               name: "channel",
               type: "string",
@@ -677,8 +753,12 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
             },
           ],
         },
-        returns: "{ enabled: boolean, channel, defaultChannel, live: boolean, connected: boolean, running: boolean }",
-        errors: [{ status: 400, error: "invalid", when: "neither field is given, or channel is not a name Slack takes" }],
+        returns:
+          "{ enabled: boolean, rsvpReminders: boolean, channel, defaultChannel, live: boolean, connected: boolean, running: boolean }",
+        errors: [
+          { status: 400, error: "invalid", when: "no field is given, or channel is not a name Slack takes" },
+          { status: 409, error: "off", when: "rsvpReminders is turned on while the event's Slack is off" },
+        ],
       },
       {
         method: "POST",
@@ -1052,6 +1132,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         token: true,
         query: listQuery(EVENT_RULE_GROUP_LIST.sorts, "the name"),
         returns: `{ ruleGroups: { id, name, match, rules: ${RULE_SHAPE}[], events: number, updatedAt }[], ${PAGE_FIELDS} }`,
+        notes: "events is how many event tracks have the group in one of their spaces.",
       },
       {
         method: "POST",
@@ -1099,7 +1180,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
       {
         method: "PATCH",
         path: "/api/event-settings/rule-groups/{id}",
-        summary: "Changes a rule group, then refreshes the roster of every unlocked event that follows it.",
+        summary: "Changes a rule group, then refreshes the roster of every event with a track that has it.",
         access: "eventsAdmin",
         token: true,
         params: [{ name: "id", type: "string", required: true }],
@@ -1114,7 +1195,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
       {
         method: "DELETE",
         path: "/api/event-settings/rule-groups/{id}",
-        summary: "Removes a rule group. Events that followed it keep their roster and follow no rules.",
+        summary: "Removes a rule group, from every track that had it. Their rosters stay as they stand until the next refresh.",
         access: "eventsAdmin",
         token: true,
         params: [{ name: "id", type: "string", required: true }],

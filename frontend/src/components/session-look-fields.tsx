@@ -18,8 +18,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { FloatingField, FloatingTextarea } from "@/components/ui/floating-field";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { SCHEDULE_LIMITS, SESSION_COLORS, SESSION_KINDS, type SessionColor, type SessionKind } from "@/db/schema";
 import { SESSION_EMOJI, SESSION_STYLES } from "@/lib/scheduler/session-style";
 import { KIND_HINTS, KIND_LABELS, formatLength, snapMinutes } from "@/lib/scheduler/timeline";
@@ -36,7 +36,7 @@ export type SessionLook = {
 
 /** A dropdown's button, drawn as an input. */
 const TRIGGER =
-  "flex h-9 w-full items-center gap-2 rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none transition-colors hover:bg-accent/40 focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30";
+  "flex h-9 w-full items-center gap-2 rounded-t-md bg-field px-3 text-sm shadow-[inset_0_-1px_0_var(--muted-foreground)] outline-none transition-shadow focus-visible:shadow-[inset_0_-2px_0_var(--brand)]";
 
 export function SessionLookFields({
   id,
@@ -84,11 +84,9 @@ export function SessionLookFields({
       </div>
 
       <div className="grid gap-1.5">
-        <label htmlFor={`${id}-name`} className="text-sm font-medium">
-          Name
-        </label>
-        <Input
+        <FloatingField
           id={`${id}-name`}
+          label="Name"
           value={value.name}
           maxLength={SCHEDULE_LIMITS.name}
           onChange={(e) => set("name", e.target.value)}
@@ -190,11 +188,9 @@ export function SessionLookFields({
       {afterLength}
 
       <div className="grid gap-1.5">
-        <label htmlFor={`${id}-description`} className="text-sm font-medium">
-          Description
-        </label>
-        <Textarea
+        <FloatingTextarea
           id={`${id}-description`}
+          label="Description"
           value={value.description}
           maxLength={SCHEDULE_LIMITS.description}
           rows={3}

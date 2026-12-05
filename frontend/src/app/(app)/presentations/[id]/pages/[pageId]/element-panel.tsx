@@ -27,9 +27,9 @@ import {
   type RevealEffect,
 } from "@/lib/presentations/page";
 import { cn } from "@/lib/utils";
+import { INLINE_SELECT } from "@/components/ui/inline-select";
 
-const SELECT =
-  "h-8 w-full rounded-md border border-input bg-field px-2 text-sm text-foreground shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50";
+const SELECT = cn(INLINE_SELECT, "h-8 px-2");
 
 /** How far apart on-entry reveals added one after another start. */
 const ENTRY_STAGGER_MS = 400;

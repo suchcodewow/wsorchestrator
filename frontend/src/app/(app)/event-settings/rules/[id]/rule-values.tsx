@@ -8,7 +8,7 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { EmployeeMatches, useEmployeeSearch } from "@/components/employee-picker";
-import { QUESTION_SELECT } from "@/components/question-list-editor";
+import { INLINE_SELECT } from "@/components/ui/inline-select";
 import { Input } from "@/components/ui/input";
 import { useAnchoredToParent } from "@/components/use-anchored";
 import { SEARCH_DEBOUNCE_MS } from "@/components/use-debounced-search";
@@ -27,7 +27,7 @@ export function RuleValues({ rule, index, onChange }: { rule: EventRule; index: 
         aria-label={label}
         value={rule.values[0] ?? ""}
         onChange={(e) => onChange(e.target.value ? [e.target.value] : [])}
-        className={`${QUESTION_SELECT} w-32`}
+        className={`${INLINE_SELECT} w-32`}
       >
         <option value="">Pick one</option>
         {YES_NO.map((v) => (
@@ -69,7 +69,7 @@ function ChipValues({
   const q = text.trim();
   const full = rule.values.length >= EVENT_LIMITS.values;
   const employees = useEmployeeSearch(q, people && open && q.length > 0);
-  const suggestions = useFieldValues(rule.field, q, !people && open && rule.operator !== "matches" && rule.operator !== "not_matches");
+  const suggestions = useFieldValues(rule.field, q, !people && open && rule.operator !== "contains" && rule.operator !== "not_contains");
 
   function add(value: string, name?: string) {
     const v = value.trim();
@@ -112,8 +112,8 @@ function ChipValues({
           placeholder={
             people
               ? "Name or email, then Enter"
-              : rule.operator === "matches" || rule.operator === "not_matches"
-                ? "A pattern, * for anything, then Enter"
+              : rule.operator === "contains" || rule.operator === "not_contains"
+                ? "Any part of it, then Enter"
                 : "A value, then Enter"
           }
           onChange={(e) => {

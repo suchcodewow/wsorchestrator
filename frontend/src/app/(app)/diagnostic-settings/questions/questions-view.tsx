@@ -13,7 +13,7 @@ import { motion } from "framer-motion";
 import { Check, CheckCheck, Eye, Loader2, RotateCcw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Textarea } from "@/components/ui/textarea";
+import { FloatingTextarea } from "@/components/ui/floating-field";
 import { IRIS_NOTE_MAX, type IrisReviewStatus } from "@/db/schema";
 import { ENGINE, LEVELS, type AnswerKey, type Level } from "@/lib/iris/engine";
 import type { Calibration, QuestionRow } from "@/lib/iris/questions";
@@ -324,16 +324,14 @@ function ReviewDialog({ row, onClose }: { row: Row | null; onClose: () => void }
                 <p className={cn("mt-1", !row.rationale && "text-muted-foreground")}>{row.rationale || "No explanation yet."}</p>
               </div>
 
-              <label className="grid gap-1.5 text-sm">
-                <span className="text-xs font-medium text-muted-foreground">Reviewer note</span>
-                <Textarea
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  maxLength={IRIS_NOTE_MAX}
-                  rows={3}
-                  placeholder="Optional"
-                />
-              </label>
+              <FloatingTextarea
+                id="iris-reviewer-note"
+                label="Reviewer note (optional)"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                maxLength={IRIS_NOTE_MAX}
+                rows={3}
+              />
             </DialogBody>
 
             {error && <p className="text-sm text-destructive">{error}</p>}

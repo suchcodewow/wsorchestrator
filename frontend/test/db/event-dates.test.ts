@@ -1,11 +1,12 @@
 /**
  * An event's dates and status, against a real database.
  *
- * Each track has a first and last date, and its hotel nights are dates; the
- * event has no start of its own and runs from its earliest track's first day.
- * Moving that track moves day 1, and every other track keeps its dates, its
- * sessions and its hotel nights where they were. A track's sessions keep their
- * day of the track, so moving its dates moves its schedule with it.
+ * Each track has a first and last date, and the event's hotel has dates of
+ * its own; the event has no start of its own and runs from its earliest
+ * track's first day. Moving that track moves day 1, and every other track
+ * keeps its dates and its sessions where they were, as the hotel keeps its
+ * dates. A track's sessions keep their day of the track, so moving its dates
+ * moves its schedule with it.
  *
  * An event is Active or Complete, set by hand, and any number may be active.
  * The list leaves complete ones out unless asked.
@@ -47,9 +48,11 @@ const resend = (t: Awaited<ReturnType<typeof eventTracksOf>>[number], change: Re
   name: t.name,
   startDate: t.startDate,
   endDate: t.endDate,
-  hotelFrom: t.hotelFrom,
-  hotelTo: t.hotelTo,
-  ruleGroupId: t.ruleGroupId,
+  spaces: {
+    required: t.spaces.required.map((g) => g.id),
+    optional: t.spaces.optional.map((g) => g.id),
+    ignored: t.spaces.ignored.map((g) => g.id),
+  },
   ...change,
 });
 
@@ -59,8 +62,10 @@ describe("an event's dates", () => {
   before(async () => {
     eventId = await made({
       name: "evdates Summit",
+      hotelFrom: "2027-06-08",
+      hotelTo: "2027-06-10",
       tracks: [
-        { name: "Partners", startDate: "2027-06-09", endDate: "2027-06-10", hotelFrom: "2027-06-08", hotelTo: "2027-06-09" },
+        { name: "Partners", startDate: "2027-06-09", endDate: "2027-06-10" },
         { name: "Kickoff", startDate: "2027-06-07", endDate: "2027-06-08" },
       ],
     });
@@ -70,22 +75,22 @@ describe("an event's dates", () => {
     const event = (await getEvent(eventId))!;
     assert.deepEqual([event.startDate, event.endDate], ["2027-06-07", "2027-06-10"]);
     assert.deepEqual(
-      event.tracks.map((t) => [t.name, t.startDate, t.endDate, t.startDay, t.days, t.hotelFrom, t.hotelTo]),
+      event.tracks.map((t) => [t.name, t.startDate, t.endDate, t.startDay, t.days]),
       [
-        ["Partners", "2027-06-09", "2027-06-10", 3, 2, "2027-06-08", "2027-06-09"],
-        ["Kickoff", "2027-06-07", "2027-06-08", 1, 2, null, null],
+        ["Partners", "2027-06-09", "2027-06-10", 3, 2],
+        ["Kickoff", "2027-06-07", "2027-06-08", 1, 2],
       ],
     );
   });
 
-  test("hotel nights are counted from day 1, the night of each date", async () => {
+  test("hotel nights are counted from day 1, from the check-in to the night before the check-out", async () => {
     assert.deepEqual(
       (await hotelNights(eventId)).map((n) => n.night),
       [2, 3],
     );
   });
 
-  test("moving the earliest track moves day 1, and the other track keeps its dates, hotel and schedule", async () => {
+  test("moving the earliest track moves day 1, and the other track keeps its dates and schedule, and the hotel its dates", async () => {
     const [partners, kickoff] = await eventTracksOf(eventId);
     const first = await createSessionOn(
       admin.id,
@@ -112,12 +117,13 @@ describe("an event's dates", () => {
     const event = (await getEvent(eventId))!;
     assert.deepEqual([event.startDate, event.endDate], ["2027-06-08", "2027-06-10"]);
     assert.deepEqual(
-      event.tracks.map((t) => [t.name, t.startDate, t.endDate, t.startDay, t.hotelFrom, t.hotelTo]),
+      event.tracks.map((t) => [t.name, t.startDate, t.endDate, t.startDay]),
       [
-        ["Partners", "2027-06-09", "2027-06-10", 2, "2027-06-08", "2027-06-09"],
-        ["Kickoff", "2027-06-08", "2027-06-09", 1, null, null],
+        ["Partners", "2027-06-09", "2027-06-10", 2],
+        ["Kickoff", "2027-06-08", "2027-06-09", 1],
       ],
     );
+    assert.deepEqual([event.hotelFrom, event.hotelTo], ["2027-06-08", "2027-06-10"]);
     assert.deepEqual(
       (await hotelNights(eventId)).map((n) => n.night),
       [1, 2],
@@ -146,12 +152,23 @@ describe("an event's dates", () => {
     assert.equal("startDate" in parsed, false);
   });
 
+  test("a hotel checking out on or before it checks in, or given half its dates, is refused", () => {
+    const tracks = [{ name: "Main", startDate: "2027-07-02", endDate: "2027-07-03" }];
+    const refused = (hotel: Record<string, string>) => !eventInputSchema.safeParse({ name: "evdates Hotel", tracks, ...hotel }).success;
+    assert.ok(refused({ hotelFrom: "2027-07-03", hotelTo: "2027-07-02" }));
+    assert.ok(refused({ hotelFrom: "2027-07-03", hotelTo: "2027-07-03" }));
+    assert.ok(refused({ hotelFrom: "2027-07-01" }));
+    assert.ok(!refused({ hotelFrom: "2027-07-01", hotelTo: "2027-07-03" }));
+    assert.ok(!eventPatchSchema.safeParse({ hotelTo: "2027-07-03" }).success);
+    assert.ok(eventPatchSchema.safeParse({ hotelFrom: null, hotelTo: null }).success);
+  });
+
   test("dates out of order or out of range are refused", () => {
     const refused = (tracks: unknown[]) => !eventInputSchema.safeParse({ name: "evdates Refused", tracks }).success;
     assert.ok(refused([{ name: "Backwards", startDate: "2027-07-02", endDate: "2027-07-01" }]));
     assert.ok(refused([{ name: "No end", startDate: "2027-07-02" }]));
     assert.ok(refused([{ name: "Not a day", startDate: "2027-02-30", endDate: "2027-03-01" }]));
-    assert.ok(refused([{ name: "Hotel", startDate: "2027-07-02", endDate: "2027-07-03", hotelFrom: "2027-07-03", hotelTo: "2027-07-02" }]));
+
     assert.ok(
       refused([
         { name: "First", startDate: "2027-07-01", endDate: "2027-07-01" },

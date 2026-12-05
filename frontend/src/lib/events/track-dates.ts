@@ -1,11 +1,11 @@
 /**
  * An event's tracks by date, and the same tracks by day of the event.
  *
- * Each track is given a first and last date, and its hotel nights as dates,
- * the night of a date being the one that follows it. The event has no start
- * of its own: its day 1 is its earliest track's first date, and the schedule,
- * the roster's hotel nights and the conflicts with other schedules all count
- * days from there. Shared by the dialog and the server, so both agree.
+ * Each track is given a first and last date. The event has no start of its
+ * own: its day 1 is its earliest track's first date, and the schedule, the
+ * roster's hotel nights and the conflicts with other schedules all count days
+ * from there. Shared by the dialog and the server, so both agree, as is the
+ * check on the event's hotel dates.
  */
 
 import { EVENT_LIMITS } from "@/db/schema";
@@ -23,11 +23,24 @@ export function shiftDay(iso: string, n: number): string {
   return new Date(at(iso) + n * DAY_MS).toISOString().slice(0, 10);
 }
 
-export type TrackDates = { startDate: string; endDate: string; hotelFrom: string | null; hotelTo: string | null };
-export type TrackDays = { startDay: number; days: number; hotelFrom: number | null; hotelTo: number | null };
+export type TrackDates = { startDate: string; endDate: string };
+export type TrackDays = { startDay: number; days: number };
 
-/** The most a hotel night may be from day 1; 0 is the night before it. */
-const LAST_NIGHT = 90;
+/** The most nights the event's hotel may run. */
+export const HOTEL_NIGHTS = 90;
+
+/**
+ * Why the event's hotel dates, its first check-in and last check-out, cannot
+ * be saved, as a sentence; null if they can. Both null is no hotel.
+ */
+export function hotelDatesError(hotelFrom: string | null, hotelTo: string | null): string | null {
+  if (hotelFrom === null && hotelTo === null) return null;
+  if (hotelFrom === null || hotelTo === null) return "The hotel needs a first and a last date.";
+  const nights = daysFrom(hotelFrom, hotelTo);
+  if (nights < 1) return "The hotel's last date must be after its first.";
+  if (nights > HOTEL_NIGHTS) return `The hotel runs at most ${HOTEL_NIGHTS} nights.`;
+  return null;
+}
 
 /**
  * The event's day 1 and each track's days counted from it, or why the dates
@@ -43,17 +56,7 @@ export function trackDaysOf(tracks: TrackDates[]): { startDate: string; tracks: 
     if (days > EVENT_LIMITS.trackDays) return { error: `A track runs at most ${EVENT_LIMITS.trackDays} days.` };
     const startDay = daysFrom(startDate, t.startDate) + 1;
     if (startDay > EVENT_LIMITS.trackStart) return { error: `Every track starts within ${EVENT_LIMITS.trackStart} days of the first.` };
-    if ((t.hotelFrom === null) !== (t.hotelTo === null)) return { error: "A track's hotel needs a first and a last night." };
-    let hotelFrom: number | null = null;
-    let hotelTo: number | null = null;
-    if (t.hotelFrom !== null && t.hotelTo !== null) {
-      hotelFrom = daysFrom(startDate, t.hotelFrom) + 1;
-      hotelTo = daysFrom(startDate, t.hotelTo) + 1;
-      if (hotelTo < hotelFrom) return { error: "A track's last hotel night is before its first." };
-      if (hotelFrom < 0) return { error: "The first hotel night is at most the night before the event's first day." };
-      if (hotelTo > LAST_NIGHT) return { error: `The last hotel night is within ${LAST_NIGHT} days of the event's first day.` };
-    }
-    out.push({ startDay, days, hotelFrom, hotelTo });
+    out.push({ startDay, days });
   }
   return { startDate, tracks: out };
 }
@@ -63,7 +66,5 @@ export function trackDatesOf(startDate: string, t: TrackDays): TrackDates {
   return {
     startDate: shiftDay(startDate, t.startDay - 1),
     endDate: shiftDay(startDate, t.startDay + t.days - 2),
-    hotelFrom: t.hotelFrom === null ? null : shiftDay(startDate, t.hotelFrom - 1),
-    hotelTo: t.hotelTo === null ? null : shiftDay(startDate, t.hotelTo - 1),
   };
 }

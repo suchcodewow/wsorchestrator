@@ -36,7 +36,7 @@ import { RecordingPanel } from "@/components/recording/recording-panel";
 import { useLiveTranscript } from "@/components/recording/use-live-transcript";
 import { useRecorder } from "@/components/recording/use-recorder";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
+import { FloatingTextarea } from "@/components/ui/floating-field";
 import { EVALS_ASSESSMENT_LIMITS } from "@/db/schema";
 import {
   CONSTRUCTIVE_REQUIRED_NOTE,
@@ -564,13 +564,10 @@ function FeedbackBox({
 }) {
   return (
     <div className="space-y-1.5">
-      <label htmlFor={id} className="text-sm font-medium">
-        {label}
-        {note && <span className="text-destructive"> *</span>}
-      </label>
       {note && <p className="text-sm text-amber-600 dark:text-amber-500">{note}</p>}
-      <Textarea
+      <FloatingTextarea
         id={id}
+        label={note ? `${label} *` : label}
         value={value}
         required={note !== null}
         aria-invalid={note !== null && !value.trim()}

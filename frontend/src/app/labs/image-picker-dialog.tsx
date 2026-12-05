@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ImageIcon, Loader2, Pencil, Search, Trash2, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { FloatingField } from "@/components/ui/floating-field";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { LAB_IMAGE_LIMITS } from "@/db/schema";
@@ -184,7 +185,7 @@ export function ImagePickerDialog({ onInsert }: { onInsert: (image: InsertedImag
         </DialogHeader>
 
         <div className="flex items-center gap-2">
-          <div className="flex flex-1 items-center gap-2 rounded-md border border-input bg-field px-2.5">
+          <div className="flex flex-1 items-center gap-2 rounded-t-md bg-field px-2.5 shadow-[inset_0_-1px_0_var(--muted-foreground)] transition-shadow focus-within:shadow-[inset_0_-2px_0_var(--brand)]">
             <Search className="size-4 shrink-0 text-muted-foreground" />
             <input
               value={query}
@@ -221,12 +222,13 @@ export function ImagePickerDialog({ onInsert }: { onInsert: (image: InsertedImag
               }}
               className="max-w-64 flex-1 cursor-pointer text-xs text-muted-foreground file:mr-3 file:cursor-pointer file:rounded-md file:border file:border-input file:bg-transparent file:px-2.5 file:py-1 file:text-xs file:font-medium file:text-foreground hover:file:bg-accent"
             />
-            <Input
+            <FloatingField
+              id="image-name"
+              label="Name (what search finds)"
               value={name}
               onChange={(e) => setName(e.target.value)}
               maxLength={LAB_IMAGE_LIMITS.name}
-              placeholder="Name it — this is what search finds"
-              className="h-8 min-w-48 flex-1 text-sm"
+              wrapperClassName="min-w-48 flex-1"
             />
             <Button type="button" size="sm" variant="outline" disabled={!file || uploading} onClick={() => void upload()}>
               {uploading ? <Loader2 className="animate-spin" /> : <Upload />}

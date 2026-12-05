@@ -85,6 +85,17 @@ export const TIMED_JOBS: readonly TimedJobDef[] = [
     resource: TICK_RESOURCE,
   },
   {
+    key: "event-rsvp-reminders",
+    name: "Event RSVP reminders",
+    summary:
+      "Sends everyone on the roster of an event with Daily RSVP Reminders on, required or optional, who has not RSVP'd a Slack message with a link to it; a dry run while the Slack sync is.",
+    cron: "0 9 * * *",
+    timeZone: "America/New_York",
+    schedule: "Daily at 9:00 AM Eastern",
+    via: "dispatcher",
+    resource: TICK_RESOURCE,
+  },
+  {
     key: "google-meetings-sync",
     name: "Google Meetings sync",
     summary: "Reads the Revenue Enablement calendar and Zoom attendance, then invites the cohort to its meetings.",

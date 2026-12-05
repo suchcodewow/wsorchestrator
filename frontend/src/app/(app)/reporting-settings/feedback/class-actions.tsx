@@ -17,7 +17,7 @@ import { formatDate, formatWhen } from "@/lib/format-values";
 import type { ViewBootcamp } from "../../reporting/bootcamp/bootcamp-view";
 import { GenerateButton } from "./generate-button";
 import { PreviewButton } from "./preview-button";
-import { ReleaseButton } from "./release-button";
+import { ReleaseButton, type ReleaseHandoverView } from "./release-button";
 
 function Status({ bootcamp, stage, pending }: { bootcamp: ViewBootcamp; stage: ReleaseStage; pending: StagePending | null }) {
   const released = bootcamp.released[stage];
@@ -44,10 +44,12 @@ function Status({ bootcamp, stage, pending }: { bootcamp: ViewBootcamp; stage: R
 export function ClassActions({
   bootcamp,
   pending,
+  handover,
   slackLive,
 }: {
   bootcamp: ViewBootcamp | null;
   pending: Record<ReleaseStage, StagePending | null>;
+  handover: Record<ReleaseStage, ReleaseHandoverView>;
   slackLive: boolean;
 }) {
   if (!bootcamp) {
@@ -74,7 +76,13 @@ export function ClassActions({
               <div className="flex flex-wrap gap-2">
                 <GenerateButton stage={stage} pending={pending[stage]} />
                 <PreviewButton stage={stage} />
-                <ReleaseButton stage={stage} startDate={bootcamp.startDate} blockers={pending[stage] ?? null} slackLive={slackLive} />
+                <ReleaseButton
+                  stage={stage}
+                  startDate={bootcamp.startDate}
+                  blockers={pending[stage] ?? null}
+                  handover={handover[stage]}
+                  slackLive={slackLive}
+                />
               </div>
             )}
           </div>

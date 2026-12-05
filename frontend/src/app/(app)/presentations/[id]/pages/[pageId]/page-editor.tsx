@@ -20,7 +20,7 @@ import { usePresenter } from "@/components/presentations/player";
 import { Button } from "@/components/ui/button";
 import { confirmDialog } from "@/components/ui/confirm";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Textarea } from "@/components/ui/textarea";
+import { FloatingTextarea } from "@/components/ui/floating-field";
 import {
   PAGE_LIMITS,
   newElement,
@@ -34,14 +34,14 @@ import type { Presentation, PresentationPage } from "@/lib/presentations/present
 import { cn } from "@/lib/utils";
 import { ElementPanel, PagePanel } from "./element-panel";
 import { StageEditor } from "./stage-editor";
+import { INLINE_SELECT } from "@/components/ui/inline-select";
 
 /** Changes to the same thing this close together undo as one step. */
 const COALESCE_MS = 1_000;
 
 const newId = () => crypto.randomUUID().replaceAll("-", "").slice(0, 12);
 
-const SELECT =
-  "h-9 rounded-md border border-input bg-field px-2 text-sm text-foreground shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50";
+const SELECT = cn(INLINE_SELECT, "w-auto px-2");
 
 const inField = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
@@ -353,12 +353,14 @@ export function PageEditor({ presentation, page }: { presentation: Presentation;
             onChange={(id, box, gesture) => updateElement(id, box, gesture)}
           />
 
-          <div className="space-y-1.5">
-            <label htmlFor="page-notes" className="text-sm font-medium">
-              Speaker notes
-            </label>
-            <Textarea id="page-notes" value={notes} rows={4} maxLength={PAGE_LIMITS.notes} onChange={(e) => setNotes(e.target.value)} />
-          </div>
+          <FloatingTextarea
+            id="page-notes"
+            label="Speaker notes"
+            value={notes}
+            rows={4}
+            maxLength={PAGE_LIMITS.notes}
+            onChange={(e) => setNotes(e.target.value)}
+          />
         </div>
 
         <div className={cn("space-y-3", "lg:sticky lg:top-4 lg:self-start")}>

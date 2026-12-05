@@ -1,48 +1,53 @@
 "use client";
 
 /**
- * An event's roster: who is in scope, how many on each track, and the rooms
- * each night needs. Whoever can change the event adds employees and guests by
- * hand, takes people off, picks their tracks, and brings the roster up to
- * date with its rules or locks it as it is.
+ * An event's roster: who is in scope, required or optional, and their tracks;
+ * filterable to the required who have declined, with their reasons. Its counts
+ * and the hotel's rooms are on the Summary tab. Whoever can change the event adds employees
+ * and guests by hand, takes people off, picks their tracks and type, and
+ * brings the roster up to date with its rules.
  */
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
-import { Lock, LockOpen, Loader2, RefreshCw, UserPlus } from "lucide-react";
+import { Loader2, RefreshCw, UserPlus } from "lucide-react";
 import { HEADER_ROW, LINK_ROW, Pager, PlainHeader, SortHeader, TableSearch, useListParams, useRowLink } from "@/components/data-table";
-import { EmployeePicker } from "@/components/employee-picker";
-import { QUESTION_SELECT } from "@/components/question-list-editor";
+import { INLINE_SELECT } from "@/components/ui/inline-select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { confirmDialog } from "@/components/ui/confirm";
-import type { HotelNight, RosterCounts, RosterFilter, RosterRow } from "@/lib/events/roster";
+import type { RosterCounts, RosterFilter, RosterRow } from "@/lib/events/roster";
 import type { EventRosterSort } from "@/lib/list-specs";
 import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
-import { cn } from "@/lib/utils";
 import { formatWhen } from "@/lib/format-values";
-import { nightLabel } from "../../format";
-import { ChangesDialog } from "./changes-dialog";
-import { GuestDialog } from "./guest-dialog";
+import { cn } from "@/lib/utils";
+import { SPACE_LABELS } from "../../roster-spaces-rows";
+import { AddSomeoneDialog } from "./add-someone-dialog";
 import { PersonDialog } from "./person-dialog";
 
 export type RosterEvent = {
   id: string;
   startDate: string;
-  rosterLocked: boolean;
-  ruleGroupName: string | null;
+  /** Whether any track has a rule group, and so a refresh can change the roster. */
+  followsRules: boolean;
   rosterRefreshedAt: string | null;
   tracks: { id: string; name: string }[];
 };
 
-const FILTER_LABELS: Record<RosterFilter, string> = { in: "In", excluded: "Taken off", left: "Left", all: "Everyone" };
+const FILTER_LABELS: Record<RosterFilter, string> = {
+  in: "In",
+  required: "Required",
+  optional: "Optional",
+  declined: "Required, declined",
+  excluded: "Taken off",
+  left: "Left",
+  all: "Everyone",
+};
 
-const ERRORS: Record<string, string> = {
-  not_employee: "Nobody active on the employee list has that email; add them as a guest instead.",
-  exists: "They are on the roster already.",
-  full: "The roster is as long as it can be.",
+const EMPTY: Partial<Record<RosterFilter, string>> = {
+  in: "Nobody on the roster yet.",
+  declined: "No required person has declined.",
 };
 
 export function RosterView({
@@ -52,7 +57,6 @@ export function RosterView({
   track,
   page,
   counts,
-  nights,
   canEdit,
 }: {
   event: RosterEvent;
@@ -61,61 +65,29 @@ export function RosterView({
   track: string | null;
   page: Page<RosterRow>;
   counts: RosterCounts;
-  nights: HotelNight[];
   canEdit: boolean;
 }) {
   const router = useRouter();
   const rowLink = useRowLink();
   const { set } = useListParams();
-  const [busy, setBusy] = useState<"add" | "refresh" | "lock" | null>(null);
+  const [busy, setBusy] = useState<"refresh" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [person, setPerson] = useState<RosterRow | null>(null);
-  const [addingGuest, setAddingGuest] = useState(false);
-  const [showChanges, setShowChanges] = useState(false);
+  const [adding, setAdding] = useState(false);
   const sortProps = { sort: query.sort, dir: query.dir };
   const trackNames = new Map(event.tracks.map((t) => [t.id, t.name]));
   const filterCount: Record<RosterFilter, number> = {
     in: counts.in,
+    required: counts.required,
+    optional: counts.optional,
+    declined: counts.requiredDeclined,
     excluded: counts.excluded,
     left: counts.left,
     all: counts.in + counts.excluded + counts.left,
   };
 
-  async function addEmployee(email: string) {
-    setBusy("add");
-    setError(null);
-    try {
-      const res = await fetch(`/api/events/${event.id}/roster`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
-      });
-      const body = await res.json().catch(() => null);
-      if (!res.ok) {
-        setError(ERRORS[body?.error ?? ""] ?? `Could not add them (${res.status}).`);
-        return false;
-      }
-      router.refresh();
-      return true;
-    } catch {
-      setError("Could not reach the server.");
-      return false;
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function refresh(force: boolean) {
-    if (
-      force &&
-      !(await confirmDialog({
-        title: "Refresh a locked roster?",
-        description: "Everyone the rules now match joins it, and anyone they put on and no longer match comes off.",
-        confirmLabel: "Refresh",
-      }))
-    )
-      return;
+  async function refresh() {
     setBusy("refresh");
     setError(null);
     setNotice(null);
@@ -123,7 +95,7 @@ export function RosterView({
       const res = await fetch(`/api/events/${event.id}/roster/refresh`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ force }),
+        body: "{}",
       });
       const body = await res.json().catch(() => null);
       if (!res.ok) {
@@ -139,88 +111,21 @@ export function RosterView({
     }
   }
 
-  async function setLocked(locked: boolean) {
-    setBusy("lock");
-    setError(null);
-    try {
-      const res = await fetch(`/api/events/${event.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rosterLocked: locked }),
-      });
-      if (!res.ok) setError(`Could not ${locked ? "lock" : "unlock"} it (${res.status}).`);
-      router.refresh();
-    } catch {
-      setError("Could not reach the server.");
-    } finally {
-      setBusy(null);
-    }
-  }
-
   return (
     <motion.div variants={staggerParent(0.05)} initial="hidden" animate="show" className="space-y-6">
-      <motion.div variants={riseChild} className="grid gap-4 lg:grid-cols-2">
-        <div className="divide-y overflow-hidden rounded-2xl border bg-card text-sm shadow-sm">
-          <Row label="In scope" value={counts.in.toLocaleString()} />
-          <Row label="Coming" value={`${counts.attending.toLocaleString()} said yes, ${counts.declined.toLocaleString()} no`} />
-          {event.tracks.map((t) => (
-            <Row key={t.id} label={t.name} value={(counts.tracks[t.id] ?? 0).toLocaleString()} />
-          ))}
-          <Row
-            label="Rules"
-            value={
-              <span className="inline-flex items-center gap-1.5">
-                {event.ruleGroupName ?? "None"}
-                {event.rosterLocked && (
-                  <Badge variant="outline">
-                    <Lock className="size-3" />
-                    Locked
-                  </Badge>
-                )}
-              </span>
-            }
-          />
-          {event.rosterRefreshedAt && <Row label="Last refreshed" value={formatWhen(event.rosterRefreshedAt)} />}
-        </div>
-        <div className="divide-y overflow-hidden rounded-2xl border bg-card text-sm shadow-sm">
-          <div className="px-5 py-2.5 font-medium">Hotel rooms</div>
-          {nights.length === 0 ? (
-            <p className="px-5 py-2.5 text-muted-foreground">No track has hotel nights.</p>
-          ) : (
-            nights.map((n) => (
-              <Row
-                key={n.night}
-                label={`Night of ${nightLabel(event.startDate, n.night)}`}
-                value={`${n.rooms.toLocaleString()} ${n.rooms === 1 ? "room" : "rooms"}, ${n.confirmed.toLocaleString()} confirmed`}
-              />
-            ))
-          )}
-        </div>
-      </motion.div>
-
       {canEdit && (
         <motion.div variants={riseChild} className="flex flex-wrap items-end justify-between gap-3">
-          <EmployeePicker id="roster-add" label="Add an employee" placeholder="Name or email" busy={busy === "add"} onAdd={addEmployee} />
+          <Button variant="outline" onClick={() => setAdding(true)}>
+            <UserPlus />
+            Add someone
+          </Button>
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" onClick={() => setAddingGuest(true)}>
-              <UserPlus />
-              Add a guest
-            </Button>
-            {event.ruleGroupName && (
-              <>
-                <Button variant="outline" onClick={() => setShowChanges(true)}>
-                  Preview changes
-                </Button>
-                <Button variant="outline" disabled={busy !== null} onClick={() => refresh(event.rosterLocked)}>
-                  {busy === "refresh" ? <Loader2 className="animate-spin" /> : <RefreshCw />}
-                  Refresh now
-                </Button>
-              </>
+            {event.followsRules && (
+              <Button variant="outline" disabled={busy !== null} onClick={() => refresh()}>
+                {busy === "refresh" ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+                Refresh now
+              </Button>
             )}
-            <Button variant="outline" disabled={busy !== null} onClick={() => setLocked(!event.rosterLocked)}>
-              {busy === "lock" ? <Loader2 className="animate-spin" /> : event.rosterLocked ? <LockOpen /> : <Lock />}
-              {event.rosterLocked ? "Unlock" : "Lock"}
-            </Button>
           </div>
         </motion.div>
       )}
@@ -238,7 +143,7 @@ export function RosterView({
 
       <motion.div variants={riseChild} className="flex flex-wrap items-center gap-3">
         <TableSearch value={query.q} placeholder="Search the roster" label="Search the roster" />
-        <div role="tablist" aria-label="Show" className="inline-flex rounded-lg border bg-card p-0.5 shadow-xs">
+        <div role="tablist" aria-label="Show" className="inline-flex flex-wrap rounded-lg border bg-card p-0.5 shadow-xs">
           {(Object.keys(FILTER_LABELS) as RosterFilter[]).map((f) => (
             <button
               key={f}
@@ -259,7 +164,7 @@ export function RosterView({
             aria-label="Track"
             value={track ?? ""}
             onChange={(e) => set({ track: e.target.value || null })}
-            className={cn(QUESTION_SELECT, "w-auto")}
+            className={cn(INLINE_SELECT, "w-auto")}
           >
             <option value="">Every track</option>
             {event.tracks.map((t) => (
@@ -284,11 +189,17 @@ export function RosterView({
                 </SortHeader>
                 <PlainHeader>Department</PlainHeader>
                 <PlainHeader>Tracks</PlainHeader>
+                <SortHeader column="attendance" {...sortProps}>
+                  Type
+                </SortHeader>
                 <SortHeader column="source" {...sortProps}>
                   Source
                 </SortHeader>
                 <SortHeader column="rsvp" {...sortProps}>
                   RSVP
+                </SortHeader>
+                <SortHeader column="updatedAt" {...sortProps}>
+                  Updated
                 </SortHeader>
               </tr>
             </thead>
@@ -316,20 +227,30 @@ export function RosterView({
                     {p.tracks.map((t) => trackNames.get(t) ?? "A removed track").join(", ") || "—"}
                     {p.tracksPinned && <span className="text-xs text-muted-foreground"> (picked)</span>}
                   </td>
-                  <td className="px-5 py-2.5 text-muted-foreground">{p.source === "rule" ? "Rules" : "Added"}</td>
                   <td className="px-5 py-2.5">
+                    {SPACE_LABELS[p.attendance]}
+                    {p.attendancePinned && p.source === "rule" && <span className="text-xs text-muted-foreground"> (picked)</span>}
+                  </td>
+                  <td className="px-5 py-2.5 text-muted-foreground">{p.source === "rule" ? "Rules" : "Added"}</td>
+                  <td className="max-w-72 px-5 py-2.5">
                     {p.rsvp === null ? <span className="text-muted-foreground">—</span> : p.rsvp ? "Coming" : "Not coming"}
+                    {p.rsvp === false && p.declineReason && (
+                      <div className="line-clamp-2 text-xs text-muted-foreground" title={p.declineReason}>
+                        {p.declineReason}
+                      </div>
+                    )}
+                  </td>
+                  <td className="px-5 py-2.5 whitespace-nowrap text-muted-foreground tabular-nums">
+                    {formatWhen(new Date(p.updatedAt).toISOString())}
                   </td>
                 </tr>
               ))}
               {page.rows.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="px-5 py-8 text-center text-muted-foreground">
+                  <td colSpan={8} className="px-5 py-8 text-center text-muted-foreground">
                     {query.q
                       ? "Nobody on the roster matches that search."
-                      : filter === "in"
-                        ? "Nobody on the roster yet."
-                        : `Nobody ${FILTER_LABELS[filter].toLowerCase()}.`}
+                      : (EMPTY[filter] ?? `Nobody ${FILTER_LABELS[filter].toLowerCase()}.`)}
                   </td>
                 </tr>
               )}
@@ -342,17 +263,7 @@ export function RosterView({
       </motion.div>
 
       <PersonDialog eventId={event.id} person={person} tracks={event.tracks} canEdit={canEdit} onClose={() => setPerson(null)} />
-      {canEdit && <GuestDialog eventId={event.id} open={addingGuest} onOpenChange={setAddingGuest} tracks={event.tracks} />}
-      {canEdit && showChanges && <ChangesDialog eventId={event.id} onClose={() => setShowChanges(false)} />}
+      {canEdit && <AddSomeoneDialog eventId={event.id} open={adding} onOpenChange={setAdding} tracks={event.tracks} />}
     </motion.div>
-  );
-}
-
-function Row({ label, value }: { label: string; value: React.ReactNode }) {
-  return (
-    <div className="flex items-center justify-between gap-3 px-5 py-2.5">
-      <span className="text-muted-foreground">{label}</span>
-      <span className="text-right font-medium tabular-nums">{value}</span>
-    </div>
   );
 }

@@ -1,9 +1,11 @@
 /**
- * An event's hotel rooms, night by night, against a real database.
+ * An event's hotel, against a real database.
  *
- * Every night a track has a hotel is listed, even before anyone is on the
- * roster: an empty roster needs no rooms, which is not the same as no track
- * having a hotel. Someone counts once a night, however many tracks they are on.
+ * The hotel is the event's, from a first check-in to a last check-out, and
+ * open to everyone on its roster, whatever their tracks. Every night of it is
+ * listed, even before anyone is on the roster. Someone not yet answered needs a
+ * room every night; someone coming needs one on the nights they picked; someone
+ * not coming needs none. Their RSVP shows the tracks they are on.
  */
 
 import "../support/test-env";
@@ -11,38 +13,45 @@ import "../support/test-env";
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { createEvent, eventInputSchema, eventTracksOf } from "@/lib/events/events";
-import { addGuest, hotelNights } from "@/lib/events/roster";
+import { createEvent, eventInputSchema, eventTracksOf, updateEvent } from "@/lib/events/events";
+import { addEmployee, addGuest, hotelNights } from "@/lib/events/roster";
+import { myRsvp, saveAttendance, saveRsvp, setRsvpOpen } from "@/lib/events/rsvp";
 import { PERSONAS } from "../support/access";
-import { testScope } from "../support/seed";
+import { testScope, type TestUser } from "../support/seed";
 
 const scope = testScope("hotel");
 
-before(() => scope.setUp());
+let admin: TestUser;
+
+before(async () => {
+  await scope.setUp();
+  admin = await scope.createUser("admin", PERSONAS.eventsAdmin);
+});
 after(() => scope.tearDown());
 
-async function eventWithHotel(actorId: string) {
+/** Day 1 is Dec 15; the hotel checks in the night before and out on the last day. */
+async function eventWithHotel(name: string) {
   const input = eventInputSchema.parse({
-    name: "Hotel nights",
+    name,
+    hotelFrom: "2026-12-14",
+    hotelTo: "2026-12-17",
     tracks: [
-      { name: "Main", startDate: "2026-12-15", endDate: "2026-12-17", hotelFrom: "2026-12-14", hotelTo: "2026-12-16" },
-      { name: "Partners", startDate: "2026-12-16", endDate: "2026-12-16", hotelFrom: "2026-12-15", hotelTo: "2026-12-15" },
-      { name: "Day trip", startDate: "2026-12-15", endDate: "2026-12-15" },
+      { name: "Main", startDate: "2026-12-15", endDate: "2026-12-17" },
+      { name: "Partners", startDate: "2026-12-16", endDate: "2026-12-16" },
     ],
   });
-  const created = await createEvent(actorId, input);
+  const created = await createEvent(admin.id, input);
   assert.ok(created.ok, JSON.stringify(created));
   const tracks = await eventTracksOf(created.id);
-  const id = (name: string) => tracks.find((t) => t.name === name)!.id;
-  return { eventId: created.id, main: id("Main"), partners: id("Partners"), dayTrip: id("Day trip") };
+  const id = (track: string) => tracks.find((t) => t.name === track)!.id;
+  return { eventId: created.id, main: id("Main"), partners: id("Partners") };
 }
 
 const guest = (n: number) => ({ firstName: "Guest", lastName: String(n), role: "Partner" });
 
 describe("hotel nights", () => {
-  test("every hotel night is listed with no rooms before anyone is on the roster", async () => {
-    const admin = await scope.createUser("empty", PERSONAS.eventsAdmin);
-    const { eventId } = await eventWithHotel(admin.id);
+  test("every night from the check-in to the one before the check-out is listed, with no rooms before anyone is on the roster", async () => {
+    const { eventId } = await eventWithHotel("hotel Empty");
     assert.deepEqual(await hotelNights(eventId), [
       { night: 0, rooms: 0, confirmed: 0 },
       { night: 1, rooms: 0, confirmed: 0 },
@@ -50,16 +59,82 @@ describe("hotel nights", () => {
     ]);
   });
 
-  test("someone on two tracks with a hotel the same night needs one room, and a track without one needs none", async () => {
-    const admin = await scope.createUser("counted", PERSONAS.eventsAdmin);
-    const { eventId, main, partners, dayTrip } = await eventWithHotel(admin.id);
+  test("everyone on the roster needs a room each night until they answer, whatever their tracks", async () => {
+    const { eventId, main, partners } = await eventWithHotel("hotel Everyone");
     assert.ok((await addGuest(eventId, admin.id, guest(1), [main, partners])).ok);
     assert.ok((await addGuest(eventId, admin.id, guest(2), [partners])).ok);
-    assert.ok((await addGuest(eventId, admin.id, guest(3), [dayTrip])).ok);
+    assert.ok((await addGuest(eventId, admin.id, guest(3), [])).ok);
+    assert.deepEqual(
+      (await hotelNights(eventId)).map((n) => n.rooms),
+      [3, 3, 3],
+    );
+  });
+
+  test("an event without a hotel has no nights", async () => {
+    const { eventId } = await eventWithHotel("hotel Dropped");
+    assert.ok((await updateEvent(eventId, admin.id, { hotelFrom: null, hotelTo: null }, true)).ok);
+    assert.deepEqual(await hotelNights(eventId), []);
+  });
+});
+
+describe("hotel dates on the RSVP", () => {
+  let eventId: string;
+  let ana: string;
+  let ben: string;
+  let cal: string;
+
+  before(async () => {
+    const made = await eventWithHotel("hotel Picks");
+    eventId = made.eventId;
+    ana = await scope.createEmployee("ana");
+    ben = await scope.createEmployee("ben");
+    cal = await scope.createEmployee("cal");
+    assert.ok((await addEmployee(eventId, admin.id, ana, [made.partners])).ok);
+    assert.ok((await addEmployee(eventId, admin.id, ben, [made.main, made.partners])).ok);
+    assert.ok((await addEmployee(eventId, admin.id, cal, [made.main])).ok);
+    assert.deepEqual(await setRsvpOpen(eventId, true), { ok: true });
+  });
+
+  test("shows each person the tracks they are on, with their dates, and the hotel's dates", async () => {
+    const mine = (await myRsvp(eventId, ben))!;
+    assert.deepEqual(mine.tracks, [
+      { name: "Main", startDate: "2026-12-15", endDate: "2026-12-17" },
+      { name: "Partners", startDate: "2026-12-16", endDate: "2026-12-16" },
+    ]);
+    assert.deepEqual((await myRsvp(eventId, ana))!.tracks, [{ name: "Partners", startDate: "2026-12-16", endDate: "2026-12-16" }]);
+    assert.deepEqual(mine.hotel, { from: "2026-12-14", to: "2026-12-17" });
+  });
+
+  test("refuses dates outside the hotel's, half a pair, or a check-out before the check-in", async () => {
+    const tryDates = (hotelArrival: string | null, hotelDeparture: string | null) =>
+      saveRsvp(eventId, ana, { attending: true, answers: {}, hotelArrival, hotelDeparture });
+    const refused = { ok: false, error: { problem: "hotel_dates" } };
+    assert.deepEqual(await tryDates("2026-12-13", "2026-12-16"), refused);
+    assert.deepEqual(await tryDates("2026-12-15", "2026-12-18"), refused);
+    assert.deepEqual(await tryDates("2026-12-15", null), refused);
+    assert.deepEqual(await tryDates("2026-12-16", "2026-12-15"), refused);
+  });
+
+  test("counts the nights each picked, keeps them through another Yes, and drops them for a No", async () => {
+    assert.deepEqual(
+      await saveRsvp(eventId, ana, { attending: true, answers: {}, hotelArrival: "2026-12-15", hotelDeparture: "2026-12-16" }),
+      { ok: true },
+    );
+    // Added by hand, Ben is required, so a No says why.
+    assert.deepEqual(await saveRsvp(eventId, ben, { attending: false, answers: {}, declineReason: "On leave" }), { ok: true });
+    // Ana: the night of Dec 15 alone. Ben: none. Cal, not answered: every night.
     assert.deepEqual(await hotelNights(eventId), [
       { night: 0, rooms: 1, confirmed: 0 },
-      { night: 1, rooms: 2, confirmed: 0 },
+      { night: 1, rooms: 2, confirmed: 1 },
       { night: 2, rooms: 1, confirmed: 0 },
     ]);
+
+    assert.deepEqual(await saveAttendance(eventId, ana, true), { ok: true });
+    const mine = (await myRsvp(eventId, ana))!;
+    assert.deepEqual([mine.hotelArrival, mine.hotelDeparture], ["2026-12-15", "2026-12-16"]);
+
+    assert.deepEqual(await saveAttendance(eventId, ana, false, "On leave"), { ok: true });
+    const declined = (await myRsvp(eventId, ana))!;
+    assert.deepEqual([declined.hotelArrival, declined.hotelDeparture], [null, null]);
   });
 });

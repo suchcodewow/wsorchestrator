@@ -4294,6 +4294,10 @@ export type EventAccessLevel = (typeof EVENT_ACCESS_LEVELS)[number];
 /** An RSVP question: an intake question that may be marked sensitive, which only event admins read the answers to. */
 export type EventQuestion = IntakeQuestion & { sensitive: boolean };
 
+/** The regions an event is held in, which is all its location says. */
+export const EVENT_REGIONS = ["US", "EMEA", "APAC", "LATAM"] as const;
+export type EventRegion = (typeof EVENT_REGIONS)[number];
+
 export const EVENT_LIMITS = {
   name: 200,
   location: 300,
@@ -4309,6 +4313,10 @@ export const EVENT_LIMITS = {
   roster: 10_000,
   /** Rule groups, RSVP templates. */
   ruleGroups: 200,
+  /** Rule groups in one space (Required, Optional or Ignored) of one track. */
+  spaceGroups: 20,
+  /** Why someone required cannot attend. */
+  declineReason: 1000,
   templates: 200,
   rules: 30,
   /** Values one rule matches against. */
@@ -4366,29 +4374,37 @@ export const eventRsvpTemplates = pgTable(
 /**
  * One event at one place. Its days are its tracks' days, counted from
  * `startDate`, which is the first day of its earliest track: `events.ts` sets
- * it from the tracks' dates whenever they are saved. Its roster follows `ruleGroupId` after every HiBob sync until
- * `rosterLocked`; its RSVP form is its own copy, however it was started.
+ * it from the tracks' dates whenever they are saved. Its roster follows its tracks' rule groups after every HiBob
+ * sync; its RSVP form is its own copy, however it was started. Harness books a hotel for everyone on it from
+ * `hotelFrom` to `hotelTo`, or for nobody while both are null; each attendee picks their own nights within them on
+ * the RSVP.
  */
 export const events = pgTable(
   "events",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     name: text("name").notNull(),
-    /** Where it is held: a city, a hotel, an address. */
+    /** The region it is held in, one of `EVENT_REGIONS`, or blank for none given. */
     location: text("location").notNull().default(""),
     /** The rooms its sessions pick from, if it is held at one of Scheduler settings' facilities. */
     facilityId: uuid("facility_id").references(() => facilities.id, { onDelete: "set null" }),
     /** Day 1 of the event: its earliest track's first day, never set on its own. */
     startDate: date("start_date", { mode: "string" }).notNull(),
     status: text("status").$type<EventStatus>().notNull().default("active"),
-    ruleGroupId: uuid("rule_group_id").references(() => eventRuleGroups.id, { onDelete: "set null" }),
-    /** The roster stays as it is through HiBob syncs, apart from marking who has left. */
+    /** No longer read or written; `20261204135644_event_hotel_regions.sql` unlocked every roster. */
     rosterLocked: boolean("roster_locked").notNull().default(false),
+    /** The first date anyone may check in to the hotel Harness books, and the last they may check out. */
+    hotelFrom: date("hotel_from", { mode: "string" }),
+    hotelTo: date("hotel_to", { mode: "string" }),
     rsvpOpen: boolean("rsvp_open").notNull().default(false),
     /** Its Slack tab's switch: Sync now does nothing while it is off. */
     slackEnabled: boolean("slack_enabled").notNull().default(false),
     /** Its Slack channel's name; blank for the one made from its own name (`eventChannelName`). */
     slackChannel: text("slack_channel").notNull().default(""),
+    /** Its daily RSVP reminders, direct messages to everyone on the roster who has not answered; only ever on while Slack is. */
+    slackRsvpReminders: boolean("slack_rsvp_reminders").notNull().default(false),
+    /** The America/New_York day its reminders last went out, so a retried tick does not message anyone twice. */
+    slackRsvpRemindedOn: date("slack_rsvp_reminded_on", { mode: "string" }),
     rsvpIntroduction: text("rsvp_introduction").notNull().default(""),
     rsvpQuestions: jsonb("rsvp_questions").$type<EventQuestion[]>().notNull().default([]),
     /** The template its form was last started from; nothing follows from it afterwards. */
@@ -4402,17 +4418,31 @@ export const events = pgTable(
     index("events_start_idx").on(t.startDate),
     index("events_status_idx").on(t.status, t.startDate),
     check("events_status_check", sql`${t.status} in ('active', 'complete')`),
+    check("events_slack_reminders_check", sql`not ${t.slackRsvpReminders} or ${t.slackEnabled}`),
     check("events_slack_channel_check", sql`${t.slackChannel} = '' or ${t.slackChannel} ~ '^[a-z0-9][a-z0-9_-]{0,79}$'`),
+    check(
+      "events_hotel_check",
+      sql`(${t.hotelFrom} is null) = (${t.hotelTo} is null) and (${t.hotelFrom} is null or ${t.hotelTo} > ${t.hotelFrom})`,
+    ),
   ],
 );
 
 /**
- * One track of an event, running `days` days from its `startDay`. Its
- * attendees need a hotel room from the night of `hotelFrom` to the night of
- * `hotelTo`, each a day of the event (0 is the night before day 1); null for
- * no hotel. Each is a date in the API and the dialog; `events.ts` turns them
- * into these days from the event's day 1. With a rule group, only those of the roster matching it are on
- * the track; without one, everyone on the roster is.
+ * The spaces of a track, each filled by rule groups. Whom a track's Ignored group matches is left off that track,
+ * whatever else matches them; of the rest, anyone its Required group matches is required on it, and anyone only an
+ * Optional group matches is optional. An event's roster is everyone some track puts on it.
+ */
+export const ROSTER_SPACES = ["required", "optional", "ignored"] as const;
+export type RosterSpace = (typeof ROSTER_SPACES)[number];
+
+/** How strongly someone on a roster is expected: required if any track of theirs requires them. */
+export const ROSTER_ATTENDANCE = ["required", "optional"] as const;
+export type RosterAttendance = (typeof ROSTER_ATTENDANCE)[number];
+
+/**
+ * One track of an event, running `days` days from its `startDay`. Its rule groups, in `eventTrackGroups`, say who
+ * is on it; with none, everyone on the roster is. `hotelFrom` and `hotelTo` are no longer read or written: the hotel
+ * is the event's (`events.hotelFrom`), where `20261204135644_event_hotel_regions.sql` copied them.
  */
 export const eventTracks = pgTable(
   "event_tracks",
@@ -4427,7 +4457,6 @@ export const eventTracks = pgTable(
     days: integer("days").notNull().default(1),
     hotelFrom: integer("hotel_from"),
     hotelTo: integer("hotel_to"),
-    ruleGroupId: uuid("rule_group_id").references(() => eventRuleGroups.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -4437,6 +4466,25 @@ export const eventTracks = pgTable(
       "event_tracks_hotel_check",
       sql`(${t.hotelFrom} is null) = (${t.hotelTo} is null) and (${t.hotelFrom} is null or ${t.hotelFrom} between 0 and 90 and ${t.hotelTo} between ${t.hotelFrom} and 90)`,
     ),
+  ],
+);
+
+/** One rule group in one space of one track. A group is in at most one space of a track. */
+export const eventTrackGroups = pgTable(
+  "event_track_groups",
+  {
+    trackId: uuid("track_id")
+      .notNull()
+      .references(() => eventTracks.id, { onDelete: "cascade" }),
+    ruleGroupId: uuid("rule_group_id")
+      .notNull()
+      .references(() => eventRuleGroups.id, { onDelete: "cascade" }),
+    space: text("space").$type<RosterSpace>().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.trackId, t.ruleGroupId] }),
+    index("event_track_groups_group_idx").on(t.ruleGroupId),
+    check("event_track_groups_space_check", sql`${t.space} in ('required', 'optional', 'ignored')`),
   ],
 );
 
@@ -4518,7 +4566,10 @@ export type RosterSource = (typeof ROSTER_SOURCES)[number];
  * company has at least a first name, last name and role, and an email only if
  * given. `excluded` is someone taken off by hand, whom the rules never put
  * back; `left` someone HiBob no longer sends. `tracksPinned` keeps the tracks
- * picked for them by hand through a rules refresh.
+ * picked for them by hand through a rules refresh, and `attendancePinned` the
+ * space picked for them, Required or Optional; anyone added by hand has one.
+ * `updatedAt` is when anything about them on the roster last changed, an RSVP
+ * of theirs included; `addedAt`, at first, the moment they were put on it.
  */
 export const eventRoster = pgTable(
   "event_roster",
@@ -4538,16 +4589,21 @@ export const eventRoster = pgTable(
     excluded: boolean("excluded").notNull().default(false),
     left: boolean("left").notNull().default(false),
     tracksPinned: boolean("tracks_pinned").notNull().default(false),
+    attendance: text("attendance").$type<RosterAttendance>().notNull().default("required"),
+    attendancePinned: boolean("attendance_pinned").notNull().default(false),
     notes: text("notes").notNull().default(""),
     addedBy: text("added_by").references(() => users.id, { onDelete: "set null" }),
     addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex("event_roster_email_idx")
       .on(t.eventId, t.email)
       .where(sql`${t.email} is not null`),
     index("event_roster_event_idx").on(t.eventId, t.addedAt),
+    index("event_roster_updated_idx").on(t.eventId, t.updatedAt),
     check("event_roster_source_check", sql`${t.source} in ('rule', 'added')`),
+    check("event_roster_attendance_check", sql`${t.attendance} in ('required', 'optional')`),
   ],
 );
 
@@ -4609,7 +4665,8 @@ export const eventSessions = pgTable(
 /**
  * One person's RSVP to one event, as its form stood when they saved it.
  * Changing it adds a row: the latest is their answer, the ones before it are
- * kept. `attending` is the answer to the question every RSVP opens with.
+ * kept. `attending` is the answer to the question every RSVP opens with;
+ * `declineReason` is why someone required cannot come, given when they say so.
  */
 export const eventRsvpResponses = pgTable(
   "event_rsvp_responses",
@@ -4621,12 +4678,22 @@ export const eventRsvpResponses = pgTable(
     /** Lowercased. */
     email: text("email").notNull(),
     attending: boolean("attending").notNull(),
+    declineReason: text("decline_reason").notNull().default(""),
     answers: jsonb("answers").$type<Record<string, string | string[]>>().notNull().default({}),
     /** Who saved it, when someone with edit access answered for them. */
     savedBy: text("saved_by").references(() => users.id, { onDelete: "set null" }),
+    /** The days they check in to and out of the hotel Harness books, within the event's; null for no room. */
+    hotelArrival: date("hotel_arrival", { mode: "string" }),
+    hotelDeparture: date("hotel_departure", { mode: "string" }),
     submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("event_rsvp_responses_event_email_idx").on(t.eventId, t.email, t.submittedAt)],
+  (t) => [
+    index("event_rsvp_responses_event_email_idx").on(t.eventId, t.email, t.submittedAt),
+    check(
+      "event_rsvp_responses_hotel_check",
+      sql`(${t.hotelArrival} is null) = (${t.hotelDeparture} is null) and (${t.hotelArrival} is null or ${t.hotelDeparture} > ${t.hotelArrival})`,
+    ),
+  ],
 );
 
 export type EventRecord = typeof events.$inferSelect;

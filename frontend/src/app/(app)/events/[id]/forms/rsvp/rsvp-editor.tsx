@@ -13,9 +13,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { Check, Copy, ExternalLink, Loader2, Lock, Save } from "lucide-react";
-import { AutoGrowTextarea } from "@/components/auto-grow-textarea";
+import { FloatingTextarea } from "@/components/ui/floating-field";
 import { PillSwitch } from "@/components/pill-switch";
-import { QUESTION_SELECT, QuestionListEditor, blankQuestion, questionsComplete } from "@/components/question-list-editor";
+import { INLINE_SELECT } from "@/components/ui/inline-select";
+import { QuestionListEditor, blankQuestion, questionsComplete } from "@/components/question-list-editor";
 import { Button } from "@/components/ui/button";
 import { confirmDialog } from "@/components/ui/confirm";
 import { INTAKE_LIMITS, type EventQuestion } from "@/db/schema";
@@ -176,7 +177,7 @@ export function RsvpEditor({
             value=""
             disabled={busy !== null}
             onChange={(e) => void applyTemplate(e.target.value)}
-            className={cn(QUESTION_SELECT, "w-auto")}
+            className={cn(INLINE_SELECT, "w-auto")}
           >
             <option value="">Start from a template…</option>
             {templates.map((t) => (
@@ -189,20 +190,17 @@ export function RsvpEditor({
       </motion.div>
 
       <motion.div variants={staggerParent(0.04)} className="divide-y overflow-hidden rounded-2xl border bg-card shadow-sm">
-        <motion.section variants={riseChild} className="space-y-1.5 px-5 py-4">
-          <label htmlFor="rsvp-introduction" className="text-sm font-medium">
-            Introduction
-          </label>
-          <AutoGrowTextarea
+        <motion.section variants={riseChild} className="px-5 py-4">
+          <FloatingTextarea
             id="rsvp-introduction"
-            placeholder="Shown above the questions: dates, the venue, what to bring"
+            label="Introduction (shown above the questions: dates, the venue, what to bring)"
             value={introduction}
             maxLength={INTAKE_LIMITS.introduction}
             onChange={(e) => edit(setIntroduction)(e.target.value)}
           />
         </motion.section>
         <motion.p variants={riseChild} className="rounded-xl border bg-card px-5 py-2.5 text-sm text-muted-foreground">
-          Every RSVP asks for dietary needs first, as the bootcamp forms do; their tally is on RSVP responses.
+          Every RSVP asks for dietary needs first, as the bootcamp forms do; their tally is on Responses.
         </motion.p>
         <QuestionListEditor
           questions={questions}

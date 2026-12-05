@@ -14,7 +14,7 @@ import { Loader2, UserPlus } from "lucide-react";
 import { EmployeeMatches, useEmployeeSearch, type EmployeeCandidate } from "@/components/employee-picker";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { FloatingField } from "@/components/ui/floating-field";
 import type { CohortAdditionTrack } from "@/db/schema";
 import type { CandidateStage } from "@/lib/evals/current-cohort";
 import type { RegistrationLinkResult } from "@/lib/cohorts/slack-sync";
@@ -142,17 +142,14 @@ export function AddAttendeeDialog({ open, onClose, onAdded }: { open: boolean; o
           className="grid gap-5"
         >
           <div className="space-y-1.5">
-            <label htmlFor="attendee-name" className="text-sm font-medium">
-              Person
-            </label>
             <div className="relative">
-              <Input
+              <FloatingField
                 id="attendee-name"
+                label="Person"
                 value={query}
                 autoComplete="off"
                 autoFocus
                 maxLength={200}
-                placeholder="Search the employee list by name"
                 onFocus={() => setFocused(true)}
                 onBlur={() => setFocused(false)}
                 onChange={(ev) => {

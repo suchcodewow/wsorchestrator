@@ -97,6 +97,7 @@ describe("dispatched jobs", () => {
       "hibob-sync": [/syncHibobEmployees\("schedule", null\)/, /runSlackSync\("schedule", null, deadline, \{ scope: "all", appUrl \}\)/],
       "google-meetings-sync": [/runMeetingSync\("schedule", null, deadline\)/],
       "canary-wire-pull": [/scheduledStep\(\)/],
+      "event-rsvp-reminders": [/runEventRsvpReminders\(deadline, appUrl\)/],
       "diagnostic-reminders": [/runDiagnosticReminders\("schedule", null, deadline, \{ appUrl \}\)/],
     };
     for (const [key, expected] of Object.entries(calls)) {

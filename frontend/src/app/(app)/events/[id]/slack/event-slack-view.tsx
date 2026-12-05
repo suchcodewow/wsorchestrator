@@ -12,13 +12,13 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
-import { Eye, Hash, Loader2, RefreshCw, User } from "lucide-react";
+import { Eye, Loader2, RefreshCw, User } from "lucide-react";
 import { HEADER_ROW, LINK_ROW, Pager, PlainHeader, SortHeader, useRowLink } from "@/components/data-table";
 import { PillSwitch } from "@/components/pill-switch";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { confirmDialog } from "@/components/ui/confirm";
-import { Input } from "@/components/ui/input";
+import { FloatingField } from "@/components/ui/floating-field";
 import type { EventSlackSettings } from "@/lib/events/slack";
 import { CHANNEL_NAME } from "@/lib/events/slack-values";
 import type { SlackSyncSort } from "@/lib/list-specs";
@@ -59,14 +59,14 @@ export function EventSlackView({
   const rowLink = useRowLink();
   const sortProps = { sort: query.sort, dir: query.dir };
   const [channel, setChannel] = useState(settings.channel || settings.defaultChannel);
-  const [busy, setBusy] = useState<"switch" | "channel" | "sync" | "preview" | null>(null);
+  const [busy, setBusy] = useState<"switch" | "channel" | "reminders" | "sync" | "preview" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const runsHref = (id: string) => `/events/${eventId}/slack/${id}`;
   const shown = settings.channel || settings.defaultChannel;
   const typed = channel.trim().toLowerCase();
   const changed = typed !== shown;
 
-  async function save(patch: { enabled?: boolean; channel?: string }, what: "switch" | "channel") {
+  async function save(patch: { enabled?: boolean; rsvpReminders?: boolean; channel?: string }, what: "switch" | "channel" | "reminders") {
     setBusy(what);
     setError(null);
     try {
@@ -144,6 +144,18 @@ export function EventSlackView({
             onChange={(on) => void save({ enabled: on }, "switch")}
           />
         </div>
+        {settings.enabled && (
+          <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5">
+            <span className="text-sm font-medium">Daily RSVP Reminders</span>
+            <PillSwitch
+              label={settings.rsvpReminders ? "On" : "Off"}
+              on={settings.rsvpReminders}
+              disabled={!canManage || busy !== null}
+              title={canManage ? undefined : "Edit on this event turns it on or off"}
+              onChange={(on) => void save({ rsvpReminders: on }, "reminders")}
+            />
+          </div>
+        )}
         <form
           className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5"
           onSubmit={(e) => {
@@ -153,21 +165,17 @@ export function EventSlackView({
             void save({ channel: typed === settings.defaultChannel ? "" : typed }, "channel");
           }}
         >
-          <label htmlFor="slack-channel" className="text-sm font-medium">
-            Channel
-          </label>
-          <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
-            <span className="flex min-w-0 max-w-sm flex-1 items-center gap-1.5">
-              <Hash className="size-4 shrink-0 text-muted-foreground" />
-              <Input
-                id="slack-channel"
-                value={channel}
-                disabled={!canManage}
-                maxLength={80}
-                onChange={(e) => setChannel(e.target.value)}
-                className="font-mono"
-              />
-            </span>
+          <FloatingField
+            id="slack-channel"
+            label="Channel"
+            wrapperClassName="max-w-sm min-w-0 flex-1"
+            value={channel}
+            disabled={!canManage}
+            maxLength={80}
+            onChange={(e) => setChannel(e.target.value)}
+            className="font-mono"
+          />
+          <div className="flex min-w-0 items-center justify-end gap-2">
             {canManage && changed && (
               <Button type="submit" size="sm" variant="outline" disabled={busy !== null}>
                 {busy === "channel" && <Loader2 className="animate-spin" />}

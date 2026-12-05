@@ -78,7 +78,7 @@ export function projectDeleteRefusal(project: GcpProject, guard: DeleteGuard): s
  * A run spanning several clouds keeps them all under one prefix (see
  * `cloudStatePrefix`), so this picks out GCP's: the base root's own state
  * (`<base>/default.tfstate`), the challenge cluster layer (`<base>/cluster/`),
- * the GKE delegate (`<base>/delegate/gcp/`) and GCP scenario layers
+ * the GKE delegates (`<base>/delegate/gcp/`, `<base>/delegate-runner/gcp/`) and GCP scenario layers
  * (`<base>/scenarios/gcp-…/`). AWS and Azure live under `<base>/aws/` and
  * `<base>/azure/`, and their scenarios under `<base>/scenarios/` with their own
  * cloud's ids, and none of those is selected.
@@ -90,7 +90,7 @@ export function gcpStateObjects(base: string, names: string[]): string[] {
     const rest = name.slice(root.length);
     if (!rest.includes("/")) return /\.(tfstate|tflock)$/.test(rest);
     if (rest.startsWith("cluster/")) return true;
-    if (rest.startsWith("delegate/gcp/")) return true;
+    if (rest.startsWith("delegate/gcp/") || rest.startsWith("delegate-runner/gcp/")) return true;
     if (rest.startsWith("scenarios/")) {
       const id = rest.split("/")[1] ?? "";
       const scenario = scenarioById(id);
@@ -103,7 +103,7 @@ export function gcpStateObjects(base: string, names: string[]): string[] {
 /**
  * Which of the objects under a run's state prefix belong to its AWS layers: the
  * base root (`<base>/aws/…`, the challenge's per-competitor roots included),
- * the EKS delegate (`<base>/delegate/aws/`) and AWS scenario layers
+ * the EKS delegates (`<base>/delegate/aws/`, `<base>/delegate-runner/aws/`) and AWS scenario layers
  * (`<base>/scenarios/aws-…/`). Everything they describe was inside the member
  * account, so once the account is closed they describe nothing.
  */
@@ -112,7 +112,7 @@ export function awsStateObjects(base: string, names: string[]): string[] {
   return names.filter((name) => {
     if (!name.startsWith(root)) return false;
     const rest = name.slice(root.length);
-    if (rest.startsWith("aws/") || rest.startsWith("delegate/aws/")) return true;
+    if (rest.startsWith("aws/") || rest.startsWith("delegate/aws/") || rest.startsWith("delegate-runner/aws/")) return true;
     if (rest.startsWith("scenarios/")) {
       const id = rest.split("/")[1] ?? "";
       const scenario = scenarioById(id);

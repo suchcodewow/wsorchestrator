@@ -25,6 +25,19 @@ export function cohortMonth(startDate: string): string {
   return COHORT_MONTH.format(new Date(`${startDate}T00:00:00Z`));
 }
 
+/**
+ * True when releasing `stage` leaves none of the bootcamp's classes
+ * unreleased: then the release completes the active bootcamp and makes the
+ * next scheduled one active.
+ */
+export function releasesLast(
+  bootcamp: { holdsBootcamp: boolean; intermediate: boolean; released: Record<ReleaseStage, unknown> },
+  stage: ReleaseStage,
+): boolean {
+  const held: Record<ReleaseStage, boolean> = { bootcamp: bootcamp.holdsBootcamp, intermediate: bootcamp.intermediate };
+  return RELEASE_STAGES.every((s) => s === stage || !held[s] || bootcamp.released[s] !== null);
+}
+
 export const RELEASE_LABELS: Record<ReleaseStage, string> = {
   bootcamp: "Release Bootcamp Scores",
   intermediate: "Release Intermediate Scores",

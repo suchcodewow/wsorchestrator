@@ -5,7 +5,7 @@
 import { useState, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { FloatingField } from "@/components/ui/floating-field";
 import type { DeployReport } from "@/lib/harness-deploy";
 import type { DeployChoices } from "@/lib/harness-deploy-choices";
 import { nothingSelected, type DeploySelection } from "@/lib/harness-deploy-selection";
@@ -127,15 +127,15 @@ export function DeployForm({
       )}
 
       <div className="flex flex-wrap items-center gap-2">
-        <Input
+        <FloatingField
+          id="deploy-org"
+          label="Organization name"
           value={form.org}
           autoFocus
           autoComplete="off"
           spellCheck={false}
-          placeholder="Organization name"
-          aria-label="Name for the new Harness organization"
           disabled={deploying}
-          className="min-w-56 flex-1"
+          wrapperClassName="min-w-56 flex-1"
           onChange={(e) => form.setOrg(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") void form.submit();

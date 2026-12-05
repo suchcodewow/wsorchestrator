@@ -101,6 +101,7 @@ describe("gcpStateObjects", () => {
     `${base}/default.tflock`,
     `${base}/cluster/default.tfstate`,
     `${base}/delegate/gcp/default.tfstate`,
+    `${base}/delegate-runner/gcp/default.tfstate`,
     `${base}/scenarios/gcp-connectivity-egress/default.tfstate`,
     `${base}/scenarios/gcp-connectivity-binauthz/default.tfstate`,
     `${base}/scenarios/gcp-delegate-blocked-manager/abc123/default.tfstate`,
@@ -110,6 +111,7 @@ describe("gcpStateObjects", () => {
     `${base}/aws/acct-1/default.tfstate`,
     `${base}/azure/cluster/default.tfstate`,
     `${base}/delegate/aws/default.tfstate`,
+    `${base}/delegate-runner/aws/default.tfstate`,
     `${base}0/default.tfstate`,
     `workshops/other-run/default.tfstate`,
   ];
@@ -120,6 +122,7 @@ describe("gcpStateObjects", () => {
       `${base}/default.tflock`,
       `${base}/cluster/default.tfstate`,
       `${base}/delegate/gcp/default.tfstate`,
+      `${base}/delegate-runner/gcp/default.tfstate`,
       `${base}/scenarios/gcp-connectivity-egress/default.tfstate`,
       `${base}/scenarios/gcp-connectivity-binauthz/default.tfstate`,
       `${base}/scenarios/gcp-delegate-blocked-manager/abc123/default.tfstate`,
@@ -144,6 +147,8 @@ describe("awsStateObjects", () => {
     `${base}/aws/default.tflock`,
     `${base}/aws/acct-1/default.tfstate`,
     `${base}/delegate/aws/default.tfstate`,
+    `${base}/delegate-runner/aws/default.tfstate`,
+    `${base}/delegate-runner/gcp/default.tfstate`,
     `${base}/scenarios/aws-connectivity-egress/default.tfstate`,
     `${base}/azure/default.tfstate`,
     `${base}/scenarios/azure-connectivity-egress/x/default.tfstate`,
@@ -159,6 +164,7 @@ describe("awsStateObjects", () => {
       `${base}/aws/default.tflock`,
       `${base}/aws/acct-1/default.tfstate`,
       `${base}/delegate/aws/default.tfstate`,
+      `${base}/delegate-runner/aws/default.tfstate`,
       `${base}/scenarios/aws-connectivity-egress/default.tfstate`,
     ]);
   });

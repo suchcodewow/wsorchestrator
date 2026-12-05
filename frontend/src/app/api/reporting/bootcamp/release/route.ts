@@ -6,6 +6,8 @@
  * (`lib/reporting/release-notice.ts`); the run it answers with is logged on
  * Reporting Settings → Feedback Management as it goes.
  * Releasing a class already released changes nothing, and tells no one.
+ * Releasing the bootcamp's last class also completes it and makes the next
+ * scheduled bootcamp active; `handover` says what happened.
  */
 
 import { after, NextResponse } from "next/server";
@@ -55,7 +57,7 @@ export const POST = audited(async function POST(req: Request) {
   noteAudit({
     target: result.bootcamp.id,
     targetLabel: `${STAGE_CODES[stage]} ${result.bootcamp.startDate}`,
-    detail: { stage, written: result.written, notice },
+    detail: { stage, written: result.written, notice, handover: result.handover },
   });
   return NextResponse.json({
     ok: true,
@@ -64,5 +66,6 @@ export const POST = audited(async function POST(req: Request) {
     releasedAt: result.releasedAt,
     written: result.written,
     notice,
+    handover: result.handover,
   });
 });

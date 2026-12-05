@@ -45,3 +45,14 @@ variable "delegate_tags" {
   type        = string
   default     = ""
 }
+
+variable "delegate_kind" {
+  description = "Which delegate this apply installs: legacy (harness-delegate-ng) or runner (Delegate 3.x, for v1 Deploy stages)."
+  type        = string
+  default     = "legacy"
+
+  validation {
+    condition     = contains(["legacy", "runner"], var.delegate_kind)
+    error_message = "delegate_kind must be legacy or runner."
+  }
+}

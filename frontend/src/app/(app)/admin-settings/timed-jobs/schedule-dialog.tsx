@@ -9,13 +9,10 @@
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { FloatingField, FloatingSelect } from "@/components/ui/floating-field";
 import { describeCron, nextDue, parseCron, scheduleProblem, zoneName } from "@/lib/cron";
 import type { TimedJobRow } from "@/lib/timed-jobs";
 import { cn } from "@/lib/utils";
-
-const SELECT =
-  "h-9 w-full rounded-md border border-input bg-field px-2 text-sm text-foreground shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
 const ZONES = ["America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "UTC"];
 
@@ -114,12 +111,10 @@ export function ScheduleDialog({ job, onClose, onSaved }: { job: TimedJobRow; on
           </div>
 
           <div className="grid gap-4 sm:grid-cols-[1fr_12rem]">
-            <div className="space-y-1.5">
-              <label htmlFor="schedule-cron" className="text-sm font-medium">
-                Cron
-              </label>
-              <Input
+            <div>
+              <FloatingField
                 id="schedule-cron"
+                label="Cron"
                 value={cron}
                 disabled={busy}
                 spellCheck={false}
@@ -128,18 +123,19 @@ export function ScheduleDialog({ job, onClose, onSaved }: { job: TimedJobRow; on
                 className="font-mono"
               />
             </div>
-            <div className="space-y-1.5">
-              <label htmlFor="schedule-zone" className="text-sm font-medium">
-                Time zone
-              </label>
-              <select id="schedule-zone" value={timeZone} disabled={busy} onChange={(e) => setTimeZone(e.target.value)} className={SELECT}>
-                {zones.map((zone) => (
-                  <option key={zone} value={zone}>
-                    {zoneName(zone)}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <FloatingSelect
+              id="schedule-zone"
+              label="Time zone"
+              value={timeZone}
+              disabled={busy}
+              onChange={(e) => setTimeZone(e.target.value)}
+            >
+              {zones.map((zone) => (
+                <option key={zone} value={zone}>
+                  {zoneName(zone)}
+                </option>
+              ))}
+            </FloatingSelect>
           </div>
 
           <div className="rounded-lg border px-4 py-3 text-sm">

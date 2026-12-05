@@ -1,17 +1,27 @@
 "use client";
 
-/** An event's tabs, and for whoever can change it the button that opens its dialog. */
+/** An event's tabs, and for whoever can change it the pencil beside its name that opens its dialog. */
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Pencil } from "lucide-react";
+import { SubTabNav } from "@/components/sub-tab-nav";
 import { TabNav } from "@/components/tab-nav";
 import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { EventDialog } from "../event-dialog";
-import { eventTabs } from "./tabs";
+import { eventTabs, formTabs, responseTabs } from "./tabs";
 
 export function EventTabs({ id }: { id: string }) {
   return <TabNav tabs={eventTabs(id)} label="Event" />;
+}
+
+export function FormTabs({ id }: { id: string }) {
+  return <SubTabNav tabs={formTabs(id)} label="Forms" />;
+}
+
+export function ResponseTabs({ id }: { id: string }) {
+  return <SubTabNav tabs={responseTabs(id)} label="Responses" />;
 }
 
 export function EditEventButton({
@@ -32,10 +42,16 @@ export function EditEventButton({
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button variant="outline" onClick={() => setOpen(true)}>
-        <Pencil />
-        Edit event
-      </Button>
+      <TooltipProvider>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button variant="ghost" size="icon" aria-label="Edit event" className="text-muted-foreground" onClick={() => setOpen(true)}>
+              <Pencil />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Edit event</TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
       <EventDialog
         open={open}
         onOpenChange={setOpen}

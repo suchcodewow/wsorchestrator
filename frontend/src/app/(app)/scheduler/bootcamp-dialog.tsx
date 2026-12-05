@@ -20,6 +20,7 @@ import { Check, Copy, Loader2, X } from "lucide-react";
 import { EmployeePicker } from "@/components/employee-picker";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { FloatingSelect } from "@/components/ui/floating-field";
 import { Input } from "@/components/ui/input";
 import { BOOTCAMP_DEFAULTS, BOOTCAMP_LIMITS, BOOTCAMP_STATUSES, STAFF_LEVELS, type BootcampStatus, type StaffLevel } from "@/db/schema";
 import { SPRING_SNAPPY, riseChild, staggerParent } from "@/lib/motion";
@@ -50,11 +51,6 @@ const ERRORS: Record<string, string> = {
   unknown_facility: "That facility was removed — reload the page.",
   forbidden: "Your own role changed — reload the page.",
 };
-
-const SELECT_CLASS = cn(
-  "h-9 w-full rounded-md border border-input bg-transparent px-2 text-sm text-foreground shadow-xs outline-none",
-  "focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30",
-);
 
 /**
  * One class's row: whether the bootcamp holds it, and its first and last
@@ -338,34 +334,33 @@ export function BootcampDialog({
 
             <motion.div variants={riseChild} className={cn("grid gap-4", !editing && "sm:grid-cols-2")}>
               <div className="grid gap-1.5">
-                <label htmlFor="bc-facility" className="text-sm font-medium">
-                  Facility
-                </label>
-                <select id="bc-facility" value={facilityId} onChange={(e) => setFacilityId(e.target.value)} className={SELECT_CLASS}>
+                <FloatingSelect id="bc-facility" label="Facility" value={facilityId} onChange={(e) => setFacilityId(e.target.value)}>
                   <option value="">{facilities.length === 0 ? "None set up yet" : "Not picked yet"}</option>
                   {facilities.map((f) => (
                     <option key={f.id} value={f.id}>
                       {f.name}
                     </option>
                   ))}
-                </select>
+                </FloatingSelect>
                 {editing && (editing.facilityId ?? "") !== facilityId && editing.facilityId && (
                   <p className="text-xs text-amber-700 dark:text-amber-400">Saving takes every room off its sessions.</p>
                 )}
               </div>
               {!editing && (
                 <div className="grid gap-1.5">
-                  <label htmlFor="bc-copy" className="text-sm font-medium">
-                    Start its schedule from
-                  </label>
-                  <select id="bc-copy" value={copyFrom} onChange={(e) => setCopyFrom(e.target.value)} className={SELECT_CLASS}>
+                  <FloatingSelect
+                    id="bc-copy"
+                    label="Start its schedule from"
+                    value={copyFrom}
+                    onChange={(e) => setCopyFrom(e.target.value)}
+                  >
                     <option value="">An empty schedule</option>
                     {sources.map((s) => (
                       <option key={s.id} value={s.id}>
                         {formatDate(s.startDate)} ({s.sessions} sessions)
                       </option>
                     ))}
-                  </select>
+                  </FloatingSelect>
                 </div>
               )}
             </motion.div>

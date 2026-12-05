@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { confirmDialog } from "@/components/ui/confirm";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import { FloatingField, FloatingTextarea } from "@/components/ui/floating-field";
 import { FEATURE_FLAG_LIMITS } from "@/db/schema";
 import { HEADER_ROW, LINK_ROW, Pager, PlainHeader, SortHeader, TableSearch, useRowLink } from "@/components/data-table";
 import type { FlagGroupRow } from "@/lib/feature-flag-groups";
@@ -261,25 +261,20 @@ function FlagGroupDialog({
         >
           <DialogBody className="grid gap-4">
             <div className="grid gap-1.5">
-              <label htmlFor="ffg-name" className="text-sm font-medium">
-                Name
-              </label>
-              <Input
+              <FloatingField
                 id="ffg-name"
+                label="Name"
                 autoFocus
                 value={name}
                 maxLength={FEATURE_FLAG_LIMITS.name}
-                placeholder="GitOps early access"
                 onChange={(e) => setName(e.target.value)}
               />
             </div>
 
             <div className="grid gap-1.5">
-              <label htmlFor="ffg-description" className="text-sm font-medium">
-                Description
-              </label>
-              <Textarea
+              <FloatingTextarea
                 id="ffg-description"
+                label="Description"
                 value={description}
                 maxLength={FEATURE_FLAG_LIMITS.description}
                 rows={2}

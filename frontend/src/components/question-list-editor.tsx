@@ -17,11 +17,9 @@ import { INTAKE_LIMITS, INTAKE_QUESTION_KINDS, type IntakeQuestion, type IntakeQ
 import { HAS_OPTIONS, HAS_OTHER, KIND_LABELS } from "@/lib/logistics/intake-values";
 import { riseChild } from "@/lib/motion";
 import { cn } from "@/lib/utils";
+import { INLINE_SELECT } from "@/components/ui/inline-select";
 
-export const QUESTION_SELECT = cn(
-  "h-9 w-full rounded-md border border-input bg-field px-2 text-sm text-foreground shadow-xs outline-none",
-  "focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50",
-);
+export const QUESTION_SELECT = cn(INLINE_SELECT, "px-2");
 
 export type EditableQuestion = IntakeQuestion & { sensitive?: boolean };
 

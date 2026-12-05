@@ -9,9 +9,10 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { FloatingField } from "@/components/ui/floating-field";
 import {
   clearGuideContextCookie,
+  editableName,
   guideVariable,
   writeGuideContextCookie,
   type GuideContext,
@@ -27,6 +28,24 @@ export function GuideVariablesPanel({
   context,
 }: {
   /** The variables this guide actually uses, in the order it first uses them. */
+  used: GuideVariableName[];
+  values: GuideValues;
+  provided: GuideValues;
+  workshop: { name: string; email: string } | null;
+  context: GuideContext;
+}) {
+  // A derived blank ({{projectSlug}}) is edited through the value it comes from.
+  const editable = [...new Set(used.map(editableName))];
+  return <Panel used={editable} values={values} provided={provided} workshop={workshop} context={context} />;
+}
+
+function Panel({
+  used,
+  values,
+  provided,
+  workshop,
+  context,
+}: {
   used: GuideVariableName[];
   values: GuideValues;
   provided: GuideValues;
@@ -96,20 +115,18 @@ export function GuideVariablesPanel({
         {used.map((name) => {
           const variable = guideVariable(name);
           return (
-            <label key={name} className="block">
-              <span className="mb-1 flex items-baseline gap-1.5">
-                <span className="text-xs font-medium">{variable.label}</span>
-                <code className="text-[11px] text-muted-foreground">{`{{${name}}}`}</code>
-              </span>
-              <Input
+            <div key={name} className="block">
+              <FloatingField
+                id={`guide-variable-${name}`}
+                label={variable.label}
                 value={draft[name] ?? ""}
-                placeholder={variable.example}
                 maxLength={300}
-                aria-label={variable.label}
                 onChange={(e) => setDraft((prev) => ({ ...prev, [name]: e.target.value }))}
               />
-              <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">{variable.hint}</span>
-            </label>
+              <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
+                <code className="text-[11px]">{`{{${name}}}`}</code> {variable.hint}
+              </span>
+            </div>
           );
         })}
       </div>

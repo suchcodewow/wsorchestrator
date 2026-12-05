@@ -3,7 +3,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { channelAudience, channelSuffix, cohortChannels, planMembership, type CohortMember } from "../../src/lib/cohorts/slack-plan";
+import {
+  channelAudience,
+  channelSuffix,
+  cohortChannels,
+  openChannels,
+  planMembership,
+  type CohortMember,
+} from "../../src/lib/cohorts/slack-plan";
 
 test("the suffix is the start date's three-letter month and four-digit year", () => {
   assert.equal(channelSuffix("2026-11-09"), "nov-2026");
@@ -58,6 +65,36 @@ test("a sales- channel holds its stage's Sales and Engineers and the Bootcamp Co
 test("an se- channel holds its stage's Engineers and the Engineer Contacts, and no Sales", () => {
   assert.deepEqual([...channelAudience(seBtc!, cohort, contacts)].sort(), ["eng-contact@harness.io", "eng@harness.io"]);
   assert.deepEqual([...channelAudience(seInt!, cohort, contacts)].sort(), ["eng-contact@harness.io", "int-eng@harness.io"]);
+});
+
+// November 2026: releasing BTC made its graduates Intermediate candidates while the bootcamp was still active,
+// so the sync put them in sales-intermediate-nov-2026, whose class they were never in.
+test("someone who finished this bootcamp's Bootcamp class is left out of its intermediate channels, and only those", () => {
+  const graduated = [...cohort, { email: "Diana@harness.io", stage: "intermediate" as const, track: "sales" as const }];
+  const finished = new Set(["diana@harness.io"]);
+  assert.deepEqual([...channelAudience(salesInt!, graduated, contacts, finished)].sort(), [
+    "bootcamp-contact@harness.io",
+    "int-eng@harness.io",
+    "int-seller@harness.io",
+  ]);
+  // A contact who also finished the class still gets the channel as a contact.
+  assert.ok(channelAudience(salesInt!, graduated, contacts, new Set(["bootcamp-contact@harness.io"])).has("bootcamp-contact@harness.io"));
+  // The bootcamp channels are not narrowed by it.
+  assert.deepEqual(
+    [...channelAudience(salesBtc!, cohort, contacts, new Set(["seller@harness.io"]))].sort(),
+    [...channelAudience(salesBtc!, cohort, contacts)].sort(),
+  );
+});
+
+// Also November: once a class was released, its graduates were taken out of its own channel while the bootcamp ran on.
+test("a released class's channels are no longer synced; the other class's still are", () => {
+  const channels = cohortChannels("2026-11-09", true);
+  assert.deepEqual(
+    openChannels(channels, { bootcamp: true, intermediate: false }).map((c) => c.name),
+    ["sales-intermediate-nov-2026", "se-intermediate-nov-2026"],
+  );
+  assert.deepEqual(openChannels(channels, { bootcamp: true, intermediate: true }), []);
+  assert.equal(openChannels(channels, { bootcamp: false, intermediate: false }).length, 4);
 });
 
 test("everyone wanted and not there is invited", () => {

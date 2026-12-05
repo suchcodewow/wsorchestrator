@@ -6,7 +6,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { FloatingField } from "@/components/ui/floating-field";
 import { PRESENTATION_LIMITS } from "@/db/schema";
 import { slidesFileId } from "@/lib/presentations/link";
 
@@ -60,35 +60,28 @@ export function NewPresentationDialog({ onClose }: { onClose: () => void }) {
           }}
         >
           <div className="space-y-1.5">
-            <label htmlFor="presentation-link" className="text-sm font-medium">
-              Google Slides link
-            </label>
-            <Input
+            <FloatingField
               id="presentation-link"
+              label="Google Slides link"
               value={link}
               disabled={busy}
               autoFocus
               spellCheck={false}
               autoComplete="off"
-              placeholder="https://docs.google.com/presentation/d/…"
               onChange={(e) => setLink(e.target.value)}
               aria-invalid={link.trim() !== "" && !linkOk}
             />
             {link.trim() !== "" && !linkOk && <p className="text-sm text-destructive">That is not a Google Slides link.</p>}
           </div>
-          <div className="space-y-1.5">
-            <label htmlFor="presentation-name" className="text-sm font-medium">
-              Name
-            </label>
-            <Input
-              id="presentation-name"
-              value={name}
-              disabled={busy}
-              maxLength={PRESENTATION_LIMITS.name}
-              autoComplete="off"
-              onChange={(e) => setName(e.target.value)}
-            />
-          </div>
+          <FloatingField
+            id="presentation-name"
+            label="Name"
+            value={name}
+            disabled={busy}
+            maxLength={PRESENTATION_LIMITS.name}
+            autoComplete="off"
+            onChange={(e) => setName(e.target.value)}
+          />
           {error && (
             <p role="alert" className="text-sm text-destructive">
               {error}

@@ -5,8 +5,8 @@
  *
  * A rule is a field, an operator and one or more values. With several values
  * it matches any of them: "Work location is London, Boston" is anyone in
- * either. Text compares ignoring case, and `matches` takes `*` as a wildcard,
- * so "*Solutions*" is any title with Solutions in it.
+ * either. Text compares ignoring case, and `contains` finds the value anywhere
+ * in the field, so "Title contains Solutions" is any title with Solutions in it.
  */
 
 import { z } from "zod";
@@ -41,8 +41,8 @@ export const OPERATORS: Record<FieldKind, readonly { id: string; label: string }
   text: [
     { id: "is", label: "is" },
     { id: "is_not", label: "is not" },
-    { id: "matches", label: "matches" },
-    { id: "not_matches", label: "does not match" },
+    { id: "contains", label: "contains" },
+    { id: "not_contains", label: "does not contain" },
   ],
   person: [
     { id: "is", label: "is" },
@@ -117,7 +117,7 @@ export function describeRule(rule: EventRule, nameOf: (email: string) => string 
   return `${f.label} ${op} ${joined}`;
 }
 
-/** A `matches` pattern as SQL `ILIKE`: `*` is any run of characters, and `%`, `_` and `\` mean themselves. */
-export function wildcardToLike(pattern: string): string {
-  return pattern.replace(/[\\%_]/g, (c) => `\\${c}`).replace(/\*/g, "%");
+/** A `contains` value as SQL `ILIKE`: anything before and after it, and `%`, `_` and `\` in it meaning themselves. */
+export function containsLike(value: string): string {
+  return `%${value.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 }

@@ -9,7 +9,7 @@ import { useState } from "react";
 import { motion } from "framer-motion";
 import { Check, Loader2, Lock, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { FloatingField } from "@/components/ui/floating-field";
 import { cn } from "@/lib/utils";
 import { SPRING_SNAPPY } from "@/lib/motion";
 import { CLOUDS, CLOUD_LABELS, limitsFor, type Cloud, type ScenarioId, type WorkshopRun } from "@/db/schema";
@@ -129,11 +129,9 @@ export function RunConfig({
       )}
 
       <div className="grid gap-1.5">
-        <label htmlFor="cfg-users" className="text-sm font-medium">
-          Users
-        </label>
-        <Input
+        <FloatingField
           id="cfg-users"
+          label="Users"
           type="number"
           inputMode="numeric"
           min={growOnly ? run.userCount : 1}
@@ -142,7 +140,8 @@ export function RunConfig({
           value={userCount}
           disabled={locked || pending}
           onChange={(e) => setUserCount(e.target.value)}
-          className="max-w-32 tnum"
+          wrapperClassName="max-w-40"
+          className="tnum"
         />
       </div>
 

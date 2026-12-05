@@ -9,7 +9,7 @@ import "server-only";
 import { and, asc, eq, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { employees, type EventRule, type RuleMatch } from "@/db/schema";
-import { fieldOf, wildcardToLike, type EventField } from "@/lib/events/fields";
+import { containsLike, fieldOf, type EventField } from "@/lib/events/fields";
 import { PAGE_SIZE, pageWindow, toPage, type Page } from "@/lib/paging";
 import { searchAny } from "@/lib/paging-sql";
 
@@ -59,10 +59,10 @@ function ruleCondition(rule: EventRule): SQL {
     case "text:is_not":
     case "person:is_not":
       return sql`${text} not in (${list(rule.values)})`;
-    case "text:matches":
-      return or(...rule.values.map((v) => sql`coalesce(${expr}, '') ilike ${wildcardToLike(v)}`))!;
-    case "text:not_matches":
-      return sql`not (${or(...rule.values.map((v) => sql`coalesce(${expr}, '') ilike ${wildcardToLike(v)}`))!})`;
+    case "text:contains":
+      return or(...rule.values.map((v) => sql`coalesce(${expr}, '') ilike ${containsLike(v)}`))!;
+    case "text:not_contains":
+      return sql`not (${or(...rule.values.map((v) => sql`coalesce(${expr}, '') ilike ${containsLike(v)}`))!})`;
     case "chain:under":
       return or(...rule.values.map(under))!;
     case "chain:not_under":

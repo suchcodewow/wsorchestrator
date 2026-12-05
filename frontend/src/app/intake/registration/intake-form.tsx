@@ -32,11 +32,9 @@ import { cn } from "@/lib/utils";
 import { motion } from "framer-motion";
 import { CheckCircle2, Eye, Loader2, Save, Send } from "lucide-react";
 import { useMemo, useState } from "react";
+import { INLINE_SELECT } from "@/components/ui/inline-select";
 
-const SELECT = cn(
-  "h-9 w-full rounded-md border border-input bg-field px-2 text-sm text-foreground shadow-xs outline-none",
-  "focus-visible:ring-[3px] focus-visible:ring-ring/50",
-);
+const SELECT = cn(INLINE_SELECT, "px-2");
 
 /** What an "Other" answer is held under until it is sent. */
 export const OTHER = "\u0000other";

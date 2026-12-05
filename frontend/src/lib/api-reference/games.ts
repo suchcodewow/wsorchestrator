@@ -69,7 +69,8 @@ export const GAMES_GROUPS: EndpointGroup[] = [
       {
         method: "POST",
         path: "/api/games/guess-who/sessions",
-        summary: "Shares a Guess Who game with the room: reps open /guess-who, pick Red or Blue, and flip that team's cards from their own laptops.",
+        summary:
+          "Shares a Guess Who game with the room: reps open /guess-who, pick Red or Blue, and flip that team's cards from their own laptops.",
         access: "trainingAdmin",
         token: true,
         notes: `One game is shared at a time, since reps reach it by one fixed link: sharing a game ends any other, whose facilitator's screen carries on with it unshared. The game keeps the setup saved when it was shared, whatever settings change after. A state from the facilitator's screen carries on a game under way; without one, or with one from a different setup, it starts at round 1. Each game has a code of ${CODE_LENGTH} letters and digits that the other endpoints name it by; it doesn't expire.`,
@@ -85,7 +86,8 @@ export const GAMES_GROUPS: EndpointGroup[] = [
         summary: "Returns the game being shared, the one reps reach at /guess-who.",
         access: "public",
         token: true,
-        notes: "The reps' page reads this about once a second, so it moves on to a new game as soon as one is shared. Its code names the game for flips.",
+        notes:
+          "The reps' page reads this about once a second, so it moves on to a new game as soon as one is shared. Its code names the game for flips.",
         returns: SHARED,
         errors: [{ status: 404, error: "not_found", when: "no game is being shared" }],
       },
@@ -131,7 +133,7 @@ export const GAMES_GROUPS: EndpointGroup[] = [
         access: "trainingAdmin",
         token: true,
         notes:
-          'type is one of flip (with team, id and down), endTurn, guessMode (with on), guess (with id, a card on the board of the team whose turn it is), resolveGuess (applies a guess once the room has seen it), adjust (with team and by, -1 or 1), nextRound or restart. A move the rules turn down changes nothing and leaves rev as it was.',
+          "type is one of flip (with team, id and down), endTurn, guessMode (with on), guess (with id, a card on the board of the team whose turn it is), resolveGuess (applies a guess once the room has seen it), adjust (with team and by, -1 or 1), nextRound or restart. A move the rules turn down changes nothing and leaves rev as it was.",
         params: [{ name: "code", type: "string", required: true }],
         body: { kind: "json", fields: [{ name: "type", type: "string", required: true, note: "and that move's own fields" }] },
         returns: SHARED,
