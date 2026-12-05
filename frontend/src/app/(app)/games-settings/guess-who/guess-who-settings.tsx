@@ -18,11 +18,9 @@ import { riseChild, staggerParent } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { formatWhen } from "@/lib/format-values";
 import { ToolLogo } from "../../games/guess-who/tool-logo";
+import { INLINE_SELECT } from "@/components/ui/inline-select";
 
-const SELECT = cn(
-  "h-9 w-full cursor-pointer rounded-md border bg-card px-2.5 text-sm text-foreground shadow-xs outline-none",
-  "focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-card",
-);
+const SELECT = cn(INLINE_SELECT, "px-2.5");
 
 export function GuessWhoSettingsForm({
   config,

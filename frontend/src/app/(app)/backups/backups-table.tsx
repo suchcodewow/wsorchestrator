@@ -9,7 +9,7 @@ import { AlertTriangle, CheckCircle2, Clock, DatabaseBackup, Loader2, RotateCcw,
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { FloatingField } from "@/components/ui/floating-field";
 import { riseChild, staggerParent } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
@@ -370,19 +370,14 @@ function RestoreDialog({
               <p className="text-sm text-muted-foreground">No workshops were provisioned after this backup, so nothing will be stranded.</p>
             )}
 
-            <div className="grid gap-1.5">
-              <label htmlFor="restore-confirm" className="text-sm font-medium">
-                Type <code className="text-foreground">{instance}</code> to confirm
-              </label>
-              <Input
-                id="restore-confirm"
-                value={typed}
-                onChange={(e) => setTyped(e.target.value)}
-                placeholder={instance ?? ""}
-                autoComplete="off"
-                spellCheck={false}
-              />
-            </div>
+            <FloatingField
+              id="restore-confirm"
+              label={`Type ${instance ?? ""} to confirm`}
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+            />
 
             {error && <p className="text-sm text-destructive">{error}</p>}
 

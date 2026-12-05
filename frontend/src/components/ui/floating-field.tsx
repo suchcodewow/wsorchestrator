@@ -20,6 +20,22 @@ function FloatingField({
   );
 }
 
+/** A multi-line field in the same filled style; its label floats up like the others. */
+function FloatingTextarea({
+  id,
+  label,
+  className,
+  wrapperClassName,
+  ...props
+}: Omit<React.ComponentProps<"textarea">, "placeholder"> & { id: string; label: string; wrapperClassName?: string }) {
+  return (
+    <div className={cn("float-field float-field-multiline", wrapperClassName)}>
+      <textarea id={id} placeholder=" " className={className} {...props} />
+      <label htmlFor={id}>{label}</label>
+    </div>
+  );
+}
+
 /** A native select in the same filled field; its label always sits raised, as a select always shows a value. */
 function FloatingSelect({
   id,
@@ -40,4 +56,4 @@ function FloatingSelect({
   );
 }
 
-export { FloatingField, FloatingSelect };
+export { FloatingField, FloatingSelect, FloatingTextarea };

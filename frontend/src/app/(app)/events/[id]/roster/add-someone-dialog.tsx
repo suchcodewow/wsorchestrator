@@ -9,15 +9,13 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
-import { AutoGrowTextarea } from "@/components/auto-grow-textarea";
 import { EmployeePicker } from "@/components/employee-picker";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { FloatingField, FloatingTextarea } from "@/components/ui/floating-field";
 import { EVENT_LIMITS, ROSTER_ATTENDANCE, type RosterAttendance } from "@/db/schema";
 import { cn } from "@/lib/utils";
 import { SPACE_LABELS } from "../../roster-spaces-rows";
-import { Labeled } from "./person-dialog";
 
 const ERRORS: Record<string, string> = {
   invalid: "Give a first name, a last name and a role, and an email that is one.",
@@ -131,38 +129,39 @@ function AddForm({ eventId, tracks, onClose }: { eventId: string; tracks: { id: 
             />
           ) : (
             <div className="grid gap-3 sm:grid-cols-2">
-              <Labeled id="gd-first" label="First name">
-                <Input
-                  id="gd-first"
-                  value={firstName}
-                  maxLength={EVENT_LIMITS.personName}
-                  onChange={(e) => setFirstName(e.target.value)}
-                  required
-                  autoFocus
-                />
-              </Labeled>
-              <Labeled id="gd-last" label="Last name">
-                <Input
-                  id="gd-last"
-                  value={lastName}
-                  maxLength={EVENT_LIMITS.personName}
-                  onChange={(e) => setLastName(e.target.value)}
-                  required
-                />
-              </Labeled>
-              <Labeled id="gd-role" label="Role">
-                <Input
-                  id="gd-role"
-                  value={role}
-                  maxLength={EVENT_LIMITS.role}
-                  placeholder="Customer, speaker, partner"
-                  onChange={(e) => setRole(e.target.value)}
-                  required
-                />
-              </Labeled>
-              <Labeled id="gd-email" label="Email (optional)">
-                <Input id="gd-email" type="email" value={email} maxLength={320} onChange={(e) => setEmail(e.target.value)} />
-              </Labeled>
+              <FloatingField
+                id="gd-first"
+                label="First name"
+                value={firstName}
+                maxLength={EVENT_LIMITS.personName}
+                onChange={(e) => setFirstName(e.target.value)}
+                required
+                autoFocus
+              />
+              <FloatingField
+                id="gd-last"
+                label="Last name"
+                value={lastName}
+                maxLength={EVENT_LIMITS.personName}
+                onChange={(e) => setLastName(e.target.value)}
+                required
+              />
+              <FloatingField
+                id="gd-role"
+                label="Role"
+                value={role}
+                maxLength={EVENT_LIMITS.role}
+                onChange={(e) => setRole(e.target.value)}
+                required
+              />
+              <FloatingField
+                label="Email (optional)"
+                id="gd-email"
+                type="email"
+                value={email}
+                maxLength={320}
+                onChange={(e) => setEmail(e.target.value)}
+              />
             </div>
           )}
 
@@ -206,9 +205,13 @@ function AddForm({ eventId, tracks, onClose }: { eventId: string; tracks: { id: 
 
           {kind === "guest" && (
             <>
-              <Labeled id="gd-notes" label="Notes">
-                <AutoGrowTextarea id="gd-notes" value={notes} maxLength={EVENT_LIMITS.notes} onChange={(e) => setNotes(e.target.value)} />
-              </Labeled>
+              <FloatingTextarea
+                id="gd-notes"
+                label="Notes"
+                value={notes}
+                maxLength={EVENT_LIMITS.notes}
+                onChange={(e) => setNotes(e.target.value)}
+              />
               <p className="text-xs text-muted-foreground">With an email, they can sign in to answer the RSVP.</p>
             </>
           )}

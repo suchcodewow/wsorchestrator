@@ -32,8 +32,7 @@ import { Check, ChevronDown, Crosshair, GripVertical, Link2, Play, Plus, Trash2,
 import { TOUR_UI, TourPicker } from "@/components/tour/tour-picker";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import { FloatingField, FloatingSelect, FloatingTextarea } from "@/components/ui/floating-field";
 import { TOUR_LIMITS, TOUR_PLACEMENTS, type TourPlacement } from "@/db/schema";
 import { cn } from "@/lib/utils";
 import { tourLink } from "@/lib/tours/link";
@@ -54,9 +53,6 @@ const PLACEMENT_LABELS: Record<TourPlacement, string> = {
 
 /** How often the panel looks again for each step's element, which may load or vanish as the page changes. */
 const RECHECK_MS = 1500;
-
-const SELECT =
-  "h-9 w-full rounded-md border border-input bg-field px-2 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
 function draftsOf(tour: Tour | null): Draft[] {
   return (tour?.steps ?? []).map((s) => ({ key: s.id, title: s.title, body: s.body, placement: s.placement, target: s.target }));
@@ -229,26 +225,28 @@ export function TourEditor({
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span className="font-medium">Plays on</span>
-            {tour ? (
+          {tour ? (
+            <label className="flex flex-col gap-1.5 text-sm">
+              <span className="font-medium">Plays on</span>
               <code className="rounded-md bg-muted px-2 py-1.5 text-xs">{tour.pathPattern}</code>
-            ) : (
-              <>
-                <Input
-                  value={pattern}
-                  onChange={(e) => setPattern(e.target.value.trim())}
-                  aria-invalid={!patternOk}
-                  className="font-mono text-xs"
-                />
-                <span className={cn("text-xs", patternOk ? "text-muted-foreground" : "text-destructive")}>
-                  {patternOk
-                    ? "[id] stands for any one part of the path."
-                    : "Start with /, and use only letters, digits, - . _ ~ and [name]."}
-                </span>
-              </>
-            )}
-          </label>
+            </label>
+          ) : (
+            <div className="flex flex-col gap-1.5">
+              <FloatingField
+                id="tour-pattern"
+                label="Plays on"
+                value={pattern}
+                onChange={(e) => setPattern(e.target.value.trim())}
+                aria-invalid={!patternOk}
+                className="font-mono text-xs"
+              />
+              <span className={cn("text-xs", patternOk ? "text-muted-foreground" : "text-destructive")}>
+                {patternOk
+                  ? "[id] stands for any one part of the path."
+                  : "Start with /, and use only letters, digits, - . _ ~ and [name]."}
+              </span>
+            </div>
+          )}
 
           {drafts.length > 0 && (
             <DndContext
@@ -422,24 +420,33 @@ function StepRow({
 
       {open && (
         <div className="flex flex-col gap-3 px-3 pb-3">
-          <label className="flex flex-col gap-1 text-xs font-medium">
-            Title
-            <Input value={draft.title} maxLength={TOUR_LIMITS.title} onChange={(e) => onChange({ title: e.target.value })} />
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-medium">
-            Text
-            <Textarea value={draft.body} rows={3} maxLength={TOUR_LIMITS.body} onChange={(e) => onChange({ body: e.target.value })} />
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-medium">
-            Callout
-            <select className={SELECT} value={draft.placement} onChange={(e) => onChange({ placement: e.target.value as TourPlacement })}>
-              {TOUR_PLACEMENTS.map((p) => (
-                <option key={p} value={p}>
-                  {PLACEMENT_LABELS[p]}
-                </option>
-              ))}
-            </select>
-          </label>
+          <FloatingField
+            id={`tour-step-${draft.key}-title`}
+            label="Title"
+            value={draft.title}
+            maxLength={TOUR_LIMITS.title}
+            onChange={(e) => onChange({ title: e.target.value })}
+          />
+          <FloatingTextarea
+            id={`tour-step-${draft.key}-body`}
+            label="Text"
+            value={draft.body}
+            rows={3}
+            maxLength={TOUR_LIMITS.body}
+            onChange={(e) => onChange({ body: e.target.value })}
+          />
+          <FloatingSelect
+            id={`tour-step-${draft.key}-placement`}
+            label="Callout"
+            value={draft.placement}
+            onChange={(e) => onChange({ placement: e.target.value as TourPlacement })}
+          >
+            {TOUR_PLACEMENTS.map((p) => (
+              <option key={p} value={p}>
+                {PLACEMENT_LABELS[p]}
+              </option>
+            ))}
+          </FloatingSelect>
           <p className={cn("text-xs", found ? "text-muted-foreground" : "text-amber-700 dark:text-amber-300")}>
             {found ? "Points at" : "Can't find"} <span className="font-medium">{draft.target.label}</span>
             {found ? "" : " on this page. Pick it again, or it will be skipped."}

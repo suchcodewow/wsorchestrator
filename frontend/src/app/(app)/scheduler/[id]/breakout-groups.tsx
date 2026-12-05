@@ -26,6 +26,8 @@ import {
 } from "@dnd-kit/core";
 import { Crown, DoorOpen, Eraser, Loader2, WandSparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { FloatingSelect } from "@/components/ui/floating-field";
+import { INLINE_SELECT } from "@/components/ui/inline-select";
 import { AUDIENCE_TRACKS, SCHEDULE_LIMITS, type ScheduleTrack, type SessionAudience } from "@/db/schema";
 import { STAGE_LABELS } from "@/lib/evals/assessment-values";
 import type { RoomRow } from "@/lib/scheduler/facilities";
@@ -141,17 +143,11 @@ function AssessmentPick({
   }
   return (
     <div className="grid gap-1.5">
-      <label htmlFor="breakout-assessment" className="text-sm font-medium">
-        Assessment
-      </label>
-      <select
+      <FloatingSelect
         id="breakout-assessment"
+        label="Assessment"
         value={value ?? ""}
         onChange={(e) => onChange(e.target.value === "none" ? "none" : e.target.value || null)}
-        className={cn(
-          "h-9 w-full rounded-md border border-input bg-transparent px-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30",
-          !value && "text-muted-foreground",
-        )}
       >
         <option value="">{offered.length === 0 ? `No active ${STAGE_LABELS[stage]} assessments` : "Not picked"}</option>
         <option value="none">No assessment</option>
@@ -160,7 +156,7 @@ function AssessmentPick({
             {name(a)}
           </option>
         ))}
-      </select>
+      </FloatingSelect>
       {!value && offered.length > 0 && (
         <p className="text-xs text-amber-700 dark:text-amber-400">
           Pick one so each instructor finds their group under Assigned to me in eVals.
@@ -528,9 +524,10 @@ function RoomSelect({
       value={value ?? ""}
       onChange={(e) => onChange(e.target.value || null)}
       className={cn(
-        "h-7 max-w-44 min-w-0 cursor-pointer appearance-none truncate rounded-md border border-input bg-transparent px-2 text-xs shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30",
+        INLINE_SELECT,
+        "h-7 w-auto max-w-44 min-w-0 appearance-none truncate px-2 text-xs",
         !value && "text-muted-foreground",
-        mine.length > 0 && "border-red-400 text-red-700 dark:text-red-400",
+        mine.length > 0 && "text-red-700 shadow-[inset_0_-2px_0_var(--destructive)] dark:text-red-400",
       )}
     >
       <option value="">No room</option>

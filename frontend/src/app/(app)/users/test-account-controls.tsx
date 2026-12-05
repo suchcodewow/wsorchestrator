@@ -11,7 +11,7 @@ import { FlaskConical, Loader2, Recycle, RotateCcw, VenetianMask, X } from "luci
 import { Button } from "@/components/ui/button";
 import { EmployeeMatches, useEmployeeSearch, type EmployeeCandidate } from "@/components/employee-picker";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { FloatingField } from "@/components/ui/floating-field";
 import { impersonate } from "@/components/user-menu";
 import { TEST_ACCOUNT_LIMITS } from "@/db/schema";
 import { cn } from "@/lib/utils";
@@ -130,17 +130,14 @@ export function CreateTestAccountDialog() {
 
           <div className="grid gap-4">
             <div className="grid gap-1.5">
-              <label htmlFor="test-account-source" className="text-sm font-medium">
-                Copy from <span className="font-normal text-muted-foreground">(optional)</span>
-              </label>
               <div className="relative">
-                <Input
+                <FloatingField
                   id="test-account-source"
+                  label="Copy from (optional), by name or email"
                   autoFocus
                   value={query}
                   autoComplete="off"
                   spellCheck={false}
-                  placeholder="Search employees by name or email"
                   className={cn(source && "pr-9")}
                   onChange={(e) => {
                     setQuery(e.target.value);
@@ -179,15 +176,13 @@ export function CreateTestAccountDialog() {
             </div>
 
             <div className="grid gap-1.5">
-              <label htmlFor="test-account-name" className="text-sm font-medium">
-                Name
-              </label>
               <div className="flex items-center gap-2">
-                <Input
+                <FloatingField
                   id="test-account-name"
+                  label="Name"
+                  wrapperClassName="min-w-0 flex-1"
                   value={name}
                   maxLength={TEST_ACCOUNT_LIMITS.name}
-                  placeholder="Diagnostic tester, SDR track"
                   onChange={(e) => setName(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") void submit();

@@ -7,11 +7,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { ArrowLeft, Loader2, Save, Trash2 } from "lucide-react";
-import { AutoGrowTextarea } from "@/components/auto-grow-textarea";
 import { QuestionListEditor, blankQuestion, questionsComplete } from "@/components/question-list-editor";
 import { Button } from "@/components/ui/button";
 import { confirmDialog } from "@/components/ui/confirm";
-import { Input } from "@/components/ui/input";
+import { FloatingField, FloatingTextarea } from "@/components/ui/floating-field";
 import { EVENT_LIMITS, INTAKE_LIMITS, type EventQuestion } from "@/db/schema";
 import { riseChild, staggerParent } from "@/lib/motion";
 import { formatWhen } from "@/lib/format-values";
@@ -119,19 +118,19 @@ export function TemplateEditor({ template }: { template: EditableTemplate | null
       </motion.div>
 
       <motion.div variants={staggerParent(0.04)} className="divide-y overflow-hidden rounded-2xl border bg-card shadow-sm">
-        <motion.section variants={riseChild} className="space-y-1.5 px-5 py-4">
-          <label htmlFor="template-name" className="text-sm font-medium">
-            Name
-          </label>
-          <Input id="template-name" value={name} maxLength={EVENT_LIMITS.name} onChange={(e) => setName(e.target.value)} />
+        <motion.section variants={riseChild} className="px-5 py-4">
+          <FloatingField
+            id="template-name"
+            label="Name"
+            value={name}
+            maxLength={EVENT_LIMITS.name}
+            onChange={(e) => setName(e.target.value)}
+          />
         </motion.section>
-        <motion.section variants={riseChild} className="space-y-1.5 px-5 py-4">
-          <label htmlFor="template-introduction" className="text-sm font-medium">
-            Introduction
-          </label>
-          <AutoGrowTextarea
+        <motion.section variants={riseChild} className="px-5 py-4">
+          <FloatingTextarea
             id="template-introduction"
-            placeholder="Shown above the first question"
+            label="Introduction (shown above the first question)"
             value={introduction}
             maxLength={INTAKE_LIMITS.introduction}
             onChange={(e) => setIntroduction(e.target.value)}

@@ -20,7 +20,7 @@ import { HEADER_ROW, Pager, PlainHeader, SortHeader, TableSearch } from "@/compo
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { FloatingField, FloatingSelect } from "@/components/ui/floating-field";
 import { GUEST_SPEAKER_PROGRAMS, GUEST_SPEAKER_ROLES, type GuestSpeakerProgram, type GuestSpeakerRole } from "@/db/schema";
 import type { GuestJudgeSort, JudgeProspectSort } from "@/lib/list-specs";
 import {
@@ -41,11 +41,6 @@ import { TRACK_LABELS, formatClock } from "@/lib/scheduler/timeline";
 import { cn } from "@/lib/utils";
 import { formatDate, formatWhen } from "@/lib/format-values";
 import { confirmDialog } from "@/components/ui/confirm";
-
-const SELECT = cn(
-  "h-9 w-full rounded-md border border-input bg-field px-2 text-sm text-foreground shadow-xs outline-none",
-  "focus-visible:ring-[3px] focus-visible:ring-ring/50",
-);
 
 const roleLabel = (role: NonNullable<JudgedSession["role"]>) => (role === "lead" ? "lead" : ROLE_LABELS[role].toLowerCase());
 
@@ -550,17 +545,14 @@ function AddGuestSpeakerDialog({ month, onClose }: { month: string | null; onClo
           className="grid gap-4"
         >
           <div className="space-y-1.5">
-            <label htmlFor="speaker-name" className="text-sm font-medium">
-              Name
-            </label>
             <div className="relative">
-              <Input
+              <FloatingField
                 id="speaker-name"
+                label="Name (find them in HiBob, or type any name)"
                 value={name}
                 autoComplete="off"
                 autoFocus
                 maxLength={GUEST_SPEAKER_LIMITS.name}
-                placeholder="Find them in HiBob, or type any name"
                 onFocus={() => setFocused(true)}
                 onBlur={() => setFocused(false)}
                 onChange={(e) => {
@@ -584,53 +576,33 @@ function AddGuestSpeakerDialog({ month, onClose }: { month: string | null; onClo
             </p>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <label htmlFor="speaker-cohort" className="text-sm font-medium">
-                Cohort
-              </label>
-              <Input id="speaker-cohort" type="month" value={cohort} onChange={(e) => setCohort(e.target.value)} />
-            </div>
-            <div className="space-y-1.5">
-              <label htmlFor="speaker-program" className="text-sm font-medium">
-                Program
-              </label>
-              <select
-                id="speaker-program"
-                value={program}
-                onChange={(e) => setProgram(e.target.value as GuestSpeakerProgram)}
-                className={SELECT}
-              >
-                {GUEST_SPEAKER_PROGRAMS.map((p) => (
-                  <option key={p} value={p}>
-                    {PROGRAM_LABELS[p]}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <label htmlFor="speaker-session" className="text-sm font-medium">
-                Session
-              </label>
-              <Input
-                id="speaker-session"
-                value={session}
-                maxLength={GUEST_SPEAKER_LIMITS.session}
-                placeholder="TSQ"
-                onChange={(e) => setSession(e.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label htmlFor="speaker-role" className="text-sm font-medium">
-                Role
-              </label>
-              <select id="speaker-role" value={role} onChange={(e) => setRole(e.target.value as GuestSpeakerRole)} className={SELECT}>
-                {GUEST_SPEAKER_ROLES.map((r) => (
-                  <option key={r} value={r}>
-                    {ROLE_LABELS[r]}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <FloatingField id="speaker-cohort" label="Cohort" type="month" value={cohort} onChange={(e) => setCohort(e.target.value)} />
+            <FloatingSelect
+              id="speaker-program"
+              label="Program"
+              value={program}
+              onChange={(e) => setProgram(e.target.value as GuestSpeakerProgram)}
+            >
+              {GUEST_SPEAKER_PROGRAMS.map((p) => (
+                <option key={p} value={p}>
+                  {PROGRAM_LABELS[p]}
+                </option>
+              ))}
+            </FloatingSelect>
+            <FloatingField
+              id="speaker-session"
+              label="Session (e.g. TSQ)"
+              value={session}
+              maxLength={GUEST_SPEAKER_LIMITS.session}
+              onChange={(e) => setSession(e.target.value)}
+            />
+            <FloatingSelect id="speaker-role" label="Role" value={role} onChange={(e) => setRole(e.target.value as GuestSpeakerRole)}>
+              {GUEST_SPEAKER_ROLES.map((r) => (
+                <option key={r} value={r}>
+                  {ROLE_LABELS[r]}
+                </option>
+              ))}
+            </FloatingSelect>
           </div>
           {error && (
             <p role="alert" className="text-sm text-destructive">

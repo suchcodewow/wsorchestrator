@@ -11,9 +11,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { ArrowLeft, Loader2, Plus, Save, Search, Trash2, X } from "lucide-react";
-import { QUESTION_SELECT } from "@/components/question-list-editor";
+import { INLINE_SELECT } from "@/components/ui/inline-select";
 import { Button } from "@/components/ui/button";
 import { confirmDialog } from "@/components/ui/confirm";
+import { FloatingField } from "@/components/ui/floating-field";
 import { Input } from "@/components/ui/input";
 import { EVENT_LIMITS, RULE_MATCHES, type EventRule, type RuleMatch } from "@/db/schema";
 import { EVENT_FIELDS, FIELD_IDS, fieldOf, operatorsFor } from "@/lib/events/fields";
@@ -145,11 +146,14 @@ export function RuleGroupEditor({ group }: { group: EditableRuleGroup | null }) 
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <motion.div variants={riseChild} className="space-y-4">
           <div className="divide-y overflow-hidden rounded-2xl border bg-card shadow-sm">
-            <section className="space-y-1.5 px-5 py-4">
-              <label htmlFor="group-name" className="text-sm font-medium">
-                Name
-              </label>
-              <Input id="group-name" value={name} maxLength={EVENT_LIMITS.name} onChange={(e) => setName(e.target.value)} />
+            <section className="px-5 py-4">
+              <FloatingField
+                id="group-name"
+                label="Name"
+                value={name}
+                maxLength={EVENT_LIMITS.name}
+                onChange={(e) => setName(e.target.value)}
+              />
             </section>
             <section className="flex flex-wrap items-center gap-2 px-5 py-2.5 text-sm">
               Matches someone who meets
@@ -157,7 +161,7 @@ export function RuleGroupEditor({ group }: { group: EditableRuleGroup | null }) 
                 aria-label="Match"
                 value={match}
                 onChange={(e) => setMatch(e.target.value as RuleMatch)}
-                className={`${QUESTION_SELECT} w-auto`}
+                className={`${INLINE_SELECT} w-auto`}
               >
                 {RULE_MATCHES.map((m) => (
                   <option key={m} value={m}>
@@ -177,7 +181,7 @@ export function RuleGroupEditor({ group }: { group: EditableRuleGroup | null }) 
                       aria-label={`Rule ${i + 1} field`}
                       value={rule.field}
                       onChange={(e) => setField(rule, e.target.value)}
-                      className={QUESTION_SELECT}
+                      className={INLINE_SELECT}
                     >
                       {FIELD_IDS.map((f) => (
                         <option key={f} value={f}>
@@ -189,7 +193,7 @@ export function RuleGroupEditor({ group }: { group: EditableRuleGroup | null }) 
                       aria-label={`Rule ${i + 1} operator`}
                       value={rule.operator}
                       onChange={(e) => change(rule.id, { operator: e.target.value })}
-                      className={QUESTION_SELECT}
+                      className={INLINE_SELECT}
                     >
                       {operatorsFor(rule.field).map((o) => (
                         <option key={o.id} value={o.id}>

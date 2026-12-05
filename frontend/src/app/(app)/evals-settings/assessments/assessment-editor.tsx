@@ -13,8 +13,7 @@ import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { ArrowDown, ArrowLeft, ArrowUp, Loader2, Plus, Save, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import { FloatingField, FloatingSelect, FloatingTextarea } from "@/components/ui/floating-field";
 import {
   EVALS_ASSESSMENT_AUDIENCES,
   EVALS_ASSESSMENT_LIMITS,
@@ -25,7 +24,6 @@ import {
 import { AUDIENCE_LABELS, STAGE_LABELS } from "@/lib/evals/assessment-values";
 import type { AssessmentDetail } from "@/lib/evals/assessments";
 import { riseChild, staggerParent } from "@/lib/motion";
-import { cn } from "@/lib/utils";
 import { confirmDialog } from "@/components/ui/confirm";
 
 type Detail = Omit<AssessmentDetail, "createdAt" | "updatedAt"> & { createdAt: string; updatedAt: string };
@@ -34,11 +32,6 @@ type Detail = Omit<AssessmentDetail, "createdAt" | "updatedAt"> & { createdAt: s
 type Draft = { key: string; id?: string; name: string; description: string; scored: boolean };
 
 const LIST = "/evals-settings/assessments";
-
-const SELECT = cn(
-  "h-9 w-full rounded-md border border-input bg-field px-2 text-sm text-foreground shadow-xs outline-none",
-  "focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50",
-);
 
 const ERRORS: Record<string, string> = {
   invalid: "Give the assessment a name and every criterion a name.",
@@ -159,49 +152,40 @@ export function AssessmentEditor({ assessment }: { assessment: Detail | null }) 
 
       <motion.div variants={staggerParent(0.04)} className="divide-y overflow-hidden rounded-2xl border bg-card shadow-sm">
         <motion.section variants={riseChild} className="space-y-4 px-5 py-4">
-          <div className="space-y-1.5">
-            <label htmlFor="assessment-name" className="text-sm font-medium">
-              Name
-            </label>
-            <Input id="assessment-name" value={name} maxLength={EVALS_ASSESSMENT_LIMITS.name} onChange={(e) => setName(e.target.value)} />
-          </div>
+          <FloatingField
+            id="assessment-name"
+            label="Name"
+            value={name}
+            maxLength={EVALS_ASSESSMENT_LIMITS.name}
+            onChange={(e) => setName(e.target.value)}
+          />
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <label htmlFor="assessment-stage" className="text-sm font-medium">
-                Session
-              </label>
-              <select
-                id="assessment-stage"
-                value={stage}
-                disabled={locked}
-                onChange={(e) => setStage(e.target.value as EvalsAssessmentStage)}
-                className={SELECT}
-              >
-                {EVALS_ASSESSMENT_STAGES.map((s) => (
-                  <option key={s} value={s}>
-                    {STAGE_LABELS[s]}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <label htmlFor="assessment-audience" className="text-sm font-medium">
-                Group
-              </label>
-              <select
-                id="assessment-audience"
-                value={audience}
-                disabled={locked}
-                onChange={(e) => setAudience(e.target.value as EvalsAssessmentAudience)}
-                className={SELECT}
-              >
-                {EVALS_ASSESSMENT_AUDIENCES.map((a) => (
-                  <option key={a} value={a}>
-                    {AUDIENCE_LABELS[a]}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <FloatingSelect
+              id="assessment-stage"
+              label="Session"
+              value={stage}
+              disabled={locked}
+              onChange={(e) => setStage(e.target.value as EvalsAssessmentStage)}
+            >
+              {EVALS_ASSESSMENT_STAGES.map((s) => (
+                <option key={s} value={s}>
+                  {STAGE_LABELS[s]}
+                </option>
+              ))}
+            </FloatingSelect>
+            <FloatingSelect
+              id="assessment-audience"
+              label="Group"
+              value={audience}
+              disabled={locked}
+              onChange={(e) => setAudience(e.target.value as EvalsAssessmentAudience)}
+            >
+              {EVALS_ASSESSMENT_AUDIENCES.map((a) => (
+                <option key={a} value={a}>
+                  {AUDIENCE_LABELS[a]}
+                </option>
+              ))}
+            </FloatingSelect>
           </div>
           <label className="flex items-center gap-2 text-sm">
             <input
@@ -219,16 +203,16 @@ export function AssessmentEditor({ assessment }: { assessment: Detail | null }) 
             <div className="flex items-start gap-2">
               <span className="mt-2 w-6 shrink-0 text-sm text-muted-foreground">{i + 1}.</span>
               <div className="flex-1 space-y-3">
-                <Input
-                  aria-label={`Criterion ${i + 1} name`}
-                  placeholder="Criterion"
+                <FloatingField
+                  id={`criterion-name-${c.key}`}
+                  label={`Criterion ${i + 1}`}
                   value={c.name}
                   maxLength={EVALS_ASSESSMENT_LIMITS.criterionName}
                   onChange={(e) => change(c.key, { name: e.target.value })}
                 />
-                <Textarea
-                  aria-label={`Criterion ${i + 1} description`}
-                  placeholder="What a judge should look for"
+                <FloatingTextarea
+                  id={`criterion-description-${c.key}`}
+                  label="What a judge should look for"
                   value={c.description}
                   maxLength={EVALS_ASSESSMENT_LIMITS.description}
                   onChange={(e) => change(c.key, { description: e.target.value })}

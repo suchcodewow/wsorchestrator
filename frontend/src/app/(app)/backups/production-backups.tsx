@@ -14,7 +14,7 @@ import { AlertTriangle, CheckCircle2, DatabaseZap, ExternalLink, Loader2, XCircl
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { FloatingField } from "@/components/ui/floating-field";
 import type { ImportExecution } from "@/lib/production-import";
 import { riseChild, staggerParent } from "@/lib/motion";
 import { cn } from "@/lib/utils";
@@ -331,20 +331,15 @@ function ImportDialog({
               </div>
             )}
 
-            <div className="grid gap-1.5">
-              <label htmlFor="import-confirm" className="text-sm font-medium">
-                Type <code className="text-foreground">{instance}</code> to confirm
-              </label>
-              <Input
-                id="import-confirm"
-                value={typed}
-                onChange={(e) => setTyped(e.target.value)}
-                placeholder={instance}
-                autoComplete="off"
-                spellCheck={false}
-                disabled={blocked}
-              />
-            </div>
+            <FloatingField
+              id="import-confirm"
+              label={`Type ${instance} to confirm`}
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+              disabled={blocked}
+            />
 
             {error && <p className="text-sm text-destructive">{error}</p>}
 

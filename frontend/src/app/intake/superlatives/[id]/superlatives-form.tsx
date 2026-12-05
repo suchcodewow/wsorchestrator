@@ -15,11 +15,9 @@ import { riseChild, staggerParent } from "@/lib/motion";
 import type { MySuperlatives } from "@/lib/surveys/superlatives";
 import { EVENT_SUPERLATIVES_TITLE } from "@/lib/surveys/superlative-values";
 import { cn } from "@/lib/utils";
+import { INLINE_SELECT } from "@/components/ui/inline-select";
 
-const SELECT = cn(
-  "h-10 w-full rounded-md border border-input bg-field px-2 text-sm text-foreground shadow-xs outline-none",
-  "focus-visible:ring-[3px] focus-visible:ring-ring/50",
-);
+const SELECT = cn(INLINE_SELECT, "h-10 px-2");
 
 const ERRORS: Record<string, string> = {
   impersonating: "You are viewing the app as someone else, so their votes cannot be changed.",

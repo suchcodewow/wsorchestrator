@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ChevronDown, ChevronUp, Loader2, PenLine, Plus, Save, Search, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { FloatingField } from "@/components/ui/floating-field";
 import { LAB_WORKSHOP_LIMITS, type LabWorkshop } from "@/db/schema";
 import { cn } from "@/lib/utils";
 import { GuidePreviewDialog } from "./guide-preview-dialog";
@@ -166,15 +166,12 @@ export function WorkshopEditor({
       className="grid gap-6"
     >
       <div className="grid gap-1.5">
-        <label htmlFor="workshop-title" className="text-sm font-medium">
-          Title
-        </label>
-        <Input
+        <FloatingField
           id="workshop-title"
+          label="Title"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           maxLength={LAB_WORKSHOP_LIMITS.title}
-          placeholder="e.g. Platform engineering onboarding"
           required
           autoFocus={!editing}
         />
@@ -187,15 +184,12 @@ export function WorkshopEditor({
       </div>
 
       <div className="grid gap-1.5">
-        <label htmlFor="workshop-summary" className="text-sm font-medium">
-          Summary
-        </label>
-        <Input
+        <FloatingField
           id="workshop-summary"
+          label="Summary"
           value={summary}
           onChange={(e) => setSummary(e.target.value)}
           maxLength={LAB_WORKSHOP_LIMITS.summary}
-          placeholder="One line, shown on the list of workshops."
         />
       </div>
 
@@ -279,7 +273,7 @@ export function WorkshopEditor({
           <div className="grid gap-3 border-t bg-muted/60 p-4">
             <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Add to these contents</p>
 
-            <div className="flex items-center gap-2 rounded-md border border-input bg-field px-2.5">
+            <div className="flex items-center gap-2 rounded-t-md bg-field px-2.5 shadow-[inset_0_-1px_0_var(--muted-foreground)] transition-shadow focus-within:shadow-[inset_0_-2px_0_var(--brand)]">
               <Search className="size-4 shrink-0 text-muted-foreground" />
               <input
                 value={query}

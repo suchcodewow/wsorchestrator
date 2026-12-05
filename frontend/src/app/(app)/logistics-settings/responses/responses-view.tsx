@@ -19,11 +19,9 @@ import type { AnswerFilter, IntakeResponseRow } from "@/lib/logistics/responses"
 import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
 import { cn } from "@/lib/utils";
+import { INLINE_SELECT } from "@/components/ui/inline-select";
 
-const SELECT = cn(
-  "h-9 rounded-md border border-input bg-field px-2 text-sm text-foreground shadow-xs outline-none",
-  "focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-wait disabled:opacity-50",
-);
+const SELECT = cn(INLINE_SELECT, "w-auto px-2 disabled:cursor-wait");
 
 /** Sets or clears the form and the answer filter in the URL; back to page 1 either way. */
 function useAnswerFilter() {

@@ -13,9 +13,11 @@ import { useRouter } from "next/navigation";
 import { Loader2, TriangleAlert, X } from "lucide-react";
 import { EmployeePicker } from "@/components/employee-picker";
 import { PillSwitch } from "@/components/pill-switch";
-import { Input } from "@/components/ui/input";
+import { FloatingField } from "@/components/ui/floating-field";
+import { INLINE_SELECT } from "@/components/ui/inline-select";
 import { TEST_GROUP_STAGES, testGroupSlug, type TestGroupMember, type TestGroupStage } from "@/lib/cohorts/test-group-plan";
 import { confirmDialog } from "@/components/ui/confirm";
+import { cn } from "@/lib/utils";
 
 const STAGE_LABELS: Record<TestGroupStage, string> = {
   bootcamp: "Bootcamp",
@@ -43,7 +45,7 @@ function StageSelect({
       value={value}
       disabled={disabled}
       onChange={(e) => onChange(e.target.value as TestGroupStage)}
-      className="h-8 cursor-pointer rounded-md border bg-background px-2 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
+      className={cn(INLINE_SELECT, "h-8 w-auto px-2")}
     >
       {TEST_GROUP_STAGES.map((s) => (
         <option key={s} value={s}>
@@ -180,14 +182,11 @@ export function TestGroupPanel({ group, canManage }: { group: Group; canManage: 
           {editing && (
             <>
               <div className="max-w-md space-y-1.5">
-                <label htmlFor="test-group-suffix" className="text-sm font-medium">
-                  Suffix
-                </label>
-                <Input
+                <FloatingField
                   id="test-group-suffix"
+                  label="Suffix (such as smoke-test)"
                   value={suffix}
                   disabled={busy || group.on}
-                  placeholder="smoke-test"
                   onChange={(e) => setSuffix(e.target.value)}
                   onBlur={() => {
                     if (!group.on && slug !== group.suffix) void saveAndEnable({ suffix });

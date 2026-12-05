@@ -19,7 +19,7 @@ import { ChevronRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { AiCommentsButton } from "@/components/ai-comments-button";
 import { ParticipationMarks } from "@/components/participation/participation-dialog";
-import { Input } from "@/components/ui/input";
+import { FloatingField, FloatingTextarea } from "@/components/ui/floating-field";
 import { Textarea } from "@/components/ui/textarea";
 import { BOOTCAMP_EXAM, BOOTCAMP_SCORE, EVALS_ASSESSMENT_LIMITS } from "@/db/schema";
 import { DEFAULT_PARTICIPATION_SCORE } from "@/lib/evals/participation-values";
@@ -586,9 +586,10 @@ function SubmissionForm({
     >
       {hasMarks(s) && open && <ParticipationMarks employeeId={personKey} stage={s.stage} onMoved={() => router.refresh()} />}
       {direct && !picked && (
-        <label className="flex flex-wrap items-center justify-between gap-3 text-sm">
-          Score
-          <Input
+        <div className="flex justify-end">
+          <FloatingField
+            id={`score-direct-${personKey}-${s.stage}`}
+            label="Score"
             type="number"
             inputMode="decimal"
             min={BOOTCAMP_SCORE.min}
@@ -600,9 +601,10 @@ function SubmissionForm({
               setTouched(true);
               setTyped(e.target.value);
             }}
-            className="w-24 shrink-0"
+            className="tnum"
+            wrapperClassName="w-32 shrink-0"
           />
-        </label>
+        </div>
       )}
       <ul className="space-y-4">
         {scores.map((c, i) => (
@@ -690,16 +692,11 @@ function FeedbackBox({
 }) {
   return (
     <div className="space-y-1.5">
-      <div className="flex min-h-8 items-center justify-between gap-2">
-        <label htmlFor={id} className="text-sm font-medium">
-          {label}
-          {note && <span className="text-destructive"> *</span>}
-        </label>
-        {action}
-      </div>
+      {action && <div className="flex min-h-8 items-center justify-end gap-2">{action}</div>}
       {note && <p className="text-xs text-amber-600 dark:text-amber-500">{note}</p>}
-      <Textarea
+      <FloatingTextarea
         id={id}
+        label={note ? `${label} *` : label}
         value={value}
         required={note !== null}
         aria-invalid={note !== null && !value.trim()}
@@ -918,13 +915,11 @@ function ClassReviewForm({
 
 function ExamInput({ id, label, value, onChange }: { id: string; label: string; value: string; onChange: (value: string) => void }) {
   return (
-    <div className="space-y-1.5">
-      <label htmlFor={id} className="text-sm font-medium">
-        {label}
-      </label>
-      <div className="flex items-center gap-1.5">
-        <Input
+    <div className="flex items-center gap-1.5">
+      <div className="flex-1">
+        <FloatingField
           id={id}
+          label={label}
           type="number"
           inputMode="decimal"
           min={BOOTCAMP_EXAM.min}
@@ -933,10 +928,10 @@ function ExamInput({ id, label, value, onChange }: { id: string; label: string; 
           value={value}
           aria-invalid={Number.isNaN(parseExam(value))}
           onChange={(e) => onChange(e.target.value)}
-          className="w-24"
+          className="tnum"
         />
-        <span className="text-sm text-muted-foreground">%</span>
       </div>
+      <span className="text-sm text-muted-foreground">%</span>
     </div>
   );
 }
