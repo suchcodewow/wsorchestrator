@@ -511,7 +511,8 @@ export function harnessCfg() {
      * The Delegate 3.x image. Pinned rather than looked up: Harness's
      * supported-version lookup answers for the legacy delegate only.
      */
-    runnerDelegateImage: process.env.HARNESS_RUNNER_DELEGATE_IMAGE ?? "us-docker.pkg.dev/gar-prod-setup/harness-public/harness/delegate:3.9.0",
+    runnerDelegateImage:
+      process.env.HARNESS_RUNNER_DELEGATE_IMAGE ?? "us-docker.pkg.dev/gar-prod-setup/harness-public/harness/delegate:3.9.0",
   };
 }
 
