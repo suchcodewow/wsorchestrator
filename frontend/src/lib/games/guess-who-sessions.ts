@@ -53,9 +53,7 @@ function parse(row: { code: string; config: unknown; state: unknown; rev: number
 export async function shareGame(actorId: string, config: GuessWhoConfig, version: string, state?: unknown): Promise<SharedGame> {
   const parsed = gameStateSchema.safeParse(state);
   const start =
-    parsed.success && parsed.data.version === version && parsed.data.round < config.rounds.length
-      ? parsed.data
-      : freshGame(version);
+    parsed.success && parsed.data.version === version && parsed.data.round < config.rounds.length ? parsed.data : freshGame(version);
   for (let attempt = 0; ; attempt++) {
     const code = newCode();
     const [row] = await db
