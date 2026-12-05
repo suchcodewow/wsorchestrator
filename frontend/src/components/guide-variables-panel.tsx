@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { FloatingField } from "@/components/ui/floating-field";
 import {
   clearGuideContextCookie,
+  editableName,
   guideVariable,
   writeGuideContextCookie,
   type GuideContext,
@@ -27,6 +28,24 @@ export function GuideVariablesPanel({
   context,
 }: {
   /** The variables this guide actually uses, in the order it first uses them. */
+  used: GuideVariableName[];
+  values: GuideValues;
+  provided: GuideValues;
+  workshop: { name: string; email: string } | null;
+  context: GuideContext;
+}) {
+  // A derived blank ({{projectSlug}}) is edited through the value it comes from.
+  const editable = [...new Set(used.map(editableName))];
+  return <Panel used={editable} values={values} provided={provided} workshop={workshop} context={context} />;
+}
+
+function Panel({
+  used,
+  values,
+  provided,
+  workshop,
+  context,
+}: {
   used: GuideVariableName[];
   values: GuideValues;
   provided: GuideValues;

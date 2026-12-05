@@ -547,7 +547,7 @@ export const ACCOUNT_GROUPS: EndpointGroup[] = [
         access: "workshopAdmin",
         token: true,
         notes:
-          "Writes to the real Harness account the token belongs to, and the token needs core_account_edit there. It creates the organization, then writes org secrets with their real values (your own win over the site's when identifiers match), then copies connectors, variables, templates, environments and infrastructure, policies, policy sets and filters from each template source, creating projects for project-level sources. Each deployed secret is overwritten with a placeholder after the scrub window. Sending the same org name as this token's last deploy re-runs into that organization and leaves what is already there alone. Problems with single items are reported in steps, not as HTTP errors. Can take up to 300 seconds.",
+          "Writes to the real Harness account the token belongs to, and the token needs core_account_edit there. It creates the organization, then writes org secrets with their real values (your own win over the site's when identifiers match), then copies connectors, variables, templates, environments and infrastructure, services, policies, policy sets and filters from each template source, creating projects for project-level sources. Each deployed secret is overwritten with a placeholder after the scrub window. Sending the same org name as this token's last deploy re-runs into that organization and leaves what is already there alone. Problems with single items are reported in steps, not as HTTP errors. Can take up to 300 seconds.",
         params: ID_PARAM("saved Harness token"),
         body: {
           kind: "json",

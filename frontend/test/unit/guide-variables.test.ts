@@ -26,13 +26,16 @@ import {
   GUIDE_CONTEXT_COOKIE,
   GUIDE_VARIABLES,
   clearGuideContextCookie,
+  editableName,
   exampleGuideValues,
   fillGuideVariables,
   guideVariable,
   isGuideVariable,
   newTally,
   parseGuideContext,
+  projectSlug,
   tallied,
+  withDerivedValues,
   writeGuideContextCookie,
 } from "@/lib/guide-variables";
 
@@ -132,6 +135,33 @@ describe("fillGuideVariables", () => {
 
   test("works without a tally", () => {
     assert.equal(fillGuideVariables("{{nope}} {{org}}", {}), "{{nope}} {{org}}");
+  });
+});
+
+describe("derived variables", () => {
+  test("projectSlug is the project as namespaces and registries spell it", () => {
+    assert.equal(projectSlug("Shawn_Pearson_2"), "shawn-pearson-2");
+    assert.equal(projectSlug("jauntybadger"), "jauntybadger");
+  });
+
+  test("the example slug agrees with the example project", () => {
+    const ex = exampleGuideValues();
+    assert.equal(ex.projectSlug, projectSlug(ex.project!));
+  });
+
+  test("withDerivedValues computes the slug and ignores a typed one", () => {
+    assert.deepEqual(withDerivedValues({ project: "A_b", projectSlug: "wrong" }), { project: "A_b", projectSlug: "a-b" });
+    assert.deepEqual(withDerivedValues({ projectSlug: "orphan" }), {});
+  });
+
+  test("a derived blank is edited through its source", () => {
+    assert.equal(editableName("projectSlug"), "project");
+    assert.equal(editableName("org"), "org");
+  });
+
+  test("a typed projectSlug in the cookie is dropped", () => {
+    const parsed = parseGuideContext(cookie({ runId: null, accountId: null, typed: { projectSlug: "x", project: "p" } }));
+    assert.deepEqual(parsed.typed, { project: "p" });
   });
 });
 

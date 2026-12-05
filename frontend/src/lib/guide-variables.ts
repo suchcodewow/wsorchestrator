@@ -18,6 +18,13 @@ export const GUIDE_VARIABLES = [
     example: "shawn_pearson",
   },
   {
+    name: "projectSlug",
+    label: "Harness project, lower case",
+    hint: "Your project identifier in lower case with underscores turned into dashes: how Kubernetes namespaces and artifact registries spell it.",
+    example: "shawn-pearson",
+    derivedFrom: "project",
+  },
+  {
     name: "org",
     label: "Harness organization",
     hint: "The identifier of the workshop's organization.",
@@ -84,6 +91,30 @@ const BY_NAME = new Map<string, GuideVariable>(GUIDE_VARIABLES.map((variable) =>
 export const isGuideVariable = (name: string): name is GuideVariableName => BY_NAME.has(name);
 
 export const guideVariable = (name: GuideVariableName): GuideVariable => BY_NAME.get(name)!;
+
+/**
+ * The variable a derived one is computed from, or the name itself. A derived
+ * value is never typed or stored: the reader edits its source, so the two can
+ * never disagree.
+ */
+export const editableName = (name: GuideVariableName): GuideVariableName => {
+  const variable = guideVariable(name);
+  return "derivedFrom" in variable ? variable.derivedFrom : name;
+};
+
+/**
+ * A project identifier as Kubernetes and Artifact Registry need it. The same
+ * rule as the pipelines' `<+project.identifier.toLowerCase().replace("_", "-")>`
+ * (Java's `replace` swaps every occurrence).
+ */
+export const projectSlug = (project: string): string => project.toLowerCase().replaceAll("_", "-");
+
+/** Fills in the derived variables from the values they are computed from. */
+export function withDerivedValues(values: GuideValues): GuideValues {
+  const rest = { ...values };
+  delete rest.projectSlug;
+  return rest.project ? { ...rest, projectSlug: projectSlug(rest.project) } : rest;
+}
 
 /** What a render found: which blanks a guide has, and which stayed blank. */
 export type GuideVariableReport = {
@@ -185,7 +216,7 @@ function readTyped(typed: unknown): GuideValues {
 
   const values: GuideValues = {};
   for (const [name, value] of Object.entries(typed as Record<string, unknown>)) {
-    if (!isGuideVariable(name) || typeof value !== "string") continue;
+    if (!isGuideVariable(name) || editableName(name) !== name || typeof value !== "string") continue;
     const trimmed = value.trim().slice(0, MAX_VALUE);
     if (trimmed.length > 0) values[name] = trimmed;
   }
