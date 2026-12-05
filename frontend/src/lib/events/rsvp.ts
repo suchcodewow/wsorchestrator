@@ -136,7 +136,10 @@ async function rosterEntryOf(eventId: string, email: string): Promise<{ id: stri
 
 /** Marks someone's place on the roster as changed now: an RSVP of theirs is a change to it. */
 async function touch(rosterId: string) {
-  await db.update(eventRoster).set({ updatedAt: new Date() }).where(eq(eventRoster.id, rosterId));
+  await db
+    .update(eventRoster)
+    .set({ updatedAt: sql`now()` })
+    .where(eq(eventRoster.id, rosterId));
 }
 
 /** A reason as saved: trimmed, and only from someone required who is not coming. */

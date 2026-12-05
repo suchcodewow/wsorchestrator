@@ -369,7 +369,10 @@ async function pinTracks(rosterId: string, trackIds: string[]) {
   await db.transaction(async (tx) => {
     await tx.delete(eventRosterTracks).where(eq(eventRosterTracks.rosterId, rosterId));
     if (trackIds.length > 0) await tx.insert(eventRosterTracks).values(trackIds.map((trackId) => ({ rosterId, trackId })));
-    await tx.update(eventRoster).set({ tracksPinned: true, updatedAt: new Date() }).where(eq(eventRoster.id, rosterId));
+    await tx
+      .update(eventRoster)
+      .set({ tracksPinned: true, updatedAt: sql`now()` })
+      .where(eq(eventRoster.id, rosterId));
   });
 }
 
@@ -415,7 +418,7 @@ export async function addEmployee(
   const [row] = existing
     ? await db
         .update(eventRoster)
-        .set({ excluded: false, source: "added", attendance, attendancePinned: true, addedBy: actorId, updatedAt: new Date() })
+        .set({ excluded: false, source: "added", attendance, attendancePinned: true, addedBy: actorId, updatedAt: sql`now()` })
         .where(eq(eventRoster.id, existing.id))
         .returning({ id: eventRoster.id })
     : await db
@@ -525,11 +528,14 @@ export async function updateRosterEntry(
   if (Object.keys(set).length > 0)
     await db
       .update(eventRoster)
-      .set({ ...set, updatedAt: new Date() })
+      .set({ ...set, updatedAt: sql`now()` })
       .where(eq(eventRoster.id, id));
   if (patch.tracks) await pinTracks(id, patch.tracks);
   if (patch.tracks === null) {
-    await db.update(eventRoster).set({ tracksPinned: false, updatedAt: new Date() }).where(eq(eventRoster.id, id));
+    await db
+      .update(eventRoster)
+      .set({ tracksPinned: false, updatedAt: sql`now()` })
+      .where(eq(eventRoster.id, id));
     await assignTracks(eventId, await eventTrackRules(eventId), id);
   }
   if (patch.attendance === null) await assignAttendance(eventId, await eventTrackRules(eventId), id);
