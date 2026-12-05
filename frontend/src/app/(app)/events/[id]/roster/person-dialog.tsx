@@ -8,11 +8,10 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Trash2 } from "lucide-react";
-import { AutoGrowTextarea } from "@/components/auto-grow-textarea";
 import { Button } from "@/components/ui/button";
 import { confirmDialog } from "@/components/ui/confirm";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { FloatingField, FloatingTextarea } from "@/components/ui/floating-field";
 import { EVENT_LIMITS, ROSTER_ATTENDANCE, type RosterAttendance } from "@/db/schema";
 import type { RosterRow } from "@/lib/events/roster";
 import { SPACE_LABELS } from "../../roster-spaces-rows";
@@ -179,46 +178,42 @@ function PersonForm({
           </fieldset>
           {p.external && (
             <div className="grid gap-3 sm:grid-cols-2">
-              <Labeled id="pd-first" label="First name">
-                <Input
-                  id="pd-first"
-                  value={firstName}
-                  disabled={readOnly}
-                  maxLength={EVENT_LIMITS.personName}
-                  onChange={(e) => setFirstName(e.target.value)}
-                  required
-                />
-              </Labeled>
-              <Labeled id="pd-last" label="Last name">
-                <Input
-                  id="pd-last"
-                  value={lastName}
-                  disabled={readOnly}
-                  maxLength={EVENT_LIMITS.personName}
-                  onChange={(e) => setLastName(e.target.value)}
-                  required
-                />
-              </Labeled>
-              <Labeled id="pd-role" label="Role">
-                <Input
-                  id="pd-role"
-                  value={role}
-                  disabled={readOnly}
-                  maxLength={EVENT_LIMITS.role}
-                  onChange={(e) => setRole(e.target.value)}
-                  required
-                />
-              </Labeled>
-              <Labeled id="pd-email" label="Email">
-                <Input
-                  id="pd-email"
-                  type="email"
-                  value={email}
-                  disabled={readOnly}
-                  maxLength={320}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </Labeled>
+              <FloatingField
+                id="pd-first"
+                label="First name"
+                value={firstName}
+                disabled={readOnly}
+                maxLength={EVENT_LIMITS.personName}
+                onChange={(e) => setFirstName(e.target.value)}
+                required
+              />
+              <FloatingField
+                id="pd-last"
+                label="Last name"
+                value={lastName}
+                disabled={readOnly}
+                maxLength={EVENT_LIMITS.personName}
+                onChange={(e) => setLastName(e.target.value)}
+                required
+              />
+              <FloatingField
+                id="pd-role"
+                label="Role"
+                value={role}
+                disabled={readOnly}
+                maxLength={EVENT_LIMITS.role}
+                onChange={(e) => setRole(e.target.value)}
+                required
+              />
+              <FloatingField
+                id="pd-email"
+                label="Email"
+                type="email"
+                value={email}
+                disabled={readOnly}
+                maxLength={320}
+                onChange={(e) => setEmail(e.target.value)}
+              />
             </div>
           )}
           {tracks.length > 0 && (
@@ -249,15 +244,14 @@ function PersonForm({
               ))}
             </fieldset>
           )}
-          <Labeled id="pd-notes" label="Notes">
-            <AutoGrowTextarea
-              id="pd-notes"
-              value={notes}
-              disabled={readOnly}
-              maxLength={EVENT_LIMITS.notes}
-              onChange={(e) => setNotes(e.target.value)}
-            />
-          </Labeled>
+          <FloatingTextarea
+            id="pd-notes"
+            label="Notes"
+            value={notes}
+            disabled={readOnly}
+            maxLength={EVENT_LIMITS.notes}
+            onChange={(e) => setNotes(e.target.value)}
+          />
           {canEdit && (
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={excluded} onChange={(e) => setExcluded(e.target.checked)} className="size-4 accent-brand" />

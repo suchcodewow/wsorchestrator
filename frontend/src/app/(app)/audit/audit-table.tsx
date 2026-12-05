@@ -84,7 +84,7 @@ function Filters({ filter, activities }: { filter: AuditFilter; activities: { id
         aria-label="Filter by activity"
         value={filter.activity ?? ""}
         onChange={(e) => set({ activity: e.target.value || null })}
-        className="h-9 rounded-md border border-input bg-field px-3 text-sm shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="h-9 rounded-t-md bg-field px-3 text-sm shadow-[inset_0_-1px_0_var(--muted-foreground)] outline-none focus-visible:shadow-[inset_0_-2px_0_var(--brand)]"
       >
         <option value="">All activity</option>
         {activities.map((a) => (

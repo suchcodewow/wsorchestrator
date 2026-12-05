@@ -11,6 +11,7 @@ import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { FloatingSelect } from "@/components/ui/floating-field";
 import { COPY_ALL, COPY_NONE, type CopyParts } from "@/lib/scheduler/copy-parts";
 import type { CopySource, FillSummary } from "@/lib/scheduler/schedule";
 import { formatDate } from "@/lib/format-values";
@@ -130,23 +131,18 @@ export function CopyDialog({
             }}
             className="grid gap-5"
           >
-            <div className="grid gap-1.5">
-              <label htmlFor="copy-from" className="text-sm font-medium">
-                {noun === "bootcamp" ? "Bootcamp" : "Event"}
-              </label>
-              <select
-                id="copy-from"
-                value={copyId}
-                onChange={(e) => setCopyId(e.target.value)}
-                className="h-9 rounded-md border border-input bg-transparent px-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30"
-              >
-                {sources.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name ?? `Starting ${formatDate(s.startDate)}`} ({s.sessions} sessions)
-                  </option>
-                ))}
-              </select>
-            </div>
+            <FloatingSelect
+              id="copy-from"
+              label={noun === "bootcamp" ? "Bootcamp" : "Event"}
+              value={copyId}
+              onChange={(e) => setCopyId(e.target.value)}
+            >
+              {sources.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name ?? `Starting ${formatDate(s.startDate)}`} ({s.sessions} sessions)
+                </option>
+              ))}
+            </FloatingSelect>
 
             {copyId && (
               <CopyPartsPicker

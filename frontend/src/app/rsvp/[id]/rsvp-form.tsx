@@ -15,8 +15,7 @@ import { useState } from "react";
 import { motion } from "framer-motion";
 import { CheckCircle2, Loader2, Lock, Save, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import { FloatingField, FloatingTextarea } from "@/components/ui/floating-field";
 import { EVENT_LIMITS, type EventQuestion } from "@/db/schema";
 import { DIETARY_KEYS, HAS_OPTIONS, isDietaryQuestion, type IntakeAnswers } from "@/lib/logistics/intake-values";
 import { riseChild, staggerParent } from "@/lib/motion";
@@ -217,11 +216,9 @@ export function RsvpFiller({ rsvp }: { rsvp: RsvpView }) {
 
   const why = (
     <div className="space-y-3 px-5 py-4">
-      <label htmlFor="rsvp-reason" className="text-sm font-medium">
-        Why can&apos;t you attend? *
-      </label>
-      <Textarea
+      <FloatingTextarea
         id="rsvp-reason"
+        label="Why can't you attend? *"
         value={reason}
         maxLength={EVENT_LIMITS.declineReason}
         onChange={(e) => setReason(e.target.value)}
@@ -307,31 +304,29 @@ export function RsvpFiller({ rsvp }: { rsvp: RsvpView }) {
                 Harness will book the hotel. International attendees can book up to 2 days before the event.
               </p>
               <div className="grid gap-3 sm:grid-cols-2">
-                <label className="grid gap-1.5 text-sm">
-                  <span className="text-muted-foreground">Arrival</span>
-                  <Input
-                    type="date"
-                    value={arrival}
-                    min={rsvp.hotel.from}
-                    max={shiftDay(rsvp.hotel.to, -1)}
-                    onChange={(e) => {
-                      setArrival(e.target.value);
-                      if (departure && e.target.value && departure <= e.target.value) setDeparture("");
-                    }}
-                    className="datetime-field tabular-nums"
-                  />
-                </label>
-                <label className="grid gap-1.5 text-sm">
-                  <span className="text-muted-foreground">Departure</span>
-                  <Input
-                    type="date"
-                    value={departure}
-                    min={arrival ? shiftDay(arrival, 1) : shiftDay(rsvp.hotel.from, 1)}
-                    max={rsvp.hotel.to}
-                    onChange={(e) => setDeparture(e.target.value)}
-                    className="datetime-field tabular-nums"
-                  />
-                </label>
+                <FloatingField
+                  id="rsvp-arrival"
+                  label="Arrival"
+                  type="date"
+                  value={arrival}
+                  min={rsvp.hotel.from}
+                  max={shiftDay(rsvp.hotel.to, -1)}
+                  onChange={(e) => {
+                    setArrival(e.target.value);
+                    if (departure && e.target.value && departure <= e.target.value) setDeparture("");
+                  }}
+                  className="datetime-field tabular-nums"
+                />
+                <FloatingField
+                  id="rsvp-departure"
+                  label="Departure"
+                  type="date"
+                  value={departure}
+                  min={arrival ? shiftDay(arrival, 1) : shiftDay(rsvp.hotel.from, 1)}
+                  max={rsvp.hotel.to}
+                  onChange={(e) => setDeparture(e.target.value)}
+                  className="datetime-field tabular-nums"
+                />
               </div>
               {missing.has(HOTEL) && <p className="text-xs text-destructive">{ERRORS.hotel_dates}</p>}
             </fieldset>

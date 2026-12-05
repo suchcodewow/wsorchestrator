@@ -11,7 +11,7 @@ import { motion } from "framer-motion";
 import { AlertTriangle, Check, FileText, Loader2, Pencil, Plus, Trash2, Type, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { FloatingField } from "@/components/ui/floating-field";
 import { ORG_SECRET_LIMITS, type OrgSecretKind } from "@/db/schema";
 import { HEADER_ROW, Pager, PlainHeader, SortHeader, TableSearch } from "@/components/data-table";
 import type { OrgSecretRow } from "@/lib/harness-org-secrets";
@@ -309,14 +309,15 @@ function SecretForm({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Input
+        <FloatingField
+          id="org-secret-id"
+          label="Secret id"
           autoFocus
           value={identifier}
           maxLength={ORG_SECRET_LIMITS.identifier}
-          placeholder="secret_id"
-          aria-label="Secret id"
           spellCheck={false}
-          className="w-56 font-mono"
+          wrapperClassName="w-56"
+          className="font-mono"
           onChange={(e) => setIdentifier(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") submit();
@@ -345,14 +346,14 @@ function SecretForm({
         </div>
 
         {kind === "text" ? (
-          <Input
+          <FloatingField
+            id="org-secret-value"
             type="password"
+            label={row ? "New value" : "Value"}
             value={value}
             autoComplete="off"
             spellCheck={false}
-            placeholder={row ? "New value" : "Value"}
-            aria-label="Value"
-            className="min-w-64 flex-1"
+            wrapperClassName="min-w-64 flex-1"
             onChange={(e) => setValue(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") submit();

@@ -12,7 +12,7 @@
  * the same computer and browser picks the upload up where it stopped.
  */
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { motion } from "framer-motion";
 import {
   AlertTriangle,
@@ -31,6 +31,7 @@ import { LevelMeter, useAudioLevel } from "@/components/recording/level-meter";
 import { useTakeRecorder } from "@/components/recording/use-take-recorder";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { FloatingSelect } from "@/components/ui/floating-field";
 import { Input } from "@/components/ui/input";
 import { RECORDING_LIMITS } from "@/db/schema";
 import { riseChild, staggerParent } from "@/lib/motion";
@@ -650,24 +651,17 @@ function DeviceSelect({
   disabled: boolean;
   onChange: (deviceId: string | null) => void;
 }) {
+  const selectId = useId();
   if (devices.length === 0) return null;
   return (
-    <label className="block space-y-1">
-      <span className="text-xs font-medium text-muted-foreground">{label}</span>
-      <select
-        value={value ?? ""}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.value || null)}
-        className="h-9 w-full max-w-full rounded-md border border-input bg-field px-2 text-sm"
-      >
-        {value === null && <option value="">Default {label.toLowerCase()}</option>}
-        {devices.map((d, i) => (
-          <option key={d.deviceId} value={d.deviceId}>
-            {d.label || `${label} ${i + 1}`}
-          </option>
-        ))}
-      </select>
-    </label>
+    <FloatingSelect id={selectId} label={label} value={value ?? ""} disabled={disabled} onChange={(e) => onChange(e.target.value || null)}>
+      {value === null && <option value="">Default {label.toLowerCase()}</option>}
+      {devices.map((d, i) => (
+        <option key={d.deviceId} value={d.deviceId}>
+          {d.label || `${label} ${i + 1}`}
+        </option>
+      ))}
+    </FloatingSelect>
   );
 }
 

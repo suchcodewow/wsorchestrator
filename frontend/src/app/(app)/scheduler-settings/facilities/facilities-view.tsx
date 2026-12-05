@@ -13,6 +13,7 @@ import { ArrowDown, ArrowUp, Building2, Loader2, Pencil, Plus, Trash2, X } from 
 import { HEADER_ROW, LINK_ROW, Pager, PlainHeader, SortHeader, TableSearch, useRowLink } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { FloatingField } from "@/components/ui/floating-field";
 import { Input } from "@/components/ui/input";
 import { FACILITY_LIMITS } from "@/db/schema";
 import type { FacilitySort } from "@/lib/list-specs";
@@ -291,19 +292,15 @@ function FacilityDialog({ editing, onClose }: { editing: FacilityListing | "new"
           }}
           className="grid gap-5"
         >
-          <div className="grid gap-1.5">
-            <label htmlFor="facility-name" className="text-sm font-medium">
-              Name
-            </label>
-            <Input
-              id="facility-name"
-              value={name}
-              maxLength={FACILITY_LIMITS.name}
-              onChange={(e) => setName(e.target.value)}
-              required
-              autoFocus
-            />
-          </div>
+          <FloatingField
+            id="facility-name"
+            label="Name"
+            value={name}
+            maxLength={FACILITY_LIMITS.name}
+            onChange={(e) => setName(e.target.value)}
+            required
+            autoFocus
+          />
 
           <div className="grid gap-2">
             <div className="grid grid-cols-[1fr_6rem_5.5rem] gap-2 text-xs font-medium text-muted-foreground">

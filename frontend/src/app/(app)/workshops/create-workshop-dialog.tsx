@@ -16,7 +16,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { FloatingField } from "@/components/ui/floating-field";
-import { Input } from "@/components/ui/input";
 import {
   CLOUDS,
   CLOUD_LABELS,
@@ -554,15 +553,15 @@ function AccountPicker({
       </DropdownMenu>
       <div className="flex items-center gap-2">
         <div className="relative min-w-0 flex-1">
-          <Input
+          <FloatingField
+            id="ws-token"
+            label="Add PAT here to deploy into a different account"
             type={reveal ? "text" : "password"}
             value={token}
             autoComplete="off"
             spellCheck={false}
-            placeholder="Add PAT here to deploy into a different account"
-            aria-label="Harness account admin token"
             disabled={!canSave || saving}
-            className="pr-9 font-mono placeholder:font-sans"
+            className="pr-12 font-mono"
             onChange={(e) => setToken(e.target.value)}
             onKeyDown={(e) => {
               // Enter here saves the token rather than booking the workshop.
@@ -576,7 +575,7 @@ function AccountPicker({
             type="button"
             onClick={() => setReveal((r) => !r)}
             aria-label={reveal ? "Hide token" : "Show token"}
-            className="absolute right-0 top-0 flex h-9 w-9 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
+            className="absolute right-0 top-0 flex h-14 w-11 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
           >
             {reveal ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
           </button>

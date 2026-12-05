@@ -11,8 +11,8 @@
 import { useState, type ReactNode } from "react";
 import { AlertTriangle, BookOpen, Check, ChevronRight, Inbox, MessageSquare, Search, Send, Ticket } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { FloatingField, FloatingSelect, FloatingTextarea } from "@/components/ui/floating-field";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { WIKI, fieldOk, formComplete, type Field, type WikiEntry } from "@/lib/mimir/enterprise-dev/scenario";
 import { cn } from "@/lib/utils";
 
@@ -121,7 +121,14 @@ export function Compose({
           Subject: <span className="text-foreground">{subject}</span>
         </span>
       </div>
-      <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} placeholder={placeholder} autoFocus />
+      <FloatingTextarea
+        id="compose-text"
+        label={placeholder ?? "Message"}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        rows={4}
+        autoFocus
+      />
       <div className="flex justify-end">
         <Button type="submit" variant="brand" disabled={!ok(text)}>
           <Send />
@@ -239,9 +246,6 @@ function WikiRow({ entry, open, onToggle }: { entry: WikiEntry; open: boolean; o
 
 // ---------------------------------------------------------------- forms
 
-const SELECT =
-  "h-9 w-full min-w-0 cursor-pointer rounded-md border border-input bg-transparent px-2.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30";
-
 /**
  * A ticket form, in the look of the system it pretends to be, beside a guide
  * to what goes in each field that ticks off as it is filled in. A field the
@@ -291,37 +295,35 @@ export function TicketForm({
         </div>
         <div className="border-b px-5 py-2.5 text-sm font-medium">{heading}</div>
         <div className="grid gap-x-6 gap-y-3 px-5 py-4 md:grid-cols-2">
-          {fields.map((f) => (
-            <label
-              key={f.id}
-              className={cn(
-                "grid gap-1 text-sm",
-                !jira && "md:grid-cols-[9rem_minmax(0,1fr)] md:items-center md:gap-3",
-                f.kind === "textarea" && "md:col-span-2",
-              )}
-            >
-              <span className={cn("text-xs font-medium text-muted-foreground", !jira && "md:text-right")}>
-                {f.fixed === undefined && <span className="text-red-600">* </span>}
-                {f.label}
-              </span>
-              {f.fixed !== undefined ? (
-                <Input value={f.fixed} readOnly disabled />
-              ) : f.kind === "select" ? (
-                <select className={SELECT} value={value(f)} onChange={(e) => setValues((v) => ({ ...v, [f.id]: e.target.value }))}>
-                  <option value="">-- None --</option>
-                  {f.options!.map((o) => (
-                    <option key={o} value={o}>
-                      {o}
-                    </option>
-                  ))}
-                </select>
-              ) : f.kind === "textarea" ? (
-                <Textarea rows={3} value={value(f)} onChange={(e) => setValues((v) => ({ ...v, [f.id]: e.target.value }))} />
-              ) : (
-                <Input value={value(f)} onChange={(e) => setValues((v) => ({ ...v, [f.id]: e.target.value }))} />
-              )}
-            </label>
-          ))}
+          {fields.map((f) => {
+            const id = `ticket-${f.id}`;
+            const label = `${f.fixed === undefined ? "* " : ""}${f.label}`;
+            const set = (text: string) => setValues((v) => ({ ...v, [f.id]: text }));
+            return f.fixed !== undefined ? (
+              <FloatingField key={f.id} id={id} label={label} value={f.fixed} readOnly disabled />
+            ) : f.kind === "select" ? (
+              <FloatingSelect key={f.id} id={id} label={label} value={value(f)} onChange={(e) => set(e.target.value)}>
+                <option value="">-- None --</option>
+                {f.options!.map((o) => (
+                  <option key={o} value={o}>
+                    {o}
+                  </option>
+                ))}
+              </FloatingSelect>
+            ) : f.kind === "textarea" ? (
+              <FloatingTextarea
+                key={f.id}
+                id={id}
+                label={label}
+                rows={3}
+                value={value(f)}
+                onChange={(e) => set(e.target.value)}
+                wrapperClassName="md:col-span-2"
+              />
+            ) : (
+              <FloatingField key={f.id} id={id} label={label} value={value(f)} onChange={(e) => set(e.target.value)} />
+            );
+          })}
         </div>
         <div className="flex justify-end border-t px-5 py-3">
           <Button

@@ -15,6 +15,7 @@ import { EmployeeMatches, useEmployeeSearch, type EmployeeCandidate } from "@/co
 import { useAnchoredToParent } from "@/components/use-anchored";
 import { useDebouncedSearch } from "@/components/use-debounced-search";
 import { Button } from "@/components/ui/button";
+import { FloatingField } from "@/components/ui/floating-field";
 import { Input } from "@/components/ui/input";
 import { DEFERRAL_DAYS_LIMITS, EVALS_TITLE_LIMITS, EVALS_TITLE_LISTS, type EvalsTitleList } from "@/db/schema";
 import type { CandidateCutoffs } from "@/lib/evals/settings";
@@ -22,7 +23,6 @@ import { cleanTitle, TITLE_LIST_LABELS, TITLE_LIST_SLUGS } from "@/lib/evals/tit
 import type { TitleSort } from "@/lib/list-specs";
 import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
-import { cn } from "@/lib/utils";
 import { formatDate } from "@/lib/format-values";
 
 export type ListedTitle = {
@@ -398,14 +398,12 @@ function OrgLeaderField({
   }
 
   return (
-    <div className="max-w-sm space-y-1.5">
-      <label htmlFor="org-leader" className="text-sm font-medium">
-        Organization Leader
-      </label>
+    <div className="max-w-sm">
       <div className="flex items-start gap-2">
         <div className="relative flex-1">
-          <Input
+          <FloatingField
             id="org-leader"
+            label="Organization Leader, by name or email"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -413,8 +411,6 @@ function OrgLeaderField({
             }}
             onFocus={() => setOpen(true)}
             onBlur={() => setOpen(false)}
-            placeholder="Search employees by name or email"
-            aria-label="Organization Leader"
           />
           {open && searching && <EmployeeMatches matches={matches} onChoose={choose} />}
         </div>
@@ -445,13 +441,10 @@ function CutoffField({
   const dirty = day !== (value ?? "");
 
   return (
-    <div className="w-56 space-y-1.5">
-      <label htmlFor={id} className="text-sm font-medium">
-        {label}
-      </label>
+    <div className="w-64">
       <div className="flex items-start gap-2">
-        <Input id={id} type="date" value={day} onChange={(e) => setDay(e.target.value)} className="flex-1" />
-        <Button variant="brand" disabled={!dirty || busy} onClick={() => onSave(day || null)}>
+        <FloatingField id={id} label={label} type="date" value={day} onChange={(e) => setDay(e.target.value)} wrapperClassName="flex-1" />
+        <Button variant="brand" className="mt-2.5" disabled={!dirty || busy} onClick={() => onSave(day || null)}>
           {busy ? <Loader2 className="animate-spin" /> : <Check />}
           Save
         </Button>
@@ -478,13 +471,11 @@ function DeferralField({
   const dirty = valid && parsed !== days;
 
   return (
-    <div className="w-56 space-y-1.5">
-      <label htmlFor="deferral-days" className="text-sm font-medium">
-        Defer if started within (days)
-      </label>
+    <div className="w-64 space-y-1.5">
       <div className="flex items-start gap-2">
-        <Input
+        <FloatingField
           id="deferral-days"
+          label="Defer if started within (days)"
           type="number"
           inputMode="numeric"
           min={DEFERRAL_DAYS_LIMITS.min}
@@ -494,9 +485,9 @@ function DeferralField({
           onChange={(e) => setValue(e.target.value)}
           aria-invalid={!valid}
           aria-describedby="deferral-days-next"
-          className="flex-1"
+          wrapperClassName="flex-1"
         />
-        <Button variant="brand" disabled={!dirty || busy} onClick={() => onSave(parsed)}>
+        <Button variant="brand" className="mt-2.5" disabled={!dirty || busy} onClick={() => onSave(parsed)}>
           {busy ? <Loader2 className="animate-spin" /> : <Check />}
           Save
         </Button>
@@ -555,10 +546,7 @@ function EditRow({
             value={target}
             onChange={(e) => setTarget(e.target.value as EvalsTitleList)}
             onKeyDown={keys}
-            className={cn(
-              "h-9 rounded-md border border-input bg-transparent px-2 text-sm text-foreground shadow-xs outline-none",
-              "focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30",
-            )}
+            className="h-9 rounded-t-md bg-field px-2 text-sm text-foreground shadow-[inset_0_-1px_0_var(--muted-foreground)] focus-visible:shadow-[inset_0_-2px_0_var(--brand)] focus-visible:outline-none"
           >
             {EVALS_TITLE_LISTS.map((l) => (
               <option key={l} value={l}>

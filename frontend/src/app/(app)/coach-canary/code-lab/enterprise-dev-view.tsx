@@ -13,8 +13,7 @@
  */
 
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import { FloatingField, FloatingTextarea } from "@/components/ui/floating-field";
 import { diffStats, lineDiff } from "@/lib/mimir/code-lab/diff";
 import { cleanBranchName, fakeHash } from "@/lib/mimir/code-lab/scenario";
 import {
@@ -597,10 +596,15 @@ function BranchStep({ onCreate }: { onCreate: (name: string) => void }) {
           if (name) onCreate(name);
         }}
       >
-        <label className="grid min-w-64 grow gap-1.5 text-sm sm:max-w-md">
-          <span className="font-medium">Branch name</span>
-          <Input value={value} onChange={(e) => setValue(e.target.value)} className="font-mono" spellCheck={false} />
-        </label>
+        <FloatingField
+          id="branch-name"
+          label="Branch name"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          wrapperClassName="min-w-64 grow sm:max-w-md"
+          className="font-mono"
+          spellCheck={false}
+        />
         <Button type="submit" variant="brand" disabled={!name}>
           <GitBranch />
           Create branch
@@ -710,15 +714,14 @@ function CommitStep({ code, onBack, onCommit }: { code: string; onBack: () => vo
           if (trimmed) onCommit(trimmed);
         }}
       >
-        <label className="grid min-w-64 grow gap-1.5 text-sm">
-          <span className="font-medium">Commit message</span>
-          <Input
-            value={message}
-            onChange={(e) => setMessage(e.target.value)}
-            placeholder="Lower free-shipping threshold to $50"
-            autoFocus
-          />
-        </label>
+        <FloatingField
+          id="commit-message"
+          label="Commit message"
+          value={message}
+          onChange={(e) => setMessage(e.target.value)}
+          wrapperClassName="min-w-64 grow"
+          autoFocus
+        />
         <div className="flex gap-2">
           <Button type="button" variant="ghost" onClick={onBack}>
             Back to editing
@@ -774,14 +777,8 @@ function PrStep({ branch, defaultTitle, onOpen }: { branch: string; defaultTitle
           if (title.trim()) onOpen();
         }}
       >
-        <label className="grid gap-1.5 text-sm">
-          <span className="font-medium">Title</span>
-          <Input value={title} onChange={(e) => setTitle(e.target.value)} />
-        </label>
-        <label className="grid gap-1.5 text-sm">
-          <span className="font-medium">Description</span>
-          <Textarea value={body} onChange={(e) => setBody(e.target.value)} rows={3} />
-        </label>
+        <FloatingField id="pr-title" label="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
+        <FloatingTextarea id="pr-description" label="Description" value={body} onChange={(e) => setBody(e.target.value)} rows={3} />
         <div className="flex justify-end">
           <Button type="submit" variant="brand" disabled={!title.trim()}>
             <GitPullRequest />

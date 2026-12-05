@@ -8,7 +8,7 @@ import Link from "next/link";
 import { Columns2, Eye, Loader2, Pencil, Save, Trash2, type LucideIcon } from "lucide-react";
 import { LabGuideBody } from "@/components/lab-guide-body";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { FloatingField } from "@/components/ui/floating-field";
 import { LAB_GUIDE_LIMITS, type LabGuide } from "@/db/schema";
 import type { LabImageRef } from "@/lib/markdown";
 import { imageFromTransfer, uploadImageFile } from "@/lib/lab-image-upload";
@@ -368,15 +368,12 @@ export function GuideEditor({
       className="grid gap-6"
     >
       <div className="grid gap-1.5">
-        <label htmlFor="guide-title" className="text-sm font-medium">
-          Title
-        </label>
-        <Input
+        <FloatingField
           id="guide-title"
+          label="Title"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           maxLength={LAB_GUIDE_LIMITS.title}
-          placeholder="e.g. Deploy your first pipeline"
           required
           autoFocus={!editing}
         />
@@ -390,15 +387,12 @@ export function GuideEditor({
       </div>
 
       <div className="grid gap-1.5">
-        <label htmlFor="guide-summary" className="text-sm font-medium">
-          Summary
-        </label>
-        <Input
+        <FloatingField
           id="guide-summary"
+          label="Summary"
           value={summary}
           onChange={(e) => setSummary(e.target.value)}
           maxLength={LAB_GUIDE_LIMITS.summary}
-          placeholder="One line, shown on the list of guides."
         />
       </div>
 
@@ -491,7 +485,7 @@ export function GuideEditor({
               spellCheck={false}
               placeholder={PLACEHOLDER}
               className={cn(
-                "w-full rounded-md border border-input bg-field p-3 font-mono text-[13px] leading-relaxed shadow-xs transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                "w-full rounded-t-md bg-field p-3 font-mono text-[13px] leading-relaxed shadow-[inset_0_-1px_0_var(--muted-foreground)] transition-shadow placeholder:text-muted-foreground focus-visible:shadow-[inset_0_-2px_0_var(--brand)] focus-visible:outline-none",
                 split ? "h-[40vh] resize-none lg:h-[70vh]" : "min-h-112",
               )}
             />

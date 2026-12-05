@@ -12,7 +12,7 @@ import { Loader2, UserPlus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmployeeMatches, useEmployeeSearch, type EmployeeCandidate } from "@/components/employee-picker";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { FloatingField } from "@/components/ui/floating-field";
 import { ASSESSMENTS_ROLES, EVENTS_ROLES, WORKSHOP_ROLES, TRAINING_ROLES } from "@/db/schema";
 import {
   ASSESSMENTS_ROLE_DESCRIPTIONS,
@@ -135,17 +135,14 @@ export function AddUserDialog() {
           </DialogHeader>
 
           <div className="grid gap-1.5">
-            <label htmlFor="add-user-employee" className="text-sm font-medium">
-              Employee
-            </label>
             <div className="relative">
-              <Input
+              <FloatingField
                 id="add-user-employee"
+                label="Employee, by name or email"
                 autoFocus
                 value={query}
                 autoComplete="off"
                 spellCheck={false}
-                placeholder="Search employees by name or email"
                 className={cn(person && "pr-9")}
                 onChange={(e) => {
                   setQuery(e.target.value);

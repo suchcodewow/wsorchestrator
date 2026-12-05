@@ -12,13 +12,13 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
-import { Eye, Hash, Loader2, RefreshCw, User } from "lucide-react";
+import { Eye, Loader2, RefreshCw, User } from "lucide-react";
 import { HEADER_ROW, LINK_ROW, Pager, PlainHeader, SortHeader, useRowLink } from "@/components/data-table";
 import { PillSwitch } from "@/components/pill-switch";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { confirmDialog } from "@/components/ui/confirm";
-import { Input } from "@/components/ui/input";
+import { FloatingField } from "@/components/ui/floating-field";
 import type { EventSlackSettings } from "@/lib/events/slack";
 import { CHANNEL_NAME } from "@/lib/events/slack-values";
 import type { SlackSyncSort } from "@/lib/list-specs";
@@ -165,21 +165,17 @@ export function EventSlackView({
             void save({ channel: typed === settings.defaultChannel ? "" : typed }, "channel");
           }}
         >
-          <label htmlFor="slack-channel" className="text-sm font-medium">
-            Channel
-          </label>
-          <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
-            <span className="flex min-w-0 max-w-sm flex-1 items-center gap-1.5">
-              <Hash className="size-4 shrink-0 text-muted-foreground" />
-              <Input
-                id="slack-channel"
-                value={channel}
-                disabled={!canManage}
-                maxLength={80}
-                onChange={(e) => setChannel(e.target.value)}
-                className="font-mono"
-              />
-            </span>
+          <FloatingField
+            id="slack-channel"
+            label="Channel"
+            wrapperClassName="max-w-sm min-w-0 flex-1"
+            value={channel}
+            disabled={!canManage}
+            maxLength={80}
+            onChange={(e) => setChannel(e.target.value)}
+            className="font-mono"
+          />
+          <div className="flex min-w-0 items-center justify-end gap-2">
             {canManage && changed && (
               <Button type="submit" size="sm" variant="outline" disabled={busy !== null}>
                 {busy === "channel" && <Loader2 className="animate-spin" />}

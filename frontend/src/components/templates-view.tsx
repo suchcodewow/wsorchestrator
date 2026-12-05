@@ -5,12 +5,13 @@
  * sources or one account's, which is all the two differ by.
  */
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { AlertTriangle, Check, Eye, EyeOff, Loader2, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { FloatingSelect } from "@/components/ui/floating-field";
 import { Input } from "@/components/ui/input";
 import { MAX_TEMPLATE_SOURCES } from "@/db/schema";
 import type { HarnessScope } from "@/lib/harness-platform";
@@ -335,30 +336,19 @@ function ScopePicker({
   busy: boolean;
   onChange: (identifier: string) => void;
 }) {
+  const selectId = useId();
   return (
-    <label className="flex min-w-56 flex-1 flex-col gap-1.5 text-xs text-muted-foreground">
-      <span className="flex items-center gap-1.5">
-        {label}
-        {busy && <Loader2 className="size-3 animate-spin" />}
-      </span>
-      <select
-        value={value}
-        disabled={scopes.length === 0}
-        onChange={(e) => onChange(e.target.value)}
-        className={cn(
-          "h-9 w-full rounded-md border border-input bg-field px-2 text-sm text-foreground shadow-xs transition-colors",
-          "focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
-          "disabled:cursor-not-allowed disabled:opacity-50",
-        )}
-      >
+    <div className="relative min-w-56 flex-1">
+      <FloatingSelect id={selectId} label={label} value={value} disabled={scopes.length === 0} onChange={(e) => onChange(e.target.value)}>
         <option value="">{placeholder}</option>
         {scopes.map((scope) => (
           <option key={scope.identifier} value={scope.identifier}>
             {scopeLabel(scope.name, scope.identifier)}
           </option>
         ))}
-      </select>
-    </label>
+      </FloatingSelect>
+      {busy && <Loader2 className="absolute right-10 top-1/2 size-3 -translate-y-1/2 animate-spin text-muted-foreground" />}
+    </div>
   );
 }
 

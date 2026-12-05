@@ -9,6 +9,7 @@
 import { useState } from "react";
 import { ChevronRight, Plus, X } from "lucide-react";
 import { EVENT_LIMITS, ROSTER_SPACES, type RosterSpace } from "@/db/schema";
+import { INLINE_SELECT } from "@/components/ui/inline-select";
 import { cn } from "@/lib/utils";
 
 export type RosterSpaceDraft = Record<RosterSpace, string[]>;
@@ -18,8 +19,7 @@ export const EMPTY_SPACES: RosterSpaceDraft = { required: [], optional: [], igno
 export const SPACE_LABELS: Record<RosterSpace, string> = { required: "Required", optional: "Optional", ignored: "Ignored" };
 
 /** A small select that sits in a row. */
-const ROW_SELECT =
-  "h-8 rounded-md border bg-field px-2 text-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50";
+const ROW_SELECT = cn(INLINE_SELECT, "h-8 w-auto px-2 text-muted-foreground");
 
 /** The same select drawn as a round plus button: its own text is hidden, its options are not. */
 const PLUS_SELECT =

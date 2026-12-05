@@ -13,7 +13,7 @@ import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { Loader2, RefreshCw, UserPlus } from "lucide-react";
 import { HEADER_ROW, LINK_ROW, Pager, PlainHeader, SortHeader, TableSearch, useListParams, useRowLink } from "@/components/data-table";
-import { QUESTION_SELECT } from "@/components/question-list-editor";
+import { INLINE_SELECT } from "@/components/ui/inline-select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { RosterCounts, RosterFilter, RosterRow } from "@/lib/events/roster";
@@ -170,7 +170,7 @@ export function RosterView({
             aria-label="Track"
             value={track ?? ""}
             onChange={(e) => set({ track: e.target.value || null })}
-            className={cn(QUESTION_SELECT, "w-auto")}
+            className={cn(INLINE_SELECT, "w-auto")}
           >
             <option value="">Every track</option>
             {event.tracks.map((t) => (

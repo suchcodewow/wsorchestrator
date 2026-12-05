@@ -11,6 +11,7 @@
  */
 
 import { useState } from "react";
+import { FloatingSelect } from "@/components/ui/floating-field";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { TIMEZONE_HOURS, offsetHour, offsetInRange, timezoneRangeLabel } from "@/lib/evals/meeting-plan";
 import { cn } from "@/lib/utils";
@@ -41,9 +42,6 @@ const clock = (t: number) => {
 
 const MAP_HOURS = Array.from({ length: 25 }, (_, i) => i - 12);
 const HOURS = Array.from({ length: TIMEZONE_HOURS.max - TIMEZONE_HOURS.min + 1 }, (_, i) => TIMEZONE_HOURS.min + i);
-
-const SELECT =
-  "h-9 w-full rounded-md border border-input bg-field px-2 text-sm text-foreground shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
 const hourLabel = (h: number) => `UTC${h < 0 ? "-" : "+"}${Math.abs(h)}`;
 
@@ -213,27 +211,23 @@ export function TimezoneMap({
               ["To", to, (h: number) => onChange(from, h)],
             ] as const
           ).map(([label, value, set]) => (
-            <div key={label} className="grid gap-1.5">
-              <label htmlFor={`gm-tz-${label}`} className="text-sm font-medium">
-                {label}
-              </label>
-              <select
-                id={`gm-tz-${label}`}
-                value={value}
-                disabled={disabled}
-                onChange={(e) => {
-                  setAnchor(null);
-                  set(Number(e.target.value));
-                }}
-                className={SELECT}
-              >
-                {HOURS.map((h) => (
-                  <option key={h} value={h}>
-                    {hourLabel(h)}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <FloatingSelect
+              key={label}
+              id={`gm-tz-${label}`}
+              label={label}
+              value={value}
+              disabled={disabled}
+              onChange={(e) => {
+                setAnchor(null);
+                set(Number(e.target.value));
+              }}
+            >
+              {HOURS.map((h) => (
+                <option key={h} value={h}>
+                  {hourLabel(h)}
+                </option>
+              ))}
+            </FloatingSelect>
           ))}
         </div>
 

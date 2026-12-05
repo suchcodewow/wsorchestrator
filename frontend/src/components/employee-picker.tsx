@@ -12,7 +12,7 @@
 import { useEffect, useState } from "react";
 import { FlaskConical, Loader2, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { FloatingField } from "@/components/ui/floating-field";
 import { useAnchoredToParent } from "@/components/use-anchored";
 import { SEARCH_DEBOUNCE_MS } from "@/components/use-debounced-search";
 import { EVALS_SLACK_CONTACT_LIMITS } from "@/db/schema";
@@ -141,7 +141,6 @@ export function EmployeeMatches({
 export function EmployeePicker({
   id,
   label,
-  placeholder,
   busy,
   allowAnyEmail = false,
   includeTestAccounts = false,
@@ -149,7 +148,8 @@ export function EmployeePicker({
 }: {
   id: string;
   label: string;
-  placeholder: string;
+  /** No longer shown: the field is labelled by `label`. */
+  placeholder?: string;
   busy: boolean;
   allowAnyEmail?: boolean;
   /** Lists test accounts too, after the employees; outside production only. */
@@ -188,13 +188,11 @@ export function EmployeePicker({
 
   return (
     <div className="max-w-md space-y-1.5">
-      <label htmlFor={id} className="text-sm font-medium">
-        {label}
-      </label>
-      <div className="flex items-start gap-2">
+      <div className="flex items-center gap-2">
         <div className="relative flex-1">
-          <Input
+          <FloatingField
             id={id}
+            label={label}
             value={query}
             maxLength={EVALS_SLACK_CONTACT_LIMITS.email}
             autoComplete="off"
@@ -213,7 +211,6 @@ export function EmployeePicker({
               }
               if (e.key === "Escape") setOpen(false);
             }}
-            placeholder={placeholder}
           />
           {open && searching && (
             <EmployeeMatches matches={matches} testAccounts={includeTestAccounts ? testAccounts : []} onChoose={choose} />

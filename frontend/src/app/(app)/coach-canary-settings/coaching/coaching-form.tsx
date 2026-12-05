@@ -10,7 +10,7 @@ import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { Loader2, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
+import { FloatingTextarea } from "@/components/ui/floating-field";
 import { MIMIR_SETTING_MAX } from "@/db/schema";
 import { riseChild, staggerParent } from "@/lib/motion";
 import { formatWhen } from "@/lib/format-values";
@@ -65,32 +65,28 @@ export function CoachingForm({ settings }: { settings: Settings }) {
 
       <motion.div variants={riseChild} className="divide-y overflow-hidden rounded-2xl border bg-card shadow-sm">
         <section className="space-y-2 px-5 py-4">
-          <label htmlFor="mimir-platform" className="text-sm font-medium">
-            Platform context
-          </label>
-          <p className="text-xs text-muted-foreground">Given to the coach on agents, capabilities, competitors and use cases.</p>
-          <Textarea
+          <FloatingTextarea
             id="mimir-platform"
+            label="Platform context"
             value={platformContext}
             maxLength={MIMIR_SETTING_MAX}
             onChange={(e) => setPlatformContext(e.target.value)}
             className="min-h-56 font-mono text-xs"
           />
+          <p className="text-xs text-muted-foreground">Given to the coach on agents, capabilities, competitors and use cases.</p>
         </section>
         <section className="space-y-2 px-5 py-4">
-          <label htmlFor="mimir-naming" className="text-sm font-medium">
-            Naming
-          </label>
-          <p className="text-xs text-muted-foreground">
-            Added to the end of every prompt, so the coach uses Harness&apos;s names: agents and capabilities, never modules.
-          </p>
-          <Textarea
+          <FloatingTextarea
             id="mimir-naming"
+            label="Naming"
             value={namingGuard}
             maxLength={MIMIR_SETTING_MAX}
             onChange={(e) => setNamingGuard(e.target.value)}
             className="min-h-28 font-mono text-xs"
           />
+          <p className="text-xs text-muted-foreground">
+            Added to the end of every prompt, so the coach uses Harness&apos;s names: agents and capabilities, never modules.
+          </p>
         </section>
       </motion.div>
 

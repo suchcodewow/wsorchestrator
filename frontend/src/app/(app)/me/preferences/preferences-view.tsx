@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { FloatingField } from "@/components/ui/floating-field";
 
 export function PreferencesView({ initialName }: { initialName: string }) {
   const [name, setName] = useState(initialName);
@@ -60,26 +60,25 @@ export function PreferencesView({ initialName }: { initialName: string }) {
   return (
     <div className="divide-y rounded-2xl border bg-card">
       <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5">
-        <label htmlFor="preferred-name" className="text-sm font-medium">
-          Preferred name
+        <div className="text-sm">
           {nameSaved && (
-            <span role="status" className="ml-2 font-normal text-muted-foreground">
+            <span role="status" className="text-muted-foreground">
               Saved.
             </span>
           )}
           {nameError && (
-            <span role="alert" className="ml-2 font-normal text-destructive">
+            <span role="alert" className="text-destructive">
               {nameError}
             </span>
           )}
-        </label>
+        </div>
         <div className="flex items-center gap-2">
-          <Input
+          <FloatingField
             id="preferred-name"
-            className="w-48"
+            label="Preferred name"
+            wrapperClassName="w-56"
             value={name}
             maxLength={100}
-            placeholder="First name"
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && name !== savedName && !nameBusy && saveName()}
           />

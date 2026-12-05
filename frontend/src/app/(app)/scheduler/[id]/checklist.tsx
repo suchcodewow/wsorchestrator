@@ -45,6 +45,7 @@ import {
 import { AlarmClock, Check, Copy, Loader2, Plus, Sunrise, Sunset, Trash2 } from "lucide-react";
 import { GlowTrace } from "@/components/tour/glow-trace";
 import { Button } from "@/components/ui/button";
+import { INLINE_SELECT } from "@/components/ui/inline-select";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { MentionText } from "@/components/mention-text";
 import { MentionTextarea } from "@/components/mention-textarea";
@@ -89,8 +90,7 @@ const hasPrepDay = (host: ScheduleHost) => host.kind === "bootcamp" && trackOf(h
 /** What the board opens on: a track, and the half-day to light, or the cards in it to light. */
 type Focus = { track: ChecklistTrack; day: number; period: ChecklistPeriod; items?: string[] };
 
-const SELECT =
-  "h-8 w-full cursor-pointer appearance-none rounded-md border border-input bg-background px-2.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30";
+const SELECT = cn(INLINE_SELECT, "h-8 appearance-none px-2.5");
 
 const WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 const dateLabel = (iso: string) => WEEKDAY.format(new Date(`${iso}T00:00:00Z`));
@@ -1392,8 +1392,7 @@ function AlarmPicker({
   const pm = h24 >= 12;
   const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
   const set = (hour12: number, min: number, afternoon: boolean) => onChange(((hour12 % 12) + (afternoon ? 12 : 0)) * 60 + min);
-  const picker =
-    "h-8 cursor-pointer appearance-none rounded-md border border-input bg-background px-2 text-sm tabular-nums shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed dark:bg-input/30";
+  const picker = cn(INLINE_SELECT, "h-8 w-auto appearance-none px-2 tabular-nums");
   return (
     <div className={cn("flex items-center gap-1.5", disabled && "opacity-50")} title={disabled ? ALARM_UNUSED : undefined}>
       <label
