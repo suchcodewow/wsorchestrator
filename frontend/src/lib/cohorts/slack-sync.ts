@@ -56,6 +56,7 @@ import {
 import {
   claimTeamNotificationsToday,
   getTeamNotificationsOn,
+  recordTeamPost,
   teamNotification,
   teamNotificationsSentToday,
 } from "@/lib/cohorts/team-notifications";
@@ -669,7 +670,7 @@ async function sendTeamNotification(slack: SlackClient | null, dryRun: boolean, 
   if ((await getTestGroup()).on) {
     return `The test group is on, so nothing was posted to #${TEAM_CHANNEL}: it would name the real cohort.`;
   }
-  const { text } = await teamNotification(`${appUrl.replace(/\/+$/, "")}/scheduler/active/cohort`);
+  const { text, shown } = await teamNotification(`${appUrl.replace(/\/+$/, "")}/scheduler/active/cohort`);
   if (!text)
     return `No one needs a track, and no one has missed ${STALLED_AFTER_REMINDERS}+ RSVP reminders, so nothing was posted to #${TEAM_CHANNEL}.`;
   const alreadySent = dryRun ? await teamNotificationsSentToday() : !(await claimTeamNotificationsToday());
@@ -691,8 +692,14 @@ async function sendTeamNotification(slack: SlackClient | null, dryRun: boolean, 
     return null;
   }
   try {
-    await slack.call("chat.postMessage", { channel: channel.id, text, unfurl_links: "false" });
+    const posted = await slack.call<{ ts: string; channel: string }>("chat.postMessage", {
+      channel: channel.id,
+      text,
+      unfurl_links: "false",
+    });
     log.note({ channelName: TEAM_CHANNEL, action: "messaged", detail: text });
+    // Its thread is where the team answers it (`lib/cohorts/team-replies.ts`).
+    await recordTeamPost(posted.channel, posted.ts, shown);
   } catch (err) {
     if (!(err instanceof SlackError) || isFatal(err)) throw err;
     log.note({ channelName: TEAM_CHANNEL, action: "failed", detail: `Message: ${err.error}` });

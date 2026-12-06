@@ -14,10 +14,11 @@ import "server-only";
 
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { EVALS_SETTINGS_KEYS, evalsSettings, slackSyncChanges, slackSyncRuns } from "@/db/schema";
+import { EVALS_SETTINGS_KEYS, evalsSettings, slackSyncChanges, slackSyncRuns, slackTeamPosts, type TeamPostPerson } from "@/db/schema";
 import { currentCohortUntracked } from "@/lib/evals/current-cohort";
 import { easternDay, outstandingIntake } from "@/lib/logistics/intake-reminders";
 import {
+  MAX_NAMES,
   STALLED_AFTER_REMINDERS,
   teamNotificationText,
   type StalledPerson,
@@ -85,14 +86,28 @@ async function messagesSent(emails: string[]): Promise<Map<string, number>> {
   return counts;
 }
 
-/** The two lists the message is made of, and the message itself, or null while neither has anyone. */
-export async function teamNotification(link: string): Promise<{ untracked: number; stalled: number; text: string | null }> {
-  const [untracked, { outstanding }] = await Promise.all([currentCohortUntracked(), outstandingIntake()]);
+/**
+ * The two lists the message is made of, the message itself, or null while
+ * neither has anyone, and everyone it shows by name, for a reply to act on.
+ */
+export async function teamNotification(
+  link: string,
+): Promise<{ untracked: number; stalled: number; text: string | null; shown: TeamPostPerson[] }> {
+  const [untrackedRows, { outstanding }] = await Promise.all([currentCohortUntracked(), outstandingIntake()]);
   const sent = await messagesSent(outstanding.map((p) => p.email));
-  const stalled: StalledPerson[] = outstanding
-    .map((p) => ({ fullName: p.fullName, stage: p.form, reminders: sent.get(p.email) ?? 0 }))
+  const stalled: (StalledPerson & { email: string })[] = outstanding
+    .map((p) => ({ email: p.email, fullName: p.fullName, stage: p.form, reminders: sent.get(p.email) ?? 0 }))
     .filter((p) => p.reminders >= STALLED_AFTER_REMINDERS)
     .sort((a, b) => b.reminders - a.reminders || a.fullName.localeCompare(b.fullName));
-  const people: UntrackedPerson[] = untracked.map((p) => ({ fullName: p.fullName, stage: p.stage }));
-  return { untracked: people.length, stalled: stalled.length, text: teamNotificationText(people, stalled, link) };
+  const untracked: (UntrackedPerson & { email: string })[] = untrackedRows;
+  const shown: TeamPostPerson[] = [
+    ...stalled.slice(0, MAX_NAMES).map((p) => ({ email: p.email, fullName: p.fullName, stage: p.stage, list: "stalled" as const })),
+    ...untracked.slice(0, MAX_NAMES).map((p) => ({ email: p.email, fullName: p.fullName, stage: p.stage, list: "untracked" as const })),
+  ];
+  return { untracked: untracked.length, stalled: stalled.length, text: teamNotificationText(untracked, stalled, link), shown };
+}
+
+/** Keeps a posted message, so its thread's replies can act on whom it named. */
+export async function recordTeamPost(channelId: string, ts: string, people: TeamPostPerson[]): Promise<void> {
+  await db.insert(slackTeamPosts).values({ channelId, ts, people }).onConflictDoNothing();
 }

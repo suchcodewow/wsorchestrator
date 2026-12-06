@@ -260,11 +260,15 @@ export async function unpinDeferred(tx: Pick<typeof db, "update"> = db): Promise
  * someone picks `automatic`. A pin lasts through every sync. Someone added to
  * the cohort by hand is in it for themselves, not their title, so every choice
  * pins just them, and `automatic` gives them back the track they were added on.
+ * `personOnly` pins just this person to Sales or Engineer too, leaving their
+ * title's list alone: a reply in Slack (`lib/cohorts/team-replies.ts`) is too
+ * short a request to move everyone with the title.
  */
 export async function setTrack(
   actorId: string,
   email: string,
   choice: TrackChoice,
+  { personOnly = false }: { personOnly?: boolean } = {},
 ): Promise<{ ok: true; result: SetTrackResult } | { ok: false; error: "not_found" }> {
   const lower = email.trim().toLowerCase();
   const [person] = await db
@@ -287,7 +291,7 @@ export async function setTrack(
   const title = isListChoice(choice) ? cleanTitle(person.title) : "";
   let moved: SetTrackResult["title"] = null;
   let retracked: number;
-  if (isListChoice(choice) && title && !person.added) {
+  if (isListChoice(choice) && title && !person.added && !personOnly) {
     const holders = await holdersOf(title);
     if (!holders.includes(lower)) holders.push(lower);
     const tracksOf = async () =>

@@ -27,6 +27,7 @@ const VIA_LABELS: Record<AuditListing["via"], string> = {
   token: "API token",
   system: "Automatic",
   anonymous: "Not signed in",
+  slack: "Slack",
 };
 
 const COLUMN_COUNT = 6;

@@ -127,6 +127,18 @@ export const TIMED_JOBS: readonly TimedJobDef[] = [
     via: "dispatcher",
     resource: TICK_RESOURCE,
   },
+  {
+    key: "team-notification-replies",
+    name: "Team Notifications replies",
+    summary:
+      "Reads replies in the threads of the last week's Team Notifications messages, and sets the track a Training administrator asks for there, answering in the thread. Reads nothing while Team Notifications are off or Slack is in dry run.",
+    cron: "*/5 * * * *",
+    timeZone: "UTC",
+    schedule: "Every 5 minutes",
+    via: "dispatcher",
+    resource: TICK_RESOURCE,
+    offWarning: "Replies to the Team Notifications message go unanswered while this is off.",
+  },
 ];
 
 export function timedJobDef(key: string): TimedJobDef | undefined {

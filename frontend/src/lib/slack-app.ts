@@ -30,6 +30,8 @@ export const SLACK_BOT_SCOPES = [
   "chat:write",
   "im:write",
   "groups:read",
+  "groups:history",
+  "channels:history",
   "groups:write",
   "mpim:read",
   "mpim:write",

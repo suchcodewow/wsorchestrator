@@ -1885,6 +1885,68 @@ export const slackSyncChanges = pgTable(
   (t) => [index("slack_sync_changes_run_idx").on(t.runId, t.at)],
 );
 
+/** Who a Team Notifications message named, as it showed them, so a reply can act on them. */
+export type TeamPostPerson = {
+  email: string;
+  fullName: string;
+  stage: "bootcamp" | "intermediate";
+  /** `untracked` for "need a track", `stalled` for "ignored the reminders". */
+  list: "untracked" | "stalled";
+};
+
+/**
+ * Each Team Notifications message a live run posted, so the replies job
+ * (`lib/cohorts/team-replies.ts`) can read its thread and act on whom it named.
+ */
+export const slackTeamPosts = pgTable(
+  "slack_team_posts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    channelId: text("channel_id").notNull(),
+    /** Slack's id for the message, and its thread's. */
+    ts: text("ts").notNull(),
+    people: jsonb("people").$type<TeamPostPerson[]>().notNull(),
+    /** The newest reply the job has read, so the next run asks only for later ones. */
+    lastReplyTs: text("last_reply_ts"),
+    postedAt: timestamp("posted_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("slack_team_posts_message_idx").on(t.channelId, t.ts), index("slack_team_posts_posted_idx").on(t.postedAt)],
+);
+
+export const TEAM_REPLY_OUTCOMES = ["not_admin", "ignored", "unclear", "changed", "failed"] as const;
+export type TeamReplyOutcome = (typeof TEAM_REPLY_OUTCOMES)[number];
+
+/**
+ * Each reply read in a Team Notifications thread, and what came of it. Its key
+ * is the claim: a run that cannot insert the row leaves the reply alone.
+ */
+export const slackTeamReplies = pgTable(
+  "slack_team_replies",
+  {
+    postId: uuid("post_id")
+      .notNull()
+      .references(() => slackTeamPosts.id, { onDelete: "cascade" }),
+    /** Slack's id for the reply. */
+    ts: text("ts").notNull(),
+    slackUserId: text("slack_user_id").notNull(),
+    /** The app account the Slack user was matched to; null when none was. */
+    actorId: text("actor_id").references(() => users.id, { onDelete: "set null" }),
+    text: text("text").notNull(),
+    /** Null while a run is still working on it. */
+    outcome: text("outcome").$type<TeamReplyOutcome>(),
+    /** What was set: `{ email, fullName, track }[]`. */
+    changes: jsonb("changes").$type<{ email: string; fullName: string; track: string }[]>(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.postId, t.ts] }),
+    check(
+      "slack_team_replies_outcome_check",
+      sql`${t.outcome} is null or ${t.outcome} in ('not_admin', 'ignored', 'unclear', 'changed', 'failed')`,
+    ),
+  ],
+);
+
 export const RELEASE_NOTICE_STATUSES = ["running", "succeeded", "failed"] as const;
 export type ReleaseNoticeStatus = (typeof RELEASE_NOTICE_STATUSES)[number];
 
@@ -2813,10 +2875,11 @@ export const mentions = pgTable(
 
 /**
  * How an audited action reached the app: a signed-in browser, a personal
- * access token, the app itself (the runner, Cloud Scheduler, Auth.js), or
- * someone with no account (an attendee claiming a workshop login).
+ * access token, the app itself (the runner, Cloud Scheduler, Auth.js),
+ * someone with no account (an attendee claiming a workshop login), or a
+ * person's reply in Slack (`lib/cohorts/team-replies.ts`).
  */
-export const AUDIT_VIA = ["session", "token", "system", "anonymous"] as const;
+export const AUDIT_VIA = ["session", "token", "system", "anonymous", "slack"] as const;
 export type AuditVia = (typeof AUDIT_VIA)[number];
 export const auditVia = pgEnum("audit_via", AUDIT_VIA);
 

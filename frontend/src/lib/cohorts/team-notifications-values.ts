@@ -12,7 +12,7 @@ export const TEAM_CHANNEL = "enablement-team";
 export const STALLED_AFTER_REMINDERS = 3;
 
 /** The most names a list shows; the rest are counted. */
-const MAX_NAMES = 40;
+export const MAX_NAMES = 40;
 
 export type UntrackedPerson = { fullName: string; stage: CandidateStage };
 export type StalledPerson = { fullName: string; stage: CandidateStage; reminders: number };
