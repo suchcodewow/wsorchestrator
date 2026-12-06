@@ -14,12 +14,7 @@ export default async function EventSchedulePage({ params }: { params: Promise<{ 
   if (!schedule) notFound();
   return (
     <WideView>
-      <ScheduleScreen
-        schedule={schedule}
-        canManage={atLeast(level, "edit")}
-        canManageStaff={atLeast(level, "admin")}
-        viewer={{ id: user.id, email: user.email ?? "" }}
-      />
+      <ScheduleScreen schedule={schedule} canManage={atLeast(level, "edit")} viewer={{ id: user.id, email: user.email ?? "" }} />
     </WideView>
   );
 }

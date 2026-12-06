@@ -9,7 +9,6 @@
 import { cookies } from "next/headers";
 import type { EventSchedule } from "@/lib/events/schedule";
 import { checklistCounts, checklistMarks } from "@/lib/scheduler/checklist";
-import { facilityPicks } from "@/lib/scheduler/facilities";
 import { copySources, type Schedule } from "@/lib/scheduler/schedule";
 import { parseScheduleCondensed, parseScheduleView, SCHEDULE_CONDENSED_COOKIE, SCHEDULE_VIEW_COOKIE } from "@/lib/scheduler/schedule-prefs";
 import { allSessionTypes } from "@/lib/scheduler/session-types";
@@ -21,14 +20,11 @@ import { ScheduleView, type ScheduleFeatures } from "./schedule-view";
 export async function ScheduleScreen({
   schedule,
   canManage,
-  canManageStaff,
   viewer,
 }: {
   schedule: Schedule | EventSchedule;
   /** Whether they may change it: a Training administrator or Edit on a bootcamp, Edit on an event. */
   canManage: boolean;
-  /** Whether they may change who is on its Additional Staff too. */
-  canManageStaff: boolean;
   viewer: { id: string; email: string };
 }) {
   const bootcamp = "bootcamp" in schedule ? schedule.bootcamp : null;
@@ -38,18 +34,16 @@ export async function ScheduleScreen({
   const [types, cookieJar] = await Promise.all([canManage ? allSessionTypes() : [], cookies()]);
   let features: ScheduleFeatures;
   if (bootcamp) {
-    const [days, counts, marks, sources, facilities] = await Promise.all([
+    const [days, counts, marks, sources] = await Promise.all([
       surveyDays(bootcamp.id),
       checklistCounts(bootcamp.id),
       checklistMarks(bootcamp.id),
       canManage ? copySources(bootcamp.id) : [],
-      canManage ? facilityPicks() : [],
     ]);
     features = {
       surveys: { kind: "bootcamp", bootcampId: bootcamp.id, days },
       checklist: { counts, marks },
       copy: { sources },
-      editBootcamp: { facilities, canManageStaff },
     };
   } else {
     const { event } = schedule as EventSchedule;

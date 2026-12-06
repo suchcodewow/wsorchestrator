@@ -41,7 +41,6 @@ import {
   ChevronRight,
   Copy,
   Loader2,
-  Pencil,
   Printer,
   Rows3,
   UserRound,
@@ -67,7 +66,6 @@ import { attendeeCount, dayDate, findClashes, place, snapStart } from "@/lib/sch
 import { type ScheduleViewMode, writeScheduleCondensedCookie, writeScheduleViewCookie } from "@/lib/scheduler/schedule-prefs";
 import { cn } from "@/lib/utils";
 import { PillSwitch } from "@/components/pill-switch";
-import { BootcampDialog } from "../bootcamp-dialog";
 import { BESIDE_PREFIX, Board, COLUMN_ATTR, SCALE, SessionFace, besideAt, useClock, type BoardColumn, type Density } from "./board";
 import { useChecklistButtons } from "./checklist";
 import { useSurveyButtons, type SurveyButtonsKind } from "./surveys";
@@ -104,8 +102,6 @@ export type ScheduleFeatures = {
   checklist?: { counts: ChecklistDayCount[]; marks: ChecklistMark[] };
   /** Earlier schedules this one can be filled from. */
   copy?: { sources: CopySource[] };
-  /** The bootcamp's own Edit dialog, and whether they may change its Additional Staff there too. */
-  editBootcamp?: { facilities: { id: string; name: string }[]; canManageStaff: boolean };
 };
 
 /** A schedule as the board loads it: a bootcamp's, or an event's. */
@@ -155,7 +151,7 @@ function useScheduleExtras(ctx: ExtrasContext, features: ScheduleFeatures): Extr
   const searchParams = useSearchParams();
   const router = useRouter();
   const [filling, setFilling] = useState(false);
-  // An event's Edit dialog, in its header, sends ?copy=1 here to open the copy, and the address is put back.
+  // A bootcamp's or an event's Edit dialog, in its header, sends ?copy=1 here to open the copy, and the address is put back.
   const wantsCopy = searchParams.get("copy") === "1";
   const [sawCopy, setSawCopy] = useState(false);
   if (wantsCopy !== sawCopy) {
@@ -168,7 +164,6 @@ function useScheduleExtras(ctx: ExtrasContext, features: ScheduleFeatures): Extr
     next.delete("copy");
     router.replace(next.size ? `?${next}` : window.location.pathname, { scroll: false });
   }, [wantsCopy, searchParams, router]);
-  const [editingBootcamp, setEditingBootcamp] = useState(false);
   const checklistButtons = useChecklistButtons({
     host: ctx.host,
     counts: features.checklist?.counts ?? [],
@@ -192,12 +187,6 @@ function useScheduleExtras(ctx: ExtrasContext, features: ScheduleFeatures): Extr
     corner: checklist ? checklistButtons.prepDayButton : undefined,
     marks: checklist ? checklistButtons.marks : undefined,
     footerAction: surveyButtons.dayButton,
-    toolbar: canManage && bootcamp && features.editBootcamp && (
-      <Button variant="outline" size="sm" className="rounded-full" onClick={() => void flush().then(() => setEditingBootcamp(true))}>
-        <Pencil />
-        Edit
-      </Button>
-    ),
     banner: copying && sources.length > 0 && sessionCount === 0 && (
       <motion.div
         variants={riseChild}
@@ -226,25 +215,6 @@ function useScheduleExtras(ctx: ExtrasContext, features: ScheduleFeatures): Extr
             sources={sources}
             flush={flush}
             onDone={reload}
-          />
-        )}
-        {canManage && bootcamp && features.editBootcamp && (
-          <BootcampDialog
-            open={editingBootcamp}
-            onOpenChange={setEditingBootcamp}
-            editing={bootcamp}
-            facilities={features.editBootcamp.facilities}
-            sources={sources}
-            canManageStaff={features.editBootcamp.canManageStaff}
-            onSaved={() => void reload()}
-            onCopySchedule={
-              copying
-                ? () => {
-                    setEditingBootcamp(false);
-                    setFilling(true);
-                  }
-                : undefined
-            }
           />
         )}
       </>

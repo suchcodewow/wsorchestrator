@@ -7,9 +7,10 @@
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
 import { WideView } from "@/components/wide-view";
-import { canManageTrainingSettings, type Access } from "@/lib/roles";
+import type { Access } from "@/lib/roles";
 import { mayEditBootcamp } from "@/lib/scheduler/staff-access";
 import type { Schedule } from "@/lib/scheduler/schedule";
+import { BootcampHeading } from "./bootcamp-heading";
 import { ScheduleScreen } from "./schedule-screen";
 
 const MONTH_YEAR = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
@@ -19,7 +20,7 @@ export async function SchedulePage({ schedule, viewer }: { schedule: Schedule; v
     <WideView className="space-y-6">
       <div className="space-y-2">
         <BackToScheduler />
-        <h1 className="text-3xl font-medium tracking-tight">{bootcampTitle(schedule.bootcamp.startDate)}</h1>
+        <BootcampHeading id={schedule.bootcamp.id} startDate={schedule.bootcamp.startDate} viewer={viewer} />
       </div>
       <BootcampScheduleScreen schedule={schedule} viewer={viewer} />
     </WideView>
@@ -36,10 +37,10 @@ export async function BootcampScheduleScreen({
 }) {
   return (
     <ScheduleScreen
+      key={scheduleKey(schedule.bootcamp)}
       schedule={schedule}
       // A Training administrator, or Edit on its Additional Staff; only the administrator changes who is on it.
       canManage={await mayEditBootcamp(viewer, schedule.bootcamp.id)}
-      canManageStaff={canManageTrainingSettings(viewer.access)}
       viewer={viewer}
     />
   );
@@ -60,4 +61,9 @@ export function BackToScheduler() {
       Scheduler
     </Link>
   );
+}
+
+/** Changes when the bootcamp's dates do, so the board is drawn afresh after its heading's Edit saves them. */
+function scheduleKey(b: Schedule["bootcamp"]): string {
+  return [b.startDate, b.btcDays, b.intDays, b.btcStartDay, b.intStartDay].join("|");
 }

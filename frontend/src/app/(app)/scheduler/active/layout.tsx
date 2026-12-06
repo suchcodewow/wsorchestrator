@@ -11,7 +11,8 @@ import { auth, signInPath } from "@/auth";
 import { CURRENT_TRACKS, currentCohortSummary } from "@/lib/evals/current-cohort";
 import { canSeeCurrentCohort, canSeeScheduler } from "@/lib/roles";
 import { activeBootcamp } from "@/lib/scheduler/bootcamps";
-import { BackToScheduler, bootcampTitle } from "../[id]/schedule-page";
+import { BootcampHeading } from "../[id]/bootcamp-heading";
+import { BackToScheduler } from "../[id]/schedule-page";
 import { ActiveBootcampTabs } from "./active-tabs";
 import { visibleActiveBootcampTabs } from "./tabs";
 
@@ -33,7 +34,15 @@ export default async function ActiveBootcampLayout({ children }: { children: Rea
     <div className="space-y-8">
       <div className="space-y-2">
         <BackToScheduler />
-        <h1 className="text-3xl font-medium tracking-tight">{active ? bootcampTitle(active.startDate) : "Active bootcamp"}</h1>
+        {active ? (
+          <BootcampHeading
+            id={active.id}
+            startDate={active.startDate}
+            viewer={{ access: session.user.access, email: session.user.email ?? null }}
+          />
+        ) : (
+          <h1 className="text-3xl font-medium tracking-tight">Active bootcamp</h1>
+        )}
       </div>
 
       <ActiveBootcampTabs hrefs={visibleActiveBootcampTabs(session.user.access).map((t) => t.href)} cohortCount={cohortCount} />
