@@ -3,24 +3,29 @@
 The daily Team Notifications message (`lib/cohorts/team-notifications.ts`)
 names people who need a track and people who have ignored three or more RSVP
 reminders. A Training administrator can act on it from Slack: a reply in the
-message's thread such as "Stephen should be on the engineer track" sets
-Stephen's track, and HarnessEvents answers in the thread, tagging whoever
-asked: "<@them> You bet. It's done: Stephen Cihak → Engineer (Intermediate)."
+message's thread that tags the app, such as "@Val Stephen should be on the
+engineer track", sets Stephen's track, and the app answers in the thread at
+once, tagging whoever asked: "<@them> You bet. It's done: Stephen Cihak →
+Engineer (Intermediate)."
 
 ## Decisions
 
-- **The app reads the thread itself; Slack does not push messages to it.**
-  The Team Notifications Replies timed job runs every 5 minutes and reads
-  replies in the threads of the app's own recent posts
-  (`conversations.replies`). Slack's Events API cannot be limited to one
-  channel. Subscribing to private-channel messages would deliver every message
-  in every private channel the app is in, the managers' feedback channels
-  included, and `audited` would store each one in the audit trail. Reading the
-  thread touches nothing else. It also avoids the Events API's 3-second
-  deadline, which Cloud Run with `cpu_idle = true` cannot be trusted to finish
-  past, and its retries. The cost is up to 5 minutes before the answer.
-- **Any reply works**, with no @mention needed, but only in the thread of a
-  Team Notifications message the app posted in the last 7 days.
+- **A reply must tag the app** ("@Val Stephen should be on Engineer"). Slack's
+  Events API sends the app only messages that mention it (`app_mention`), at
+  once, so the answer comes in a second or two and no other conversation ever
+  reaches the app. Listening to every message instead (`message.groups`) would
+  deliver every private channel the app is in, the managers' feedback channels
+  included, and `audited` would store each one. Every message the app posts in
+  the channel, and each answer, ends by asking to be tagged.
+- **A timed job is the backstop.** The Team Notifications replies job reads
+  the threads of the last week's posts every five minutes
+  (`conversations.replies`) and acts on any reply that tags the app and was not
+  handled yet, such as one Slack failed to deliver. Each reply is claimed
+  before anything is done, so the two paths never act on it twice.
+- **Done inside the request.** Cloud Run here runs with `cpu_idle = true`, so
+  nothing finishes after a response (`infra/admin/app.tf`). Reading the reply
+  usually takes a second or two; past Slack's 3 seconds Slack retries, and the
+  retry finds the reply claimed.
 - **Only the people that message showed.** The model picks from that list by
   number, so it cannot reach anyone else.
 - **Only Sales, Engineer or Deferred.** Several people in one reply are fine.
@@ -28,33 +33,31 @@ asked: "<@them> You bet. It's done: Stephen Cihak → Engineer (Intermediate)."
   title on a list, which retracks everyone with that title. Here,
   `setTrack(..., { personOnly: true })` pins just them, as Deferred already
   does. The pin lasts until someone picks Automatic on the Cohort tab, and the
-  reply says so.
+  answer says so.
 - **Only Training administrators.** The Slack user is matched to an app
   account (`employees.slack_user_id`, else Slack's `users.info` email) before
-  the model is asked. Anyone else's reply is left alone, so the team can talk
-  in the thread.
+  the model is asked. Anyone else who tags the app is told only administrators
+  can change tracks.
 - **Behind the Team Notifications toggle**, and only while the Slack sync is
-  live. Off, or in dry run (QA), the job reads nothing.
+  live. Off, or in dry run (QA), nothing is read.
 
-## Flow, each run
+## Flow
 
-1. Off, not live, or no Slack token: skipped.
-2. The posts: `slack_team_posts` from the last 7 days, newest first, at most 10.
-3. For each post, `conversations.replies` from just after the last reply it
-   has seen (`last_reply_ts`).
-4. Keep replies with a `user`, no `bot_id`, and no subtype other than
-   `thread_broadcast`. That drops the app's own answers, edits, joins and
-   file-only posts.
-5. Claim each reply: insert `(post_id, ts)` into `slack_team_replies`. A
-   conflict means another run has it.
-6. Not a Training administrator: outcome `not_admin`, and nothing is said.
-7. Ask `claude-haiku-5-5` what it asks for (below). Not a request ("thanks!"):
-   `ignored`, nothing said. A request it cannot map: `unclear`, and an answer
-   asking them to name the person and the track, or use the Cohort tab.
-8. Set each track, and write an audit row for each (`via: "slack"`, actor the
-   matched account, action `slack team reply`).
-9. Answer in the thread, tagging them: what changed, and that it is pinned.
-10. Store the outcome and move `last_reply_ts` on.
+`POST /api/slack/events` (`handleMention`), or the job (`runTeamReplies`),
+for each reply that tags the app in a recent post's thread:
+
+1. Signed by Slack (the route), and a person's reply: a `user`, no `bot_id`,
+   no subtype but `thread_broadcast`.
+2. Claim it: insert `(post_id, ts)` into `slack_team_replies`; a conflict
+   means the other path has it.
+3. Not a Training administrator: answer why not, outcome `not_admin`.
+4. Ask `claude-haiku-5-5`, with the app's mention taken out, what it asks
+   for. Not a request ("thanks @Val"): `ignored`, nothing said. A request it
+   cannot map: `unclear`, and an answer asking them to name the person and the
+   track, or use the Cohort tab.
+5. Set each track, and write an audit row for each (`via: "slack"`, actor the
+   matched account, action `slack.team_reply`).
+6. Answer in the thread, tagging them: what changed, and that it is pinned.
 
 A reply that fails part-way stays claimed with outcome `failed` and is not
 tried again; the answer says to use the Cohort tab.
@@ -89,10 +92,13 @@ A person number not on the list, or a repeat, is dropped. With no
 
 ## Slack app setup (once, by a person)
 
-Add the bot scopes `groups:history` (private channels) and `channels:history`
-(in case the channel goes public). `SLACK_BOT_SCOPES` lists them, so the Slack
-tab shows the app as missing them until someone adds it again. No Event
-Subscriptions and no new secret.
+- Bot scopes: add `app_mentions:read`, `groups:history` (private channels) and
+  `channels:history` (in case the channel goes public). `SLACK_BOT_SCOPES`
+  lists them, so the Slack tab shows the app as missing them until someone adds
+  it again.
+- Event Subscriptions: on, Request URL `https://<app>/api/slack/events`, bot
+  event `app_mention` and nothing else. `SLACK_SIGNING_SECRET` is already set
+  for `/val`.
 
 ## What it does not do
 

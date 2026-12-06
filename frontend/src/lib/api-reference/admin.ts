@@ -1205,7 +1205,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "trainingAdmin",
         token: true,
         notes:
-          "The daily reminder starts off. While it is off, no run sends any; while it is on, the scheduled run and POST /api/cohorts/slack/sync send the reminders that are due, or log them while Slack is in dry run. Whether Slack is live is set with PUT /api/settings/slack-mode, and live is returned here only to read. Team Notifications also start off. While on, the same runs post one message a day to #enablement-team naming the current cohort's people on no track, and those sent 3 or more of the reminders who still have not answered; nothing is posted on a day with neither, or while the test group is on. While on and live, the Team Notifications replies timed job reads the thread of each message posted in the last week every five minutes, and a Training administrator's reply there sets a listed person's track to Sales, Engineer or Deferred for that person alone, answered in the thread and audited as via slack. QA shares production's Slack workspace, so leave QA in dry run with both off.",
+          "The daily reminder starts off. While it is off, no run sends any; while it is on, the scheduled run and POST /api/cohorts/slack/sync send the reminders that are due, or log them while Slack is in dry run. Whether Slack is live is set with PUT /api/settings/slack-mode, and live is returned here only to read. Team Notifications also start off. While on, the same runs post one message a day to #enablement-team naming the current cohort's people on no track, and those sent 3 or more of the reminders who still have not answered; nothing is posted on a day with neither, or while the test group is on. While on and live, a Training administrator's reply in the thread of a message posted in the last week that tags the app (POST /api/slack/events, with the Team Notifications replies timed job reading the threads every five minutes in case a delivery is missed) sets a listed person's track to Sales, Engineer or Deferred for that person alone, answered in the thread and audited as via slack. QA shares production's Slack workspace, so leave QA in dry run with both off.",
         body: {
           kind: "json",
           fields: [
@@ -4561,6 +4561,21 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
           "Accepts only a form-encoded post (with a command field, such as /val) signed by Slack with SLACK_SIGNING_SECRET (the X-Slack-Signature and X-Slack-Request-Timestamp headers, within five minutes); unset, every call is refused. /val answers up to 12 bootcamps not yet over, soonest first, in a reply only the person who asked sees; any other command is told to try /val. Set the command's Request URL in the Slack app to this path.",
         returns: '{ response_type: "ephemeral", text: string }',
         errors: [{ status: 401, error: "unauthorized", when: "the signature is missing, wrong or stale" }],
+      },
+      {
+        method: "POST",
+        path: "/api/slack/events",
+        summary: "Receives Slack's Events API: a message that tags the app, acted on at once when it is a reply to Team Notifications.",
+        access: "internal",
+        token: false,
+        notes:
+          "Accepts only a JSON post signed by Slack with SLACK_SIGNING_SECRET (the X-Slack-Signature and X-Slack-Request-Timestamp headers, within five minutes); unset, every call is refused. A url_verification answers its challenge. Only app_mention is subscribed: a message in the thread of a Team Notifications message posted in the last week, by a Training administrator, is read by Claude against the people that message named and sets each one asked for to Sales, Engineer or Deferred, for that person alone; the app answers in the thread tagging them. Anyone else who tags it is told only administrators can. Each track set writes an audit row via slack. Does nothing while Team Notifications are off or Slack is in dry run. The Team Notifications replies timed job reads the same threads every five minutes, so a delivery Slack drops is still answered; each reply is acted on once. Any other event is left alone. Answers 200 once signed, even when handling failed, since a retry would find the reply already claimed. Set the app's Event Subscriptions Request URL to this path. Allows 60 seconds.",
+        returns:
+          '{ challenge: string } for url_verification; otherwise { ok: boolean, outcome: "changed" | "unclear" | "ignored" | "not_admin" | "failed" | "not_ours" | "skipped" | "already_handled" }',
+        errors: [
+          { status: 400, error: "invalid", when: "the signed body is not JSON" },
+          { status: 401, error: "unauthorized", when: "the signature is missing, wrong or stale" },
+        ],
       },
       {
         method: "POST",

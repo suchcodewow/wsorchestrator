@@ -92,6 +92,7 @@ async function messagesSent(emails: string[]): Promise<Map<string, number>> {
  */
 export async function teamNotification(
   link: string,
+  botUserId: string | null = null,
 ): Promise<{ untracked: number; stalled: number; text: string | null; shown: TeamPostPerson[] }> {
   const [untrackedRows, { outstanding }] = await Promise.all([currentCohortUntracked(), outstandingIntake()]);
   const sent = await messagesSent(outstanding.map((p) => p.email));
@@ -104,7 +105,7 @@ export async function teamNotification(
     ...stalled.slice(0, MAX_NAMES).map((p) => ({ email: p.email, fullName: p.fullName, stage: p.stage, list: "stalled" as const })),
     ...untracked.slice(0, MAX_NAMES).map((p) => ({ email: p.email, fullName: p.fullName, stage: p.stage, list: "untracked" as const })),
   ];
-  return { untracked: untracked.length, stalled: stalled.length, text: teamNotificationText(untracked, stalled, link), shown };
+  return { untracked: untracked.length, stalled: stalled.length, text: teamNotificationText(untracked, stalled, link, botUserId), shown };
 }
 
 /** Keeps a posted message, so its thread's replies can act on whom it named. */

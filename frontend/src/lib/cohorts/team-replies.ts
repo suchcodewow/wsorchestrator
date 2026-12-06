@@ -1,14 +1,17 @@
 /**
- * Replies to the daily Team Notifications message, read and acted on by the
- * Team Notifications Replies timed job every five minutes. In the thread of
- * each message posted in the last week, a Training administrator's reply such
- * as "Stephen should be on the engineer track" sets that track for that
- * person alone, and the app answers in the thread, tagging them. Anyone
- * else's reply is left alone. Nothing is read while Team Notifications are off
- * or the Slack sync is in dry run. See docs/team-notification-replies.md.
+ * Replies to the daily Team Notifications message that tag the app. In the
+ * thread of a message posted in the last week, a Training administrator's
+ * reply such as "@Val Stephen should be on the engineer track" sets that
+ * track for that person alone, and the app answers in the thread, tagging
+ * them. Anyone else who tags it is told only administrators can; a reply that
+ * does not tag it is left alone. Nothing is read while Team Notifications are
+ * off or the Slack sync is in dry run. See docs/team-notification-replies.md.
  *
- * The app reads the thread itself (`conversations.replies`) rather than being
- * sent messages by Slack, so no other channel's messages ever reach it.
+ * Two paths reach a reply. Slack sends each mention the moment it is written
+ * (`handleMention`, from POST /api/slack/events), and the Team Notifications
+ * replies timed job reads the same threads every five minutes
+ * (`runTeamReplies`) in case a delivery was missed. Claiming the reply first
+ * keeps the two from acting on it twice.
  */
 
 import "server-only";
@@ -27,9 +30,12 @@ import {
   changedText,
   failedText,
   isPersonReply,
+  mentionsBot,
+  notAdminText,
   readChanges,
   replySchema,
   unclearText,
+  withoutBotMention,
   type ReplyChange,
   type ReplyReading,
 } from "@/lib/cohorts/team-replies-values";
@@ -146,12 +152,24 @@ async function answer(slack: SlackClient, channel: string, threadTs: string, tex
   }
 }
 
-/** One reply: claimed, then read and acted on. Returns its outcome, or null when another run had it. */
+type Post = { id: string; channelId: string; ts: string; people: TeamPostPerson[] };
+
+/** The app's own Slack user, whom a reply tags to be read. */
+async function botUserOf(slack: SlackClient): Promise<string> {
+  const { user_id } = await slack.call<{ user_id: string }>("auth.test", {});
+  return user_id;
+}
+
+/**
+ * One reply that tags the app: claimed, then read and acted on. Returns its
+ * outcome, or null when the other path (the event, or the job) had it.
+ */
 async function handleReply(
   slack: SlackClient,
-  post: { id: string; channelId: string; ts: string; people: TeamPostPerson[] },
+  post: Post,
   m: ThreadMessage,
   cohortUrl: string,
+  botUserId: string,
 ): Promise<TeamReplyOutcome | null> {
   const text = m.text!.trim();
   const claimed = await db
@@ -168,15 +186,16 @@ async function handleReply(
         .update(slackTeamReplies)
         .set({ actorId: actor.id })
         .where(and(eq(slackTeamReplies.postId, post.id), eq(slackTeamReplies.ts, m.ts)));
-    // Anyone else may talk in the thread; only an administrator's words are read.
+    // Only an administrator's words are read; anyone else who tags the app is told why not.
     if (!actor?.canSetTracks) {
+      await answer(slack, post.channelId, post.ts, notAdminText(m.user!));
       await finish(post.id, m.ts, "not_admin");
       return "not_admin";
     }
 
-    const reading = await readReply(post.people, text);
+    const reading = await readReply(post.people, withoutBotMention(text, botUserId));
     if (!reading) {
-      await answer(slack, post.channelId, post.ts, failedText(m.user!, cohortUrl));
+      await answer(slack, post.channelId, post.ts, failedText(m.user!, cohortUrl, botUserId));
       await finish(post.id, m.ts, "failed");
       return "failed";
     }
@@ -186,7 +205,7 @@ async function handleReply(
     }
     const changes = readChanges(reading, post.people);
     if (changes.length === 0) {
-      await answer(slack, post.channelId, post.ts, unclearText(m.user!, cohortUrl));
+      await answer(slack, post.channelId, post.ts, unclearText(m.user!, cohortUrl, botUserId));
       await finish(post.id, m.ts, "unclear");
       return "unclear";
     }
@@ -213,7 +232,7 @@ async function handleReply(
       });
       (set.ok ? done : failed).push(change);
     }
-    await answer(slack, post.channelId, post.ts, changedText(m.user!, done, failed, cohortUrl));
+    await answer(slack, post.channelId, post.ts, changedText(m.user!, done, failed, cohortUrl, botUserId));
     await finish(post.id, m.ts, done.length > 0 ? "changed" : "failed", done);
     return done.length > 0 ? "changed" : "failed";
   } catch (err) {
@@ -222,12 +241,64 @@ async function handleReply(
   }
 }
 
-/** One run of the job: every recent post's thread, from just after the newest reply it has read. */
-export async function runTeamReplies(deadline: number, appUrl: string): Promise<TeamRepliesResult> {
+const cohortUrlOf = (appUrl: string) => `${appUrl.replace(/\/+$/, "")}/scheduler/active/cohort`;
+
+/** Why replies are not being read now, or null when they are. */
+async function replyGate(): Promise<{ skipped: string } | { token: string }> {
   if (!(await getTeamNotificationsOn())) return { skipped: "Team Notifications are off" };
   if (!(await getSlackSyncLive())) return { skipped: "Slack is in dry run" };
   const token = await slackToken();
   if (!token) return { skipped: "Slack is not connected" };
+  return { token };
+}
+
+/** What Slack's Events API sends when someone tags the app (`app_mention`), as far as this reads it. */
+export type MentionEvent = {
+  type: string;
+  channel?: string;
+  ts?: string;
+  thread_ts?: string;
+  user?: string;
+  bot_id?: string;
+  text?: string;
+};
+
+/**
+ * A reply that tags the app, the moment Slack sends it (POST /api/slack/events):
+ * acted on if it is in the thread of a recent Team Notifications message,
+ * else left alone. The five-minute job reads the same threads, so a delivery
+ * Slack drops is still answered; the claim keeps either from acting twice.
+ */
+export async function handleMention(
+  event: MentionEvent,
+  appUrl: string,
+  deadline: number,
+): Promise<TeamReplyOutcome | "not_ours" | "skipped" | null> {
+  if (event.type !== "app_mention" || !event.channel || !event.ts || !event.thread_ts) return "not_ours";
+  if (!isPersonReply({ ts: event.ts, user: event.user, bot_id: event.bot_id, text: event.text }, event.thread_ts)) return "not_ours";
+  const [post] = await db
+    .select()
+    .from(slackTeamPosts)
+    .where(
+      and(
+        eq(slackTeamPosts.channelId, event.channel),
+        eq(slackTeamPosts.ts, event.thread_ts),
+        gte(slackTeamPosts.postedAt, new Date(Date.now() - POST_DAYS * 24 * 60 * 60_000)),
+      ),
+    )
+    .limit(1);
+  if (!post) return "not_ours";
+  const gate = await replyGate();
+  if ("skipped" in gate) return "skipped";
+  const slack = slackClient(gate.token, deadline);
+  return handleReply(slack, post, { ts: event.ts, user: event.user, text: event.text }, cohortUrlOf(appUrl), await botUserOf(slack));
+}
+
+/** One run of the job: every recent post's thread, from just after the newest reply it has read. */
+export async function runTeamReplies(deadline: number, appUrl: string): Promise<TeamRepliesResult> {
+  const gate = await replyGate();
+  if ("skipped" in gate) return gate;
+  const token = gate.token;
 
   const posts = await db
     .select()
@@ -238,9 +309,10 @@ export async function runTeamReplies(deadline: number, appUrl: string): Promise<
   if (posts.length === 0) return { skipped: "No Team Notifications message in the last week" };
 
   const slack = slackClient(token, deadline);
-  const cohortUrl = `${appUrl.replace(/\/+$/, "")}/scheduler/active/cohort`;
+  const cohortUrl = cohortUrlOf(appUrl);
   const tally = { posts: posts.length, read: 0, changed: 0, unclear: 0, ignored: 0, failed: 0, unfinished: false };
   try {
+    const botUserId = await botUserOf(slack);
     for (const post of posts) {
       const replies: ThreadMessage[] = [];
       let cursor = "";
@@ -262,8 +334,9 @@ export async function runTeamReplies(deadline: number, appUrl: string): Promise<
       let newest = post.lastReplyTs;
       for (const m of replies.sort((a, b) => Number(a.ts) - Number(b.ts))) {
         if (m.ts === post.ts) continue;
-        if (isPersonReply(m, post.ts)) {
-          const outcome = await handleReply(slack, post, m, cohortUrl);
+        // Only a reply that tags the app is read, as one Slack sends it the moment it is written.
+        if (isPersonReply(m, post.ts) && mentionsBot(m.text!, botUserId)) {
+          const outcome = await handleReply(slack, post, m, cohortUrl, botUserId);
           if (outcome) {
             tally.read++;
             if (outcome === "changed") tally.changed++;

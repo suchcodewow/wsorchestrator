@@ -15,6 +15,12 @@ describe("teamNotificationText", () => {
     assert.match(text, /• Ada Lovelace \(Bootcamp\)/);
     assert.doesNotMatch(text, /RSVP/);
     assert.ok(text.endsWith(`<${LINK}|Open the Cohort tab>`));
+    assert.match(text, /\n_To change a track, reply in this thread and tag @Val, e\.g\. "@Val Stephen should be on Engineer"\._\n</);
+  });
+
+  it("asks to be tagged by the app's own mention when it knows it", () => {
+    const text = teamNotificationText([{ fullName: "Ada Lovelace", stage: "bootcamp" }], [], LINK, "UVAL")!;
+    assert.match(text, /reply in this thread and tag <@UVAL>, e\.g\. "<@UVAL> Stephen/);
   });
 
   it("lists who ignored the reminders, with how many", () => {

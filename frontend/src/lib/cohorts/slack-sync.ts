@@ -670,7 +670,9 @@ async function sendTeamNotification(slack: SlackClient | null, dryRun: boolean, 
   if ((await getTestGroup()).on) {
     return `The test group is on, so nothing was posted to #${TEAM_CHANNEL}: it would name the real cohort.`;
   }
-  const { text, shown } = await teamNotification(`${appUrl.replace(/\/+$/, "")}/scheduler/active/cohort`);
+  // The message asks to be tagged in replies, by the app's own Slack user where Slack can say who that is.
+  const botUserId = slack ? (await slack.call<{ user_id: string }>("auth.test", {})).user_id : null;
+  const { text, shown } = await teamNotification(`${appUrl.replace(/\/+$/, "")}/scheduler/active/cohort`, botUserId);
   if (!text)
     return `No one needs a track, and no one has missed ${STALLED_AFTER_REMINDERS}+ RSVP reminders, so nothing was posted to #${TEAM_CHANNEL}.`;
   const alreadySent = dryRun ? await teamNotificationsSentToday() : !(await claimTeamNotificationsToday());

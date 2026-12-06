@@ -131,13 +131,13 @@ export const TIMED_JOBS: readonly TimedJobDef[] = [
     key: "team-notification-replies",
     name: "Team Notifications replies",
     summary:
-      "Reads replies in the threads of the last week's Team Notifications messages, and sets the track a Training administrator asks for there, answering in the thread. Reads nothing while Team Notifications are off or Slack is in dry run.",
+      "Catches any reply tagging the app in the last week's Team Notifications threads that Slack did not deliver at once, and sets the track a Training administrator asks for there, answering in the thread. Reads nothing while Team Notifications are off or Slack is in dry run.",
     cron: "*/5 * * * *",
     timeZone: "UTC",
     schedule: "Every 5 minutes",
     via: "dispatcher",
     resource: TICK_RESOURCE,
-    offWarning: "Replies to the Team Notifications message go unanswered while this is off.",
+    offWarning: "A reply Slack fails to deliver at once goes unanswered while this is off.",
   },
 ];
 

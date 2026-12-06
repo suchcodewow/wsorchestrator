@@ -7,6 +7,7 @@
 
 import * as z from "zod/v4";
 import type { TeamPostPerson } from "@/db/schema";
+import { botMention } from "@/lib/cohorts/team-notifications-values";
 
 /** The tracks a reply may set; anything else is done on the Cohort tab. */
 export const REPLY_TRACKS = ["sales", "engineer", "deferred"] as const;
@@ -65,8 +66,17 @@ export function readChanges(reading: ReplyReading, people: TeamPostPerson[]): Re
 /** Slack's markup for a link. */
 const link = (href: string, text: string) => `<${href}|${text}>`;
 
+/** Each answer's last words: the app only reads a reply that tags it. */
+const tagAgain = (botUserId: string | null) => `_Tag ${botMention(botUserId)} in a reply in this thread for another change._`;
+
 /** The answer after setting tracks: each change, and any that could not be made. */
-export function changedText(slackUserId: string, done: ReplyChange[], failed: ReplyChange[], cohortUrl: string): string {
+export function changedText(
+  slackUserId: string,
+  done: ReplyChange[],
+  failed: ReplyChange[],
+  cohortUrl: string,
+  botUserId: string | null,
+): string {
   const name = (c: ReplyChange) => `${escape(c.person.fullName)} → ${REPLY_TRACK_LABELS[c.track]} (${STAGE_LABELS[c.person.stage]})`;
   const parts = [`<@${slackUserId}>`];
   if (done.length > 0) {
@@ -78,17 +88,35 @@ export function changedText(slackUserId: string, done: ReplyChange[], failed: Re
   if (failed.length > 0) {
     parts.push(`I couldn't set ${failed.map(name).join(", ")}; please do it on ${link(cohortUrl, "the Cohort tab")}.`);
   }
-  return parts.join(" ");
+  return `${parts.join(" ")}\n${tagAgain(botUserId)}`;
 }
 
 /** The answer to a request it could not map to anyone listed and a track. */
-export function unclearText(slackUserId: string, cohortUrl: string): string {
-  return `<@${slackUserId}> I couldn't tell who or which track. Name someone listed above and Sales, Engineer or Deferred, or use ${link(cohortUrl, "the Cohort tab")}.`;
+export function unclearText(slackUserId: string, cohortUrl: string, botUserId: string | null): string {
+  return `<@${slackUserId}> I couldn't tell who or which track. Name someone listed above and Sales, Engineer or Deferred, or use ${link(cohortUrl, "the Cohort tab")}.\n${tagAgain(botUserId)}`;
+}
+
+/** The answer to someone who tagged the app but may not change tracks. */
+export function notAdminText(slackUserId: string): string {
+  return `<@${slackUserId}> Sorry, only Training administrators can change tracks from here.`;
 }
 
 /** The answer when the reply could not be read at all. */
-export function failedText(slackUserId: string, cohortUrl: string): string {
-  return `<@${slackUserId}> Sorry, I couldn't read that one. Please make the change on ${link(cohortUrl, "the Cohort tab")}.`;
+export function failedText(slackUserId: string, cohortUrl: string, botUserId: string | null): string {
+  return `<@${slackUserId}> Sorry, I couldn't read that one. Please make the change on ${link(cohortUrl, "the Cohort tab")}, or try again.\n${tagAgain(botUserId)}`;
+}
+
+/** Whether a message tags the app's bot user, as Slack writes a mention: `<@U123>` or `<@U123|name>`. */
+export function mentionsBot(text: string, botUserId: string): boolean {
+  return new RegExp(`<@${botUserId}(\\|[^>]*)?>`).test(text);
+}
+
+/** The message without its tags of the app, for Claude to read. */
+export function withoutBotMention(text: string, botUserId: string): string {
+  return text
+    .replace(new RegExp(`<@${botUserId}(\\|[^>]*)?>`, "g"), "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 /**

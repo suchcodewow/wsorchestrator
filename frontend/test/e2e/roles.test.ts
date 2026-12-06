@@ -1388,6 +1388,18 @@ describe("Slack's slash commands", () => {
   });
 });
 
+describe("Slack's Events API", () => {
+  // Slack's signature is the only way in, as for the slash commands.
+  test("refuses every session and an unsigned post", async () => {
+    const wrong: string[] = [];
+    for (const who of [SIGNED_OUT, ...PERSONA_NAMES]) {
+      const { status } = await send(who, "POST", "/api/slack/events", {});
+      if (status !== 401) wrong.push(`${label(who as Who)}: got ${status}`);
+    }
+    assert.deepEqual(wrong, []);
+  });
+});
+
 describe("the Timed Jobs dispatcher's tick", () => {
   // Cloud Scheduler's OIDC token is the only way in: no session, and no token
   // that is not Google's, gets past it.

@@ -5,9 +5,12 @@ import {
   buildReplyPrompt,
   changedText,
   isPersonReply,
+  mentionsBot,
+  notAdminText,
   readChanges,
   replySchema,
   unclearText,
+  withoutBotMention,
 } from "../../src/lib/cohorts/team-replies-values";
 
 const PEOPLE: TeamPostPerson[] = [
@@ -53,7 +56,7 @@ describe("reading Claude's answer", () => {
 
 describe("the answer in the thread", () => {
   it("tags the person, names each change and says it is for them alone", () => {
-    const text = changedText("U123", [{ person: PEOPLE[0]!, track: "engineer" }], [], COHORT);
+    const text = changedText("U123", [{ person: PEOPLE[0]!, track: "engineer" }], [], COHORT, "UVAL");
     assert.ok(text.startsWith("<@U123> You bet. It's done: Ada Lovelace → Engineer (Intermediate)."));
     assert.match(
       text,
@@ -62,13 +65,25 @@ describe("the answer in the thread", () => {
   });
 
   it("says which could not be set", () => {
-    const text = changedText("U123", [], [{ person: PEOPLE[1]!, track: "sales" }], COHORT);
+    const text = changedText("U123", [], [{ person: PEOPLE[1]!, track: "sales" }], COHORT, "UVAL");
     assert.doesNotMatch(text, /You bet/);
     assert.match(text, /I couldn't set Grace Hopper → Sales \(Bootcamp\)/);
   });
 
   it("asks again when it cannot tell", () => {
-    assert.match(unclearText("U9", COHORT), /^<@U9> I couldn't tell who or which track\./);
+    assert.match(unclearText("U9", COHORT, "UVAL"), /^<@U9> I couldn't tell who or which track\./);
+  });
+
+  it("always ends by asking to be tagged, by the app's own mention or as @Val", () => {
+    assert.match(
+      changedText("U1", [{ person: PEOPLE[0]!, track: "sales" }], [], COHORT, "UVAL"),
+      /\n_Tag <@UVAL> in a reply in this thread for another change\._$/,
+    );
+    assert.match(unclearText("U1", COHORT, null), /\n_Tag @Val in a reply in this thread for another change\._$/);
+  });
+
+  it("tells someone who may not change tracks why not", () => {
+    assert.equal(notAdminText("U5"), "<@U5> Sorry, only Training administrators can change tracks from here.");
   });
 });
 
@@ -86,5 +101,18 @@ describe("which thread messages are replies to read", () => {
     assert.equal(isPersonReply({ ts: "101.0", user: "U1", subtype: "channel_join", text: "x" }, root), false);
     assert.equal(isPersonReply({ ts: "101.0", user: "U1", text: "  " }, root), false);
     assert.equal(isPersonReply({ ts: "101.0", text: "no user" }, root), false);
+  });
+});
+
+describe("tagging the app", () => {
+  it("finds the app's mention, with or without a name, and no one else's", () => {
+    assert.equal(mentionsBot("<@UVAL> Ada engineer", "UVAL"), true);
+    assert.equal(mentionsBot("Ada engineer <@UVAL|val>", "UVAL"), true);
+    assert.equal(mentionsBot("<@UVALX> Ada engineer", "UVAL"), false);
+    assert.equal(mentionsBot("@Val Ada engineer", "UVAL"), false);
+  });
+
+  it("takes the app's mention out of what Claude reads, and leaves others", () => {
+    assert.equal(withoutBotMention("<@UVAL>  Ada engineer, thanks <@U2>", "UVAL"), "Ada engineer, thanks <@U2>");
   });
 });

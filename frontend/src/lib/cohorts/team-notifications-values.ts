@@ -31,8 +31,26 @@ function list<T extends { fullName: string; stage: CandidateStage }>(people: T[]
   return lines.join("\n");
 }
 
+/**
+ * How the app is named where it asks to be tagged: its bot user as a Slack
+ * mention, which Slack shows under whatever the app is called, or "@Val" when
+ * the id is not known (a dry run without Slack).
+ */
+export const botMention = (botUserId: string | null) => (botUserId ? `<@${botUserId}>` : "@Val");
+
+/** The line every message in the team's channel ends with: only a reply that tags the app is read. */
+export function tagHint(botUserId: string | null): string {
+  const val = botMention(botUserId);
+  return `_To change a track, reply in this thread and tag ${val}, e.g. "${val} Stephen should be on Engineer"._`;
+}
+
 /** The message, or null when neither list has anyone: nothing is posted for an empty day. */
-export function teamNotificationText(untracked: UntrackedPerson[], stalled: StalledPerson[], link: string): string | null {
+export function teamNotificationText(
+  untracked: UntrackedPerson[],
+  stalled: StalledPerson[],
+  link: string,
+  botUserId: string | null = null,
+): string | null {
   if (untracked.length === 0 && stalled.length === 0) return null;
   const parts: string[] = [];
   if (stalled.length > 0) {
@@ -41,5 +59,5 @@ export function teamNotificationText(untracked: UntrackedPerson[], stalled: Stal
   if (untracked.length > 0) {
     parts.push(`*Need a track, and have none (${untracked.length.toLocaleString()})*\n${list(untracked, () => "")}`);
   }
-  return `${parts.join("\n\n")}\n\n<${link}|Open the Cohort tab>`;
+  return `${parts.join("\n\n")}\n\n${tagHint(botUserId)}\n<${link}|Open the Cohort tab>`;
 }

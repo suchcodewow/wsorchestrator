@@ -204,7 +204,7 @@ export function SlackSyncView({
       !(await confirmDialog({
         title: "Turn Team Notifications on?",
         description: live
-          ? `From the next sync, one message a day goes to #${TEAM_CHANNEL} naming who needs a track and has none, and who has ignored ${STALLED_AFTER_REMINDERS}+ RSVP reminders. A Training administrator's reply in its thread can set a listed person's track.`
+          ? `From the next sync, one message a day goes to #${TEAM_CHANNEL} naming who needs a track and has none, and who has ignored ${STALLED_AFTER_REMINDERS}+ RSVP reminders. A Training administrator's reply in its thread that tags the app can set a listed person's track.`
           : "The sync is in dry run, so the message is logged, not posted, until it goes live.",
         confirmLabel: "Turn on",
       }))
@@ -365,7 +365,7 @@ export function SlackSyncView({
                 ? `Nothing is posted to #${TEAM_CHANNEL}, on the schedule or by Sync Now.`
                 : team.sentToday
                   ? `Today's message has gone to #${TEAM_CHANNEL}; the next goes tomorrow, if anyone still needs a track or has ignored ${STALLED_AFTER_REMINDERS}+ reminders.`
-                  : `Once a day, after the reminders, and with Sync Now, #${TEAM_CHANNEL} is told who needs a track and has none, and who has ignored ${STALLED_AFTER_REMINDERS}+ RSVP reminders. Nothing is posted on a day with no one to name. A Training administrator's reply in the thread, such as "Stephen should be on Engineer", sets that person's track within five minutes.`}
+                  : `Once a day, after the reminders, and with Sync Now, #${TEAM_CHANNEL} is told who needs a track and has none, and who has ignored ${STALLED_AFTER_REMINDERS}+ RSVP reminders. Nothing is posted on a day with no one to name. A Training administrator's reply in the thread that tags the app, such as "@Val Stephen should be on Engineer", sets that person's track at once.`}
             </p>
           </div>
           <Button variant="outline" className="shrink-0" disabled={busy === "team"} onClick={() => setTeam(!team.on)}>
