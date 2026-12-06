@@ -14,6 +14,7 @@ import {
   DOMAIN_LIST,
   EMPLOYEE_LIST,
   FRAME_DOMAIN_LIST,
+  VAL_CHANNEL_LIST,
   HIBOB_SYNC_LIST,
   WORKDAY_EMPLOYEE_LIST,
   WORKDAY_SYNC_LIST,
@@ -1133,7 +1134,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         notes:
           "An event's syncs are left out: GET /api/events/{id}/slack/runs lists them. A run that has said running for over 10 minutes is shown as failed. scope says what a run set out to do: channels, the intake form reminders, or all of it. notes says why a part of it did nothing, such as no active bootcamp or reminders turned off. running says whether a sync is under way, whichever page is asked for; live whether syncs change Slack or are dry runs; configured whether there is a bot token to sync with, from the Slack app's install or the deployment's SLACK_BOT_TOKEN, which is never returned. active is null when no bootcamp is active; a channel's slackChannelId is null until a live sync has found or created it. reminders says whether the intake form's daily reminder is on, whether today's have gone out, and for each form how many in the current cohort are in its stage (asked), how many of them have answered, and how many questions it has; a form with none sends no reminders.",
         query: listQuery(SLACK_SYNC_LIST.sorts, "who started it, the trigger, the status or the error", "desc"),
-        returns: `{ runs: { id, eventId: null, trigger: "schedule" | "manual", scope: "all" | "channels" | "reminders", triggeredBy: string | null, status: "running" | "succeeded" | "skipped" | "failed", dryRun: boolean, startedAt, finishedAt, invited, removed, messaged, notInSlack, failures: number, unfinished: boolean, error: string | null, notes: string[] }[], ${PAGE_FIELDS}, running: boolean, live: boolean, configured: boolean, active: { bootcampId, startDate: "YYYY-MM-DD", channels: { kind: "sales_bootcamp" | "se_bootcamp" | "sales_intermediate" | "se_intermediate", name, slackChannelId: string | null, created: boolean }[] } | null, reminders: { on: boolean, sentToday: boolean, counts: Record<"bootcamp" | "intermediate", { asked: number, answered: number, questions: number }> }, teamNotifications: { on: boolean, sentToday: boolean } }`,
+        returns: `{ runs: { id, eventId: null, trigger: "schedule" | "manual", scope: "all" | "channels" | "reminders", triggeredBy: string | null, status: "running" | "succeeded" | "skipped" | "failed", dryRun: boolean, startedAt, finishedAt, invited, removed, messaged, notInSlack, failures: number, unfinished: boolean, error: string | null, notes: string[] }[], ${PAGE_FIELDS}, running: boolean, live: boolean, configured: boolean, active: { bootcampId, startDate: "YYYY-MM-DD", channels: { kind: "sales_bootcamp" | "se_bootcamp" | "sales_intermediate" | "se_intermediate", name, slackChannelId: string | null, created: boolean }[] } | null, reminders: { on: boolean, sentToday: boolean, counts: Record<"bootcamp" | "intermediate", { asked: number, answered: number, questions: number }> }, teamNotifications: { on: boolean, sentToday: boolean }, valAssistant: boolean }`,
       },
       {
         method: "POST",
@@ -1196,7 +1197,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
           "Whether Slack is live or a dry run (set with PUT /api/settings/slack-mode), and whether the cohort Slack sync sends the intake form's daily reminder and the daily Team Notifications message.",
         access: "trainingAdmin",
         token: true,
-        returns: "{ live: boolean, reminders: boolean, teamNotifications: boolean }",
+        returns: "{ live: boolean, reminders: boolean, teamNotifications: boolean, valAssistant: boolean }",
       },
       {
         method: "PUT",
@@ -1205,7 +1206,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "trainingAdmin",
         token: true,
         notes:
-          "The daily reminder starts off. While it is off, no run sends any; while it is on, the scheduled run and POST /api/cohorts/slack/sync send the reminders that are due, or log them while Slack is in dry run. Whether Slack is live is set with PUT /api/settings/slack-mode, and live is returned here only to read. Team Notifications also start off. While on, the same runs post one message a day to #enablement-team naming the current cohort's people on no track, and those sent 3 or more of the reminders who still have not answered; nothing is posted on a day with neither, or while the test group is on. While on and live, a Training administrator's reply in the thread of a message posted in the last week that tags the app (POST /api/slack/events, with the Team Notifications replies timed job reading the threads every five minutes in case a delivery is missed) sets a listed person's track to Sales, Engineer or Deferred for that person alone, answered in the thread and audited as via slack. QA shares production's Slack workspace, so leave QA in dry run with both off.",
+          "The daily reminder starts off. While it is off, no run sends any; while it is on, the scheduled run and POST /api/cohorts/slack/sync send the reminders that are due, or log them while Slack is in dry run. Whether Slack is live is set with PUT /api/settings/slack-mode, and live is returned here only to read. Team Notifications also start off. While on, the same runs post one message a day to #enablement-team naming the current cohort's people on no track, and those sent 3 or more of the reminders who still have not answered; nothing is posted on a day with neither, or while the test group is on. While on and live, a Training administrator's reply in the thread of a message posted in the last week that tags the app (POST /api/slack/events, with the Team Notifications replies timed job reading the threads every five minutes in case a delivery is missed) sets a listed person's track to Sales, Engineer or Deferred for that person alone, answered in the thread and audited as via slack. The Val assistant also starts off. While on and live, Val answers questions about the current cohort, upcoming bootcamps and released scores in a direct message, or when tagged in a channel on /api/settings/val-channels, showing each person only what they could see in the app (POST /api/slack/events). QA shares production's Slack workspace, so leave QA in dry run with all three off.",
         body: {
           kind: "json",
           fields: [
@@ -1213,11 +1214,16 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
             {
               name: "teamNotifications",
               type: "boolean",
-              note: "true to post the daily Team Notifications message; at least one of the two is required",
+              note: "true to post the daily Team Notifications message",
+            },
+            {
+              name: "valAssistant",
+              type: "boolean",
+              note: "true to let Val answer questions in Slack; at least one of the three is required",
             },
           ],
         },
-        returns: "{ live: boolean, reminders: boolean, teamNotifications: boolean }",
+        returns: "{ live: boolean, reminders: boolean, teamNotifications: boolean, valAssistant: boolean }",
         errors: [{ status: 400, error: "invalid", when: "the body is not that shape" }],
       },
       {
@@ -4373,6 +4379,70 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
       },
       {
         method: "GET",
+        path: "/api/settings/val-channels",
+        summary: "Lists the Slack channels Val answers in, a page at a time.",
+        access: "platform",
+        token: true,
+        notes:
+          "Val answers a direct message, and a message that tags it in one of these channels; anywhere else it says only that it cannot respond there. Channels are kept by name, as Slack shows it.",
+        query: listQuery(VAL_CHANNEL_LIST.sorts, "the channel's name, the note or who added it"),
+        returns: `{ channels: { id, name, note, createdAt, addedBy: string | null }[], ${PAGE_FIELDS} }`,
+      },
+      {
+        method: "POST",
+        path: "/api/settings/val-channels",
+        summary: "Lets Val answer in a Slack channel.",
+        access: "platform",
+        token: true,
+        notes: "The name is lowercased and a leading # dropped. Val must also be in the channel to see a message there.",
+        body: {
+          kind: "json",
+          fields: [
+            { name: "name", type: "string", required: true, note: "lowercase letters, digits, - and _, up to 80 characters" },
+            { name: "note", type: "string", note: "up to 200 characters" },
+          ],
+        },
+        returns: "{ ok: true }",
+        errors: [
+          { status: 400, error: "invalid", when: "the name is not a Slack channel name" },
+          { status: 409, error: "duplicate", when: "the channel is already listed" },
+        ],
+      },
+      {
+        method: "PATCH",
+        path: "/api/settings/val-channels/{id}",
+        summary: "Changes a channel Val answers in, and its note.",
+        access: "platform",
+        token: true,
+        notes: "Sending no note clears it.",
+        params: [{ name: "id", type: "string", required: true }],
+        body: {
+          kind: "json",
+          fields: [
+            { name: "name", type: "string", required: true, note: "lowercase letters, digits, - and _, up to 80 characters" },
+            { name: "note", type: "string", note: "up to 200 characters" },
+          ],
+        },
+        returns: "{ ok: true }",
+        errors: [
+          { status: 400, error: "invalid", when: "the name is not a Slack channel name" },
+          { status: 404, error: "not_found", when: "no such channel" },
+          { status: 409, error: "duplicate", when: "another entry has that name" },
+        ],
+      },
+      {
+        method: "DELETE",
+        path: "/api/settings/val-channels/{id}",
+        summary: "Stops Val answering in a Slack channel.",
+        access: "platform",
+        token: true,
+        notes: "Val then tells anyone who tags it there that it cannot respond in that channel.",
+        params: [{ name: "id", type: "string", required: true }],
+        returns: "{ ok: true }",
+        errors: [{ status: 404, error: "not_found", when: "no such channel" }],
+      },
+      {
+        method: "GET",
         path: "/api/backups",
         summary: "Lists this deployment's Cloud SQL backups, newest first.",
         access: "platform",
@@ -4565,13 +4635,13 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
       {
         method: "POST",
         path: "/api/slack/events",
-        summary: "Receives Slack's Events API: a message that tags the app, acted on at once when it is a reply to Team Notifications.",
+        summary: "Receives Slack's Events API: a message that tags Val, or a direct message to Val, answered at once.",
         access: "internal",
         token: false,
         notes:
-          "Accepts only a JSON post signed by Slack with SLACK_SIGNING_SECRET (the X-Slack-Signature and X-Slack-Request-Timestamp headers, within five minutes); unset, every call is refused. A url_verification answers its challenge. Only app_mention is subscribed: a message in the thread of a Team Notifications message posted in the last week, by a Training administrator, is read by Claude against the people that message named and sets each one asked for to Sales, Engineer or Deferred, for that person alone; the app answers in the thread tagging them. Anyone else who tags it is told only administrators can. Each track set writes an audit row via slack. Does nothing while Team Notifications are off or Slack is in dry run. The Team Notifications replies timed job reads the same threads every five minutes, so a delivery Slack drops is still answered; each reply is acted on once. Any other event is left alone. Answers 200 once signed, even when handling failed, since a retry would find the reply already claimed. Set the app's Event Subscriptions Request URL to this path. Allows 60 seconds.",
+          "Accepts only a JSON post signed by Slack with SLACK_SIGNING_SECRET (the X-Slack-Signature and X-Slack-Request-Timestamp headers, within five minutes); unset, every call is refused. A url_verification answers its challenge. Subscribed: app_mention and message.im; any other event is left alone, as are bots, edits and people from another organization's workspace. Each message is claimed once on its channel and ts, so a direct message that also tags Val, a retry and the Team Notifications replies timed job never answer it twice. In a channel not on /api/settings/val-channels, Val only answers that it cannot respond there. In the thread of a Team Notifications message posted in the last week, while Team Notifications are on, a reply asking for a track change is read by Claude against the people that message named and sets each one to Sales, Engineer or Deferred for that person alone, if the asker is a Training administrator; each track set writes an audit row via slack. Anything else, while the Val assistant is on, is answered as a question by Claude with read-only lookups (the current cohort's counts and people, upcoming bootcamps, and whole-number scores from released bootcamps), limited to what the asker could see in the app; in a direct message the answer goes in a thread on the question. Does nothing while Slack is in dry run. The request body is not kept in the audit trail. Answers 200 once signed, even when handling failed, since a retry would find the message already claimed. Set the app's Event Subscriptions Request URL to this path. Allows 60 seconds.",
         returns:
-          '{ challenge: string } for url_verification; otherwise { ok: boolean, outcome: "changed" | "unclear" | "ignored" | "not_admin" | "failed" | "not_ours" | "skipped" | "already_handled" }',
+          '{ challenge: string } for url_verification; otherwise { ok: boolean, outcome: "answered" | "unanswered" | "refused" | "quiet" | "changed" | "unclear" | "ignored" | "not_admin" | "failed" | "not_ours" | "skipped" | "already_handled" }',
         errors: [
           { status: 400, error: "invalid", when: "the signed body is not JSON" },
           { status: 401, error: "unauthorized", when: "the signature is missing, wrong or stale" },

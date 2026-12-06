@@ -43,18 +43,23 @@ Engineer (Intermediate)."
 
 ## Flow
 
-`POST /api/slack/events` (`handleMention`), or the job (`runTeamReplies`),
-for each reply that tags the app in a recent post's thread:
+Every reply goes through Val's dispatcher (`lib/val/dispatch.ts`,
+[val-assistant.md](val-assistant.md)), from `POST /api/slack/events` or the
+job (`runTeamReplies`), which claims it in `val_messages` and refuses a
+channel not on Allow Channel Responses. Then, for each reply that tags the
+app in a recent post's thread:
 
 1. Signed by Slack (the route), and a person's reply: a `user`, no `bot_id`,
    no subtype but `thread_broadcast`.
 2. Claim it: insert `(post_id, ts)` into `slack_team_replies`; a conflict
    means the other path has it.
-3. Not a Training administrator: answer why not, outcome `not_admin`.
-4. Ask `claude-haiku-5-5`, with the app's mention taken out, what it asks
-   for. Not a request ("thanks @Val"): `ignored`, nothing said. A request it
-   cannot map: `unclear`, and an answer asking them to name the person and the
-   track, or use the Cohort tab.
+3. Ask `claude-haiku-5-5`, with the app's mention taken out, what it asks
+   for. Not a request ("thanks @Val", or a question): `ignored`, and handed
+   back to the dispatcher, which answers it as a question while the Val
+   assistant is on.
+4. A request from someone who is not a Training administrator: answer why
+   not, outcome `not_admin`. A request it cannot map: `unclear`, and an
+   answer asking them to name the person and the track, or use the Cohort tab.
 5. Set each track, and write an audit row for each (`via: "slack"`, actor the
    matched account, action `slack.team_reply`).
 6. Answer in the thread, tagging them: Val's line, what changed, and that it

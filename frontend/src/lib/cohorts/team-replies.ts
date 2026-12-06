@@ -7,23 +7,21 @@
  * does not tag it is left alone. Nothing is read while Team Notifications are
  * off or the Slack sync is in dry run. See docs/team-notification-replies.md.
  *
- * Two paths reach a reply. Slack sends each mention the moment it is written
- * (`handleMention`, from POST /api/slack/events), and the Team Notifications
- * replies timed job reads the same threads every five minutes
- * (`runTeamReplies`) in case a delivery was missed. Claiming the reply first
- * keeps the two from acting on it twice.
+ * Val's dispatcher (`lib/val/dispatch.ts`) brings each reply here, whether
+ * Slack sent it the moment it was written or the five-minute replies job
+ * found it; the dispatcher's claim keeps the two from acting on it twice. A
+ * reply that asks for no track change is handed back, for Val to answer as a
+ * question.
  */
 
 import "server-only";
 
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
-import { and, desc, eq, gte, sql } from "drizzle-orm";
+import { and, desc, eq, gte } from "drizzle-orm";
 import { db } from "@/db";
-import { employees, slackTeamPosts, slackTeamReplies, users, type TeamPostPerson, type TeamReplyOutcome } from "@/db/schema";
+import { slackTeamPosts, slackTeamReplies, type TeamPostPerson, type TeamReplyOutcome } from "@/db/schema";
 import { recordAudit } from "@/lib/audit-record";
-import { getSlackSyncLive } from "@/lib/cohorts/slack-sync";
-import { getTeamNotificationsOn } from "@/lib/cohorts/team-notifications";
 import {
   REPLY_SYSTEM,
   VAL_VOICE_SYSTEM,
@@ -34,8 +32,6 @@ import {
   fallbackLine,
   changedText,
   failedText,
-  isPersonReply,
-  mentionsBot,
   notAdminText,
   readChanges,
   replySchema,
@@ -46,8 +42,8 @@ import {
   type VoiceKind,
 } from "@/lib/cohorts/team-replies-values";
 import { setTrack } from "@/lib/evals/tracks";
-import { canManageTrainingSettings } from "@/lib/roles";
-import { SlackError, SlackOutOfTime, slackClient, slackToken, type SlackClient } from "@/lib/slack";
+import { SlackError, type SlackClient } from "@/lib/slack";
+import type { ValActor } from "@/lib/val/actor";
 
 /** A light model: the reply is a line or two, and the answer one of three tracks for a listed person. */
 export const REPLY_MODEL = "claude-haiku-5-5";
@@ -59,11 +55,7 @@ const POST_DAYS = 7;
 /** The most posts one run reads; one a day, so a week's is seven. */
 const MAX_POSTS = 10;
 
-export type TeamRepliesResult =
-  | { skipped: string }
-  | { posts: number; read: number; changed: number; unclear: number; ignored: number; failed: number; unfinished: boolean };
-
-type ThreadMessage = { ts: string; user?: string; bot_id?: string; subtype?: string; text?: string };
+export type ThreadMessage = { ts: string; user?: string; bot_id?: string; subtype?: string; text?: string };
 
 let client: Anthropic | null = null;
 
@@ -127,49 +119,6 @@ export async function valLine(kind: VoiceKind, facts: string[], reply: string): 
   return fallbackLine(kind);
 }
 
-type Actor = { id: string; email: string; name: string | null; canSetTracks: boolean };
-
-/** The app account a Slack user is, by the email HiBob or Slack has for them; null for none. */
-async function actorOf(slack: SlackClient, slackUserId: string): Promise<Actor | null> {
-  const [known] = await db.select({ email: employees.email }).from(employees).where(eq(employees.slackUserId, slackUserId)).limit(1);
-  let email: string | null = known?.email ?? null;
-  if (!email) {
-    try {
-      const { user } = await slack.call<{ user: { profile?: { email?: string } } }>("users.info", { user: slackUserId });
-      email = user.profile?.email ?? null;
-    } catch (err) {
-      if (!(err instanceof SlackError)) throw err;
-    }
-  }
-  if (!email) return null;
-  const [account] = await db
-    .select({
-      id: users.id,
-      email: users.email,
-      name: users.name,
-      trainingRole: users.trainingRole,
-      isPlatformAdmin: users.isPlatformAdmin,
-    })
-    .from(users)
-    .where(sql`lower(${users.email}) = ${email.trim().toLowerCase()}`)
-    .limit(1);
-  if (!account) return null;
-  // Setting a track needs only the Training role (or platform administration); nothing else in Access bears on it.
-  const canSetTracks = canManageTrainingSettings({
-    workshop: "none",
-    training: account.trainingRole,
-    assessments: null,
-    events: null,
-    platform: account.isPlatformAdmin,
-    activeBootcampStaff: false,
-    bootcampStaff: null,
-    manager: false,
-    participating: false,
-    eventStaff: null,
-  });
-  return { id: account.id, email: account.email ?? email, name: account.name, canSetTracks };
-}
-
 async function finish(postId: string, ts: string, outcome: TeamReplyOutcome, changes: ReplyChange[] = []): Promise<void> {
   await db
     .update(slackTeamReplies)
@@ -187,48 +136,33 @@ async function answer(slack: SlackClient, channel: string, threadTs: string, tex
   }
 }
 
-type Post = { id: string; channelId: string; ts: string; people: TeamPostPerson[] };
-
-/** The app's own Slack user, whom a reply tags to be read. */
-async function botUserOf(slack: SlackClient): Promise<string> {
-  const { user_id } = await slack.call<{ user_id: string }>("auth.test", {});
-  return user_id;
-}
+export type Post = { id: string; channelId: string; ts: string; people: TeamPostPerson[] };
 
 /**
- * One reply that tags the app: claimed, then read and acted on. Returns its
- * outcome, or null when the other path (the event, or the job) had it.
+ * One reply that tags the app in a Team Notifications thread, from `actor`
+ * (null for no app account): read, and acted on if it asks for a track
+ * change. Returns its outcome; `ignored` when it asks for none, for Val to
+ * answer as a question; null when it was read before Val's dispatcher kept
+ * its own claim.
  */
-async function handleReply(
+export async function handleReply(
   slack: SlackClient,
   post: Post,
   m: ThreadMessage,
   cohortUrl: string,
   botUserId: string,
+  actor: ValActor | null,
 ): Promise<TeamReplyOutcome | null> {
   const text = m.text!.trim();
   const said = withoutBotMention(text, botUserId);
   const claimed = await db
     .insert(slackTeamReplies)
-    .values({ postId: post.id, ts: m.ts, slackUserId: m.user!, text })
+    .values({ postId: post.id, ts: m.ts, slackUserId: m.user!, text, actorId: actor?.id ?? null })
     .onConflictDoNothing()
     .returning({ ts: slackTeamReplies.ts });
   if (claimed.length === 0) return null;
 
   try {
-    const actor = await actorOf(slack, m.user!);
-    if (actor)
-      await db
-        .update(slackTeamReplies)
-        .set({ actorId: actor.id })
-        .where(and(eq(slackTeamReplies.postId, post.id), eq(slackTeamReplies.ts, m.ts)));
-    // Only an administrator's words are read; anyone else who tags the app is told why not.
-    if (!actor?.canSetTracks) {
-      await answer(slack, post.channelId, post.ts, notAdminText(m.user!, await valLine("not_admin", [], said)));
-      await finish(post.id, m.ts, "not_admin");
-      return "not_admin";
-    }
-
     const reading = await readReply(post.people, said);
     if (!reading) {
       await answer(slack, post.channelId, post.ts, failedText(m.user!, await valLine("failed", [], said), cohortUrl));
@@ -238,6 +172,12 @@ async function handleReply(
     if (!reading.request) {
       await finish(post.id, m.ts, "ignored");
       return "ignored";
+    }
+    // Only an administrator may change a track; anyone else who asks is told why not.
+    if (!actor?.canSetTracks) {
+      await answer(slack, post.channelId, post.ts, notAdminText(m.user!, await valLine("not_admin", [], said)));
+      await finish(post.id, m.ts, "not_admin");
+      return "not_admin";
     }
     const changes = readChanges(reading, post.people);
     if (changes.length === 0) {
@@ -279,120 +219,35 @@ async function handleReply(
   }
 }
 
-const cohortUrlOf = (appUrl: string) => `${appUrl.replace(/\/+$/, "")}/scheduler/active/cohort`;
+export const cohortUrlOf = (appUrl: string) => `${appUrl.replace(/\/+$/, "")}/scheduler/active/cohort`;
 
-/** Why replies are not being read now, or null when they are. */
-async function replyGate(): Promise<{ skipped: string } | { token: string }> {
-  if (!(await getTeamNotificationsOn())) return { skipped: "Team Notifications are off" };
-  if (!(await getSlackSyncLive())) return { skipped: "Slack is in dry run" };
-  const token = await slackToken();
-  if (!token) return { skipped: "Slack is not connected" };
-  return { token };
-}
-
-/** What Slack's Events API sends when someone tags the app (`app_mention`), as far as this reads it. */
-export type MentionEvent = {
-  type: string;
-  channel?: string;
-  ts?: string;
-  thread_ts?: string;
-  user?: string;
-  bot_id?: string;
-  text?: string;
-};
-
-/**
- * A reply that tags the app, the moment Slack sends it (POST /api/slack/events):
- * acted on if it is in the thread of a recent Team Notifications message,
- * else left alone. The five-minute job reads the same threads, so a delivery
- * Slack drops is still answered; the claim keeps either from acting twice.
- */
-export async function handleMention(
-  event: MentionEvent,
-  appUrl: string,
-  deadline: number,
-): Promise<TeamReplyOutcome | "not_ours" | "skipped" | null> {
-  if (event.type !== "app_mention" || !event.channel || !event.ts || !event.thread_ts) return "not_ours";
-  if (!isPersonReply({ ts: event.ts, user: event.user, bot_id: event.bot_id, text: event.text }, event.thread_ts)) return "not_ours";
+/** The Team Notifications message in the last week whose thread `threadTs` is, or null. */
+export async function recentTeamPost(channelId: string, threadTs: string): Promise<Post | null> {
   const [post] = await db
     .select()
     .from(slackTeamPosts)
     .where(
       and(
-        eq(slackTeamPosts.channelId, event.channel),
-        eq(slackTeamPosts.ts, event.thread_ts),
+        eq(slackTeamPosts.channelId, channelId),
+        eq(slackTeamPosts.ts, threadTs),
         gte(slackTeamPosts.postedAt, new Date(Date.now() - POST_DAYS * 24 * 60 * 60_000)),
       ),
     )
     .limit(1);
-  if (!post) return "not_ours";
-  const gate = await replyGate();
-  if ("skipped" in gate) return "skipped";
-  const slack = slackClient(gate.token, deadline);
-  return handleReply(slack, post, { ts: event.ts, user: event.user, text: event.text }, cohortUrlOf(appUrl), await botUserOf(slack));
+  return post ?? null;
 }
 
-/** One run of the job: every recent post's thread, from just after the newest reply it has read. */
-export async function runTeamReplies(deadline: number, appUrl: string): Promise<TeamRepliesResult> {
-  const gate = await replyGate();
-  if ("skipped" in gate) return gate;
-  const token = gate.token;
-
-  const posts = await db
+/** The posts of the last week, newest first, whose threads the replies job reads. */
+export async function recentTeamPosts(): Promise<(Post & { lastReplyTs: string | null })[]> {
+  return db
     .select()
     .from(slackTeamPosts)
     .where(gte(slackTeamPosts.postedAt, new Date(Date.now() - POST_DAYS * 24 * 60 * 60_000)))
     .orderBy(desc(slackTeamPosts.postedAt))
     .limit(MAX_POSTS);
-  if (posts.length === 0) return { skipped: "No Team Notifications message in the last week" };
+}
 
-  const slack = slackClient(token, deadline);
-  const cohortUrl = cohortUrlOf(appUrl);
-  const tally = { posts: posts.length, read: 0, changed: 0, unclear: 0, ignored: 0, failed: 0, unfinished: false };
-  try {
-    const botUserId = await botUserOf(slack);
-    for (const post of posts) {
-      const replies: ThreadMessage[] = [];
-      let cursor = "";
-      do {
-        const page = await slack.call<{ messages: ThreadMessage[]; response_metadata?: { next_cursor?: string } }>(
-          "conversations.replies",
-          {
-            channel: post.channelId,
-            ts: post.ts,
-            limit: "200",
-            ...(post.lastReplyTs ? { oldest: post.lastReplyTs, inclusive: "false" } : {}),
-            ...(cursor ? { cursor } : {}),
-          },
-        );
-        replies.push(...page.messages);
-        cursor = page.response_metadata?.next_cursor ?? "";
-      } while (cursor);
-
-      let newest = post.lastReplyTs;
-      for (const m of replies.sort((a, b) => Number(a.ts) - Number(b.ts))) {
-        if (m.ts === post.ts) continue;
-        // Only a reply that tags the app is read, as one Slack sends it the moment it is written.
-        if (isPersonReply(m, post.ts) && mentionsBot(m.text!, botUserId)) {
-          const outcome = await handleReply(slack, post, m, cohortUrl, botUserId);
-          if (outcome) {
-            tally.read++;
-            if (outcome === "changed") tally.changed++;
-            else if (outcome === "unclear") tally.unclear++;
-            else if (outcome === "failed") tally.failed++;
-            else tally.ignored++;
-          }
-        }
-        if (!newest || Number(m.ts) > Number(newest)) newest = m.ts;
-      }
-      if (newest !== post.lastReplyTs) {
-        await db.update(slackTeamPosts).set({ lastReplyTs: newest }).where(eq(slackTeamPosts.id, post.id));
-      }
-    }
-  } catch (err) {
-    // Out of time: what was read is kept, and the next run carries on.
-    if (err instanceof SlackOutOfTime) tally.unfinished = true;
-    else throw err;
-  }
-  return tally;
+/** Records the newest reply the job has read in a post's thread. */
+export async function markRepliesRead(postId: string, newest: string): Promise<void> {
+  await db.update(slackTeamPosts).set({ lastReplyTs: newest }).where(eq(slackTeamPosts.id, postId));
 }

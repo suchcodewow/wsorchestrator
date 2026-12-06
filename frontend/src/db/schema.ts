@@ -1212,6 +1212,8 @@ export const EVALS_SETTINGS_KEYS = {
   teamNotificationsOn: "team_notifications_on",
   /** The America/New_York day, `YYYY-MM-DD`, the team message last went out on, so a retried call posts none twice. */
   teamNotificationsSentOn: "team_notifications_sent_on",
+  /** `true` to let Val answer questions in a direct message or an allowed channel. See `lib/val/dispatch.ts`. */
+  valAssistantOn: "val_assistant_on",
   /** `true` while cohort signals go to the test group instead of the cohort. See `lib/cohorts/test-group.ts`. */
   testGroupOn: "test_group_on",
   /** The slug added to every channel and meeting name the test group makes. */
@@ -1911,6 +1913,64 @@ export const slackTeamPosts = pgTable(
     postedAt: timestamp("posted_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("slack_team_posts_message_idx").on(t.channelId, t.ts), index("slack_team_posts_posted_idx").on(t.postedAt)],
+);
+
+/**
+ * The Slack channels Val answers in, by name, as a platform administrator
+ * edits them on Admin Settings → Allow Channel Responses. Anywhere else, and
+ * in any direct message Val is not part of, Val only says it cannot answer
+ * there. See `lib/val/channels.ts`.
+ */
+export const valChannels = pgTable(
+  "val_channels",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Slack's name for the channel, lowercased, without the `#`. */
+    name: text("name").notNull(),
+    note: text("note").notNull().default(""),
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("val_channels_name_idx").on(t.name)],
+);
+
+export const VAL_CHANNEL_LIMITS = { name: 80, note: 200 } as const;
+
+export const VAL_MESSAGE_KINDS = ["dm", "mention", "team_reply"] as const;
+export type ValMessageKind = (typeof VAL_MESSAGE_KINDS)[number];
+export const VAL_MESSAGE_INTENTS = ["refused", "track_change", "question", "chatter"] as const;
+export type ValMessageIntent = (typeof VAL_MESSAGE_INTENTS)[number];
+export const VAL_MESSAGE_STATUSES = ["claimed", "answered", "failed"] as const;
+export type ValMessageStatus = (typeof VAL_MESSAGE_STATUSES)[number];
+
+/**
+ * Each Slack message Val took up, whichever way it arrived (Slack's Events
+ * API, or the Team Notifications replies job). Its key, the message itself,
+ * is the claim: a second delivery of the same message does nothing. It holds
+ * no question or answer text, which may name people and scores. Read by key only.
+ */
+export const valMessages = pgTable(
+  "val_messages",
+  {
+    channelId: text("channel_id").notNull(),
+    ts: text("ts").notNull(),
+    slackUserId: text("slack_user_id").notNull(),
+    /** The app account the Slack user was matched to; null when none was. */
+    actorId: text("actor_id").references(() => users.id, { onDelete: "set null" }),
+    kind: text("kind").$type<ValMessageKind>().notNull(),
+    /** Null until Val has decided what the message is. */
+    intent: text("intent").$type<ValMessageIntent>(),
+    status: text("status").$type<ValMessageStatus>().notNull().default("claimed"),
+    /** The lookups that ran, `{ name, input }[]`; never what they returned. */
+    tools: jsonb("tools").$type<{ name: string; input: unknown }[]>(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.channelId, t.ts] }),
+    check("val_messages_kind_check", sql`${t.kind} in ('dm', 'mention', 'team_reply')`),
+    check("val_messages_intent_check", sql`${t.intent} is null or ${t.intent} in ('refused', 'track_change', 'question', 'chatter')`),
+    check("val_messages_status_check", sql`${t.status} in ('claimed', 'answered', 'failed')`),
+  ],
 );
 
 export const TEAM_REPLY_OUTCOMES = ["not_admin", "ignored", "unclear", "changed", "failed"] as const;

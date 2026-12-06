@@ -21,7 +21,7 @@ import { syncWorkdayEmployees } from "@/lib/evals/workday";
 import { runMeetingSync, SYNC_STATUS_FOR } from "@/lib/evals/meeting-sync";
 import { runEventRsvpReminders } from "@/lib/events/rsvp-reminders";
 import { REMINDER_STATUS_FOR, runDiagnosticReminders } from "@/lib/iris/reminders";
-import { runTeamReplies } from "@/lib/cohorts/team-replies";
+import { runTeamReplies } from "@/lib/val/dispatch";
 
 export type TimedJobContext = {
   /** The app's own URL, for links a run sends out. */

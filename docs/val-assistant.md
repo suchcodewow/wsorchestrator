@@ -1,6 +1,7 @@
 # Val: direct messages and questions
 
-Status: design, reviewed, not built. It builds on
+Status: built (`frontend/src/lib/val/`), behind the Val assistant toggle,
+which starts off. It builds on
 [team-notification-replies.md](team-notification-replies.md), and everything
 Val says follows that document's "Val's voice" rule: Val is a real, if
 digital, spirited assistant, speaks in the first person, and writes each
@@ -11,8 +12,10 @@ answer fresh.
 People talk to Val in two places:
 
 - **A direct message to Val.** "how many managers are in the current cohort?"
-- **A message that tags Val** in a channel Val is in. "hey @Val, who got an
-  overall score of 2 in the last 3 bootcamps?"
+- **A message that tags Val** in a channel on Admin Settings → **Allow Channel
+  Responses**. "hey @Val, who got an overall score of 2 in the last 3
+  bootcamps?" The list starts with #enablement-team alone, whose members are
+  all Training or Assessments administrators, or their managers.
 
 Val answers simple questions about the app's data in Val's voice: "Ooh, good
 one! Seven people in the current cohort manage people." The one thing Val
@@ -40,13 +43,18 @@ Every message that reaches Val goes through one dispatcher,
    different `event_id`s. A Slack retry and the backstop see the same message
    again. All of these hit the same key, so only the first does anything.
    `slack_team_replies` keeps its outcome record, but the claim moves here.
-3. **Decide once what it is.**
+3. **Refuse a channel not on the list.** Tagged anywhere but a direct
+   message or an allowed channel, Val answers, in the thread, exactly "Sorry,
+   this is not a direct message or channel I can respond to for security
+   reasons", whatever the toggles say, and does nothing else. This covers
+   Team Notifications threads too.
+4. **Decide once what it is.**
    - **A track change:** a reply in a Team Notifications thread that the
      reply reader maps to listed people. It runs as it does today.
    - **A question:** everything else, and a Team Notifications reply the
      reader marks as not a track request. A question in a Team Notifications
      thread is answered, not told "I couldn't tell who".
-   - **Neither:** "thanks @Val" gets a short reply in Val's voice, or nothing.
+   - "thanks @Val" is a question too, and gets a short warm answer.
 
 ### 2. Lookups are a fixed set of tools, never model-written SQL
 
@@ -59,7 +67,7 @@ capped rows; Claude writes the answer from what they return. The first set:
 | `cohort_counts` | How many in the current cohort, by stage, track, RSVP, deferred, manages people | `currentCohortSummary`, plus a manager count | `canSeeCurrentCohort` |
 | `cohort_people` | Who in the cohort, by stage, track, RSVP'd or not, manages people or not (at most 50 names) | `listCurrentCohort` | `canSeeCurrentCohort` |
 | `upcoming_bootcamps` | When the next bootcamps are | `upcomingBootcamps`, as `/val` | everyone |
-| `bootcamp_scores` | Who scored what in the last _n_ released bootcamps (at most 6), by stage, with a score or range (at most 50 rows) | a new list function beside `listBootcampRecords` | anyone, scoped by `BootcampReader` |
+| `bootcamp_scores` | Who scored what in the last _n_ released bootcamps (at most 6), by stage, with a whole score or range (at most 50 rows) | `bootcampScores` in `lib/reporting/bootcamp.ts` | anyone with an account, scoped by `BootcampReader` |
 
 Filtering happens in SQL, never on rows already fetched:
 
@@ -71,6 +79,10 @@ Filtering happens in SQL, never on rows already fetched:
   `inReach`, so it shows only released classes and only people the asker may
   see. `inReach` leaves the asker out of their own results, as the page does.
   It filters by the last _n_ bootcamps' ids, the stage, and a score range.
+- **Scores are whole numbers, always.** A class score is the one-decimal
+  average Reporting stores, rounded as `wholeScore` rounds it (2.5 is 3),
+  in SQL, before any filter: "a score of 2" means a whole 2. Val never shows
+  a decimal score, as nothing customer-facing does.
 
 "Manages people" means what it means everywhere else in the app: the last
 HiBob sync has someone active reporting to them.
@@ -90,15 +102,16 @@ never guesses. New tools are reviewed changes, each with its own check.
   their own org, as on Reporting.
 - **No app account:** they can ask about upcoming bootcamps and nothing else.
 
-### 4. Names and scores never reach a channel
+### 4. Only direct messages and listed channels
 
-`cohort_people` and `bootcamp_scores` are marked personal. In a DM, Val
-answers in full. Tagged in a channel, Val answers counts and dates there. If a
-personal tool runs, the channel gets only a fixed line Val doesn't write, with
-no facts in it: "I've sent you the details in a DM! 📬". The full answer goes
-by DM. The model's channel answer is written before it sees anything personal,
-so nothing it wrote after can leak. Track changes in a Team Notifications
-thread are unchanged, since that list is already the channel's.
+Val answers in full in a direct message and in a channel on Allow Channel
+Responses, each answer limited to what the asker could see. Everywhere else
+it only refuses (step 3 above). There is no "details by DM" path: the
+channels on the list are ones whose members may see the data anyway. A
+platform administrator edits the list (`val_channels`, by Slack's channel
+name, read fresh on each message; a channel's name is looked up with
+`conversations.info` and remembered for ten minutes). Val must also be in a
+channel to see a message there.
 
 ### 5. Context, as data
 
@@ -140,12 +153,16 @@ fix one feature.
 
 ## Storage (one migration)
 
+`val_channels`: `id`, `name` (unique, Slack's name lowercased), `note`,
+`created_by`, `created_at`. The migration adds `enablement-team` when it
+creates the table, and never again, so removing it stays removed.
+
 `val_messages`:
 
 - `channel_id` and `ts`: the primary key, and the claim.
 - `slack_user_id` and `actor_id`.
 - `kind`: `dm`, `mention` or `team_reply`.
-- `intent`: `track_change`, `question` or `chatter`.
+- `intent`: `refused`, `track_change` or `question`.
 - `status`: `claimed`, `answered` or `failed`.
 - `tools` jsonb: the names and arguments of the tools that ran, not their
   results.
@@ -153,8 +170,11 @@ fix one feature.
 
 It holds no question or answer text, since those may hold names and scores and
 Slack keeps them already. It is read by key only. Asking reads data and changes
-nothing, so it writes no audit row; track changes keep their `via: "slack"`
-rows. The events route stays wrapped in `audited`.
+nothing, so it writes no audit row of its own; track changes keep their
+`via: "slack"` rows. The events route stays wrapped in `audited`, but keeps
+its request body off the record (`noteAudit({ omitBody: true })`), so a
+private question never lands in the audit trail; only the event type and the
+outcome do.
 
 ## Settings and API
 
@@ -162,7 +182,11 @@ rows. The events route stays wrapped in `audited`.
   Scheduler → Active bootcamp → Slack, starting off, set through the existing
   `PUT /api/cohorts/slack/settings` (`valAssistant: boolean`), audited. While
   it's off, Val stays quiet: DMs and mentions outside Team Notifications
-  threads are left alone. Nothing is sent in dry run.
+  threads are left alone, though a channel not on the list still gets the
+  refusal. Nothing is read or sent in dry run.
+- **Allow Channel Responses:** Admin Settings tab, platform administrators,
+  `GET`/`POST /api/settings/val-channels` and `PATCH`/`DELETE
+  /api/settings/val-channels/{id}`, each audited.
 - **Events route:** `POST /api/slack/events` gains `message.im`. Its API
   reference entry says so.
 
@@ -189,12 +213,12 @@ about one or two US cents. A hundred a week is a few dollars a month.
 - Questions about workshops, labs, events or Mimir.
 - Group DMs, and memory across threads.
 
-## Open questions for the user
+## Decided with the user
 
-1. **"Overall score of 2":** class scores are averages on the 1–4 scale (for
-   example 2.4). Does "2" mean rounded to 2 (1.5 up to 2.5), or 2.0 up to
-   2.9?
-2. **Who may ask:** anyone with an app account, scoped as above, or only
-   Training viewers and up?
-3. **Names in channels:** is a DM with the details right, or should Val
-   decline personal questions outside DMs?
+1. **"Overall score of 2"** means a whole score of 2: the average rounded as
+   everywhere else (1.5 up to 2.5). Only whole numbers are ever shown.
+2. **Who may ask:** Val answers only in direct messages and the channels on
+   Allow Channel Responses, starting with #enablement-team; everyone gets
+   only what they could see in the app.
+3. **Names in channels:** no channel outside the list gets an answer, so no
+   DM pointer is needed.

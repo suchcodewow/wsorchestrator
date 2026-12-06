@@ -196,7 +196,7 @@ async function writeRequest(
   }
 
   const detail: Record<string, unknown> = { ...scope.note.detail };
-  if (body !== undefined) detail.body = body;
+  if (body !== undefined && !scope.note.omitBody) detail.body = body;
   if (status >= 400 && typeof response?.error === "string") detail.error = response.error;
 
   await recordAudit({

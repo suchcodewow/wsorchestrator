@@ -12,6 +12,7 @@ import { getIntakeRemindersOn, intakeRemindersSentToday, outstandingIntake } fro
 import { parseListQuery } from "@/lib/paging";
 import { envSlackToken } from "@/lib/slack";
 import { getSlackInstallation, slackApp } from "@/lib/slack-app";
+import { getValAssistantOn } from "@/lib/val/dispatch";
 import { SlackSyncView } from "./slack-view";
 import { activeTabGate } from "../gate";
 
@@ -19,7 +20,7 @@ export default async function SlackPage({ searchParams }: { searchParams: Promis
   await activeTabGate("/scheduler/active/slack");
   const params = await searchParams;
   const query = parseListQuery(params, SLACK_SYNC_LIST);
-  const [page, running, live, active, installation, remindersOn, sentToday, { counts }, teamOn, teamSentToday] = await Promise.all([
+  const [page, running, live, active, installation, remindersOn, sentToday, { counts }, teamOn, teamSentToday, valOn] = await Promise.all([
     listSlackSyncRuns(query),
     slackSyncInProgress(),
     getSlackSyncLive(),
@@ -30,6 +31,7 @@ export default async function SlackPage({ searchParams }: { searchParams: Promis
     outstandingIntake(),
     getTeamNotificationsOn(),
     teamNotificationsSentToday(),
+    getValAssistantOn(),
   ]);
   const envToken = Boolean(envSlackToken());
 
@@ -45,6 +47,7 @@ export default async function SlackPage({ searchParams }: { searchParams: Promis
       active={active}
       reminders={{ on: remindersOn, sentToday, counts }}
       team={{ on: teamOn, sentToday: teamSentToday }}
+      valAssistant={valOn}
       query={query}
       running={running}
       page={{

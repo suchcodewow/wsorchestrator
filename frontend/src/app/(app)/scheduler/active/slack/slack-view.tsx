@@ -14,6 +14,7 @@ import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import {
   AlertTriangle,
+  Bot,
   CalendarClock,
   CheckCircle2,
   ExternalLink,
@@ -134,6 +135,7 @@ export function SlackSyncView({
   active,
   reminders,
   team,
+  valAssistant,
   query,
   page,
   running: syncing,
@@ -144,6 +146,8 @@ export function SlackSyncView({
   active: ActiveChannels;
   reminders: ReminderStatus;
   team: TeamNotificationStatus;
+  /** Whether Val answers questions in direct messages and the allowed channels. */
+  valAssistant: boolean;
   query: ListQuery<SlackSyncSort>;
   page: Page<SlackRun>;
   /** Whether a sync is under way now, whichever page this is. */
@@ -153,7 +157,7 @@ export function SlackSyncView({
   const sortProps = { sort: query.sort, dir: query.dir };
   const router = useRouter();
   const rowLink = useRowLink();
-  const [busy, setBusy] = useState<"sync" | "preview" | "reminders" | "team" | null>(null);
+  const [busy, setBusy] = useState<"sync" | "preview" | "reminders" | "team" | "val" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -191,6 +195,38 @@ export function SlackSyncView({
       } else {
         router.push(`/scheduler/active/slack/${body.runId}`);
       }
+    } catch {
+      setError("Could not reach the server.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function setVal(next: boolean) {
+    if (
+      next &&
+      !(await confirmDialog({
+        title: "Let Val answer questions?",
+        description: live
+          ? "Val will answer questions about the cohort, bootcamps and scores in direct messages and in the channels on Admin Settings → Allow Channel Responses, showing each person only what they could see in the app."
+          : "The sync is in dry run, so Val reads and answers nothing until it goes live.",
+        confirmLabel: "Turn on",
+      }))
+    ) {
+      return;
+    }
+    setBusy("val");
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/cohorts/slack/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ valAssistant: next }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) setError(message(body, res.status));
+      else router.refresh();
     } catch {
       setError("Could not reach the server.");
     } finally {
@@ -371,6 +407,22 @@ export function SlackSyncView({
           <Button variant="outline" className="shrink-0" disabled={busy === "team"} onClick={() => setTeam(!team.on)}>
             {busy === "team" && <Loader2 className="animate-spin" />}
             {team.on ? "Turn off" : "Turn on"}
+          </Button>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4 sm:flex-nowrap">
+          <div className="min-w-0 space-y-0.5">
+            <p className="flex items-center gap-2 text-sm font-medium">
+              <Bot className="size-3.5 text-muted-foreground" />
+              Val assistant
+              {valAssistant ? <Badge>On</Badge> : <Badge variant="secondary">Off</Badge>}
+            </p>
+            <p className="text-sm text-muted-foreground">
+              {valAssistant ? "Val answers questions in direct messages and the allowed channels." : "Val answers no questions."}
+            </p>
+          </div>
+          <Button variant="outline" className="shrink-0" disabled={busy === "val"} onClick={() => setVal(!valAssistant)}>
+            {busy === "val" && <Loader2 className="animate-spin" />}
+            {valAssistant ? "Turn off" : "Turn on"}
           </Button>
         </div>
         {active ? (

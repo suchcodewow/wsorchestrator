@@ -302,6 +302,9 @@ export type FrameDomainSort = (typeof FRAME_DOMAIN_LIST.sorts)[number];
 /** It shares the Allowed Domains tab with DOMAIN_LIST, so its sort and page are prefixed. */
 export const FRAME_DOMAIN_PREFIX = "frame";
 
+export const VAL_CHANNEL_LIST = spec(["name", "note", "addedBy"]);
+export type ValChannelSort = (typeof VAL_CHANNEL_LIST.sorts)[number];
+
 export const REPO_LIST = spec(["identifier", "providerRepo", "scope", "addedBy"]);
 export type RepoSort = (typeof REPO_LIST.sorts)[number];
 
