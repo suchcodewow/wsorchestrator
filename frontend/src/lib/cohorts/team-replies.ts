@@ -26,7 +26,12 @@ import { getSlackSyncLive } from "@/lib/cohorts/slack-sync";
 import { getTeamNotificationsOn } from "@/lib/cohorts/team-notifications";
 import {
   REPLY_SYSTEM,
+  VAL_VOICE_SYSTEM,
   buildReplyPrompt,
+  buildVoicePrompt,
+  changeFact,
+  cleanVoice,
+  fallbackLine,
   changedText,
   failedText,
   isPersonReply,
@@ -38,6 +43,7 @@ import {
   withoutBotMention,
   type ReplyChange,
   type ReplyReading,
+  type VoiceKind,
 } from "@/lib/cohorts/team-replies-values";
 import { setTrack } from "@/lib/evals/tracks";
 import { canManageTrainingSettings } from "@/lib/roles";
@@ -90,6 +96,35 @@ export async function readReply(people: TeamPostPerson[], text: string): Promise
     console.warn(`team replies: reading a reply with ${REPLY_MODEL} failed`, err);
     return null;
   }
+}
+
+/**
+ * The line Val opens an answer with, written fresh each time in Val's own
+ * voice; one of a few varied fallbacks when it cannot be had. Only the
+ * opening: the facts are added after it, exactly.
+ */
+export async function valLine(kind: VoiceKind, facts: string[], reply: string): Promise<string> {
+  if (process.env.ANTHROPIC_API_KEY) {
+    client ??= new Anthropic();
+    try {
+      const message = await client.messages.create(
+        {
+          model: REPLY_MODEL,
+          max_tokens: 200,
+          system: VAL_VOICE_SYSTEM,
+          messages: [{ role: "user", content: buildVoicePrompt(kind, facts, reply) }],
+        },
+        { timeout: TIMEOUT_MS, maxRetries: 1 },
+      );
+      if (message.stop_reason !== "refusal") {
+        const line = cleanVoice(message.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join(" "));
+        if (line) return line;
+      }
+    } catch (err) {
+      console.warn(`team replies: Val's line with ${REPLY_MODEL} failed`, err);
+    }
+  }
+  return fallbackLine(kind);
 }
 
 type Actor = { id: string; email: string; name: string | null; canSetTracks: boolean };
@@ -172,6 +207,7 @@ async function handleReply(
   botUserId: string,
 ): Promise<TeamReplyOutcome | null> {
   const text = m.text!.trim();
+  const said = withoutBotMention(text, botUserId);
   const claimed = await db
     .insert(slackTeamReplies)
     .values({ postId: post.id, ts: m.ts, slackUserId: m.user!, text })
@@ -188,14 +224,14 @@ async function handleReply(
         .where(and(eq(slackTeamReplies.postId, post.id), eq(slackTeamReplies.ts, m.ts)));
     // Only an administrator's words are read; anyone else who tags the app is told why not.
     if (!actor?.canSetTracks) {
-      await answer(slack, post.channelId, post.ts, notAdminText(m.user!));
+      await answer(slack, post.channelId, post.ts, notAdminText(m.user!, await valLine("not_admin", [], said)));
       await finish(post.id, m.ts, "not_admin");
       return "not_admin";
     }
 
-    const reading = await readReply(post.people, withoutBotMention(text, botUserId));
+    const reading = await readReply(post.people, said);
     if (!reading) {
-      await answer(slack, post.channelId, post.ts, failedText(m.user!, cohortUrl, botUserId));
+      await answer(slack, post.channelId, post.ts, failedText(m.user!, await valLine("failed", [], said), cohortUrl));
       await finish(post.id, m.ts, "failed");
       return "failed";
     }
@@ -205,7 +241,7 @@ async function handleReply(
     }
     const changes = readChanges(reading, post.people);
     if (changes.length === 0) {
-      await answer(slack, post.channelId, post.ts, unclearText(m.user!, cohortUrl, botUserId));
+      await answer(slack, post.channelId, post.ts, unclearText(m.user!, await valLine("unclear", [], said), cohortUrl));
       await finish(post.id, m.ts, "unclear");
       return "unclear";
     }
@@ -232,7 +268,9 @@ async function handleReply(
       });
       (set.ok ? done : failed).push(change);
     }
-    await answer(slack, post.channelId, post.ts, changedText(m.user!, done, failed, cohortUrl, botUserId));
+    const kind: VoiceKind = failed.length === 0 ? "changed" : done.length > 0 ? "partial" : "failed";
+    const facts = [...done.map((c) => `set ${changeFact(c)}`), ...failed.map((c) => `could not set ${changeFact(c)}`)];
+    await answer(slack, post.channelId, post.ts, changedText(m.user!, await valLine(kind, facts, said), done, failed, cohortUrl));
     await finish(post.id, m.ts, done.length > 0 ? "changed" : "failed", done);
     return done.length > 0 ? "changed" : "failed";
   } catch (err) {

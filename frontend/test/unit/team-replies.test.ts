@@ -2,8 +2,12 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { TeamPostPerson } from "../../src/db/schema";
 import {
+  FALLBACK_LINES,
   buildReplyPrompt,
+  buildVoicePrompt,
   changedText,
+  cleanVoice,
+  fallbackLine,
   isPersonReply,
   mentionsBot,
   notAdminText,
@@ -55,35 +59,62 @@ describe("reading Claude's answer", () => {
 });
 
 describe("the answer in the thread", () => {
-  it("tags the person, names each change and says it is for them alone", () => {
-    const text = changedText("U123", [{ person: PEOPLE[0]!, track: "engineer" }], [], COHORT, "UVAL");
-    assert.ok(text.startsWith("<@U123> You bet. It's done: Ada Lovelace → Engineer (Intermediate)."));
-    assert.match(
+  const TAB = "<https://example.test/scheduler/active/cohort|the Cohort tab>";
+
+  it("opens with Val's line, then lists each change exactly, and asks to be tagged", () => {
+    const text = changedText("U123", "All sorted!", [{ person: PEOPLE[0]!, track: "engineer" }], [], COHORT);
+    assert.equal(
       text,
-      /Set for them alone, and kept until someone picks Automatic on <https:\/\/example\.test\/scheduler\/active\/cohort\|the Cohort tab>\./,
+      `<@U123> All sorted!\n• Ada Lovelace → Engineer (Intermediate)\n_I set that for them alone, and it stays put until someone picks Automatic on ${TAB}. Need anything else? Please tag me!_`,
     );
   });
 
   it("says which could not be set", () => {
-    const text = changedText("U123", [], [{ person: PEOPLE[1]!, track: "sales" }], COHORT, "UVAL");
-    assert.doesNotMatch(text, /You bet/);
-    assert.match(text, /I couldn't set Grace Hopper → Sales \(Bootcamp\)/);
+    const text = changedText("U123", "One snag.", [], [{ person: PEOPLE[1]!, track: "sales" }], COHORT);
+    assert.match(text, /• I couldn't set Grace Hopper → Sales \(Bootcamp\), so that one needs/);
+    assert.match(text, /_Need anything else\? Please tag me!_$/);
   });
 
-  it("asks again when it cannot tell", () => {
-    assert.match(unclearText("U9", COHORT, "UVAL"), /^<@U9> I couldn't tell who or which track\./);
-  });
-
-  it("always ends by asking to be tagged, by the app's own mention or as @Val", () => {
-    assert.match(
-      changedText("U1", [{ person: PEOPLE[0]!, track: "sales" }], [], COHORT, "UVAL"),
-      /\n_Tag <@UVAL> in a reply in this thread for another change\._$/,
+  it("asks again in Val's own words when it cannot tell", () => {
+    assert.equal(
+      unclearText("U9", "Hmm, help me out?", COHORT),
+      `<@U9> Hmm, help me out?\n_Give me a name from the list and Sales, Engineer or Deferred, or use ${TAB}. Please tag me when you do!_`,
     );
-    assert.match(unclearText("U1", COHORT, null), /\n_Tag @Val in a reply in this thread for another change\._$/);
   });
 
-  it("tells someone who may not change tracks why not", () => {
-    assert.equal(notAdminText("U5"), "<@U5> Sorry, only Training administrators can change tracks from here.");
+  it("still says only administrators can, whatever Val's line says", () => {
+    assert.equal(
+      notAdminText("U5", "I wish I could!"),
+      "<@U5> I wish I could!\n_Only Training administrators can change tracks through me._",
+    );
+  });
+});
+
+describe("Val's voice", () => {
+  it("tells Val the situation and the facts, and marks the reply as data", () => {
+    const prompt = buildVoicePrompt("changed", ["set Ada Lovelace → Engineer (Intermediate)"], "Ada <engineer>");
+    assert.match(prompt, /<situation>You made every change they asked for\.<\/situation>/);
+    assert.match(prompt, /<fact>set Ada Lovelace → Engineer \(Intermediate\)<\/fact>/);
+    assert.match(prompt, /<reply>Ada &lt;engineer&gt;<\/reply>/);
+  });
+
+  it("keeps Val's line to one plain line Slack cannot turn into a link, tag or format", () => {
+    assert.equal(cleanVoice('  "All *done* <@U1>\n_yay_!"  '), "All done @U1 yay!");
+    assert.equal(cleanVoice("   "), null);
+    assert.equal(cleanVoice("x".repeat(300))!.length, 218);
+  });
+
+  it("falls back on varied lines, never one stock phrase", () => {
+    for (const lines of Object.values(FALLBACK_LINES)) assert.ok(lines.length >= 2);
+    assert.notEqual(
+      fallbackLine("changed", () => 0),
+      fallbackLine("changed", () => 0.99),
+    );
+    assert.ok(
+      !Object.values(FALLBACK_LINES)
+        .flat()
+        .some((l) => l.startsWith("You bet")),
+    );
   });
 });
 

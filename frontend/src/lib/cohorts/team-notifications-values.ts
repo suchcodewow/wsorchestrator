@@ -38,10 +38,10 @@ function list<T extends { fullName: string; stage: CandidateStage }>(people: T[]
  */
 export const botMention = (botUserId: string | null) => (botUserId ? `<@${botUserId}>` : "@Val");
 
-/** The line every message in the team's channel ends with: only a reply that tags the app is read. */
+/** The line every message Val posts in the team's channel ends with, in Val's own voice: only a reply that tags Val is read. */
 export function tagHint(botUserId: string | null): string {
   const val = botMention(botUserId);
-  return `_To change a track, reply in this thread and tag ${val}, e.g. "${val} Stephen should be on Engineer"._`;
+  return `_Want me to change someone's track? Please tag me in this thread, like ${val} Stephen should be on Engineer, and I'll take it from there!_`;
 }
 
 /** The message, or null when neither list has anyone: nothing is posted for an empty day. */

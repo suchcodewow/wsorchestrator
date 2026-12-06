@@ -57,10 +57,23 @@ for each reply that tags the app in a recent post's thread:
    track, or use the Cohort tab.
 5. Set each track, and write an audit row for each (`via: "slack"`, actor the
    matched account, action `slack.team_reply`).
-6. Answer in the thread, tagging them: what changed, and that it is pinned.
+6. Answer in the thread, tagging them: Val's line, what changed, and that it
+   is pinned.
 
 A reply that fails part-way stays claimed with outcome `failed` and is not
 tried again; the answer says to use the Cohort tab.
+
+## Val's voice
+
+Val is a real, if digital, spirited assistant, and every message from Val is
+written in the first person: "Please tag me!", never "Tag @Val". Each answer
+opens with a line Val writes fresh for that answer (`VAL_VOICE_SYSTEM`,
+`claude-haiku-5-5`, plain text), so no two read the same. The facts come
+after it on lines of their own, built by the app: who changed, to what, at
+which stage, and that only administrators may. The line may only mention
+names and tracks from those facts, and is cleaned of Slack markup, so it
+cannot tag anyone or link anywhere. With no model to hand, Val picks one of
+a few varied fallback lines (`FALLBACK_LINES`).
 
 ## The model
 
