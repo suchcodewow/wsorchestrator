@@ -318,6 +318,20 @@ export async function currentCohortEmails(): Promise<
 }
 
 /**
+ * Everyone on the Cohort tab with no track yet, the "Not on a track" filter,
+ * with their stage and email, by stage then name. One row per candidate, not
+ * a page: the team's daily Slack message names all of them.
+ */
+export async function currentCohortUntracked(): Promise<{ email: string; fullName: string; stage: CandidateStage }[]> {
+  const cutoffs = await getCandidateCutoffs();
+  return db
+    .select({ email: sql<string>`lower(${e.email})`, fullName: e.fullName, stage: candidateStage })
+    .from(e)
+    .where(and(isCandidate(cutoffs), isNull(e.track)))
+    .orderBy(candidateStage, sql`lower(${e.fullName})`, e.id);
+}
+
+/**
  * Each current-cohort candidate a Google meeting for `stage` and on `track`
  * ("both" for either) is for, with the time zone on record, null for those
  * with none: the names behind the time zone map on the Google meetings tab.

@@ -7,6 +7,7 @@
 
 import { activeCohortChannels, getSlackSyncLive, listSlackSyncRuns, slackSyncInProgress } from "@/lib/cohorts/slack-sync";
 import { SLACK_SYNC_LIST } from "@/lib/list-specs";
+import { getTeamNotificationsOn, teamNotificationsSentToday } from "@/lib/cohorts/team-notifications";
 import { getIntakeRemindersOn, intakeRemindersSentToday, outstandingIntake } from "@/lib/logistics/intake-reminders";
 import { parseListQuery } from "@/lib/paging";
 import { envSlackToken } from "@/lib/slack";
@@ -18,7 +19,7 @@ export default async function SlackPage({ searchParams }: { searchParams: Promis
   await activeTabGate("/scheduler/active/slack");
   const params = await searchParams;
   const query = parseListQuery(params, SLACK_SYNC_LIST);
-  const [page, running, live, active, installation, remindersOn, sentToday, { counts }] = await Promise.all([
+  const [page, running, live, active, installation, remindersOn, sentToday, { counts }, teamOn, teamSentToday] = await Promise.all([
     listSlackSyncRuns(query),
     slackSyncInProgress(),
     getSlackSyncLive(),
@@ -27,6 +28,8 @@ export default async function SlackPage({ searchParams }: { searchParams: Promis
     getIntakeRemindersOn(),
     intakeRemindersSentToday(),
     outstandingIntake(),
+    getTeamNotificationsOn(),
+    teamNotificationsSentToday(),
   ]);
   const envToken = Boolean(envSlackToken());
 
@@ -41,6 +44,7 @@ export default async function SlackPage({ searchParams }: { searchParams: Promis
       live={live}
       active={active}
       reminders={{ on: remindersOn, sentToday, counts }}
+      team={{ on: teamOn, sentToday: teamSentToday }}
       query={query}
       running={running}
       page={{

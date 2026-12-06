@@ -63,33 +63,25 @@ import {
   CircleAlert,
   CircleCheck,
   CircleDashed,
-  CircleHelp,
   CircleMinus,
   CircleX,
   Copy,
   Check,
-  Code,
-  GraduationCap,
-  Handshake,
   Loader2,
-  MailQuestion,
   Pin,
   Printer,
   RotateCcw,
   UserPlus,
-  Users,
   X,
-  type LucideIcon,
 } from "lucide-react";
-import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Fragment, useState, useTransition } from "react";
 import { formatDate, formatWhen } from "@/lib/format-values";
 import { ReferenceRow, useReferenceRow } from "./reference-row";
 
-const STAGE_COUNTERS: { stage: CandidateStage; label: string; Icon: LucideIcon }[] = [
-  { stage: "bootcamp", label: "Bootcamp", Icon: Users },
-  { stage: "intermediate", label: "Intermediate", Icon: GraduationCap },
+const STAGE_COUNTERS: { stage: CandidateStage; label: string }[] = [
+  { stage: "bootcamp", label: "Bootcamp" },
+  { stage: "intermediate", label: "Intermediate" },
 ];
 
 /**
@@ -97,11 +89,11 @@ const STAGE_COUNTERS: { stage: CandidateStage; label: string; Icon: LucideIcon }
  * it holds anyone. `onlyWhenAny` hides one that is empty: Other, which only an
  * attendee added by hand is on, though it always counts toward each stage.
  */
-const TRACK_COUNTERS: { track: CurrentTrack; label: string; Icon: LucideIcon; warn?: boolean; onlyWhenAny?: boolean }[] = [
-  { track: "sales", label: "Sales", Icon: Handshake },
-  { track: "engineer", label: "Engineer", Icon: Code },
-  { track: "other", label: "Other", Icon: Users, onlyWhenAny: true },
-  { track: "undecided", label: "Needs track selected", Icon: CircleHelp, warn: true },
+const TRACK_COUNTERS: { track: CurrentTrack; label: string; warn?: boolean; danger?: boolean; onlyWhenAny?: boolean }[] = [
+  { track: "sales", label: "Sales" },
+  { track: "engineer", label: "Engineer" },
+  { track: "other", label: "Other", onlyWhenAny: true },
+  { track: "undecided", label: "Not on a track", danger: true },
 ];
 
 const COLUMNS: { column: CurrentCohortSort; label: string }[] = [
@@ -318,70 +310,45 @@ export function CurrentCohortView({
 
   return (
     <motion.div variants={staggerParent(0.05)} initial="hidden" animate="show" className="space-y-3">
-      <motion.div variants={riseChild}>
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          {activeBootcamp ? (
-            <>
-              Active bootcamp: <span className="font-medium text-foreground">{formatDate(activeBootcamp.startDate)}</span>,{" "}
-              {[
-                activeBootcamp.btcDays !== null && `${activeBootcamp.btcDays} days of bootcamp`,
-                activeBootcamp.intDays !== null &&
-                  `${activeBootcamp.intDays} days of intermediate${activeBootcamp.intStartDay > 1 ? ` from day ${activeBootcamp.intStartDay}` : ""}`,
-              ]
-                .filter(Boolean)
-                .join(", with ")}
-              .
-            </>
-          ) : (
-            <>
-              No bootcamp is active.{" "}
-              <Link href="/scheduler" className="underline underline-offset-2 hover:text-foreground">
-                Scheduler
-              </Link>
-            </>
-          )}
-        </p>
-      </motion.div>
-
-      <motion.div variants={riseChild} role="group" aria-label="Stage" className={COUNTER_GRID}>
-        {STAGE_COUNTERS.map(({ stage, label, Icon }) => (
-          <Counter
-            key={stage}
-            label={label}
-            Icon={Icon}
-            count={stageCount(stage)}
-            on={filter.stage === stage}
-            disabled={pending}
-            onClick={() => toggle("stage", stage)}
-          />
-        ))}
-        <Counter
-          label="Undecided"
-          Icon={MailQuestion}
-          count={unansweredCount}
-          on={filter.unanswered === true}
-          disabled={pending}
-          warn
-          title="Has not RSVP'd: saved no answers to their stage's registration form"
-          onClick={() => toggle("rsvp", "none")}
-        />
-      </motion.div>
-
-      <motion.div variants={riseChild} role="group" aria-label="Track" className={COUNTER_GRID}>
-        {TRACK_COUNTERS.filter((c) => !c.onlyWhenAny || trackCount(c.track) > 0 || filter.track === c.track).map(
-          ({ track, label, Icon, warn }) => (
+      <motion.div variants={riseChild} className="flex flex-wrap items-center gap-3">
+        <div role="group" aria-label="Stage" className={COUNTER_GROUP}>
+          {STAGE_COUNTERS.map(({ stage, label }) => (
             <Counter
-              key={track}
+              key={stage}
               label={label}
-              Icon={Icon}
-              warn={warn}
-              count={trackCount(track)}
-              on={filter.track === track}
+              count={stageCount(stage)}
+              on={filter.stage === stage}
               disabled={pending}
-              onClick={() => toggle("track", track)}
+              onClick={() => toggle("stage", stage)}
             />
-          ),
-        )}
+          ))}
+          <Counter
+            label="Undecided"
+            count={unansweredCount}
+            on={filter.unanswered === true}
+            disabled={pending}
+            warn
+            title="Has not RSVP'd: saved no answers to their stage's registration form"
+            onClick={() => toggle("rsvp", "none")}
+          />
+        </div>
+
+        <div role="group" aria-label="Track" className={COUNTER_GROUP}>
+          {TRACK_COUNTERS.filter((c) => !c.onlyWhenAny || trackCount(c.track) > 0 || filter.track === c.track).map(
+            ({ track, label, warn, danger }) => (
+              <Counter
+                key={track}
+                label={label}
+                warn={warn}
+                danger={danger}
+                count={trackCount(track)}
+                on={filter.track === track}
+                disabled={pending}
+                onClick={() => toggle("track", track)}
+              />
+            ),
+          )}
+        </div>
       </motion.div>
 
       <motion.div variants={riseChild} className="flex flex-wrap items-center gap-3 pt-2">
@@ -602,30 +569,32 @@ function deferralRule(deferral: { days: number; bootcampStart: string | null }):
   return `Deferred from the bootcamp on ${formatDate(deferral.bootcampStart)}: anyone who started fewer than ${deferral.days} days before it or since, and anyone an administrator deferred.`;
 }
 
-/** Both rows share three columns, so Bootcamp and Intermediate line up with the three tracks below. */
-const COUNTER_GRID = "grid grid-cols-2 gap-2 sm:grid-cols-3 lg:max-w-2xl";
+/** One toolbar pill per group of filters, like the Show Deferred switch, with a button for each. */
+const COUNTER_GROUP = "inline-flex flex-wrap rounded-lg border bg-card p-0.5 shadow-xs";
 
 function Counter({
   label,
-  Icon,
   count,
   on,
   disabled,
   warn = false,
+  danger = false,
   title,
   onClick,
 }: {
   label: string;
-  Icon: LucideIcon;
   count: number;
   on: boolean;
   disabled: boolean;
-  /** A warning tint on the border and text, for people who still need something done; none at a count of 0. */
+  /** A warning tint on the text, for people who still need something done; none at a count of 0. */
   warn?: boolean;
+  /** Red text instead of amber, for the count that should be zero. */
+  danger?: boolean;
   title?: string;
   onClick: () => void;
 }) {
   const tinted = warn && count > 0;
+  const alarmed = danger && count > 0;
   return (
     <button
       type="button"
@@ -634,20 +603,15 @@ function Counter({
       title={title}
       onClick={onClick}
       className={cn(
-        "flex cursor-pointer items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 text-left outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-wait",
-        on ? "bg-brand-subtle hover:border-brand-border" : "bg-card hover:border-border hover:bg-muted/40",
-        tinted && "border-amber-500/50 text-amber-700 hover:border-amber-500/70 dark:border-amber-400/40 dark:text-amber-300",
+        "cursor-pointer rounded-md px-3 py-1.5 text-sm outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-wait",
+        on
+          ? "bg-brand-subtle font-medium text-foreground"
+          : "text-muted-foreground enabled:hover:bg-muted/40 enabled:hover:text-foreground",
+        tinted && "text-yellow-600 dark:text-amber-300",
+        alarmed && "text-red-600 dark:text-red-400",
       )}
     >
-      <span className={cn("flex size-7 shrink-0 items-center justify-center rounded-full", on ? "bg-background" : "bg-muted")}>
-        <Icon className={cn("size-3.5", tinted ? "text-amber-600 dark:text-amber-400" : on ? "text-brand" : "text-muted-foreground")} />
-      </span>
-      <span className="min-w-0">
-        <span className="block text-lg leading-tight font-medium tabular-nums">{count.toLocaleString()}</span>
-        <span className={cn("block truncate text-xs", tinted ? "text-amber-700/90 dark:text-amber-300/90" : "text-muted-foreground")}>
-          {label}
-        </span>
-      </span>
+      {label} ({count.toLocaleString()})
     </button>
   );
 }

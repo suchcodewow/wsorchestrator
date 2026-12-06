@@ -53,6 +53,13 @@ import {
   intakeRemindersSentToday,
   outstandingIntake,
 } from "@/lib/logistics/intake-reminders";
+import {
+  claimTeamNotificationsToday,
+  getTeamNotificationsOn,
+  teamNotification,
+  teamNotificationsSentToday,
+} from "@/lib/cohorts/team-notifications";
+import { STALLED_AFTER_REMINDERS, TEAM_CHANNEL } from "@/lib/cohorts/team-notifications-values";
 import { INTAKE_FORM_HEADINGS, intakeInviteText, intakeReminderText } from "@/lib/logistics/intake-values";
 import { answeredIntake, getIntakeForm } from "@/lib/logistics/intake";
 import { cohortStageOf } from "@/lib/evals/current-cohort";
@@ -257,14 +264,14 @@ export async function resolveSlackUsers(slack: SlackClient, emails: string[]): P
 
 type ListedChannel = { id: string; name: string; is_member?: boolean; is_archived?: boolean };
 
-/** The unarchived public channels among `names`, by name, from one pass over the workspace's list. */
-async function findChannels(slack: SlackClient, names: readonly string[]): Promise<Map<string, ListedChannel>> {
+/** The unarchived channels of `types` among `names`, by name, from one pass over the list; a private one is listed only if the app is in it. */
+async function findChannels(slack: SlackClient, names: readonly string[], types = "public_channel"): Promise<Map<string, ListedChannel>> {
   const wanted = new Set(names);
   const found = new Map<string, ListedChannel>();
   let cursor = "";
   do {
     const page = await slack.call<{ channels: ListedChannel[]; response_metadata?: { next_cursor?: string } }>("conversations.list", {
-      types: "public_channel",
+      types,
       exclude_archived: "true",
       limit: "1000",
       ...(cursor ? { cursor } : {}),
@@ -648,6 +655,52 @@ async function sendReminders(slack: SlackClient | null, dryRun: boolean, appUrl:
   return null;
 }
 
+/**
+ * The Team Notifications message, posted to the team's channel once a day while
+ * it is on: who needs a track and has none, and who has been reminded to RSVP
+ * three or more times and still has not. Nothing is posted while the test
+ * group is on, since it would name the real cohort, or on a day with no one
+ * to name. See `lib/cohorts/team-notifications.ts`.
+ */
+async function sendTeamNotification(slack: SlackClient | null, dryRun: boolean, appUrl: string, log: RunLog): Promise<string | null> {
+  if (!(await getTeamNotificationsOn())) {
+    return `Team Notifications are off, so nothing was posted to #${TEAM_CHANNEL}. Turn them on above.`;
+  }
+  if ((await getTestGroup()).on) {
+    return `The test group is on, so nothing was posted to #${TEAM_CHANNEL}: it would name the real cohort.`;
+  }
+  const { text } = await teamNotification(`${appUrl.replace(/\/+$/, "")}/scheduler/active/cohort`);
+  if (!text)
+    return `No one needs a track, and no one has missed ${STALLED_AFTER_REMINDERS}+ RSVP reminders, so nothing was posted to #${TEAM_CHANNEL}.`;
+  const alreadySent = dryRun ? await teamNotificationsSentToday() : !(await claimTeamNotificationsToday());
+  if (alreadySent) return `Today's message to #${TEAM_CHANNEL} has already gone out.`;
+
+  if (dryRun || !slack) {
+    log.note({ channelName: TEAM_CHANNEL, action: "messaged", detail: text });
+    await log.flush();
+    return null;
+  }
+  const channel = (await findChannels(slack, [TEAM_CHANNEL], "public_channel,private_channel")).get(TEAM_CHANNEL);
+  if (!channel) {
+    log.note({
+      channelName: TEAM_CHANNEL,
+      action: "failed",
+      detail: "No channel of that name that the Slack app is in; add the app to it",
+    });
+    await log.flush();
+    return null;
+  }
+  try {
+    await slack.call("chat.postMessage", { channel: channel.id, text, unfurl_links: "false" });
+    log.note({ channelName: TEAM_CHANNEL, action: "messaged", detail: text });
+  } catch (err) {
+    if (!(err instanceof SlackError) || isFatal(err)) throw err;
+    log.note({ channelName: TEAM_CHANNEL, action: "failed", detail: `Message: ${err.error}` });
+  }
+  await log.flush();
+  return null;
+}
+
 /* ------------------------------------------------------------------ */
 /* One registration link, now                                          */
 /* ------------------------------------------------------------------ */
@@ -792,6 +845,7 @@ export async function runSlackSync(
     const parts = [
       scope !== "reminders" && (() => syncChannels(slack, runId, dryRun, log)),
       scope !== "channels" && (() => sendReminders(slack, dryRun, appUrl, log)),
+      scope !== "channels" && (() => sendTeamNotification(slack, dryRun, appUrl, log)),
     ].filter((part) => part !== false);
     try {
       // Fails fast, and plainly, on a token Slack no longer takes.

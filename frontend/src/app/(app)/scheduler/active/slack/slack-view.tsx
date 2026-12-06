@@ -30,6 +30,7 @@ import { HEADER_ROW, LINK_ROW, Pager, PlainHeader, SortHeader, TableSearch, useR
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { INTAKE_FORM_IDS, type SlackSyncScope, type SlackSyncStatus, type SlackSyncTrigger } from "@/db/schema";
+import { STALLED_AFTER_REMINDERS, TEAM_CHANNEL } from "@/lib/cohorts/team-notifications-values";
 import type { IntakeCounts } from "@/lib/logistics/intake-reminders";
 import { INTAKE_FORM_LABELS } from "@/lib/logistics/intake-values";
 import type { SlackSyncSort } from "@/lib/list-specs";
@@ -72,6 +73,9 @@ export type ReminderStatus = {
   /** By form: how many in the cohort are asked it, how many have answered, and how many questions it has. */
   counts: IntakeCounts;
 };
+
+/** The daily Team Notifications message to the team's channel. */
+export type TeamNotificationStatus = { on: boolean; sentToday: boolean };
 
 export type ActiveChannels = {
   bootcampId: string;
@@ -129,6 +133,7 @@ export function SlackSyncView({
   live,
   active,
   reminders,
+  team,
   query,
   page,
   running: syncing,
@@ -138,6 +143,7 @@ export function SlackSyncView({
   live: boolean;
   active: ActiveChannels;
   reminders: ReminderStatus;
+  team: TeamNotificationStatus;
   query: ListQuery<SlackSyncSort>;
   page: Page<SlackRun>;
   /** Whether a sync is under way now, whichever page this is. */
@@ -147,7 +153,7 @@ export function SlackSyncView({
   const sortProps = { sort: query.sort, dir: query.dir };
   const router = useRouter();
   const rowLink = useRowLink();
-  const [busy, setBusy] = useState<"sync" | "preview" | "reminders" | null>(null);
+  const [busy, setBusy] = useState<"sync" | "preview" | "reminders" | "team" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -185,6 +191,38 @@ export function SlackSyncView({
       } else {
         router.push(`/scheduler/active/slack/${body.runId}`);
       }
+    } catch {
+      setError("Could not reach the server.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function setTeam(next: boolean) {
+    if (
+      next &&
+      !(await confirmDialog({
+        title: "Turn Team Notifications on?",
+        description: live
+          ? `From the next sync, one message a day goes to #${TEAM_CHANNEL} naming who needs a track and has none, and who has ignored ${STALLED_AFTER_REMINDERS}+ RSVP reminders.`
+          : "The sync is in dry run, so the message is logged, not posted, until it goes live.",
+        confirmLabel: "Turn on",
+      }))
+    ) {
+      return;
+    }
+    setBusy("team");
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/cohorts/slack/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ teamNotifications: next }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) setError(message(body, res.status));
+      else router.refresh();
     } catch {
       setError("Could not reach the server.");
     } finally {
@@ -315,6 +353,26 @@ export function SlackSyncView({
             </div>
           );
         })}
+        <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4 sm:flex-nowrap">
+          <div className="min-w-0 space-y-0.5">
+            <p className="flex items-center gap-2 text-sm font-medium">
+              <MessageSquare className="size-3.5 text-muted-foreground" />
+              Team Notifications
+              {team.on ? <Badge>On</Badge> : <Badge variant="secondary">Off</Badge>}
+            </p>
+            <p className="text-sm text-muted-foreground">
+              {!team.on
+                ? `Nothing is posted to #${TEAM_CHANNEL}, on the schedule or by Sync Now.`
+                : team.sentToday
+                  ? `Today's message has gone to #${TEAM_CHANNEL}; the next goes tomorrow, if anyone still needs a track or has ignored ${STALLED_AFTER_REMINDERS}+ reminders.`
+                  : `Once a day, after the reminders, and with Sync Now, #${TEAM_CHANNEL} is told who needs a track and has none, and who has ignored ${STALLED_AFTER_REMINDERS}+ RSVP reminders. Nothing is posted on a day with no one to name.`}
+            </p>
+          </div>
+          <Button variant="outline" className="shrink-0" disabled={busy === "team"} onClick={() => setTeam(!team.on)}>
+            {busy === "team" && <Loader2 className="animate-spin" />}
+            {team.on ? "Turn off" : "Turn on"}
+          </Button>
+        </div>
         {active ? (
           active.channels.map((ch) => (
             <div key={ch.name} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">

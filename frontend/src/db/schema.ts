@@ -1208,6 +1208,10 @@ export const EVALS_SETTINGS_KEYS = {
   intakeRemindersOn: "intake_reminders_on",
   /** The America/New_York day, `YYYY-MM-DD`, the scheduled reminders last went out on, so a retried call sends none twice. */
   intakeRemindersSentOn: "intake_reminders_sent_on",
+  /** `true` to post the daily Team Notifications message to the team's Slack channel. See `lib/cohorts/team-notifications.ts`. */
+  teamNotificationsOn: "team_notifications_on",
+  /** The America/New_York day, `YYYY-MM-DD`, the team message last went out on, so a retried call posts none twice. */
+  teamNotificationsSentOn: "team_notifications_sent_on",
   /** `true` while cohort signals go to the test group instead of the cohort. See `lib/cohorts/test-group.ts`. */
   testGroupOn: "test_group_on",
   /** The slug added to every channel and meeting name the test group makes. */

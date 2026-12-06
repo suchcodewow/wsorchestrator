@@ -45,7 +45,7 @@ export async function setIntakeRemindersOn(actorId: string, on: boolean): Promis
 }
 
 /** Today in America/New_York, `YYYY-MM-DD`: the day the scheduler's cron is set in. */
-function easternDay(now = new Date()): string {
+export function easternDay(now = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(now);
 }
 

@@ -1133,7 +1133,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         notes:
           "An event's syncs are left out: GET /api/events/{id}/slack/runs lists them. A run that has said running for over 10 minutes is shown as failed. scope says what a run set out to do: channels, the intake form reminders, or all of it. notes says why a part of it did nothing, such as no active bootcamp or reminders turned off. running says whether a sync is under way, whichever page is asked for; live whether syncs change Slack or are dry runs; configured whether there is a bot token to sync with, from the Slack app's install or the deployment's SLACK_BOT_TOKEN, which is never returned. active is null when no bootcamp is active; a channel's slackChannelId is null until a live sync has found or created it. reminders says whether the intake form's daily reminder is on, whether today's have gone out, and for each form how many in the current cohort are in its stage (asked), how many of them have answered, and how many questions it has; a form with none sends no reminders.",
         query: listQuery(SLACK_SYNC_LIST.sorts, "who started it, the trigger, the status or the error", "desc"),
-        returns: `{ runs: { id, eventId: null, trigger: "schedule" | "manual", scope: "all" | "channels" | "reminders", triggeredBy: string | null, status: "running" | "succeeded" | "skipped" | "failed", dryRun: boolean, startedAt, finishedAt, invited, removed, messaged, notInSlack, failures: number, unfinished: boolean, error: string | null, notes: string[] }[], ${PAGE_FIELDS}, running: boolean, live: boolean, configured: boolean, active: { bootcampId, startDate: "YYYY-MM-DD", channels: { kind: "sales_bootcamp" | "se_bootcamp" | "sales_intermediate" | "se_intermediate", name, slackChannelId: string | null, created: boolean }[] } | null, reminders: { on: boolean, sentToday: boolean, counts: Record<"bootcamp" | "intermediate", { asked: number, answered: number, questions: number }> } }`,
+        returns: `{ runs: { id, eventId: null, trigger: "schedule" | "manual", scope: "all" | "channels" | "reminders", triggeredBy: string | null, status: "running" | "succeeded" | "skipped" | "failed", dryRun: boolean, startedAt, finishedAt, invited, removed, messaged, notInSlack, failures: number, unfinished: boolean, error: string | null, notes: string[] }[], ${PAGE_FIELDS}, running: boolean, live: boolean, configured: boolean, active: { bootcampId, startDate: "YYYY-MM-DD", channels: { kind: "sales_bootcamp" | "se_bootcamp" | "sales_intermediate" | "se_intermediate", name, slackChannelId: string | null, created: boolean }[] } | null, reminders: { on: boolean, sentToday: boolean, counts: Record<"bootcamp" | "intermediate", { asked: number, answered: number, questions: number }> }, teamNotifications: { on: boolean, sentToday: boolean } }`,
       },
       {
         method: "POST",
@@ -1152,7 +1152,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
           ],
         },
         notes:
-          "Its channels also run after each scheduled HiBob sync, and its reminders once a day on their own. Channels: with no bootcamp active, none are synced. Otherwise it finds or creates the public channels sales-bootcamp-{mon}-{yyyy} and se-bootcamp-{mon}-{yyyy}, and the -intermediate- pair when the bootcamp holds an intermediate class, from its start date; joins each; invites the Cohort tab's Sales and Engineers at that stage, and the Bootcamp Contacts, to the sales- channel, and its Engineers and the Engineer Contacts to the se- one; and removes anyone it invited earlier who no longer belongs. Undecided people are left out, and no one it did not invite is ever removed. Once a class's scores are released (POST /api/reporting/bootcamp/release) its two channels are left as they are, neither invited to nor removed from, so its graduates stay; with both classes released none are synced. Anyone scored in the bootcamp's released BTC class is left out of its -intermediate- channels: their Intermediate class is the next bootcamp's. Reminders: while the daily reminder is on (PUT /api/cohorts/slack/settings) and today's have not gone out, a direct message, with a link to /intake, to everyone in the current cohort who has not answered their stage's intake form; a form with no questions sends nothing, and an app missing chat:write or im:write sends nothing and says so in notes. A run with nothing to do in any part is skipped. In dry run (see PUT /api/settings/slack-mode), or with preview, it changes and sends nothing, and the counts and GET /api/cohorts/slack/sync/{id} say what it would do and send, and to whom. A dry run works with Slack not connected too: unable to see who is already anywhere, it lists every channel not yet created as one to create, everyone each should hold as one to add, and a message to everyone due a reminder, and says so in notes. Slack's rate limits can stop a run part-way, when unfinished is true and the next run carries on. Allows 300 seconds; every attempt is logged.",
+          "Its channels also run after each scheduled HiBob sync, and its reminders once a day on their own. Channels: with no bootcamp active, none are synced. Otherwise it finds or creates the public channels sales-bootcamp-{mon}-{yyyy} and se-bootcamp-{mon}-{yyyy}, and the -intermediate- pair when the bootcamp holds an intermediate class, from its start date; joins each; invites the Cohort tab's Sales and Engineers at that stage, and the Bootcamp Contacts, to the sales- channel, and its Engineers and the Engineer Contacts to the se- one; and removes anyone it invited earlier who no longer belongs. Undecided people are left out, and no one it did not invite is ever removed. Once a class's scores are released (POST /api/reporting/bootcamp/release) its two channels are left as they are, neither invited to nor removed from, so its graduates stay; with both classes released none are synced. Anyone scored in the bootcamp's released BTC class is left out of its -intermediate- channels: their Intermediate class is the next bootcamp's. Reminders: while the daily reminder is on (PUT /api/cohorts/slack/settings) and today's have not gone out, a direct message, with a link to /intake, to everyone in the current cohort who has not answered their stage's intake form; a form with no questions sends nothing, and an app missing chat:write or im:write sends nothing and says so in notes. Team Notifications: while on (PUT /api/cohorts/slack/settings) and today's has not gone out, one message to #enablement-team (public or private), if the Slack app is in it, naming the current cohort's people on no track and those sent 3 or more direct messages who still have not answered their intake form; with no one to name, or while the test group is on, nothing is posted. A run with nothing to do in any part is skipped. In dry run (see PUT /api/settings/slack-mode), or with preview, it changes and sends nothing, and the counts and GET /api/cohorts/slack/sync/{id} say what it would do and send, and to whom. A dry run works with Slack not connected too: unable to see who is already anywhere, it lists every channel not yet created as one to create, everyone each should hold as one to add, and a message to everyone due a reminder, and says so in notes. Slack's rate limits can stop a run part-way, when unfinished is true and the next run carries on. Allows 300 seconds; every attempt is logged.",
         returns: `{ ok: true, runId, status: "succeeded" | "skipped", dryRun: boolean, invited, removed, messaged, notInSlack, failures: number, unfinished: boolean, notes: string[] }`,
         errors: [
           { status: 400, error: "invalid", when: "the body is not that shape" },
@@ -1193,24 +1193,31 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         method: "GET",
         path: "/api/cohorts/slack/settings",
         summary:
-          "Whether Slack is live or a dry run (set with PUT /api/settings/slack-mode), and whether the cohort Slack sync sends the intake form's daily reminder.",
+          "Whether Slack is live or a dry run (set with PUT /api/settings/slack-mode), and whether the cohort Slack sync sends the intake form's daily reminder and the daily Team Notifications message.",
         access: "trainingAdmin",
         token: true,
-        returns: "{ live: boolean, reminders: boolean }",
+        returns: "{ live: boolean, reminders: boolean, teamNotifications: boolean }",
       },
       {
         method: "PUT",
         path: "/api/cohorts/slack/settings",
-        summary: "Turns the cohort Slack sync's daily intake form reminder on or off.",
+        summary: "Turns the cohort Slack sync's daily intake form reminder, or its daily Team Notifications message, on or off.",
         access: "trainingAdmin",
         token: true,
         notes:
-          "The daily reminder starts off. While it is off, no run sends any; while it is on, the scheduled run and POST /api/cohorts/slack/sync send the reminders that are due, or log them while Slack is in dry run. Whether Slack is live is set with PUT /api/settings/slack-mode, and live is returned here only to read. QA shares production's Slack workspace, so leave QA in dry run with the reminder off.",
+          "The daily reminder starts off. While it is off, no run sends any; while it is on, the scheduled run and POST /api/cohorts/slack/sync send the reminders that are due, or log them while Slack is in dry run. Whether Slack is live is set with PUT /api/settings/slack-mode, and live is returned here only to read. Team Notifications also start off. While on, the same runs post one message a day to #enablement-team naming the current cohort's people on no track, and those sent 3 or more of the reminders who still have not answered; nothing is posted on a day with neither, or while the test group is on. QA shares production's Slack workspace, so leave QA in dry run with both off.",
         body: {
           kind: "json",
-          fields: [{ name: "reminders", type: "boolean", required: true, note: "true to send the intake form's daily reminder" }],
+          fields: [
+            { name: "reminders", type: "boolean", note: "true to send the intake form's daily reminder" },
+            {
+              name: "teamNotifications",
+              type: "boolean",
+              note: "true to post the daily Team Notifications message; at least one of the two is required",
+            },
+          ],
         },
-        returns: "{ live: boolean, reminders: boolean }",
+        returns: "{ live: boolean, reminders: boolean, teamNotifications: boolean }",
         errors: [{ status: 400, error: "invalid", when: "the body is not that shape" }],
       },
       {
