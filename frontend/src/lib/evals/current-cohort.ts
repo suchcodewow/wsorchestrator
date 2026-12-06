@@ -55,9 +55,18 @@ export function isCurrentTrack(value: unknown): value is CurrentTrack {
 /**
  * At most one stage and one track; null for the stage shows both, and for the
  * track every one but deferred, or the deferred too with `deferred`. `unanswered` keeps only those who have not
- * RSVP'd: registered for the next class of their stage by saving its form.
+ * RSVP'd: registered for the next class of their stage by saving its form;
+ * `rsvped` only those who have. `manages` keeps only those someone active
+ * reports to in the last HiBob sync, or with false only those no one does.
  */
-export type CurrentCohortFilter = { stage: CandidateStage | null; track: CandidateTrack | null; unanswered?: boolean; deferred?: boolean };
+export type CurrentCohortFilter = {
+  stage: CandidateStage | null;
+  track: CandidateTrack | null;
+  unanswered?: boolean;
+  rsvped?: boolean;
+  deferred?: boolean;
+  manages?: boolean;
+};
 
 export type CurrentCohortMember = Pick<
   Employee,
@@ -109,6 +118,8 @@ const employeeEmail = sql.raw(`lower("employees"."email")`);
  * for an earlier class they did not attend no longer counts.
  */
 const rsvped = registeredForNext(candidateStage, employeeEmail);
+/** Someone active reports to them in the last HiBob sync, as `isManagerNow` reads it. */
+const managesPeople = sql`exists (select 1 from ${employees} r where r.active and r.reports_to_email = ${employeeEmail})`;
 
 const SORT_COLUMNS = {
   fullName: sql`lower(${e.fullName})`,
@@ -227,6 +238,8 @@ function currentCohortWhere(filter: CurrentCohortFilter, q: string, cutoffs: Can
       ? ON_TRACK[filter.track]
       : or(isNull(e.track), inArray(e.track, filter.deferred ? [...ATTENDING, "deferred"] : [...ATTENDING])),
     filter.unanswered ? not(rsvped) : undefined,
+    filter.rsvped ? rsvped : undefined,
+    filter.manages === undefined ? undefined : filter.manages ? managesPeople : not(managesPeople),
     searchAny(q, [e.fullName, officialNameSql, e.email, e.title, candidateTrack]),
   );
 }
@@ -284,6 +297,16 @@ export async function listCurrentCohort(
   return toPage(rows, query.page);
 }
 
+/** How many candidates a filter and a search keep, across all pages. */
+export async function countCurrentCohort(filter: CurrentCohortFilter, q = ""): Promise<number> {
+  const cutoffs = await getCandidateCutoffs();
+  const [row] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(e)
+    .where(currentCohortWhere(filter, q, cutoffs));
+  return row?.count ?? 0;
+}
+
 /**
  * Everyone on the Cohort tab on the Sales or Engineer track, by stage, for
  * the Slack channel sync and the intake form's reminders: the undecided and
@@ -315,6 +338,20 @@ export async function currentCohortEmails(): Promise<
     })
     .from(e)
     .where(and(isCandidate(cutoffs), inArray(e.track, [...ATTENDING])));
+}
+
+/**
+ * Everyone on the Cohort tab with no track yet, the "Not on a track" filter,
+ * with their stage and email, by stage then name. One row per candidate, not
+ * a page: the team's daily Slack message names all of them.
+ */
+export async function currentCohortUntracked(): Promise<{ email: string; fullName: string; stage: CandidateStage }[]> {
+  const cutoffs = await getCandidateCutoffs();
+  return db
+    .select({ email: sql<string>`lower(${e.email})`, fullName: e.fullName, stage: candidateStage })
+    .from(e)
+    .where(and(isCandidate(cutoffs), isNull(e.track)))
+    .orderBy(candidateStage, sql`lower(${e.fullName})`, e.id);
 }
 
 /**

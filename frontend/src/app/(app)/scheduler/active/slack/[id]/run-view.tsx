@@ -198,7 +198,11 @@ export function RunDetailView({
               {page.rows.map((c) => (
                 <tr key={c.id} className="border-b align-top last:border-b-0">
                   <td className={cn("whitespace-nowrap px-5 py-2.5", c.action === "failed" && "text-destructive")}>
-                    {ACTIONS[c.action][run.dryRun ? "dry" : "live"]}
+                    {c.action === "messaged" && c.channelName
+                      ? run.dryRun
+                        ? "Would post a message"
+                        : "Posted a message"
+                      : ACTIONS[c.action][run.dryRun ? "dry" : "live"]}
                   </td>
                   <td className="whitespace-nowrap px-5 py-2.5">
                     <Target change={c} />

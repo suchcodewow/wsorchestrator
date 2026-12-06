@@ -17,6 +17,8 @@ import {
   runSlackSync,
 } from "@/lib/cohorts/slack-sync";
 import { SLACK_SYNC_LIST } from "@/lib/list-specs";
+import { getTeamNotificationsOn, teamNotificationsSentToday } from "@/lib/cohorts/team-notifications";
+import { getValAssistantOn } from "@/lib/val/dispatch";
 import { getIntakeRemindersOn, intakeRemindersSentToday, outstandingIntake } from "@/lib/logistics/intake-reminders";
 import { appBase } from "@/lib/oauth-callback";
 import { parseListQuery } from "@/lib/paging";
@@ -35,16 +37,20 @@ export async function GET(req: Request) {
   if (error) return error;
 
   const query = parseListQuery(new URL(req.url).searchParams, SLACK_SYNC_LIST);
-  const [{ rows, page, hasMore }, running, live, active, token, remindersOn, sentToday, { counts }] = await Promise.all([
-    listSlackSyncRuns(query),
-    slackSyncInProgress(),
-    getSlackSyncLive(),
-    activeCohortChannels(),
-    slackToken(),
-    getIntakeRemindersOn(),
-    intakeRemindersSentToday(),
-    outstandingIntake(),
-  ]);
+  const [{ rows, page, hasMore }, running, live, active, token, remindersOn, sentToday, { counts }, teamOn, teamSentToday, valOn] =
+    await Promise.all([
+      listSlackSyncRuns(query),
+      slackSyncInProgress(),
+      getSlackSyncLive(),
+      activeCohortChannels(),
+      slackToken(),
+      getIntakeRemindersOn(),
+      intakeRemindersSentToday(),
+      outstandingIntake(),
+      getTeamNotificationsOn(),
+      teamNotificationsSentToday(),
+      getValAssistantOn(),
+    ]);
   return NextResponse.json({
     runs: rows,
     page,
@@ -54,6 +60,8 @@ export async function GET(req: Request) {
     configured: Boolean(token),
     active,
     reminders: { on: remindersOn, sentToday, counts },
+    teamNotifications: { on: teamOn, sentToday: teamSentToday },
+    valAssistant: valOn,
   });
 }
 

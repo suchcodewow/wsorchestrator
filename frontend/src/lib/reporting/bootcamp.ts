@@ -134,6 +134,53 @@ function pastRecords(reader: BootcampReader): SQL {
   )`;
 }
 
+/** Most bootcamps, and most rows, `bootcampScores` reads. */
+export const SCORES_MAX_BOOTCAMPS = 6;
+export const SCORES_MAX_ROWS = 50;
+
+/** One class someone was scored in, and their score in it as a whole number, the way it is always shown to them. */
+export type ClassScoreRow = { name: string; stage: ReleaseStage; bootcampStart: string; score: number };
+
+/**
+ * Everyone's score in each class of the last `bootcamps` bootcamps the reader
+ * has records of, as Live Sessions shows them: only released classes (or, for
+ * an Assessments Viewer, finished ones too) and only people in the reader's
+ * reach. Optionally one stage, and a range of whole scores (2.5 is 3).
+ * At most `SCORES_MAX_ROWS`; `more` says there were others. For Val (`lib/val/tools.ts`).
+ */
+export async function bootcampScores(
+  reader: BootcampReader,
+  filter: { bootcamps: number; stage?: ReleaseStage | null; minScore?: number | null; maxScore?: number | null },
+): Promise<{ bootcampStarts: string[]; rows: ClassScoreRow[]; more: boolean }> {
+  const n = Math.max(1, Math.min(SCORES_MAX_BOOTCAMPS, Math.floor(filter.bootcamps)));
+  const average = classScore(sql`p.bootcamp_id`, sql`p.email`, sql`p.stage`).average;
+  const whole = sql`round(sc.average::numeric)::int`;
+  const { rows: recent } = await db.execute<{ day: string }>(sql`
+    select distinct p.bootcamp_id, p.day::text as day from ${pastRecords(reader)} p order by day desc limit ${n}`);
+  if (recent.length === 0) return { bootcampStarts: [], rows: [], more: false };
+  const { rows } = await db.execute<ClassScoreRow>(sql`
+    with recent as (select distinct p.bootcamp_id, p.day from ${pastRecords(reader)} p order by p.day desc limit ${n}),
+    scored as (
+      select p.email, p.stage, p.day, ${average} as average
+        from ${pastRecords(reader)} p
+       where p.bootcamp_id in (select bootcamp_id from recent)
+         and ${inReach(reader, sql`p.email`)}
+         ${filter.stage ? sql`and p.stage = ${filter.stage}` : sql``}
+    )
+    select coalesce(${nameOf(sql`sc.email`)}, sc.email) as name, sc.stage, sc.day::text as "bootcampStart", ${whole} as score
+      from scored sc
+     where sc.average is not null
+       ${filter.minScore != null ? sql`and ${whole} >= ${filter.minScore}` : sql``}
+       ${filter.maxScore != null ? sql`and ${whole} <= ${filter.maxScore}` : sql``}
+     order by sc.day desc, score, name
+     limit ${SCORES_MAX_ROWS + 1}`);
+  return {
+    bootcampStarts: recent.map((r) => r.day),
+    rows: rows.slice(0, SCORES_MAX_ROWS),
+    more: rows.length > SCORES_MAX_ROWS,
+  };
+}
+
 /** Most viewers a list row names; `viewerCount` counts them all. */
 export const VIEWERS_SHOWN = 20;
 

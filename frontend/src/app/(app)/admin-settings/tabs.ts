@@ -1,11 +1,24 @@
 /** The tabs across the top of Admin Settings. */
 
-import { Building2, Clock, Globe, Network, Plug, Settings2, Users, UsersRound, Workflow, type LucideIcon } from "lucide-react";
+import {
+  Building2,
+  Clock,
+  Globe,
+  MessageSquare,
+  Network,
+  Plug,
+  Settings2,
+  Users,
+  UsersRound,
+  Workflow,
+  type LucideIcon,
+} from "lucide-react";
 
 export type AdminSettingsTab = { href: string; label: string; Icon: LucideIcon };
 
 export const ADMIN_SETTINGS_TABS: AdminSettingsTab[] = [
   { href: "/admin-settings/domains", label: "Allowed Domains", Icon: Globe },
+  { href: "/admin-settings/val-channels", label: "Allow Channel Responses", Icon: MessageSquare },
   { href: "/admin-settings/connectors", label: "External Connectors", Icon: Plug },
   { href: "/admin-settings/timed-jobs", label: "Timed Jobs", Icon: Clock },
   { href: "/admin-settings/hibob", label: "HiBob", Icon: Network },

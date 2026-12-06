@@ -1208,6 +1208,12 @@ export const EVALS_SETTINGS_KEYS = {
   intakeRemindersOn: "intake_reminders_on",
   /** The America/New_York day, `YYYY-MM-DD`, the scheduled reminders last went out on, so a retried call sends none twice. */
   intakeRemindersSentOn: "intake_reminders_sent_on",
+  /** `true` to post the daily Team Notifications message to the team's Slack channel. See `lib/cohorts/team-notifications.ts`. */
+  teamNotificationsOn: "team_notifications_on",
+  /** The America/New_York day, `YYYY-MM-DD`, the team message last went out on, so a retried call posts none twice. */
+  teamNotificationsSentOn: "team_notifications_sent_on",
+  /** `true` to let Val answer questions in a direct message or an allowed channel. See `lib/val/dispatch.ts`. */
+  valAssistantOn: "val_assistant_on",
   /** `true` while cohort signals go to the test group instead of the cohort. See `lib/cohorts/test-group.ts`. */
   testGroupOn: "test_group_on",
   /** The slug added to every channel and meeting name the test group makes. */
@@ -1879,6 +1885,126 @@ export const slackSyncChanges = pgTable(
     at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("slack_sync_changes_run_idx").on(t.runId, t.at)],
+);
+
+/** Who a Team Notifications message named, as it showed them, so a reply can act on them. */
+export type TeamPostPerson = {
+  email: string;
+  fullName: string;
+  stage: "bootcamp" | "intermediate";
+  /** `untracked` for "need a track", `stalled` for "ignored the reminders". */
+  list: "untracked" | "stalled";
+};
+
+/**
+ * Each Team Notifications message a live run posted, so the replies job
+ * (`lib/cohorts/team-replies.ts`) can read its thread and act on whom it named.
+ */
+export const slackTeamPosts = pgTable(
+  "slack_team_posts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    channelId: text("channel_id").notNull(),
+    /** Slack's id for the message, and its thread's. */
+    ts: text("ts").notNull(),
+    people: jsonb("people").$type<TeamPostPerson[]>().notNull(),
+    /** The newest reply the job has read, so the next run asks only for later ones. */
+    lastReplyTs: text("last_reply_ts"),
+    postedAt: timestamp("posted_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("slack_team_posts_message_idx").on(t.channelId, t.ts), index("slack_team_posts_posted_idx").on(t.postedAt)],
+);
+
+/**
+ * The Slack channels Val answers in, by name, as a platform administrator
+ * edits them on Admin Settings → Allow Channel Responses. Anywhere else, and
+ * in any direct message Val is not part of, Val only says it cannot answer
+ * there. See `lib/val/channels.ts`.
+ */
+export const valChannels = pgTable(
+  "val_channels",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Slack's name for the channel, lowercased, without the `#`. */
+    name: text("name").notNull(),
+    note: text("note").notNull().default(""),
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("val_channels_name_idx").on(t.name)],
+);
+
+export const VAL_CHANNEL_LIMITS = { name: 80, note: 200 } as const;
+
+export const VAL_MESSAGE_KINDS = ["dm", "mention", "team_reply"] as const;
+export type ValMessageKind = (typeof VAL_MESSAGE_KINDS)[number];
+export const VAL_MESSAGE_INTENTS = ["refused", "track_change", "question", "chatter"] as const;
+export type ValMessageIntent = (typeof VAL_MESSAGE_INTENTS)[number];
+export const VAL_MESSAGE_STATUSES = ["claimed", "answered", "failed"] as const;
+export type ValMessageStatus = (typeof VAL_MESSAGE_STATUSES)[number];
+
+/**
+ * Each Slack message Val took up, whichever way it arrived (Slack's Events
+ * API, or the Team Notifications replies job). Its key, the message itself,
+ * is the claim: a second delivery of the same message does nothing. It holds
+ * no question or answer text, which may name people and scores. Read by key only.
+ */
+export const valMessages = pgTable(
+  "val_messages",
+  {
+    channelId: text("channel_id").notNull(),
+    ts: text("ts").notNull(),
+    slackUserId: text("slack_user_id").notNull(),
+    /** The app account the Slack user was matched to; null when none was. */
+    actorId: text("actor_id").references(() => users.id, { onDelete: "set null" }),
+    kind: text("kind").$type<ValMessageKind>().notNull(),
+    /** Null until Val has decided what the message is. */
+    intent: text("intent").$type<ValMessageIntent>(),
+    status: text("status").$type<ValMessageStatus>().notNull().default("claimed"),
+    /** The lookups that ran, `{ name, input }[]`; never what they returned. */
+    tools: jsonb("tools").$type<{ name: string; input: unknown }[]>(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.channelId, t.ts] }),
+    check("val_messages_kind_check", sql`${t.kind} in ('dm', 'mention', 'team_reply')`),
+    check("val_messages_intent_check", sql`${t.intent} is null or ${t.intent} in ('refused', 'track_change', 'question', 'chatter')`),
+    check("val_messages_status_check", sql`${t.status} in ('claimed', 'answered', 'failed')`),
+  ],
+);
+
+export const TEAM_REPLY_OUTCOMES = ["not_admin", "ignored", "unclear", "changed", "failed"] as const;
+export type TeamReplyOutcome = (typeof TEAM_REPLY_OUTCOMES)[number];
+
+/**
+ * Each reply read in a Team Notifications thread, and what came of it. Its key
+ * is the claim: a run that cannot insert the row leaves the reply alone.
+ */
+export const slackTeamReplies = pgTable(
+  "slack_team_replies",
+  {
+    postId: uuid("post_id")
+      .notNull()
+      .references(() => slackTeamPosts.id, { onDelete: "cascade" }),
+    /** Slack's id for the reply. */
+    ts: text("ts").notNull(),
+    slackUserId: text("slack_user_id").notNull(),
+    /** The app account the Slack user was matched to; null when none was. */
+    actorId: text("actor_id").references(() => users.id, { onDelete: "set null" }),
+    text: text("text").notNull(),
+    /** Null while a run is still working on it. */
+    outcome: text("outcome").$type<TeamReplyOutcome>(),
+    /** What was set: `{ email, fullName, track }[]`. */
+    changes: jsonb("changes").$type<{ email: string; fullName: string; track: string }[]>(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.postId, t.ts] }),
+    check(
+      "slack_team_replies_outcome_check",
+      sql`${t.outcome} is null or ${t.outcome} in ('not_admin', 'ignored', 'unclear', 'changed', 'failed')`,
+    ),
+  ],
 );
 
 export const RELEASE_NOTICE_STATUSES = ["running", "succeeded", "failed"] as const;
@@ -2809,10 +2935,11 @@ export const mentions = pgTable(
 
 /**
  * How an audited action reached the app: a signed-in browser, a personal
- * access token, the app itself (the runner, Cloud Scheduler, Auth.js), or
- * someone with no account (an attendee claiming a workshop login).
+ * access token, the app itself (the runner, Cloud Scheduler, Auth.js),
+ * someone with no account (an attendee claiming a workshop login), or a
+ * person's reply in Slack (`lib/cohorts/team-replies.ts`).
  */
-export const AUDIT_VIA = ["session", "token", "system", "anonymous"] as const;
+export const AUDIT_VIA = ["session", "token", "system", "anonymous", "slack"] as const;
 export type AuditVia = (typeof AUDIT_VIA)[number];
 export const auditVia = pgEnum("audit_via", AUDIT_VIA);
 

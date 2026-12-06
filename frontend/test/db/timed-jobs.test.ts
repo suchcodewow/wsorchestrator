@@ -26,6 +26,9 @@ import { testScope } from "../support/seed";
 const scope = testScope("timedjobs");
 const KEYS = TIMED_JOBS.map((job) => job.key);
 const CTX = { appUrl: "http://localhost", deadline: Date.now() + 60_000 };
+/** Jobs due on every tick, such as the Team Notifications replies: left out where a test asks which others fell due. */
+const EVERY_TICK = new Set(TIMED_JOBS.filter((job) => job.via === "dispatcher" && job.cron === "*/5 * * * *").map((job) => job.key));
+const dispatch = async (now: Date) => (await dispatchTimedJobs(now, CTX)).filter((r) => !EVERY_TICK.has(r.key));
 let saved: (typeof timedJobs.$inferSelect)[] = [];
 let actor = "";
 
@@ -50,12 +53,12 @@ beforeEach(async () => {
 describe("dispatchTimedJobs", () => {
   test("starts a job once for the time it falls due, however many ticks come", async () => {
     // 3:00 AM Eastern, the HiBob sync's default; nothing else is due.
-    const first = await dispatchTimedJobs(new Date("2026-10-22T07:00:30Z"), CTX);
+    const first = await dispatch(new Date("2026-10-22T07:00:30Z"));
     assert.deepEqual(first, [{ key: "hibob-sync", status: 200, body: { skipped: "off" } }]);
 
     // The same tick again, as a retry would, and the next one along.
-    assert.deepEqual(await dispatchTimedJobs(new Date("2026-10-22T07:00:30Z"), CTX), []);
-    assert.deepEqual(await dispatchTimedJobs(new Date("2026-10-22T07:05:00Z"), CTX), []);
+    assert.deepEqual(await dispatch(new Date("2026-10-22T07:00:30Z")), []);
+    assert.deepEqual(await dispatch(new Date("2026-10-22T07:05:00Z")), []);
 
     const [row] = await db
       .select()
@@ -67,11 +70,11 @@ describe("dispatchTimedJobs", () => {
 
   test("catches up on a time missed by a few minutes, but not one long past", async () => {
     assert.deepEqual(
-      (await dispatchTimedJobs(new Date("2026-10-22T07:20:00Z"), CTX)).map((r) => r.key),
+      (await dispatch(new Date("2026-10-22T07:20:00Z"))).map((r) => r.key),
       ["hibob-sync"],
     );
     await db.delete(timedJobs).where(inArray(timedJobs.key, ["hibob-sync"]));
-    assert.deepEqual(await dispatchTimedJobs(new Date("2026-10-22T07:35:00Z"), CTX), []);
+    assert.deepEqual(await dispatch(new Date("2026-10-22T07:35:00Z")), []);
   });
 
   test("runs on the schedule set on the tab, from the time it was set", async () => {

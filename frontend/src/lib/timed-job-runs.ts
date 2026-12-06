@@ -21,6 +21,7 @@ import { syncWorkdayEmployees } from "@/lib/evals/workday";
 import { runMeetingSync, SYNC_STATUS_FOR } from "@/lib/evals/meeting-sync";
 import { runEventRsvpReminders } from "@/lib/events/rsvp-reminders";
 import { REMINDER_STATUS_FOR, runDiagnosticReminders } from "@/lib/iris/reminders";
+import { runTeamReplies } from "@/lib/val/dispatch";
 
 export type TimedJobContext = {
   /** The app's own URL, for links a run sends out. */
@@ -129,5 +130,16 @@ export const TIMED_JOB_RUNS: Record<string, TimedJobRun> = {
       return NextResponse.json({ outcome, pull });
     },
     describe: (body) => (typeof body.outcome === "string" ? `Pull ${body.outcome}` : null),
+  },
+
+  /** Replies in the Team Notifications threads, acted on as they come; skips itself while Team Notifications are off or Slack is in dry run. */
+  "team-notification-replies": {
+    async run({ appUrl, deadline }) {
+      return NextResponse.json(await runTeamReplies(deadline, appUrl));
+    },
+    describe: (body) =>
+      typeof body.read === "number"
+        ? `${body.read} replies read, ${body.changed} changed tracks, ${body.unclear} unclear, ${body.failed} failed`
+        : null,
   },
 };

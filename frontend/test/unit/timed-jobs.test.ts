@@ -99,6 +99,7 @@ describe("dispatched jobs", () => {
       "canary-wire-pull": [/scheduledStep\(\)/],
       "event-rsvp-reminders": [/runEventRsvpReminders\(deadline, appUrl\)/],
       "diagnostic-reminders": [/runDiagnosticReminders\("schedule", null, deadline, \{ appUrl \}\)/],
+      "team-notification-replies": [/runTeamReplies\(deadline, appUrl\)/],
     };
     for (const [key, expected] of Object.entries(calls)) {
       const run = runOf(key);

@@ -15,6 +15,8 @@ export type AuditNote = {
   target?: string;
   targetLabel?: string;
   detail?: Record<string, unknown>;
+  /** Keep the request's body off the record: for a body that is someone's private words, such as a direct message to Val. */
+  omitBody?: boolean;
 };
 
 export type AuditScope = {

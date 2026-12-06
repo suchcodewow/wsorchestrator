@@ -354,6 +354,11 @@ const PAGES: Record<string, PageCase> = {
     path: () => "/logistics/dietary?stage=intermediate&q=x&criticalOther.sort=name&other.sort=email&unregistered.sort=email",
     expect: gated(canUseTraining),
   },
+  "/admin-settings/val-channels": { path: () => "/admin-settings/val-channels", expect: gated(canManageSignInDomains) },
+  "/admin-settings/val-channels?searched": {
+    path: () => "/admin-settings/val-channels?q=x&sort=note&dir=desc",
+    expect: gated(canManageSignInDomains),
+  },
   "/admin-settings/hibob": { path: () => "/admin-settings/hibob", expect: gated(canManagePeopleSources) },
   "/admin-settings/employees": {
     path: () => "/admin-settings/employees",
@@ -666,6 +671,10 @@ const ROUTES: RouteCase[] = [
   { method: "POST", path: "/api/settings/frame-domains", allowed: canManageSignInDomains, body: () => ({}), sessionOnly: true },
   { method: "PATCH", path: `/api/settings/frame-domains/${MISSING}`, allowed: canManageSignInDomains, body: () => ({}), sessionOnly: true },
   { method: "DELETE", path: `/api/settings/frame-domains/${MISSING}`, allowed: canManageSignInDomains, sessionOnly: true },
+  { method: "GET", path: "/api/settings/val-channels", allowed: canManageSignInDomains },
+  { method: "POST", path: "/api/settings/val-channels", allowed: canManageSignInDomains, body: () => ({}) },
+  { method: "PATCH", path: `/api/settings/val-channels/${MISSING}`, allowed: canManageSignInDomains, body: () => ({}) },
+  { method: "DELETE", path: `/api/settings/val-channels/${MISSING}`, allowed: canManageSignInDomains },
 
   // Event administration
   { method: "GET", path: "/api/workshop-settings/org-secrets", allowed: canManageWorkshopSettings },
@@ -1382,6 +1391,18 @@ describe("Slack's slash commands", () => {
     const wrong: string[] = [];
     for (const who of [SIGNED_OUT, ...PERSONA_NAMES]) {
       const { status } = await send(who, "POST", "/api/slack/commands", {});
+      if (status !== 401) wrong.push(`${label(who as Who)}: got ${status}`);
+    }
+    assert.deepEqual(wrong, []);
+  });
+});
+
+describe("Slack's Events API", () => {
+  // Slack's signature is the only way in, as for the slash commands.
+  test("refuses every session and an unsigned post", async () => {
+    const wrong: string[] = [];
+    for (const who of [SIGNED_OUT, ...PERSONA_NAMES]) {
+      const { status } = await send(who, "POST", "/api/slack/events", {});
       if (status !== 401) wrong.push(`${label(who as Who)}: got ${status}`);
     }
     assert.deepEqual(wrong, []);
