@@ -136,7 +136,6 @@ export type EventDetail = {
   hotelFrom: string | null;
   hotelTo: string | null;
   rosterRefreshedAt: Date | null;
-  rsvpOpen: boolean;
   rsvpIntroduction: string;
   rsvpQuestions: EventQuestion[];
   rsvpTemplateId: string | null;
@@ -194,7 +193,6 @@ export async function getEvent(id: string): Promise<EventDetail | null> {
       hotelFrom: events.hotelFrom,
       hotelTo: events.hotelTo,
       rosterRefreshedAt: events.rosterRefreshedAt,
-      rsvpOpen: events.rsvpOpen,
       rsvpIntroduction: events.rsvpIntroduction,
       rsvpQuestions: events.rsvpQuestions,
       rsvpTemplateId: events.rsvpTemplateId,

@@ -14,7 +14,6 @@ import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { Check, Copy, ExternalLink, Loader2, Lock, Save } from "lucide-react";
 import { FloatingTextarea } from "@/components/ui/floating-field";
-import { PillSwitch } from "@/components/pill-switch";
 import { INLINE_SELECT } from "@/components/ui/inline-select";
 import { QuestionListEditor, blankQuestion, questionsComplete } from "@/components/question-list-editor";
 import { Button } from "@/components/ui/button";
@@ -33,15 +32,14 @@ export function RsvpEditor({
   canEdit,
 }: {
   eventId: string;
-  initial: { introduction: string; questions: EventQuestion[]; open: boolean };
+  initial: { introduction: string; questions: EventQuestion[] };
   templates: { id: string; name: string; questions: number }[];
   canEdit: boolean;
 }) {
   const router = useRouter();
   const [introduction, setIntroduction] = useState(initial.introduction);
   const [questions, setQuestions] = useState<EventQuestion[]>(initial.questions);
-  const [open, setOpen] = useState(initial.open);
-  const [busy, setBusy] = useState<"save" | "open" | "template" | null>(null);
+  const [busy, setBusy] = useState<"save" | "template" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -54,8 +52,8 @@ export function RsvpEditor({
       setDirty(true);
     };
 
-  async function put(body: object, kind: "save" | "open") {
-    setBusy(kind);
+  async function put(body: object) {
+    setBusy("save");
     setError(null);
     try {
       const res = await fetch(`/api/events/${eventId}/rsvp/form`, {
@@ -127,7 +125,7 @@ export function RsvpEditor({
     return (
       <div className="max-w-3xl space-y-4">
         <p className="text-sm text-muted-foreground">
-          {open ? "Open" : "Closed"}, {questions.length} {questions.length === 1 ? "question" : "questions"}
+          {questions.length} {questions.length === 1 ? "question" : "questions"}
         </p>
         <ol className="divide-y overflow-hidden rounded-2xl border bg-card text-sm shadow-sm">
           {questions.map((q, i) => (
@@ -152,14 +150,6 @@ export function RsvpEditor({
     <motion.div variants={staggerParent(0.05)} initial="hidden" animate="show" className="max-w-3xl space-y-6">
       <motion.div variants={riseChild} className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <PillSwitch
-            label={open ? "Open" : "Closed"}
-            on={open}
-            disabled={busy !== null}
-            onChange={async (next) => {
-              if (await put({ open: next }, "open")) setOpen(next);
-            }}
-          />
           <Button variant="outline" size="sm" onClick={copyLink}>
             {copied ? <Check /> : <Copy />}
             Copy link
@@ -224,7 +214,7 @@ export function RsvpEditor({
           variant="brand"
           disabled={!questionsComplete(questions) || busy !== null}
           onClick={async () => {
-            if (await put({ introduction, questions }, "save")) setDirty(false);
+            if (await put({ introduction, questions })) setDirty(false);
           }}
         >
           {busy === "save" ? <Loader2 className="animate-spin" /> : <Save />}

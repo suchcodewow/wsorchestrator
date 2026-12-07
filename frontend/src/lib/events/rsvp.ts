@@ -51,33 +51,20 @@ import { containsPattern, orderFor } from "@/lib/paging-sql";
 
 export async function saveRsvpForm(
   eventId: string,
-  form: RsvpForm & { open?: boolean },
+  form: RsvpForm,
 ): Promise<{ ok: true; updatedAt: Date } | { ok: false; error: "not_found" }> {
   const [row] = await db
     .update(events)
     .set({
       rsvpIntroduction: form.introduction,
       rsvpQuestions: form.questions,
-      ...(form.open !== undefined && { rsvpOpen: form.open }),
       updatedAt: new Date(),
     })
     .where(eq(events.id, eventId))
     .returning({ name: events.name, updatedAt: events.updatedAt });
   if (!row) return { ok: false, error: "not_found" };
-  noteAudit({ target: eventId, targetLabel: `RSVP for ${row.name}`, detail: { questions: form.questions.length, open: form.open } });
+  noteAudit({ target: eventId, targetLabel: `RSVP for ${row.name}`, detail: { questions: form.questions.length } });
   return { ok: true, updatedAt: row.updatedAt };
-}
-
-/** Opens or closes the RSVP without touching its questions. */
-export async function setRsvpOpen(eventId: string, open: boolean): Promise<{ ok: true } | { ok: false; error: "not_found" }> {
-  const [row] = await db
-    .update(events)
-    .set({ rsvpOpen: open, updatedAt: new Date() })
-    .where(eq(events.id, eventId))
-    .returning({ name: events.name });
-  if (!row) return { ok: false, error: "not_found" };
-  noteAudit({ target: eventId, targetLabel: `RSVP for ${row.name}`, detail: { open } });
-  return { ok: true };
 }
 
 /** Replaces the event's form with a copy of a template's; the questions are the event's own from then on. */
@@ -108,7 +95,6 @@ export type MyRsvp = {
   location: string;
   startDate: string;
   endDate: string;
-  open: boolean;
   /** The tracks they are on, in the event's order. */
   tracks: { name: string; startDate: string; endDate: string }[];
   /**
@@ -173,7 +159,6 @@ export async function myRsvp(eventId: string, email: string): Promise<MyRsvp | n
       location: events.location,
       startDate: events.startDate,
       endDate,
-      open: events.rsvpOpen,
       introduction: events.rsvpIntroduction,
       questions: events.rsvpQuestions,
       hotelFrom: events.hotelFrom,
@@ -202,7 +187,6 @@ export async function myRsvp(eventId: string, email: string): Promise<MyRsvp | n
     location: event.location,
     startDate: event.startDate,
     endDate: event.endDate,
-    open: event.open,
     tracks,
     hotel: hotelWindow(event.hotelFrom && event.hotelTo ? { from: event.hotelFrom, to: event.hotelTo } : null, tracks),
     form: { introduction: event.introduction, questions: withRsvpDietary(event.questions) },
@@ -234,7 +218,6 @@ export const rsvpSubmissionSchema = intakeSubmissionSchema
 export type RsvpError =
   | AnswerProblem
   | { problem: "not_on_roster" }
-  | { problem: "closed" }
   | { problem: "hotel_dates" }
   /** Someone required said they cannot attend without saying why. */
   | { problem: "reason_required" };
@@ -249,8 +232,7 @@ function hotelDatesFit(arrival: string | null, departure: string | null, window:
 /**
  * Saves `email`'s RSVP as a new row. Someone coming answers the form as it
  * stands; someone not coming answers nothing more, but says why if they are
- * required. `savedBy` is whoever with Edit saved it for them, who may do so
- * while the RSVP is closed.
+ * required. `savedBy` is whoever with Edit saved it for them.
  */
 export async function saveRsvp(
   eventId: string,
@@ -265,17 +247,10 @@ export async function saveRsvp(
   const reason = reasonFor(entry.attendance, input.attending, input.declineReason);
   if (entry.attendance === "required" && !input.attending && !reason) return { ok: false, error: { problem: "reason_required" } };
   const [event] = await db
-    .select({
-      open: events.rsvpOpen,
-      questions: events.rsvpQuestions,
-      startDate: events.startDate,
-      hotelFrom: events.hotelFrom,
-      hotelTo: events.hotelTo,
-    })
+    .select({ questions: events.rsvpQuestions, startDate: events.startDate, hotelFrom: events.hotelFrom, hotelTo: events.hotelTo })
     .from(events)
     .where(eq(events.id, eventId));
   if (!event) return { ok: false, error: { problem: "not_on_roster" } };
-  if (!event.open && !savedBy) return { ok: false, error: { problem: "closed" } };
   let answers: IntakeAnswers = {};
   let hotel = { hotelArrival: null as string | null, hotelDeparture: null as string | null };
   if (input.attending) {
@@ -308,16 +283,15 @@ export async function saveAttendance(
   email: string,
   attending: boolean,
   declineReason?: string,
-): Promise<{ ok: true } | { ok: false; error: { problem: "not_on_roster" } | { problem: "closed" } | { problem: "reason_required" } }> {
+): Promise<{ ok: true } | { ok: false; error: { problem: "not_on_roster" } | { problem: "reason_required" } }> {
   const address = email.toLowerCase();
   noteAudit({ target: eventId, targetLabel: `RSVP of ${address}`, detail: { attending, answersKept: attending } });
   const entry = await rosterEntryOf(eventId, address);
   if (!entry) return { ok: false, error: { problem: "not_on_roster" } };
   const reason = reasonFor(entry.attendance, attending, declineReason);
   if (entry.attendance === "required" && !attending && !reason) return { ok: false, error: { problem: "reason_required" } };
-  const [event] = await db.select({ open: events.rsvpOpen }).from(events).where(eq(events.id, eventId));
+  const [event] = await db.select({ id: events.id }).from(events).where(eq(events.id, eventId));
   if (!event) return { ok: false, error: { problem: "not_on_roster" } };
-  if (!event.open) return { ok: false, error: { problem: "closed" } };
   const [latest] = await db
     .select({
       answers: eventRsvpResponses.answers,
