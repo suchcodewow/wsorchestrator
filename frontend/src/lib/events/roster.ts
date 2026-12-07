@@ -38,6 +38,7 @@ import {
   emailsInScope,
   emailsOnTrack,
   emailsRequired,
+  emailsRequiredOnTrack,
   eventTrackRules,
   includesAnyone,
   inScope,
@@ -71,6 +72,8 @@ export type RosterRow = {
   excluded: boolean;
   left: boolean;
   tracks: string[];
+  /** Whether each of `tracks` requires them or only invites them, by track id. */
+  trackAttendance: Record<string, RosterAttendance>;
   tracksPinned: boolean;
   notes: string;
   /** Their latest RSVP: true for attending, false for not, null for none yet. */
@@ -105,7 +108,9 @@ function rosterSelect(eventId: string): SQL {
            v.attending as rsvp,
            case when v.attending = false then v.decline_reason else '' end as decline_reason,
            coalesce((select array_agg(rt.track_id::text order by rt.track_id) from ${eventRosterTracks} rt where rt.roster_id = r.id),
-                    '{}') as tracks
+                    '{}') as tracks,
+           coalesce((select jsonb_object_agg(rt.track_id::text, rt.attendance) from ${eventRosterTracks} rt where rt.roster_id = r.id),
+                    '{}'::jsonb) as track_attendance
       from ${eventRoster} r
       left join lateral (
         select full_name, title, department, site from ${employees} em
@@ -152,6 +157,7 @@ type RawRow = {
   rsvp: boolean | null;
   decline_reason: string;
   tracks: string[];
+  track_attendance: Record<string, RosterAttendance>;
 };
 
 const toRow = (r: RawRow): RosterRow => ({
@@ -170,6 +176,7 @@ const toRow = (r: RawRow): RosterRow => ({
   excluded: r.excluded,
   left: r.left,
   tracks: r.tracks,
+  trackAttendance: r.track_attendance,
   tracksPinned: r.tracks_pinned,
   notes: r.notes,
   rsvp: r.rsvp,
@@ -306,7 +313,7 @@ export type HotelNight = {
   night: number;
   /**
    * Everyone in who has not said they are not coming and needs a room that night: on the nights they picked, or
-   * every night of the event's hotel until they pick.
+   * until they pick, on every night they may (the day before their first track to the day after their last).
    */
   rooms: number;
   /** Of those, who has said they are coming and picked that night. */
@@ -318,15 +325,23 @@ export async function hotelNights(eventId: string): Promise<HotelNight[]> {
   const { rows } = await db.execute<HotelNight>(sql`
     with ev as (select start_date, hotel_from, hotel_to from ${events} where id = ${eventId} and hotel_from is not null),
     people as (
-      select r.id, rsvp.attending, rsvp.hotel_arrival, rsvp.hotel_departure
+      select r.id, rsvp.attending, rsvp.hotel_arrival, rsvp.hotel_departure,
+             coalesce(ev.start_date + span.first_day - 2, ev.hotel_from) as win_from,
+             coalesce(ev.start_date + span.after_day - 1, ev.hotel_to) as win_to
         from ${eventRoster} r
+        cross join ev
         left join lateral (select v.attending, v.hotel_arrival, v.hotel_departure from ${eventRsvpResponses} v
                             where v.event_id = r.event_id and v.email = r.email order by v.submitted_at desc limit 1) rsvp on true
+        -- The day before the first day of their tracks to the day after the last, as hotelWindow does in track-dates.ts;
+        -- with no track, the whole hotel. The nights below are already within the hotel.
+        cross join lateral (select min(t.start_day) as first_day, max(t.start_day + t.days) as after_day
+                              from ${eventRosterTracks} x join ${eventTracks} t on t.id = x.track_id where x.roster_id = r.id) span
        where r.event_id = ${eventId} and not r.excluded and not r."left"
     )
     select (n.night::date - ev.start_date + 1)::int as night,
            count(p.id) filter (where p.attending is distinct from false
-                                and (p.hotel_arrival is null or (n.night >= p.hotel_arrival and n.night < p.hotel_departure)))::int as rooms,
+                                and (case when p.hotel_arrival is null then n.night >= p.win_from and n.night < p.win_to
+                                     else n.night >= p.hotel_arrival and n.night < p.hotel_departure end))::int as rooms,
            count(p.id) filter (where p.attending and n.night >= p.hotel_arrival and n.night < p.hotel_departure)::int as confirmed
       from ev
       cross join lateral generate_series(ev.hotel_from, ev.hotel_to - 1, interval '1 day') as n(night)
@@ -427,6 +442,7 @@ export async function addEmployee(
         .returning({ id: eventRoster.id });
   if (trackIds) await pinTracks(row!.id, trackIds);
   else if (!existing) await defaultTracks(eventId, row!.id);
+  await assignTrackAttendance(eventId, await eventTrackRules(eventId), row!.id);
   noteAudit({ target: row!.id });
   return { ok: true, id: row!.id };
 }
@@ -471,6 +487,7 @@ export async function addGuest(
     .returning({ id: eventRoster.id });
   if (trackIds) await pinTracks(row!.id, trackIds);
   else await defaultTracks(eventId, row!.id);
+  await assignTrackAttendance(eventId, await eventTrackRules(eventId), row!.id);
   noteAudit({ target: row!.id });
   return { ok: true, id: row!.id };
 }
@@ -538,7 +555,9 @@ export async function updateRosterEntry(
       .where(eq(eventRoster.id, id));
     await assignTracks(eventId, await eventTrackRules(eventId), id);
   }
-  if (patch.attendance === null) await assignAttendance(eventId, await eventTrackRules(eventId), id);
+  const rules = await eventTrackRules(eventId);
+  if (patch.attendance === null) await assignAttendance(eventId, rules, id);
+  await assignTrackAttendance(eventId, rules, id);
   noteAudit({ detail: { ...patch } });
   return { ok: true };
 }
@@ -626,6 +645,28 @@ async function assignAttendance(eventId: string, tracks: TrackRules[], rosterId?
        and r.attendance is distinct from ${space}`);
 }
 
+/**
+ * Sets, track by track, whether each of someone's tracks requires them (or just `rosterId`, or everyone): by that
+ * track's own Required group, so someone can be required for one track and optional for another. Someone whose
+ * space was picked by hand, or a guest, is in that space on every track of theirs.
+ */
+async function assignTrackAttendance(eventId: string, tracks: TrackRules[], rosterId?: string) {
+  const who = rosterId ? sql`r.id = ${rosterId}` : sql`true`;
+  await db.execute(sql`
+    update ${eventRosterTracks} rt set attendance = r.attendance
+      from ${eventRoster} r
+     where rt.roster_id = r.id and r.event_id = ${eventId} and ${who}
+       and (r.attendance_pinned or r.external or r.email is null) and rt.attendance is distinct from r.attendance`);
+  for (const t of tracks) {
+    const space = sql`case when r.email in ${emailsRequiredOnTrack(t.rules)} then 'required' else 'optional' end`;
+    await db.execute(sql`
+      update ${eventRosterTracks} rt set attendance = ${space}
+        from ${eventRoster} r
+       where rt.roster_id = r.id and rt.track_id = ${t.trackId} and r.event_id = ${eventId} and ${who}
+         and not r.attendance_pinned and not r.external and r.email is not null and rt.attendance is distinct from ${space}`);
+  }
+}
+
 /** Whom the rules placed and no track puts on any more; with no track putting anyone on, nobody. */
 function leavingCondition(eventId: string, tracks: TrackRules[]): SQL {
   const out = anyIncludes(tracks) ? sql`r.email not in ${emailsInScope(tracks)}` : sql`false`;
@@ -662,6 +703,7 @@ export async function refreshRoster(
   const dropped = removed.rowCount ?? 0;
   if (anyIncludes(tracks)) await assignAttendance(eventId, tracks);
   await assignTracks(eventId, tracks);
+  await assignTrackAttendance(eventId, tracks);
   await db.update(events).set({ rosterRefreshedAt: new Date() }).where(eq(events.id, eventId));
   return { ok: true, joined, dropped };
 }

@@ -30,7 +30,7 @@ const COMMENT_SHAPE = "{ id, body, authorId: string | null, authorName, authorEm
 const CLASH_SHAPE =
   '{ sessionId, name, track: string, day: number, start: number, end: number, what: { kind: "person", email, fullName } | { kind: "room", roomId } | { kind: "audience", group }, where?: string }';
 const ROSTER_SHAPE =
-  '{ id, email: string | null, external: boolean, name, firstName, lastName, role, department, site, source: "rule" | "added", attendance: "required" | "optional", attendancePinned: boolean, excluded: boolean, left: boolean, tracks: string[], tracksPinned: boolean, notes, rsvp: boolean | null, declineReason, addedAt, updatedAt }';
+  '{ id, email: string | null, external: boolean, name, firstName, lastName, role, department, site, source: "rule" | "added", attendance: "required" | "optional", attendancePinned: boolean, excluded: boolean, left: boolean, tracks: string[], trackAttendance: Record<trackId, "required" | "optional">, tracksPinned: boolean, notes, rsvp: boolean | null, declineReason, addedAt, updatedAt }';
 const RULE_SHAPE = "{ id, field, operator, values: string[] }";
 const CHECKLIST_DAY: Field[] = [
   EVENT_ID,
@@ -601,12 +601,12 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
             {
               name: "hotelArrival",
               type: "string | null",
-              note: "YYYY-MM-DD, the day they check in to the hotel Harness books, on or after the event's hotelFrom; with hotelDeparture, or both null or left out for no room. Ignored when not attending",
+              note: "YYYY-MM-DD, the day they check in to the hotel Harness books, on or after the day before their first track and the event's hotelFrom; with hotelDeparture, or both null or left out for no room. Ignored when not attending",
             },
             {
               name: "hotelDeparture",
               type: "string | null",
-              note: "YYYY-MM-DD, the day they check out, after hotelArrival and on or before the event's hotelTo",
+              note: "YYYY-MM-DD, the day they check out, after hotelArrival and on or before the day after their last track and the event's hotelTo",
             },
           ],
         },
@@ -617,7 +617,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           {
             status: 400,
             error: "hotel_dates",
-            when: "only one hotel date is given, check-out is not after check-in, either is outside the event's hotel, or the event has no hotel",
+            when: "only one hotel date is given, check-out is not after check-in, either is outside the days their tracks allow (the day before the first to the day after the last, within the event's hotel), or the event has no hotel",
           },
           { status: 400, error: "reason_required", when: "someone required is not attending and gave no declineReason" },
           { status: 404, error: "not_on_roster", when: "they are not on the roster" },
@@ -644,7 +644,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         params: [EVENT_ID],
         notes:
           "tracks are the tracks you are on, in the event's order. hotel is the hotel Harness books, from its first check-in to its last check-out, or null for none. required is whether your type is required, and so whether you give a declineReason if you cannot attend.",
-        returns: `{ eventId, name, location, startDate, endDate, open, tracks: { name, startDate, endDate }[], hotel: { from, to } | null, form: { introduction, questions: ${QUESTION_SHAPE}[] }, required: boolean, attending: boolean | null, declineReason, answers, hotelArrival: string | null, hotelDeparture: string | null, submittedAt }`,
+        returns: `{ eventId, name, location, startDate, endDate, open, tracks: { name, startDate, endDate }[], hotel: { from, to } | null (the days they may pick), form: { introduction, questions: ${QUESTION_SHAPE}[] }, required: boolean, attending: boolean | null, declineReason, answers, hotelArrival: string | null, hotelDeparture: string | null, submittedAt }`,
         errors: [{ status: 404, error: "not_found", when: "no such event, or you are not on its roster" }],
       },
       {
@@ -667,12 +667,12 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
             {
               name: "hotelArrival",
               type: "string | null",
-              note: "YYYY-MM-DD, the day they check in to the hotel Harness books, on or after the event's hotelFrom; with hotelDeparture, or both null or left out for no room. Ignored when not attending",
+              note: "YYYY-MM-DD, the day they check in to the hotel Harness books, on or after the day before their first track and the event's hotelFrom; with hotelDeparture, or both null or left out for no room. Ignored when not attending",
             },
             {
               name: "hotelDeparture",
               type: "string | null",
-              note: "YYYY-MM-DD, the day they check out, after hotelArrival and on or before the event's hotelTo",
+              note: "YYYY-MM-DD, the day they check out, after hotelArrival and on or before the day after their last track and the event's hotelTo",
             },
           ],
         },
@@ -683,7 +683,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           {
             status: 400,
             error: "hotel_dates",
-            when: "only one hotel date is given, check-out is not after check-in, either is outside the event's hotel, or the event has no hotel",
+            when: "only one hotel date is given, check-out is not after check-in, either is outside the days their tracks allow (the day before the first to the day after the last, within the event's hotel), or the event has no hotel",
           },
           { status: 400, error: "reason_required", when: "someone required is not attending and gave no declineReason" },
           { status: 404, error: "not_on_roster", when: "you are not on the roster" },

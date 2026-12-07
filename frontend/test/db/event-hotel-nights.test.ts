@@ -1,11 +1,12 @@
 /**
  * An event's hotel, against a real database.
  *
- * The hotel is the event's, from a first check-in to a last check-out, and
- * open to everyone on its roster, whatever their tracks. Every night of it is
- * listed, even before anyone is on the roster. Someone not yet answered needs a
- * room every night; someone coming needs one on the nights they picked; someone
- * not coming needs none. Their RSVP shows the tracks they are on.
+ * The hotel is the event's, from a first check-in to a last check-out, but each
+ * person may stay only from the day before their first track to the day after
+ * their last. Every night of it is listed, even before anyone is on the roster.
+ * Someone not yet answered needs a room every night they may stay; someone
+ * coming needs one on the nights they picked; someone not coming needs none.
+ * Their RSVP shows the tracks they are on and the days they may pick.
  */
 
 import "../support/test-env";
@@ -59,14 +60,15 @@ describe("hotel nights", () => {
     ]);
   });
 
-  test("everyone on the roster needs a room each night until they answer, whatever their tracks", async () => {
+  test("everyone on the roster needs a room each night they may stay until they answer: a day before their first track to a day after their last", async () => {
     const { eventId, main, partners } = await eventWithHotel("hotel Everyone");
     assert.ok((await addGuest(eventId, admin.id, guest(1), [main, partners])).ok);
     assert.ok((await addGuest(eventId, admin.id, guest(2), [partners])).ok);
     assert.ok((await addGuest(eventId, admin.id, guest(3), [])).ok);
     assert.deepEqual(
       (await hotelNights(eventId)).map((n) => n.rooms),
-      [3, 3, 3],
+      // Guest 1 may stay every night, guest 2 (Dec 16 only) the nights of Dec 15 and 16, guest 3 (no track) every night.
+      [2, 3, 3],
     );
   });
 
@@ -102,10 +104,13 @@ describe("hotel dates on the RSVP", () => {
       { name: "Partners", startDate: "2026-12-16", endDate: "2026-12-16" },
     ]);
     assert.deepEqual((await myRsvp(eventId, ana))!.tracks, [{ name: "Partners", startDate: "2026-12-16", endDate: "2026-12-16" }]);
+    // Ben's tracks run Dec 15 to 17: the day before to the day after, within the hotel.
     assert.deepEqual(mine.hotel, { from: "2026-12-14", to: "2026-12-17" });
+    // Ana's one day is Dec 16, so she may stay the nights of Dec 15 and 16.
+    assert.deepEqual((await myRsvp(eventId, ana))!.hotel, { from: "2026-12-15", to: "2026-12-17" });
   });
 
-  test("refuses dates outside the hotel's, half a pair, or a check-out before the check-in", async () => {
+  test("refuses dates outside the person's window, half a pair, or a check-out before the check-in", async () => {
     const tryDates = (hotelArrival: string | null, hotelDeparture: string | null) =>
       saveRsvp(eventId, ana, { attending: true, answers: {}, hotelArrival, hotelDeparture });
     const refused = { ok: false, error: { problem: "hotel_dates" } };
@@ -113,6 +118,8 @@ describe("hotel dates on the RSVP", () => {
     assert.deepEqual(await tryDates("2026-12-15", "2026-12-18"), refused);
     assert.deepEqual(await tryDates("2026-12-15", null), refused);
     assert.deepEqual(await tryDates("2026-12-16", "2026-12-15"), refused);
+    // Inside the hotel, but before the day before Ana's only day.
+    assert.deepEqual(await tryDates("2026-12-14", "2026-12-16"), refused);
   });
 
   test("counts the nights each picked, keeps them through another Yes, and drops them for a No", async () => {

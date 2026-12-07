@@ -8,11 +8,11 @@
  * brings the roster up to date with its rules.
  */
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
-import { Loader2, RefreshCw, UserPlus } from "lucide-react";
-import { HEADER_ROW, LINK_ROW, Pager, PlainHeader, SortHeader, TableSearch, useListParams, useRowLink } from "@/components/data-table";
+import { ChevronRight, Loader2, Pencil, RefreshCw, UserPlus } from "lucide-react";
+import { HEADER_ROW, Pager, PlainHeader, SortHeader, TableSearch, useListParams } from "@/components/data-table";
 import { INLINE_SELECT } from "@/components/ui/inline-select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -34,6 +34,9 @@ export type RosterEvent = {
   rosterRefreshedAt: string | null;
   tracks: { id: string; name: string }[];
 };
+
+/** A track someone is only invited to, rather than required on. */
+const OPTIONAL_TEXT = "text-green-600 dark:text-green-400";
 
 const FILTER_LABELS: Record<RosterFilter, string> = {
   in: "In",
@@ -68,13 +71,13 @@ export function RosterView({
   canEdit: boolean;
 }) {
   const router = useRouter();
-  const rowLink = useRowLink();
   const { set } = useListParams();
   const [busy, setBusy] = useState<"refresh" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [person, setPerson] = useState<RosterRow | null>(null);
   const [adding, setAdding] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
   const sortProps = { sort: query.sort, dir: query.dir };
   const trackNames = new Map(event.tracks.map((t) => [t.id, t.name]));
   const filterCount: Record<RosterFilter, number> = {
@@ -86,6 +89,10 @@ export function RosterView({
     left: counts.left,
     all: counts.in + counts.excluded + counts.left,
   };
+
+  function toggleOpen(id: string) {
+    setOpen((was) => (was === id ? null : id));
+  }
 
   async function refresh() {
     setBusy("refresh");
@@ -178,7 +185,7 @@ export function RosterView({
 
       <motion.div variants={riseChild} className="overflow-hidden rounded-2xl border bg-card shadow-sm">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-200 text-sm">
+          <table className="w-full min-w-160 text-sm">
             <thead>
               <tr className={HEADER_ROW}>
                 <SortHeader column="name" {...sortProps}>
@@ -187,14 +194,7 @@ export function RosterView({
                 <SortHeader column="role" {...sortProps}>
                   Role
                 </SortHeader>
-                <PlainHeader>Department</PlainHeader>
                 <PlainHeader>Tracks</PlainHeader>
-                <SortHeader column="attendance" {...sortProps}>
-                  Type
-                </SortHeader>
-                <SortHeader column="source" {...sortProps}>
-                  Source
-                </SortHeader>
                 <SortHeader column="rsvp" {...sortProps}>
                   RSVP
                 </SortHeader>
@@ -204,50 +204,125 @@ export function RosterView({
               </tr>
             </thead>
             <tbody>
-              {page.rows.map((p) => (
-                <tr
-                  key={p.id}
-                  className={cn(LINK_ROW, (p.excluded || p.left) && "text-muted-foreground")}
-                  onClick={rowLink(() => setPerson(p))}
-                >
-                  <td className="px-5 py-2.5">
-                    <button type="button" className="text-left font-medium group-hover:underline" onClick={() => setPerson(p)}>
-                      {p.name || p.email}
-                    </button>
-                    <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                      {p.email}
-                      {p.external && <Badge variant="outline">Guest</Badge>}
-                      {p.excluded && <Badge variant="outline">Taken off</Badge>}
-                      {p.left && <Badge variant="outline">Left</Badge>}
-                    </div>
-                  </td>
-                  <td className="px-5 py-2.5">{p.role || "—"}</td>
-                  <td className="px-5 py-2.5 text-muted-foreground">{[p.department, p.site].filter(Boolean).join(" · ") || "—"}</td>
-                  <td className="px-5 py-2.5">
-                    {p.tracks.map((t) => trackNames.get(t) ?? "A removed track").join(", ") || "—"}
-                    {p.tracksPinned && <span className="text-xs text-muted-foreground"> (picked)</span>}
-                  </td>
-                  <td className="px-5 py-2.5">
-                    {SPACE_LABELS[p.attendance]}
-                    {p.attendancePinned && p.source === "rule" && <span className="text-xs text-muted-foreground"> (picked)</span>}
-                  </td>
-                  <td className="px-5 py-2.5 text-muted-foreground">{p.source === "rule" ? "Rules" : "Added"}</td>
-                  <td className="max-w-72 px-5 py-2.5">
-                    {p.rsvp === null ? <span className="text-muted-foreground">—</span> : p.rsvp ? "Coming" : "Not coming"}
-                    {p.rsvp === false && p.declineReason && (
-                      <div className="line-clamp-2 text-xs text-muted-foreground" title={p.declineReason}>
-                        {p.declineReason}
-                      </div>
+              {page.rows.map((p) => {
+                const expanded = open === p.id;
+                return (
+                  <Fragment key={p.id}>
+                    <tr
+                      onClick={() => toggleOpen(p.id)}
+                      className={cn(
+                        "group cursor-pointer border-b transition-colors hover:bg-muted/30",
+                        expanded ? "border-b-0 bg-muted/30" : "last:border-b-0",
+                        (p.excluded || p.left) && "text-muted-foreground",
+                      )}
+                    >
+                      <td className="px-5 py-2.5">
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            aria-expanded={expanded}
+                            aria-controls={`person-${p.id}`}
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              toggleOpen(p.id);
+                            }}
+                            className="-mx-1 flex cursor-pointer items-center gap-1.5 rounded-md px-1 text-left font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                          >
+                            <ChevronRight
+                              className={cn(
+                                "size-3.5 shrink-0 text-muted-foreground opacity-0 transition group-focus-within:opacity-100 group-hover:opacity-100",
+                                expanded && "rotate-90",
+                              )}
+                            />
+                            {p.name || p.email}
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={p.notes ? `Edit ${p.name || p.email}, who has notes` : `Edit ${p.name || p.email}`}
+                            title={p.notes ? "Edit tracks and notes (has notes)" : "Edit tracks and notes"}
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              setPerson(p);
+                            }}
+                            className="cursor-pointer rounded-md p-0.5 opacity-0 outline-none transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                          >
+                            <Pencil className={cn("size-3.5", p.notes.trim() ? "text-green-500" : "text-foreground dark:text-white")} />
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 pl-5 text-xs text-muted-foreground">
+                          {p.email}
+                          {p.external && <Badge variant="outline">Guest</Badge>}
+                          {p.excluded && <Badge variant="outline">Taken off</Badge>}
+                          {p.left && <Badge variant="outline">Left</Badge>}
+                        </div>
+                      </td>
+                      <td className="px-5 py-2.5">{p.role || "—"}</td>
+                      <td className="px-5 py-2.5">
+                        {p.tracks.length === 0 && "—"}
+                        {p.tracks.map((t, i) => (
+                          <Fragment key={t}>
+                            {i > 0 && ", "}
+                            <span className={cn(p.trackAttendance[t] === "optional" && OPTIONAL_TEXT)}>
+                              {trackNames.get(t) ?? "A removed track"}
+                            </span>
+                          </Fragment>
+                        ))}
+                        {p.tracksPinned && <span className="text-xs text-muted-foreground"> (picked)</span>}
+                      </td>
+                      <td className="max-w-72 px-5 py-2.5">
+                        {p.rsvp === null ? <span className="text-muted-foreground">—</span> : p.rsvp ? "Coming" : "Not coming"}
+                        {p.rsvp === false && p.declineReason && (
+                          <div className="line-clamp-2 text-xs text-muted-foreground" title={p.declineReason}>
+                            {p.declineReason}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-5 py-2.5 whitespace-nowrap text-muted-foreground tabular-nums">
+                        {formatWhen(new Date(p.updatedAt).toISOString())}
+                      </td>
+                    </tr>
+                    {expanded && (
+                      <tr id={`person-${p.id}`} className="border-b bg-muted/30 last:border-b-0">
+                        <td colSpan={5} className="px-5 pt-1 pb-4 pl-10">
+                          <dl className="grid gap-x-8 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+                            <dt className="text-muted-foreground">Department</dt>
+                            <dd>{[p.department, p.site].filter(Boolean).join(" · ") || "—"}</dd>
+                            <dt className="text-muted-foreground">Tracks</dt>
+                            <dd>
+                              {p.tracks.length === 0 && "—"}
+                              <ul className="space-y-0.5">
+                                {p.tracks.map((t) => (
+                                  <li key={t}>
+                                    {trackNames.get(t) ?? "A removed track"}
+                                    {": "}
+                                    <span className={cn(p.trackAttendance[t] === "optional" && OPTIONAL_TEXT)}>
+                                      {SPACE_LABELS[p.trackAttendance[t] ?? p.attendance]}
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                              {p.attendancePinned && p.source === "rule" && (
+                                <span className="text-xs text-muted-foreground">Required or optional picked by hand</span>
+                              )}
+                            </dd>
+                            <dt className="text-muted-foreground">Source</dt>
+                            <dd>{p.source === "rule" ? "Rules" : "Added"}</dd>
+                            {p.notes.trim() && (
+                              <>
+                                <dt className="text-muted-foreground">Notes</dt>
+                                <dd className="whitespace-pre-wrap">{p.notes}</dd>
+                              </>
+                            )}
+                          </dl>
+                        </td>
+                      </tr>
                     )}
-                  </td>
-                  <td className="px-5 py-2.5 whitespace-nowrap text-muted-foreground tabular-nums">
-                    {formatWhen(new Date(p.updatedAt).toISOString())}
-                  </td>
-                </tr>
-              ))}
+                  </Fragment>
+                );
+              })}
               {page.rows.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="px-5 py-8 text-center text-muted-foreground">
+                  <td colSpan={5} className="px-5 py-8 text-center text-muted-foreground">
                     {query.q
                       ? "Nobody on the roster matches that search."
                       : (EMPTY[filter] ?? `Nobody ${FILTER_LABELS[filter].toLowerCase()}.`)}

@@ -301,7 +301,7 @@ export function RsvpFiller({ rsvp }: { rsvp: RsvpView }) {
             <fieldset className={cn("space-y-3 px-5 py-4", missing.has(HOTEL) && "bg-destructive/5")}>
               <legend className="sr-only">Hotel</legend>
               <p className="text-sm font-medium">
-                Harness will book the hotel. International attendees can book up to 2 days before the event.
+                Harness will book the hotel, from the day before your first session to the day after your last.
               </p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <FloatingField

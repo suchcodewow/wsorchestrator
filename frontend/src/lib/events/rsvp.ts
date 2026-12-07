@@ -34,7 +34,7 @@ import {
 } from "@/db/schema";
 import { noteAudit } from "@/lib/audit-context";
 import { endDate } from "@/lib/events/events";
-import { trackDatesOf } from "@/lib/events/track-dates";
+import { hotelWindow, trackDatesOf } from "@/lib/events/track-dates";
 import { keepAnswersTo, visibleQuestions, withRsvpDietary, type RsvpForm } from "@/lib/events/questions";
 import type { EventRsvpSort } from "@/lib/list-specs";
 import {
@@ -111,7 +111,10 @@ export type MyRsvp = {
   open: boolean;
   /** The tracks they are on, in the event's order. */
   tracks: { name: string; startDate: string; endDate: string }[];
-  /** The first check-in and last check-out of the hotel Harness books, or null if it books none. */
+  /**
+   * The first check-in and last check-out they may pick: the day before their first track to the day after their
+   * last, within the hotel Harness books; null if it books none, or none of it suits their tracks.
+   */
   hotel: { from: string; to: string } | null;
   form: RsvpForm;
   /** Whether they are required, and so give a reason if they cannot attend. */
@@ -201,7 +204,7 @@ export async function myRsvp(eventId: string, email: string): Promise<MyRsvp | n
     endDate: event.endDate,
     open: event.open,
     tracks,
-    hotel: event.hotelFrom && event.hotelTo ? { from: event.hotelFrom, to: event.hotelTo } : null,
+    hotel: hotelWindow(event.hotelFrom && event.hotelTo ? { from: event.hotelFrom, to: event.hotelTo } : null, tracks),
     form: { introduction: event.introduction, questions: withRsvpDietary(event.questions) },
     required: entry.attendance === "required",
     attending: latest?.attending ?? null,
@@ -236,11 +239,11 @@ export type RsvpError =
   /** Someone required said they cannot attend without saying why. */
   | { problem: "reason_required" };
 
-/** Whether picked hotel dates fit the event's: both or neither, checking out after checking in, all within its hotel. */
-function hotelDatesFit(arrival: string | null, departure: string | null, hotel: { from: string | null; to: string | null }): boolean {
+/** Whether picked hotel dates fit the person's window (`hotelWindow`): both or neither, checking out after checking in. */
+function hotelDatesFit(arrival: string | null, departure: string | null, window: { from: string; to: string } | null): boolean {
   if (arrival === null && departure === null) return true;
-  if (arrival === null || departure === null || !hotel.from || !hotel.to) return false;
-  return hotel.from <= arrival && arrival < departure && departure <= hotel.to;
+  if (arrival === null || departure === null || !window) return false;
+  return window.from <= arrival && arrival < departure && departure <= window.to;
 }
 
 /**
@@ -262,7 +265,13 @@ export async function saveRsvp(
   const reason = reasonFor(entry.attendance, input.attending, input.declineReason);
   if (entry.attendance === "required" && !input.attending && !reason) return { ok: false, error: { problem: "reason_required" } };
   const [event] = await db
-    .select({ open: events.rsvpOpen, questions: events.rsvpQuestions, hotelFrom: events.hotelFrom, hotelTo: events.hotelTo })
+    .select({
+      open: events.rsvpOpen,
+      questions: events.rsvpQuestions,
+      startDate: events.startDate,
+      hotelFrom: events.hotelFrom,
+      hotelTo: events.hotelTo,
+    })
     .from(events)
     .where(eq(events.id, eventId));
   if (!event) return { ok: false, error: { problem: "not_on_roster" } };
@@ -274,8 +283,11 @@ export async function saveRsvp(
     if (!checked.ok) return { ok: false, error: checked.error };
     answers = checked.answers;
     hotel = { hotelArrival: input.hotelArrival ?? null, hotelDeparture: input.hotelDeparture ?? null };
-    if (!hotelDatesFit(hotel.hotelArrival, hotel.hotelDeparture, { from: event.hotelFrom, to: event.hotelTo }))
-      return { ok: false, error: { problem: "hotel_dates" } };
+    const window = hotelWindow(
+      event.hotelFrom && event.hotelTo ? { from: event.hotelFrom, to: event.hotelTo } : null,
+      await tracksOfPerson(entry.id, event.startDate),
+    );
+    if (!hotelDatesFit(hotel.hotelArrival, hotel.hotelDeparture, window)) return { ok: false, error: { problem: "hotel_dates" } };
   }
   await db
     .insert(eventRsvpResponses)

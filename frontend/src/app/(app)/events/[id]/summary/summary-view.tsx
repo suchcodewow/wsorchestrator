@@ -8,6 +8,9 @@ import { formatWhen } from "@/lib/format-values";
 import { riseChild, staggerParent } from "@/lib/motion";
 import { nightLabel } from "../../format";
 
+/** A row of the hotel panel: the night, then its confirmed rooms and its most. */
+const ROOM_ROW = "grid grid-cols-[1fr_5rem_5rem] items-center gap-3 px-5 py-2.5";
+
 export function SummaryView({
   event,
   counts,
@@ -40,13 +43,17 @@ export function SummaryView({
         </motion.p>
       ) : (
         <motion.div variants={riseChild} className="divide-y self-start overflow-hidden rounded-2xl border bg-card text-sm shadow-sm">
-          <div className="px-5 py-2.5 font-medium">Hotel rooms</div>
+          <div className={ROOM_ROW}>
+            <span className="font-medium">Hotel rooms</span>
+            <span className="text-right font-medium">Confirmed</span>
+            <span className="text-right font-medium">Max</span>
+          </div>
           {nights.map((n) => (
-            <Row
-              key={n.night}
-              label={`Night of ${nightLabel(event.startDate, n.night)}`}
-              value={`${n.rooms.toLocaleString()} ${n.rooms === 1 ? "room" : "rooms"}, ${n.confirmed.toLocaleString()} confirmed`}
-            />
+            <div key={n.night} className={ROOM_ROW}>
+              <span className="text-muted-foreground">Night of {nightLabel(event.startDate, n.night)}</span>
+              <span className="text-right font-medium tabular-nums">{n.confirmed.toLocaleString()}</span>
+              <span className="text-right font-medium tabular-nums">{n.rooms.toLocaleString()}</span>
+            </div>
           ))}
         </motion.div>
       )}

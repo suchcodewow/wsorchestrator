@@ -4744,8 +4744,18 @@ export const eventRosterTracks = pgTable(
     trackId: uuid("track_id")
       .notNull()
       .references(() => eventTracks.id, { onDelete: "cascade" }),
+    /**
+     * Whether this track requires them or only invites them: by its own rules, or as picked by hand for the
+     * whole person (`event_roster.attendance`, pinned). The person's own `attendance` is required if any of
+     * these is.
+     */
+    attendance: text("attendance").$type<RosterAttendance>().notNull().default("required"),
   },
-  (t) => [primaryKey({ columns: [t.rosterId, t.trackId] }), index("event_roster_tracks_track_idx").on(t.trackId)],
+  (t) => [
+    primaryKey({ columns: [t.rosterId, t.trackId] }),
+    index("event_roster_tracks_track_idx").on(t.trackId),
+    check("event_roster_tracks_attendance_check", sql`${t.attendance} in ('required', 'optional')`),
+  ],
 );
 
 /**

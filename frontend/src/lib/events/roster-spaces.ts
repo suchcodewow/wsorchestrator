@@ -171,3 +171,7 @@ export const emailsRequired = (tracks: TrackRules[]): SQL =>
 
 /** Emails one track puts on, as a subquery. */
 export const emailsOnTrack = (rules: SpaceRules): SQL => sql`(select ${employees.email} from ${employees} where ${onTrack(rules)})`;
+
+/** Emails one track requires, as a subquery: anyone else it puts on is optional on it. */
+export const emailsRequiredOnTrack = (rules: SpaceRules): SQL =>
+  sql`(select ${employees.email} from ${employees} where ${requiredOnTrack(rules)})`;
