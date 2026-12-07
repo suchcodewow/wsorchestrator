@@ -38,18 +38,32 @@ export type RosterEvent = {
   hotel: { from: string; to: string } | null;
 };
 
+/** What has been changed by hand on someone's entry, which the pencil is green for. Tracks and type count only for those the rules put on, since someone added by hand is given theirs. */
+function editedWhat(p: RosterRow): string[] {
+  return [
+    p.notes.trim() ? "notes" : null,
+    p.excluded ? "taken off" : null,
+    p.source === "rule" && p.attendancePinned ? "type" : null,
+    p.source === "rule" && p.tracksPinned ? "tracks" : null,
+    p.hotelSet ? "hotel dates" : null,
+  ].filter((w): w is string => w !== null);
+}
+
 /** A track someone is only invited to, rather than required on. */
 const OPTIONAL_TEXT = "text-green-600 dark:text-green-400";
 
 const FILTER_LABELS: Record<RosterFilter, string> = {
-  in: "In",
+  in: "Confirmed",
   required: "Required",
   optional: "Optional",
   declined: "Required, declined",
   excluded: "Taken off",
   left: "Left",
-  all: "Everyone",
+  all: "All Eligible",
 };
+
+/** The filters offered above the table; the others still work from a link or the API. */
+const SHOWN_FILTERS: RosterFilter[] = ["in", "declined", "excluded", "all"];
 
 const EMPTY: Partial<Record<RosterFilter, string>> = {
   in: "Nobody on the roster yet.",
@@ -61,6 +75,7 @@ export function RosterView({
   query,
   filter,
   track,
+  changedToday,
   page,
   counts,
   canEdit,
@@ -69,6 +84,8 @@ export function RosterView({
   query: ListQuery<EventRosterSort>;
   filter: RosterFilter;
   track: string | null;
+  /** Only those whose entry changed today. */
+  changedToday: boolean;
   page: Page<RosterRow>;
   counts: RosterCounts;
   canEdit: boolean;
@@ -126,35 +143,6 @@ export function RosterView({
 
   return (
     <motion.div variants={staggerParent(0.05)} initial="hidden" animate="show" className="space-y-6">
-      <motion.div variants={riseChild} className="flex flex-wrap items-end justify-between gap-3">
-        {canEdit ? (
-          <Button variant="outline" onClick={() => setAdding(true)}>
-            <UserPlus />
-            Add someone
-          </Button>
-        ) : (
-          <span />
-        )}
-        <div className="flex flex-wrap gap-2">
-          {canEdit && (
-            <>
-              {event.followsRules && (
-                <Button variant="outline" disabled={busy !== null} onClick={() => refresh()}>
-                  {busy === "refresh" ? <Loader2 className="animate-spin" /> : <RefreshCw />}
-                  Refresh now
-                </Button>
-              )}
-            </>
-          )}
-          <Button variant="outline" size="sm" asChild>
-            <a href={csvHref} title="Download everyone the filter, track and search match as a CSV">
-              <Download />
-              CSV
-            </a>
-          </Button>
-        </div>
-      </motion.div>
-
       {error && (
         <motion.p variants={riseChild} role="alert" className="text-sm text-destructive">
           {error}
@@ -168,8 +156,29 @@ export function RosterView({
 
       <motion.div variants={riseChild} className="flex flex-wrap items-center gap-3">
         <TableSearch value={query.q} placeholder="Search the roster" label="Search the roster" />
+        {canEdit && (
+          <Button variant="outline" onClick={() => setAdding(true)}>
+            <UserPlus />
+            Add someone
+          </Button>
+        )}
+        {canEdit && event.followsRules && (
+          <Button variant="outline" disabled={busy !== null} onClick={() => refresh()}>
+            {busy === "refresh" ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+            Refresh now
+          </Button>
+        )}
+        <Button variant="outline" size="sm" asChild className="ml-auto">
+          <a href={csvHref} title="Download everyone the filter, track and search match as a CSV">
+            <Download />
+            CSV
+          </a>
+        </Button>
+      </motion.div>
+
+      <motion.div variants={riseChild} className="flex flex-wrap items-center gap-3">
         <div role="tablist" aria-label="Show" className="inline-flex flex-wrap rounded-lg border bg-card p-0.5 shadow-xs">
-          {(Object.keys(FILTER_LABELS) as RosterFilter[]).map((f) => (
+          {SHOWN_FILTERS.map((f) => (
             <button
               key={f}
               role="tab"
@@ -199,6 +208,18 @@ export function RosterView({
             ))}
           </select>
         )}
+        <button
+          type="button"
+          aria-pressed={changedToday}
+          onClick={() => set({ changed: changedToday ? null : "today" })}
+          title="Only those whose entry changed today"
+          className={cn(
+            "inline-flex h-9 items-center rounded-full border px-3.5 text-sm shadow-xs transition-colors",
+            changedToday ? "border-brand-border bg-brand-subtle text-foreground" : "bg-card text-muted-foreground hover:text-foreground",
+          )}
+        >
+          Today
+        </button>
       </motion.div>
 
       <motion.div variants={riseChild} className="overflow-hidden rounded-2xl border bg-card shadow-sm">
@@ -224,6 +245,7 @@ export function RosterView({
             <tbody>
               {page.rows.map((p) => {
                 const expanded = open === p.id;
+                const edited = editedWhat(p).length > 0;
                 return (
                   <Fragment key={p.id}>
                     <tr
@@ -256,15 +278,20 @@ export function RosterView({
                           </button>
                           <button
                             type="button"
-                            aria-label={p.notes ? `Edit ${p.name || p.email}, who has notes` : `Edit ${p.name || p.email}`}
-                            title={p.notes ? "Edit tracks and notes (has notes)" : "Edit tracks and notes"}
+                            aria-label={edited ? `Edit ${p.name || p.email}, who has changes made by hand` : `Edit ${p.name || p.email}`}
+                            title={
+                              edited ? `Edit tracks and notes (changed by hand: ${editedWhat(p).join(", ")})` : "Edit tracks and notes"
+                            }
                             onClick={(ev) => {
                               ev.stopPropagation();
                               setPerson(p);
                             }}
-                            className="cursor-pointer rounded-md p-0.5 opacity-0 outline-none transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                            className={cn(
+                              "cursor-pointer rounded-md p-0.5 outline-none transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                              !edited && "opacity-0",
+                            )}
                           >
-                            <Pencil className={cn("size-3.5", p.notes.trim() ? "text-green-500" : "text-foreground dark:text-white")} />
+                            <Pencil className={cn("size-3.5", edited ? "text-green-500" : "text-foreground dark:text-white")} />
                           </button>
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5 pl-5 text-xs text-muted-foreground">

@@ -14,7 +14,7 @@ import "../support/test-env";
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { employees } from "@/db/schema";
 import { createEvent, eventInputSchema, eventTracksOf, updateEvent } from "@/lib/events/events";
@@ -269,5 +269,25 @@ describe("the roster as a CSV", () => {
     assert.ok(guestLine.startsWith("'=Evil Guest") || guestLine.startsWith("\"'=Evil Guest"), guestLine);
     assert.ok(guestLine.includes('"Partner, VIP"'), guestLine);
     assert.equal((await rosterCsv(eventId, new URLSearchParams(), "excluded", null))!.csv.trimEnd().split("\r\n").length, 1);
+  });
+});
+
+describe("the roster changed today", () => {
+  test("lists only those whose entry changed since midnight today", async () => {
+    const { eventId, main } = await eventWithHotel("hotel Today");
+    const ana = await scope.createEmployee("todayana");
+    const ben = await scope.createEmployee("todayben");
+    assert.ok((await addEmployee(eventId, admin.id, ana, [main])).ok);
+    assert.ok((await addEmployee(eventId, admin.id, ben, [main])).ok);
+    const query = parseListQuery({}, EVENT_ROSTER_LIST);
+    assert.equal((await listRoster(eventId, query, "in", null, true)).rows.length, 2);
+    // Ben's entry last changed a week ago.
+    await db.execute(sql`update event_roster set updated_at = now() - interval '7 days' where event_id = ${eventId} and email = ${ben}`);
+    assert.deepEqual(
+      (await listRoster(eventId, query, "in", null, true)).rows.map((r) => r.email),
+      [ana],
+    );
+    assert.equal((await listRoster(eventId, query, "in", null, false)).rows.length, 2);
+    assert.equal((await rosterCsv(eventId, new URLSearchParams(), "in", null, true))!.csv.trimEnd().split("\r\n").length, 2);
   });
 });

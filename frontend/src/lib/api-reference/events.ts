@@ -441,6 +441,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
             note: "default in: neither taken off nor left. required and optional narrow in to that type; declined is the required who said they cannot attend",
           },
           { name: "track", type: "string", note: "only those on this track" },
+          { name: "changed", type: '"today"', note: "only those whose entry changed since midnight today, Eastern" },
           {
             name: "format",
             type: '"csv"',

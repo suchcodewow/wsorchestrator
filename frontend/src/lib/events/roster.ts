@@ -204,12 +204,14 @@ const toRow = (r: RawRow): RosterRow => ({
   updatedAt: new Date(r.updated_at),
 });
 
-/** One page of a roster. The search matches the name, email, role, department and site; `track` narrows to one track. */
+/** One page of a roster. The search matches the name, email, role, department and site; `track` narrows to one track; `changedToday` to those changed today. */
 export async function listRoster(
   eventId: string,
   query: ListQuery<EventRosterSort>,
   filter: RosterFilter = "in",
   track: string | null = null,
+  /** Only those whose entry changed since midnight today, Eastern: put on, taken off, an RSVP saved, and so on. */
+  changedToday = false,
 ): Promise<Page<RosterRow>> {
   const { limit, offset } = pageWindow(query.page);
   const pattern = query.q ? containsPattern(query.q) : null;
@@ -218,6 +220,7 @@ export async function listRoster(
      where ${FILTER_SQL[filter]}
        ${pattern ? sql`and (x.name ilike ${pattern} or x.email ilike ${pattern} or x.role ilike ${pattern} or x.department ilike ${pattern} or x.site ilike ${pattern})` : sql``}
        ${track ? sql`and ${track} = any(x.tracks)` : sql``}
+       ${changedToday ? sql`and x.updated_at >= (date_trunc('day', now() at time zone 'America/New_York') at time zone 'America/New_York')` : sql``}
      order by ${sql.join(orderFor(SORT[query.sort], query.dir, sql`lower(x.name)`, sql`x.id`), sql`, `)}
      limit ${limit} offset ${offset}`);
   return toPage(await withHotelWindows(eventId, rows.map(toRow)), query.page);

@@ -24,9 +24,10 @@ export default async function EventRosterPage({
   const asked = read(search, "filter");
   const filter: RosterFilter = ROSTER_FILTERS.includes(asked as RosterFilter) ? (asked as RosterFilter) : "in";
   const askedTrack = read(search, "track");
+  const changedToday = read(search, "changed") === "today";
   const track = askedTrack && isUuid(askedTrack) ? askedTrack : null;
 
-  const [event, page, counts] = await Promise.all([getEvent(id), listRoster(id, query, filter, track), rosterCounts(id)]);
+  const [event, page, counts] = await Promise.all([getEvent(id), listRoster(id, query, filter, track, changedToday), rosterCounts(id)]);
   if (!event) notFound();
 
   return (
@@ -42,6 +43,7 @@ export default async function EventRosterPage({
       query={query}
       filter={filter}
       track={track}
+      changedToday={changedToday}
       page={page}
       counts={counts}
       canEdit={atLeast(level, "edit")}
