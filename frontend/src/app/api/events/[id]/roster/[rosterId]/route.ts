@@ -2,6 +2,7 @@
 
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { isoDay } from "@/lib/events/events";
 import { EVENT_LIMITS, ROSTER_ATTENDANCE } from "@/db/schema";
 import { audited } from "@/lib/audit";
 import { ROSTER_STATUS_FOR, getRosterEntry, removeRosterEntry, updateRosterEntry } from "@/lib/events/roster";
@@ -22,6 +23,9 @@ const patchSchema = z
     lastName: z.string().trim().min(1).max(EVENT_LIMITS.personName),
     role: z.string().trim().min(1).max(EVENT_LIMITS.role),
     email: z.string().trim().email().max(320).nullable(),
+    /** The days they check in and out of the hotel, set by hand: both, or both null to follow what they picked. */
+    hotelArrival: isoDay.nullable(),
+    hotelDeparture: isoDay.nullable(),
   })
   .partial()
   .strict();

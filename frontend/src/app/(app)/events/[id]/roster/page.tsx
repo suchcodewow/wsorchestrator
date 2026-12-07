@@ -37,6 +37,7 @@ export default async function EventRosterPage({
         followsRules: event.tracks.some((t) => t.spaces.required.length + t.spaces.optional.length + t.spaces.ignored.length > 0),
         rosterRefreshedAt: event.rosterRefreshedAt?.toISOString() ?? null,
         tracks: event.tracks.map((t) => ({ id: t.id, name: t.name })),
+        hotel: event.hotelFrom && event.hotelTo ? { from: event.hotelFrom, to: event.hotelTo } : null,
       }}
       query={query}
       filter={filter}

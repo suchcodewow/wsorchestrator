@@ -34,6 +34,7 @@ import {
 } from "@/db/schema";
 import { noteAudit } from "@/lib/audit-context";
 import { INTERNATIONAL_EARLY_DAYS, isInternational } from "@/lib/events/regions";
+import { hotelWindow, trackDatesOf } from "@/lib/events/track-dates";
 import {
   anyIncludes,
   emailsInScope,
@@ -81,6 +82,12 @@ export type RosterRow = {
   rsvp: boolean | null;
   /** Why they cannot attend, when their latest RSVP declined; blank otherwise. */
   declineReason: string;
+  /** The days they may check in and out of the event's hotel; null when it books none or none of it suits their tracks. */
+  hotelWindow: { from: string; to: string } | null;
+  /** The days they check in and out: as an organizer set them if `hotelSet`, else as they picked on their RSVP; null for none. */
+  hotelArrival: string | null;
+  hotelDeparture: string | null;
+  hotelSet: boolean;
   addedAt: Date;
   /** When anything about them on the roster last changed, an RSVP included. */
   updatedAt: Date;
@@ -108,6 +115,9 @@ function rosterSelect(eventId: string): SQL {
            coalesce(e.site, '') as site,
            v.attending as rsvp,
            case when v.attending = false then v.decline_reason else '' end as decline_reason,
+           r.hotel_arrival_override::text as hotel_arrival_override, r.hotel_departure_override::text as hotel_departure_override,
+           case when v.attending is distinct from false then v.hotel_arrival::text end as rsvp_arrival,
+           case when v.attending is distinct from false then v.hotel_departure::text end as rsvp_departure,
            coalesce((select array_agg(rt.track_id::text order by rt.track_id) from ${eventRosterTracks} rt where rt.roster_id = r.id),
                     '{}') as tracks,
            coalesce((select jsonb_object_agg(rt.track_id::text, rt.attendance) from ${eventRosterTracks} rt where rt.roster_id = r.id),
@@ -118,7 +128,7 @@ function rosterSelect(eventId: string): SQL {
          where em.email = r.email order by em.active desc, em.imported_at desc limit 1
       ) e on not r.external
       left join lateral (
-        select v.attending, v.decline_reason from ${eventRsvpResponses} v
+        select v.attending, v.decline_reason, v.hotel_arrival, v.hotel_departure from ${eventRsvpResponses} v
          where v.event_id = r.event_id and v.email = r.email order by v.submitted_at desc limit 1
       ) v on true
      where r.event_id = ${eventId}`;
@@ -157,11 +167,19 @@ type RawRow = {
   site: string;
   rsvp: boolean | null;
   decline_reason: string;
+  hotel_arrival_override: string | null;
+  hotel_departure_override: string | null;
+  rsvp_arrival: string | null;
+  rsvp_departure: string | null;
   tracks: string[];
   track_attendance: Record<string, RosterAttendance>;
 };
 
 const toRow = (r: RawRow): RosterRow => ({
+  hotelWindow: null,
+  hotelSet: r.hotel_arrival_override !== null,
+  hotelArrival: r.hotel_arrival_override ?? r.rsvp_arrival,
+  hotelDeparture: r.hotel_departure_override ?? r.rsvp_departure,
   id: r.id,
   email: r.email,
   external: r.external,
@@ -202,12 +220,57 @@ export async function listRoster(
        ${track ? sql`and ${track} = any(x.tracks)` : sql``}
      order by ${sql.join(orderFor(SORT[query.sort], query.dir, sql`lower(x.name)`, sql`x.id`), sql`, `)}
      limit ${limit} offset ${offset}`);
-  return toPage(rows.map(toRow), query.page);
+  return toPage(await withHotelWindows(eventId, rows.map(toRow)), query.page);
 }
 
 export async function getRosterEntry(eventId: string, id: string): Promise<RosterRow | null> {
   const { rows } = await db.execute<RawRow>(sql`select * from (${rosterSelect(eventId)}) x where x.id = ${id}`);
-  return rows[0] ? toRow(rows[0]) : null;
+  return rows[0] ? (await withHotelWindows(eventId, [toRow(rows[0])]))[0]! : null;
+}
+
+/**
+ * `people` with the days each may check in and out of the hotel (`hotelWindow`): from the day before their first
+ * track, two for someone far from the event's time zone when it allows, to the day after their last.
+ */
+async function withHotelWindows(eventId: string, people: RosterRow[]): Promise<RosterRow[]> {
+  const [event] = await db
+    .select({
+      startDate: events.startDate,
+      location: events.location,
+      earlyArrival: events.earlyArrival,
+      earlyArrivalZones: events.earlyArrivalZones,
+      hotelFrom: events.hotelFrom,
+      hotelTo: events.hotelTo,
+    })
+    .from(events)
+    .where(eq(events.id, eventId));
+  if (!event?.hotelFrom || !event.hotelTo || people.length === 0) return people;
+  const hotel = { from: event.hotelFrom, to: event.hotelTo };
+  const tracks = await db
+    .select({ id: eventTracks.id, startDay: eventTracks.startDay, days: eventTracks.days })
+    .from(eventTracks)
+    .where(eq(eventTracks.eventId, eventId))
+    .limit(EVENT_LIMITS.tracks);
+  const dates = new Map(tracks.map((t) => [t.id, trackDatesOf(event.startDate, t)]));
+  const emails = people.flatMap((p) => (p.email ? [p.email.toLowerCase()] : []));
+  const zoneRows = emails.length
+    ? (
+        await db.execute<{ email: string; timezone: string }>(sql`
+          select distinct on (e.email) e.email, e.timezone from ${employees} e
+           where e.email in (${sql.join(
+             emails.map((m) => sql`${m}`),
+             sql`, `,
+           )}) and e.timezone is not null
+           order by e.email, e.active desc`)
+      ).rows
+    : [];
+  const zoneOf = new Map(zoneRows.map((z) => [z.email, z.timezone]));
+  return people.map((p) => {
+    const zone = p.email ? (zoneOf.get(p.email.toLowerCase()) ?? null) : null;
+    const early = isInternational(zone, event.location, event, event.startDate) ? INTERNATIONAL_EARLY_DAYS : 1;
+    const own = p.tracks.flatMap((t) => (dates.has(t) ? [dates.get(t)!] : []));
+    return { ...p, hotelWindow: hotelWindow(hotel, own, early) };
+  });
 }
 
 /**
@@ -313,11 +376,12 @@ export type HotelNight = {
   /** The day of the event whose night it is; 0 is the night before day 1. */
   night: number;
   /**
-   * Everyone in who has not said they are not coming and needs a room that night: on the nights they picked, or
+   * Everyone in who has not said they are not coming and needs a room that night: on the nights they picked, or an
+   * organizer set for them, or
    * until they pick, on every night they may (the day, or two for someone international, before their first track to the day after their last).
    */
   rooms: number;
-  /** Of those, who has said they are coming and picked that night. */
+  /** Of those, who has said they are coming and picked that night, or whose nights an organizer set. */
   confirmed: number;
 };
 
@@ -349,7 +413,9 @@ export async function hotelNights(eventId: string): Promise<HotelNight[]> {
   const { rows } = await db.execute<HotelNight>(sql`
     with ev as (select start_date, hotel_from, hotel_to from ${events} where id = ${eventId} and hotel_from is not null),
     people as (
-      select r.id, rsvp.attending, rsvp.hotel_arrival, rsvp.hotel_departure,
+      select r.id, rsvp.attending, r.hotel_arrival_override is not null as set_by_hand,
+             coalesce(r.hotel_arrival_override, rsvp.hotel_arrival) as hotel_arrival,
+             coalesce(r.hotel_departure_override, rsvp.hotel_departure) as hotel_departure,
              coalesce(ev.start_date + span.first_day - 1 - (case when zone.timezone = any(${farZones}) then ${INTERNATIONAL_EARLY_DAYS}::int else 1 end), ev.hotel_from) as win_from,
              coalesce(ev.start_date + span.after_day - 1, ev.hotel_to) as win_to
         from ${eventRoster} r
@@ -367,7 +433,7 @@ export async function hotelNights(eventId: string): Promise<HotelNight[]> {
            count(p.id) filter (where p.attending is distinct from false
                                 and (case when p.hotel_arrival is null then n.night >= p.win_from and n.night < p.win_to
                                      else n.night >= p.hotel_arrival and n.night < p.hotel_departure end))::int as rooms,
-           count(p.id) filter (where p.attending and n.night >= p.hotel_arrival and n.night < p.hotel_departure)::int as confirmed
+           count(p.id) filter (where (p.attending or p.set_by_hand) and p.attending is distinct from false and n.night >= p.hotel_arrival and n.night < p.hotel_departure)::int as confirmed
       from ev
       cross join lateral generate_series(ev.hotel_from, ev.hotel_to - 1, interval '1 day') as n(night)
       left join people p on true
@@ -379,9 +445,10 @@ export async function hotelNights(eventId: string): Promise<HotelNight[]> {
 
 // ─── Adding and changing people by hand ─────────────────────────────────────
 
-export type RosterError = "not_employee" | "exists" | "full" | "not_found" | "from_rules" | "unknown_track" | "invalid";
+export type RosterError = "hotel_dates" | "not_employee" | "exists" | "full" | "not_found" | "from_rules" | "unknown_track" | "invalid";
 
 export const ROSTER_STATUS_FOR: Record<RosterError, number> = {
+  hotel_dates: 400,
   not_employee: 404,
   exists: 409,
   full: 409,
@@ -528,6 +595,9 @@ export type RosterPatch = {
   lastName?: string;
   role?: string;
   email?: string | null;
+  /** The days an organizer sets for them to check in and out of the hotel, both or neither; both null goes back to what they picked. */
+  hotelArrival?: string | null;
+  hotelDeparture?: string | null;
 };
 
 export async function updateRosterEntry(
@@ -548,6 +618,18 @@ export async function updateRosterEntry(
     const known = await tracksOf(eventId);
     if (patch.tracks.some((t) => !known.has(t))) return { ok: false, error: "unknown_track" };
   }
+  const settingHotel = patch.hotelArrival !== undefined || patch.hotelDeparture !== undefined;
+  if (settingHotel) {
+    const { hotelArrival: arrival = null, hotelDeparture: departure = null } = patch;
+    const [event] = await db.select({ from: events.hotelFrom, to: events.hotelTo }).from(events).where(eq(events.id, eventId));
+    const fits =
+      arrival === null && departure === null
+        ? true
+        : arrival !== null && departure !== null && event?.from && event.to
+          ? event.from <= arrival && arrival < departure && departure <= event.to
+          : false;
+    if (!fits) return { ok: false, error: "hotel_dates" };
+  }
   const email = patch.email === undefined ? undefined : patch.email?.trim().toLowerCase() || null;
   if (email && email !== row.email) {
     const [taken] = await db
@@ -566,6 +648,7 @@ export async function updateRosterEntry(
     ...(patch.lastName !== undefined && { lastName: patch.lastName }),
     ...(patch.role !== undefined && { role: patch.role }),
     ...(email !== undefined && { email }),
+    ...(settingHotel && { hotelArrivalOverride: patch.hotelArrival ?? null, hotelDepartureOverride: patch.hotelDeparture ?? null }),
   };
   if (Object.keys(set).length > 0)
     await db

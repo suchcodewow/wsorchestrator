@@ -22,6 +22,7 @@ import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
 import { formatWhen } from "@/lib/format-values";
 import { cn } from "@/lib/utils";
+import { formatDays } from "../../format";
 import { SPACE_LABELS } from "../../roster-spaces-rows";
 import { AddSomeoneDialog } from "./add-someone-dialog";
 import { PersonDialog } from "./person-dialog";
@@ -33,6 +34,8 @@ export type RosterEvent = {
   followsRules: boolean;
   rosterRefreshedAt: string | null;
   tracks: { id: string; name: string }[];
+  /** The first check-in and last check-out of the hotel Harness books; null if it books none. */
+  hotel: { from: string; to: string } | null;
 };
 
 /** A track someone is only invited to, rather than required on. */
@@ -305,6 +308,29 @@ export function RosterView({
                                 <span className="text-xs text-muted-foreground">Required or optional picked by hand</span>
                               )}
                             </dd>
+                            {event.hotel && (
+                              <>
+                                <dt className="text-muted-foreground">Hotel</dt>
+                                <dd>
+                                  <ul className="space-y-0.5">
+                                    <li>
+                                      May check in and out:{" "}
+                                      {p.hotelWindow
+                                        ? formatDays(p.hotelWindow.from, p.hotelWindow.to).replace(" – ", " to ")
+                                        : "no night suits their tracks"}
+                                    </li>
+                                    <li>
+                                      {p.hotelSet ? "Set by hand" : "Picked"}:{" "}
+                                      {p.hotelArrival && p.hotelDeparture ? (
+                                        formatDays(p.hotelArrival, p.hotelDeparture).replace(" – ", " to ")
+                                      ) : (
+                                        <span className="text-muted-foreground">{p.rsvp === false ? "not coming" : "not picked yet"}</span>
+                                      )}
+                                    </li>
+                                  </ul>
+                                </dd>
+                              </>
+                            )}
                             <dt className="text-muted-foreground">Source</dt>
                             <dd>{p.source === "rule" ? "Rules" : "Added"}</dd>
                             {p.notes.trim() && (
@@ -337,7 +363,14 @@ export function RosterView({
         </div>
       </motion.div>
 
-      <PersonDialog eventId={event.id} person={person} tracks={event.tracks} canEdit={canEdit} onClose={() => setPerson(null)} />
+      <PersonDialog
+        eventId={event.id}
+        person={person}
+        tracks={event.tracks}
+        hotel={event.hotel}
+        canEdit={canEdit}
+        onClose={() => setPerson(null)}
+      />
       {canEdit && <AddSomeoneDialog eventId={event.id} open={adding} onOpenChange={setAdding} tracks={event.tracks} />}
     </motion.div>
   );

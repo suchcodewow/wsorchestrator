@@ -4727,6 +4727,9 @@ export const eventRoster = pgTable(
     attendance: text("attendance").$type<RosterAttendance>().notNull().default("required"),
     attendancePinned: boolean("attendance_pinned").notNull().default(false),
     notes: text("notes").notNull().default(""),
+    /** The days an organizer set for them to check in and out of the event's hotel, in place of what they picked; both or neither. */
+    hotelArrivalOverride: date("hotel_arrival_override", { mode: "string" }),
+    hotelDepartureOverride: date("hotel_departure_override", { mode: "string" }),
     addedBy: text("added_by").references(() => users.id, { onDelete: "set null" }),
     addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

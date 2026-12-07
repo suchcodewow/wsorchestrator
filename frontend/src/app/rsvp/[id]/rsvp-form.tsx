@@ -42,6 +42,8 @@ export type RsvpView = {
   answers: IntakeAnswers;
   hotelArrival: string | null;
   hotelDeparture: string | null;
+  /** The days an organizer set for them, which they cannot change here. */
+  hotelSet: { arrival: string; departure: string } | null;
   submittedAt: string | null;
 };
 
@@ -163,7 +165,7 @@ export function RsvpFiller({ rsvp }: { rsvp: RsvpView }) {
     });
     const unwritten = questions.filter((q) => unwrittenOther(q, out));
     const wrong = [...unanswered, ...unwritten];
-    const hotelWrong = Boolean(rsvp.hotel) && (!arrival !== !departure || (arrival !== "" && departure <= arrival));
+    const hotelWrong = Boolean(rsvp.hotel) && !rsvp.hotelSet && (!arrival !== !departure || (arrival !== "" && departure <= arrival));
     setMissing(new Set([...wrong.map((q) => q.id), ...(hotelWrong ? [HOTEL] : [])]));
     if (wrong.length > 0) {
       setError(ERRORS.required!);
@@ -174,7 +176,9 @@ export function RsvpFiller({ rsvp }: { rsvp: RsvpView }) {
       return;
     }
     const hotelDates =
-      rsvp.hotel && arrival ? { hotelArrival: arrival, hotelDeparture: departure } : { hotelArrival: null, hotelDeparture: null };
+      rsvp.hotel && !rsvp.hotelSet && arrival
+        ? { hotelArrival: arrival, hotelDeparture: departure }
+        : { hotelArrival: null, hotelDeparture: null };
     setBusy("save");
     setError(null);
     try {
@@ -295,31 +299,38 @@ export function RsvpFiller({ rsvp }: { rsvp: RsvpView }) {
               <p className="text-sm font-medium">
                 Harness will book the hotel, from the day before your first session to the day after your last.
               </p>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <FloatingField
-                  id="rsvp-arrival"
-                  label="Arrival"
-                  type="date"
-                  value={arrival}
-                  min={rsvp.hotel.from}
-                  max={shiftDay(rsvp.hotel.to, -1)}
-                  onChange={(e) => {
-                    setArrival(e.target.value);
-                    if (departure && e.target.value && departure <= e.target.value) setDeparture("");
-                  }}
-                  className="datetime-field tabular-nums"
-                />
-                <FloatingField
-                  id="rsvp-departure"
-                  label="Departure"
-                  type="date"
-                  value={departure}
-                  min={arrival ? shiftDay(arrival, 1) : shiftDay(rsvp.hotel.from, 1)}
-                  max={rsvp.hotel.to}
-                  onChange={(e) => setDeparture(e.target.value)}
-                  className="datetime-field tabular-nums"
-                />
-              </div>
+              {rsvp.hotelSet ? (
+                <p className="text-sm">
+                  Your hotel is booked from {formatDays(rsvp.hotelSet.arrival, rsvp.hotelSet.departure).replace(" – ", " to ")}. Ask the
+                  organizers to change it.
+                </p>
+              ) : (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <FloatingField
+                    id="rsvp-arrival"
+                    label="Arrival"
+                    type="date"
+                    value={arrival}
+                    min={rsvp.hotel.from}
+                    max={shiftDay(rsvp.hotel.to, -1)}
+                    onChange={(e) => {
+                      setArrival(e.target.value);
+                      if (departure && e.target.value && departure <= e.target.value) setDeparture("");
+                    }}
+                    className="datetime-field tabular-nums"
+                  />
+                  <FloatingField
+                    id="rsvp-departure"
+                    label="Departure"
+                    type="date"
+                    value={departure}
+                    min={arrival ? shiftDay(arrival, 1) : shiftDay(rsvp.hotel.from, 1)}
+                    max={rsvp.hotel.to}
+                    onChange={(e) => setDeparture(e.target.value)}
+                    className="datetime-field tabular-nums"
+                  />
+                </div>
+              )}
               {missing.has(HOTEL) && <p className="text-xs text-destructive">{ERRORS.hotel_dates}</p>}
             </fieldset>
           )}

@@ -30,7 +30,7 @@ const COMMENT_SHAPE = "{ id, body, authorId: string | null, authorName, authorEm
 const CLASH_SHAPE =
   '{ sessionId, name, track: string, day: number, start: number, end: number, what: { kind: "person", email, fullName } | { kind: "room", roomId } | { kind: "audience", group }, where?: string }';
 const ROSTER_SHAPE =
-  '{ id, email: string | null, external: boolean, name, firstName, lastName, role, department, site, source: "rule" | "added", attendance: "required" | "optional", attendancePinned: boolean, excluded: boolean, left: boolean, tracks: string[], trackAttendance: Record<trackId, "required" | "optional">, tracksPinned: boolean, notes, rsvp: boolean | null, declineReason, addedAt, updatedAt }';
+  '{ id, email: string | null, external: boolean, name, firstName, lastName, role, department, site, source: "rule" | "added", attendance: "required" | "optional", attendancePinned: boolean, excluded: boolean, left: boolean, tracks: string[], trackAttendance: Record<trackId, "required" | "optional">, tracksPinned: boolean, notes, rsvp: boolean | null, declineReason, hotelWindow: { from, to } | null (the days they may check in and out), hotelArrival: string | null, hotelDeparture: string | null (what an organizer set, else what they picked), hotelSet: boolean (an organizer set them), addedAt, updatedAt }';
 const RULE_SHAPE = "{ id, field, operator, values: string[] }";
 const CHECKLIST_DAY: Field[] = [
   EVENT_ID,
@@ -523,12 +523,23 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
             { name: "lastName", type: "string", note: "a guest's only" },
             { name: "role", type: "string", note: "a guest's only" },
             { name: "email", type: "string | null", note: "a guest's only" },
+            {
+              name: "hotelArrival",
+              type: "string | null",
+              note: "YYYY-MM-DD, the day an organizer has them check in to the hotel, within the event's hotel dates, whatever their window or RSVP says; send with hotelDeparture, or both null to go back to what they picked",
+            },
+            { name: "hotelDeparture", type: "string | null", note: "YYYY-MM-DD, the day they check out; after hotelArrival" },
           ],
         },
         returns: "{ ok: true }",
         errors: [
           { status: 400, error: "invalid", when: "a guest's field on an employee" },
           { status: 400, error: "unknown_track", when: "a track is not this event's" },
+          {
+            status: 400,
+            error: "hotel_dates",
+            when: "only one hotel date is given, check-out is not after check-in, or either is outside the event's hotel dates, or it has none",
+          },
           { status: 404, error: "not_found", when: "no such person on this roster" },
           { status: 409, error: "exists", when: "another on the roster has that email" },
         ],
