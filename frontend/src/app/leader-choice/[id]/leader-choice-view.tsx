@@ -13,7 +13,7 @@
  */
 
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, Loader2, Save } from "lucide-react";
+import { ChevronDown, ChevronRight, Loader2, Save, Undo2 } from "lucide-react";
 import type { LeaderChoice } from "@/db/schema";
 import { PillSwitch } from "@/components/pill-switch";
 import { Button } from "@/components/ui/button";
@@ -124,6 +124,19 @@ export function LeaderChoiceView({ summary, initial }: { summary: LeaderSummary;
       { under, trackId, choice, path },
     ]);
     setEdits((m) => new Map([...m].filter(([, e]) => e.trackId !== trackId || !e.path.includes(under))));
+  }
+
+  /** Puts back every choice made since the last save, as the page was before. */
+  async function revert() {
+    const yes = await confirmDialog({
+      title: `Revert ${changes} unsaved ${changes === 1 ? "change" : "changes"}?`,
+      description: "Every choice made since the last save goes back to how it was.",
+      confirmLabel: "Revert",
+      destructive: true,
+    });
+    if (!yes) return;
+    setEdits(new Map());
+    setBelow([]);
   }
 
   function toggle(email: string) {
@@ -258,8 +271,8 @@ export function LeaderChoiceView({ summary, initial }: { summary: LeaderSummary;
 
       <div>
         {/* Save and the column labels stay in view however far down the org a leader scrolls. */}
-        <div className="sticky top-14 z-30 bg-background">
-          <div className="flex flex-wrap items-center justify-between gap-3 py-2">
+        <div className="sticky top-14 z-30 divide-y rounded-t-2xl border bg-card">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5">
             <label className="flex items-center gap-2.5 text-sm font-medium">
               Unselected only
               <PillSwitch
@@ -271,13 +284,19 @@ export function LeaderChoiceView({ summary, initial }: { summary: LeaderSummary;
                 }}
               />
             </label>
-            <Button type="button" variant="brand" disabled={changes === 0 || saving || locked} onClick={() => void save()}>
-              {saving ? <Loader2 className="animate-spin" /> : <Save />}
-              Save{changes > 0 && ` (${changes})`}
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button type="button" variant="outline" disabled={changes === 0 || saving} onClick={() => void revert()}>
+                <Undo2 />
+                Revert
+              </Button>
+              <Button type="button" variant="brand" disabled={changes === 0 || saving || locked} onClick={() => void save()}>
+                {saving ? <Loader2 className="animate-spin" /> : <Save />}
+                Save{changes > 0 && ` (${changes})`}
+              </Button>
+            </div>
           </div>
           <div
-            className="grid items-end gap-3 rounded-t-2xl border bg-card px-5 py-2.5 text-xs font-medium text-muted-foreground"
+            className="grid items-end gap-3 px-5 py-2.5 text-xs font-medium text-muted-foreground"
             style={{ gridTemplateColumns: columns }}
           >
             <span>{summary.leader.fullName}&apos;s org</span>
