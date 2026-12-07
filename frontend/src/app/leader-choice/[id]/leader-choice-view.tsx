@@ -190,34 +190,34 @@ export function LeaderChoiceView({ summary, initial }: { summary: LeaderSummary;
         </p>
       </div>
 
-      <div className="sticky top-14 z-30 -mx-2 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-background/95 px-2 py-2">
-        <label className="flex items-center gap-2.5 text-sm font-medium">
-          Unselected only
-          <PillSwitch
-            label={unselected ? "On" : "Off"}
-            on={unselected}
-            onChange={(on) => {
-              setUnselected(on);
-              reloadAll(on);
-            }}
-          />
-        </label>
-        <Button type="button" variant="brand" disabled={edits.size === 0 || saving || locked} onClick={() => void save()}>
-          {saving ? <Loader2 className="animate-spin" /> : <Save />}
-          Save{edits.size > 0 && ` (${edits.size})`}
-        </Button>
-      </div>
-
       {error && (
         <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-2.5 text-sm text-destructive">
           {error}
         </p>
       )}
 
-      <div className="overflow-x-auto rounded-2xl border bg-card shadow-sm">
-        <div className="min-w-fit divide-y">
+      <div>
+        {/* Save and the column labels stay in view however far down the org a leader scrolls. */}
+        <div className="sticky top-14 z-30 bg-background">
+          <div className="flex flex-wrap items-center justify-between gap-3 py-2">
+            <label className="flex items-center gap-2.5 text-sm font-medium">
+              Unselected only
+              <PillSwitch
+                label={unselected ? "On" : "Off"}
+                on={unselected}
+                onChange={(on) => {
+                  setUnselected(on);
+                  reloadAll(on);
+                }}
+              />
+            </label>
+            <Button type="button" variant="brand" disabled={edits.size === 0 || saving || locked} onClick={() => void save()}>
+              {saving ? <Loader2 className="animate-spin" /> : <Save />}
+              Save{edits.size > 0 && ` (${edits.size})`}
+            </Button>
+          </div>
           <div
-            className="grid items-end gap-3 px-5 py-2.5 text-xs font-medium text-muted-foreground"
+            className="grid items-end gap-3 rounded-t-2xl border bg-card px-5 py-2.5 text-xs font-medium text-muted-foreground"
             style={{ gridTemplateColumns: columns }}
           >
             <span>{summary.leader.fullName}&apos;s org</span>
@@ -232,13 +232,17 @@ export function LeaderChoiceView({ summary, initial }: { summary: LeaderSummary;
               </div>
             ))}
           </div>
-          {rootLevel && rootLevel.rows.length === 0 && !rootLevel.loading ? (
-            <div className="px-5 py-8 text-center text-sm text-muted-foreground">
-              {unselected ? "Nobody in your org is waiting on you." : "Nobody reports to you."}
-            </div>
-          ) : (
-            renderLevel(root, 0)
-          )}
+        </div>
+        <div className="rounded-b-2xl border border-t-0 bg-card shadow-sm">
+          <div className="divide-y">
+            {rootLevel && rootLevel.rows.length === 0 && !rootLevel.loading ? (
+              <div className="px-5 py-8 text-center text-sm text-muted-foreground">
+                {unselected ? "Nobody in your org is waiting on you." : "Nobody reports to you."}
+              </div>
+            ) : (
+              renderLevel(root, 0)
+            )}
+          </div>
         </div>
       </div>
     </div>
