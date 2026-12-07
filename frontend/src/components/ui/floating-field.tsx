@@ -1,7 +1,7 @@
 /** Filled fields whose label sits inside them and floats up on focus or once they hold a value. */
 
 import * as React from "react";
-import { ChevronDown } from "lucide-react";
+import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 
 function FloatingField({
@@ -36,7 +36,7 @@ function FloatingTextarea({
   );
 }
 
-/** A native select in the same filled field; its label always sits raised, as a select always shows a value. */
+/** A dropdown in the same filled field; its label always sits raised, as a select always shows a value. */
 function FloatingSelect({
   id,
   label,
@@ -44,14 +44,18 @@ function FloatingSelect({
   wrapperClassName,
   children,
   ...props
-}: React.ComponentProps<"select"> & { id: string; label: string; wrapperClassName?: string }) {
+}: React.ComponentProps<typeof Select> & { id: string; label: string; wrapperClassName?: string }) {
   return (
     <div className={cn("float-field", wrapperClassName)}>
-      <select id={id} className={cn("truncate", className)} {...props}>
+      <Select
+        id={id}
+        data-float-trigger
+        className={cn("h-14 rounded-none bg-transparent px-4 pb-2 pt-6 text-base shadow-none focus-visible:shadow-none", className)}
+        {...props}
+      >
         {children}
-      </select>
+      </Select>
       <label htmlFor={id}>{label}</label>
-      <ChevronDown className="pointer-events-none absolute right-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
     </div>
   );
 }

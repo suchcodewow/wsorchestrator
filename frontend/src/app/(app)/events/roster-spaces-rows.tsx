@@ -12,6 +12,7 @@ import { ChevronRight, Plus, X } from "lucide-react";
 import { EVENT_LIMITS, ROSTER_SPACES, type RosterSpace } from "@/db/schema";
 import { EmployeeMatches, useEmployeeSearch } from "@/components/employee-picker";
 import { INLINE_SELECT } from "@/components/ui/inline-select";
+import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 
 /** A track's Leader Choice as the form holds it. */
@@ -101,7 +102,7 @@ export function RosterSpacesRows({
                   </span>
                 ))}
                 {first ? (
-                  <select
+                  <Select
                     id={`${idPrefix}-${space}`}
                     aria-label={`Add a rule group to ${SPACE_LABELS[space]}`}
                     value=""
@@ -111,10 +112,10 @@ export function RosterSpacesRows({
                   >
                     <option value="">Add a rule group</option>
                     {options}
-                  </select>
+                  </Select>
                 ) : (
                   <span className="relative inline-flex">
-                    <select
+                    <Select
                       id={`${idPrefix}-${space}`}
                       aria-label={`Add another rule group to ${SPACE_LABELS[space]}`}
                       title="Add another"
@@ -127,7 +128,7 @@ export function RosterSpacesRows({
                         Add another
                       </option>
                       {options}
-                    </select>
+                    </Select>
                     <Plus className="pointer-events-none absolute inset-0 m-auto size-3.5 text-muted-foreground" />
                   </span>
                 )}

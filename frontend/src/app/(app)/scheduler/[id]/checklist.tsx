@@ -46,6 +46,7 @@ import { AlarmClock, Check, Copy, Loader2, Plus, Sunrise, Sunset, Trash2 } from 
 import { GlowTrace } from "@/components/tour/glow-trace";
 import { Button } from "@/components/ui/button";
 import { INLINE_SELECT } from "@/components/ui/inline-select";
+import { Select } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { MentionText } from "@/components/mention-text";
 import { MentionTextarea } from "@/components/mention-textarea";
@@ -1311,7 +1312,7 @@ function ItemForm({
         aria-label={adding ? "New item" : "Item"}
         autoFocus={autoFocus || !adding}
       />
-      <select value={owner} onChange={(e) => setOwner(e.target.value)} aria-label="Owner" className={SELECT}>
+      <Select value={owner} onChange={(e) => setOwner(e.target.value)} aria-label="Owner" className={SELECT}>
         <option value="">No owner</option>
         {formerOwner && <option value={formerOwner}>{formerOwner}</option>}
         {admins.length > 0 && (
@@ -1332,7 +1333,7 @@ function ItemForm({
             ))}
           </optgroup>
         )}
-      </select>
+      </Select>
       <AlarmPicker
         on={alarmOn}
         minute={alarm}
@@ -1413,7 +1414,7 @@ function AlarmPicker({
         />
         <AlarmClock className="size-4" />
       </label>
-      <select
+      <Select
         value={h12}
         disabled={disabled}
         onChange={(e) => set(Number(e.target.value), m, pm)}
@@ -1425,8 +1426,8 @@ function AlarmPicker({
             {h}
           </option>
         ))}
-      </select>
-      <select
+      </Select>
+      <Select
         value={m}
         disabled={disabled}
         onChange={(e) => set(h12, Number(e.target.value), pm)}
@@ -1439,8 +1440,8 @@ function AlarmPicker({
             {String(n).padStart(2, "0")}
           </option>
         ))}
-      </select>
-      <select
+      </Select>
+      <Select
         value={pm ? "pm" : "am"}
         disabled={disabled}
         onChange={(e) => set(h12, m, e.target.value === "pm")}
@@ -1449,7 +1450,7 @@ function AlarmPicker({
       >
         <option value="am">AM</option>
         <option value="pm">PM</option>
-      </select>
+      </Select>
     </div>
   );
 }

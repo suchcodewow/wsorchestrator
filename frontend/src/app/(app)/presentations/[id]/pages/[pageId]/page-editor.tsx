@@ -35,6 +35,7 @@ import { cn } from "@/lib/utils";
 import { ElementPanel, PagePanel } from "./element-panel";
 import { StageEditor } from "./stage-editor";
 import { INLINE_SELECT } from "@/components/ui/inline-select";
+import { Select } from "@/components/ui/select";
 
 /** Changes to the same thing this close together undo as one step. */
 const COALESCE_MS = 1_000;
@@ -264,7 +265,7 @@ export function PageEditor({ presentation, page }: { presentation: Presentation;
           {replaced ? (
             <span className="text-sm text-muted-foreground">In place of slide {replaced.number}</span>
           ) : (
-            <select
+            <Select
               aria-label="Where the page goes"
               className={SELECT}
               value={before ?? ""}
@@ -277,7 +278,7 @@ export function PageEditor({ presentation, page }: { presentation: Presentation;
                 </option>
               ))}
               <option value="">At the end</option>
-            </select>
+            </Select>
           )}
           <Button variant="outline" onClick={() => present(page.id)}>
             <Play />

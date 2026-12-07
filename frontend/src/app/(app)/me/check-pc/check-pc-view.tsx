@@ -44,6 +44,7 @@ import {
   type StorageStatus,
 } from "@/lib/recording/store";
 import { cn } from "@/lib/utils";
+import { Select } from "@/components/ui/select";
 
 type Status = "pass" | "warn" | "fail" | "pending";
 
@@ -291,7 +292,7 @@ export function CheckPcView({ viewerId }: { viewerId: string }) {
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-3">
               {devices.length > 0 && (
-                <select
+                <Select
                   aria-label="Microphone"
                   value={deviceId ?? ""}
                   onChange={(e) => void listen(e.target.value || null)}
@@ -303,7 +304,7 @@ export function CheckPcView({ viewerId }: { viewerId: string }) {
                       {d.label || `Microphone ${i + 1}`}
                     </option>
                   ))}
-                </select>
+                </Select>
               )}
               {stream ? (
                 <Button variant="outline" size="sm" onClick={stopListening}>

@@ -330,6 +330,13 @@ a dialog still counts it as inside. `frontend/src/components/employee-picker.tsx
 is the shape to copy for a list, and `frontend/src/app/(app)/coach-canary/map/map-view.tsx`
 for a hover popup.
 
+**A dropdown is `Select`, never a native `<select>`.** `Select`
+(`frontend/src/components/ui/select.tsx`) takes the same props and `<option>` /
+`<optgroup>` children as a native select, so it drops in, but opens a themed list
+directly under its trigger at the same width. A labelled field is
+`FloatingSelect` (`floating-field.tsx`). ESLint refuses `<select>`. Style the
+trigger with `INLINE_SELECT` plus a size, as the Roster track filter does.
+
 **A modal is a `DialogContent`, styled as it comes.** It owns how a modal
 stands off the page: the dimmed backdrop, its own surface (`--dialog`, lifted
 above the card in dark mode), and in dark mode a brighter edge and a deeper

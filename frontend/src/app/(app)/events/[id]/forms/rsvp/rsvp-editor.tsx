@@ -15,6 +15,7 @@ import { motion } from "framer-motion";
 import { Check, Copy, ExternalLink, Loader2, Lock, Save } from "lucide-react";
 import { FloatingTextarea } from "@/components/ui/floating-field";
 import { INLINE_SELECT } from "@/components/ui/inline-select";
+import { Select } from "@/components/ui/select";
 import { QuestionListEditor, blankQuestion, questionsComplete } from "@/components/question-list-editor";
 import { Button } from "@/components/ui/button";
 import { confirmDialog } from "@/components/ui/confirm";
@@ -162,7 +163,7 @@ export function RsvpEditor({
           </Button>
         </div>
         {templates.length > 0 && (
-          <select
+          <Select
             aria-label="Start from a template"
             value=""
             disabled={busy !== null}
@@ -175,7 +176,7 @@ export function RsvpEditor({
                 {t.name} ({t.questions})
               </option>
             ))}
-          </select>
+          </Select>
         )}
       </motion.div>
 

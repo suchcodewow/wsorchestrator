@@ -28,6 +28,7 @@ import { riseChild, staggerParent } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { EVENT_STATUS_LABELS, formatDays } from "./format";
 import { EMPTY_SPACES, RosterSpacesRows, type LeaderDraft, type RosterSpaceDraft } from "./roster-spaces-rows";
+import { Select } from "@/components/ui/select";
 
 type TrackDraft = {
   key: string;
@@ -467,7 +468,7 @@ function EventForm({
                 <div className="flex items-center justify-between gap-3 bg-muted/40 pr-2">
                   <Section title="Tracks" className="bg-transparent" />
                   {sources.length > 0 && (
-                    <select
+                    <Select
                       aria-label="Copy tracks from another event"
                       value=""
                       onChange={(e) => {
@@ -482,7 +483,7 @@ function EventForm({
                           {s.eventName} ({s.tracks.length})
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   )}
                 </div>
                 {tracks.map((t, i) => (
@@ -610,7 +611,7 @@ function EventForm({
                           <div className="truncate font-medium">{a.name || a.email}</div>
                           {a.name && <div className="truncate text-xs text-muted-foreground">{a.email}</div>}
                         </div>
-                        <select
+                        <Select
                           aria-label={`${a.name || a.email}'s level`}
                           value={a.level}
                           disabled={fixed}
@@ -626,7 +627,7 @@ function EventForm({
                               {ACCESS_LEVEL_LABELS[l]}
                             </option>
                           ))}
-                        </select>
+                        </Select>
                         <Button
                           type="button"
                           variant="ghost"

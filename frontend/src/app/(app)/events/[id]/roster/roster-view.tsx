@@ -14,7 +14,7 @@ import { motion } from "framer-motion";
 import { ChevronRight, Download, Loader2, Pencil, RefreshCw, UserPlus } from "lucide-react";
 import type { RosterSource } from "@/db/schema";
 import { HEADER_ROW, Pager, PlainHeader, SortHeader, TableSearch, useListParams } from "@/components/data-table";
-import { INLINE_SELECT } from "@/components/ui/inline-select";
+import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { RosterCounts, RosterFilter, RosterRow } from "@/lib/events/roster";
@@ -212,19 +212,14 @@ export function RosterView({
           ))}
         </div>
         {event.tracks.length > 1 && (
-          <select
-            aria-label="Track"
-            value={track ?? ""}
-            onChange={(e) => set({ track: e.target.value || null })}
-            className={cn(INLINE_SELECT, "w-auto")}
-          >
+          <Select aria-label="Track" value={track ?? ""} onChange={(e) => set({ track: e.target.value || null })} className="w-auto">
             <option value="">Every track</option>
             {event.tracks.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}
               </option>
             ))}
-          </select>
+          </Select>
         )}
         <button
           type="button"

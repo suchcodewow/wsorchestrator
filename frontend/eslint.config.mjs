@@ -24,6 +24,14 @@ export default defineConfig([
           message: "Use confirmDialog or noticeDialog from @/components/ui/confirm.",
         })),
       ],
+      // A native <select> opens the browser's own list; `Select` in src/components/ui/select.tsx is the themed one.
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "JSXOpeningElement[name.name='select']",
+          message: "Use Select from @/components/ui/select, not a native <select>.",
+        },
+      ],
       "no-restricted-properties": [
         "error",
         ...["confirm", "alert", "prompt"].map((property) => ({

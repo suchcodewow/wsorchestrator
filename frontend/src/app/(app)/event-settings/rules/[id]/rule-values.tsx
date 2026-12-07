@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { EmployeeMatches, useEmployeeSearch } from "@/components/employee-picker";
 import { INLINE_SELECT } from "@/components/ui/inline-select";
+import { Select } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { useAnchoredToParent } from "@/components/use-anchored";
 import { SEARCH_DEBOUNCE_MS } from "@/components/use-debounced-search";
@@ -23,7 +24,7 @@ export function RuleValues({ rule, index, onChange }: { rule: EventRule; index: 
 
   if (kind === "yesno") {
     return (
-      <select
+      <Select
         aria-label={label}
         value={rule.values[0] ?? ""}
         onChange={(e) => onChange(e.target.value ? [e.target.value] : [])}
@@ -35,7 +36,7 @@ export function RuleValues({ rule, index, onChange }: { rule: EventRule; index: 
             {v}
           </option>
         ))}
-      </select>
+      </Select>
     );
   }
   if (kind === "date") {

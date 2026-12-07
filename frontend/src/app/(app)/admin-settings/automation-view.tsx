@@ -24,6 +24,7 @@ import type { TitleSort } from "@/lib/list-specs";
 import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
 import { formatDate } from "@/lib/format-values";
+import { Select } from "@/components/ui/select";
 
 export type ListedTitle = {
   id: string;
@@ -542,7 +543,7 @@ function EditRow({
       <td className="px-5 py-2" colSpan={2}>
         <label className="flex items-center gap-2 text-xs text-muted-foreground">
           List
-          <select
+          <Select
             value={target}
             onChange={(e) => setTarget(e.target.value as EvalsTitleList)}
             onKeyDown={keys}
@@ -553,7 +554,7 @@ function EditRow({
                 {TITLE_LIST_LABELS[l]}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       </td>
       <td className="px-5 py-2">

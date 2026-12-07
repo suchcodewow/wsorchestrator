@@ -15,6 +15,7 @@ import { EmployeePicker } from "@/components/employee-picker";
 import { PillSwitch } from "@/components/pill-switch";
 import { FloatingField } from "@/components/ui/floating-field";
 import { INLINE_SELECT } from "@/components/ui/inline-select";
+import { Select } from "@/components/ui/select";
 import { TEST_GROUP_STAGES, testGroupSlug, type TestGroupMember, type TestGroupStage } from "@/lib/cohorts/test-group-plan";
 import { confirmDialog } from "@/components/ui/confirm";
 import { cn } from "@/lib/utils";
@@ -39,7 +40,7 @@ function StageSelect({
   onChange: (stage: TestGroupStage) => void;
 }) {
   return (
-    <select
+    <Select
       id={id}
       aria-label={label}
       value={value}
@@ -52,7 +53,7 @@ function StageSelect({
           {STAGE_LABELS[s]}
         </option>
       ))}
-    </select>
+    </Select>
   );
 }
 

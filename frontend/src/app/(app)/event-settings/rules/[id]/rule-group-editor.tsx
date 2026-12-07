@@ -12,6 +12,7 @@ import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { ArrowLeft, Loader2, Plus, Save, Search, Trash2, X } from "lucide-react";
 import { INLINE_SELECT } from "@/components/ui/inline-select";
+import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { confirmDialog } from "@/components/ui/confirm";
 import { FloatingField } from "@/components/ui/floating-field";
@@ -157,7 +158,7 @@ export function RuleGroupEditor({ group }: { group: EditableRuleGroup | null }) 
             </section>
             <section className="flex flex-wrap items-center gap-2 px-5 py-2.5 text-sm">
               Matches someone who meets
-              <select
+              <Select
                 aria-label="Match"
                 value={match}
                 onChange={(e) => setMatch(e.target.value as RuleMatch)}
@@ -168,7 +169,7 @@ export function RuleGroupEditor({ group }: { group: EditableRuleGroup | null }) 
                     {MATCH_LABELS[m]}
                   </option>
                 ))}
-              </select>
+              </Select>
             </section>
             {rules.map((rule, i) => (
               <section key={rule.id} className="space-y-2 px-5 py-3">
@@ -177,7 +178,7 @@ export function RuleGroupEditor({ group }: { group: EditableRuleGroup | null }) 
                     {i === 0 ? "Where" : match === "all" ? "and" : "or"}
                   </span>
                   <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-2">
-                    <select
+                    <Select
                       aria-label={`Rule ${i + 1} field`}
                       value={rule.field}
                       onChange={(e) => setField(rule, e.target.value)}
@@ -188,8 +189,8 @@ export function RuleGroupEditor({ group }: { group: EditableRuleGroup | null }) 
                           {EVENT_FIELDS[f].label}
                         </option>
                       ))}
-                    </select>
-                    <select
+                    </Select>
+                    <Select
                       aria-label={`Rule ${i + 1} operator`}
                       value={rule.operator}
                       onChange={(e) => change(rule.id, { operator: e.target.value })}
@@ -200,7 +201,7 @@ export function RuleGroupEditor({ group }: { group: EditableRuleGroup | null }) 
                           {o.label}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
                   <Button
                     variant="ghost"
