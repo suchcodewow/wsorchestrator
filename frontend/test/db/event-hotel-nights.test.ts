@@ -19,6 +19,7 @@ import { db } from "@/db";
 import { employees } from "@/db/schema";
 import { createEvent, eventInputSchema, eventTracksOf, updateEvent } from "@/lib/events/events";
 import { addEmployee, addGuest, hotelNights, listRoster, updateRosterEntry } from "@/lib/events/roster";
+import { rosterCsv } from "@/lib/events/roster-csv";
 import { EVENT_ROSTER_LIST } from "@/lib/list-specs";
 import { parseListQuery } from "@/lib/paging";
 import { myRsvp, saveAttendance, saveRsvp } from "@/lib/events/rsvp";
@@ -243,5 +244,30 @@ describe("hotel dates on the roster", () => {
     assert.deepEqual(await updateRosterEntry(eventId, anaRow.id, { hotelArrival: null, hotelDeparture: null }), { ok: true });
     const back = (await listed()).get(ana)!;
     assert.deepEqual([back.hotelArrival, back.hotelDeparture, back.hotelSet], ["2026-12-15", "2026-12-16", false]);
+  });
+});
+
+describe("the roster as a CSV", () => {
+  test("holds everyone the filter matches, with their hotel days, and makes formulas into text", async () => {
+    const { eventId, main } = await eventWithHotel("hotel Csv");
+    const ana = await scope.createEmployee("csvana");
+    assert.ok((await addEmployee(eventId, admin.id, ana, [main])).ok);
+    assert.ok((await addGuest(eventId, admin.id, { firstName: "=Evil", lastName: "Guest", role: "Partner, VIP" }, [main])).ok);
+    assert.deepEqual(
+      await saveRsvp(eventId, ana, { attending: true, answers: {}, hotelArrival: "2026-12-14", hotelDeparture: "2026-12-16" }),
+      {
+        ok: true,
+      },
+    );
+    const made = (await rosterCsv(eventId, new URLSearchParams(), "in", null))!;
+    const lines = made.csv.trimEnd().split("\r\n");
+    assert.equal(lines.length, 3);
+    assert.match(lines[0]!, /^Name,Email,Guest,Role,/);
+    const anaLine = lines.find((l) => l.includes(ana))!;
+    assert.ok(anaLine.includes("Coming") && anaLine.includes("2026-12-14,2026-12-16,No"), anaLine);
+    const guestLine = lines.find((l) => l.includes("Evil"))!;
+    assert.ok(guestLine.startsWith("'=Evil Guest") || guestLine.startsWith("\"'=Evil Guest"), guestLine);
+    assert.ok(guestLine.includes('"Partner, VIP"'), guestLine);
+    assert.equal((await rosterCsv(eventId, new URLSearchParams(), "excluded", null))!.csv.trimEnd().split("\r\n").length, 1);
   });
 });

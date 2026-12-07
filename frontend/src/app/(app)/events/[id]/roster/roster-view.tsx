@@ -9,9 +9,9 @@
  */
 
 import { Fragment, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
-import { ChevronRight, Loader2, Pencil, RefreshCw, UserPlus } from "lucide-react";
+import { ChevronRight, Download, Loader2, Pencil, RefreshCw, UserPlus } from "lucide-react";
 import { HEADER_ROW, Pager, PlainHeader, SortHeader, TableSearch, useListParams } from "@/components/data-table";
 import { INLINE_SELECT } from "@/components/ui/inline-select";
 import { Badge } from "@/components/ui/badge";
@@ -82,6 +82,9 @@ export function RosterView({
   const [adding, setAdding] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const sortProps = { sort: query.sort, dir: query.dir };
+  const params = useSearchParams();
+  /** The roster as it is filtered now, every page of it, as a CSV. */
+  const csvHref = `/api/events/${event.id}/roster?${new URLSearchParams([...Array.from(params.entries()).filter(([k]) => k !== "page"), ["format", "csv"]])}`;
   const trackNames = new Map(event.tracks.map((t) => [t.id, t.name]));
   const filterCount: Record<RosterFilter, number> = {
     in: counts.in,
@@ -123,22 +126,34 @@ export function RosterView({
 
   return (
     <motion.div variants={staggerParent(0.05)} initial="hidden" animate="show" className="space-y-6">
-      {canEdit && (
-        <motion.div variants={riseChild} className="flex flex-wrap items-end justify-between gap-3">
+      <motion.div variants={riseChild} className="flex flex-wrap items-end justify-between gap-3">
+        {canEdit ? (
           <Button variant="outline" onClick={() => setAdding(true)}>
             <UserPlus />
             Add someone
           </Button>
-          <div className="flex flex-wrap gap-2">
-            {event.followsRules && (
-              <Button variant="outline" disabled={busy !== null} onClick={() => refresh()}>
-                {busy === "refresh" ? <Loader2 className="animate-spin" /> : <RefreshCw />}
-                Refresh now
-              </Button>
-            )}
-          </div>
-        </motion.div>
-      )}
+        ) : (
+          <span />
+        )}
+        <div className="flex flex-wrap gap-2">
+          {canEdit && (
+            <>
+              {event.followsRules && (
+                <Button variant="outline" disabled={busy !== null} onClick={() => refresh()}>
+                  {busy === "refresh" ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+                  Refresh now
+                </Button>
+              )}
+            </>
+          )}
+          <Button variant="outline" size="sm" asChild>
+            <a href={csvHref} title="Download everyone the filter, track and search match as a CSV">
+              <Download />
+              CSV
+            </a>
+          </Button>
+        </div>
+      </motion.div>
 
       {error && (
         <motion.p variants={riseChild} role="alert" className="text-sm text-destructive">

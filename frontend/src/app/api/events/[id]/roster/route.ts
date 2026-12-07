@@ -14,6 +14,7 @@ import {
   rosterCounts,
   type RosterFilter,
 } from "@/lib/events/roster";
+import { rosterCsv } from "@/lib/events/roster-csv";
 import { requireEventLevel, type IdParams } from "@/lib/events/route-gate";
 import { EVENT_ROSTER_LIST } from "@/lib/list-specs";
 import { parseListQuery } from "@/lib/paging";
@@ -26,8 +27,26 @@ export async function GET(req: Request, { params }: IdParams) {
   const asked = search.get("filter");
   const filter: RosterFilter = ROSTER_FILTERS.includes(asked as RosterFilter) ? (asked as RosterFilter) : "in";
   const track = search.get("track");
+  const trackId = track && /^[0-9a-f-]{36}$/i.test(track) ? track : null;
+  const format = search.get("format");
+  if (format !== null && format !== "csv") return NextResponse.json({ error: "invalid_format" }, { status: 400 });
+  if (format === "csv") {
+    const made = await rosterCsv(gate.eventId, search, filter, trackId);
+    if (!made) return NextResponse.json({ error: "not_found" }, { status: 404 });
+    const name = `${made.eventName}-roster-${filter}`
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
+    return new Response(made.csv, {
+      headers: {
+        "content-type": "text/csv; charset=utf-8",
+        "content-disposition": `attachment; filename="${name}.csv"`,
+        "cache-control": "no-store",
+      },
+    });
+  }
   const [page, counts, nights] = await Promise.all([
-    listRoster(gate.eventId, parseListQuery(search, EVENT_ROSTER_LIST), filter, track && /^[0-9a-f-]{36}$/i.test(track) ? track : null),
+    listRoster(gate.eventId, parseListQuery(search, EVENT_ROSTER_LIST), filter, trackId),
     rosterCounts(gate.eventId),
     hotelNights(gate.eventId),
   ]);

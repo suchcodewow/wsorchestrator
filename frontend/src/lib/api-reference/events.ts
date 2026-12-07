@@ -441,8 +441,14 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
             note: "default in: neither taken off nor left. required and optional narrow in to that type; declined is the required who said they cannot attend",
           },
           { name: "track", type: "string", note: "only those on this track" },
+          {
+            name: "format",
+            type: '"csv"',
+            note: "a CSV download instead of JSON: everyone the filter, track and search match, not a page, one row each with their type, tracks, RSVP, hotel days, notes and dates",
+          },
         ],
-        returns: `{ people: ${ROSTER_SHAPE}[], ${PAGE_FIELDS}, counts: { in, required, optional, excluded, left, attending, declined, requiredDeclined, tracks: Record<trackId, number> }, nights: { night, rooms, confirmed }[] }`,
+        returns: `{ people: ${ROSTER_SHAPE}[], ${PAGE_FIELDS}, counts: { in, required, optional, excluded, left, attending, declined, requiredDeclined, tracks: Record<trackId, number> }, nights: { night, rooms, confirmed }[] }; text/csv with format=csv`,
+        errors: [{ status: 400, error: "invalid_format", when: "format is set to anything but csv" }],
       },
       {
         method: "POST",
