@@ -452,7 +452,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
             note: "a CSV download instead of JSON: everyone the filter, track and search match, not a page, one row each with their type, tracks, RSVP, hotel days, notes and dates",
           },
         ],
-        returns: `{ people: ${ROSTER_SHAPE}[], ${PAGE_FIELDS}, counts: { in, required, optional, excluded, left, attending, declined, requiredDeclined, tracks: Record<trackId, number> }, nights: { night, rooms, confirmed }[], awaitingLeaders: { email, fullName, people: number }[] }; text/csv with format=csv`,
+        returns: `{ people: ${ROSTER_SHAPE}[], ${PAGE_FIELDS}, counts: { in, required, optional, excluded, left, attending, declined, requiredDeclined, tracks: Record<trackId, number> (every track) }; the counts but tracks are of only the track asked for, if any, nights: { night, rooms, confirmed }[], awaitingLeaders: { email, fullName, people: number }[] }; text/csv with format=csv`,
         errors: [{ status: 400, error: "invalid_format", when: "format is set to anything but csv" }],
       },
       {

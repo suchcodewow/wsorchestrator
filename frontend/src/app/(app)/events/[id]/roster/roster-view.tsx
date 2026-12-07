@@ -56,7 +56,7 @@ const OPTIONAL_TEXT = "text-green-600 dark:text-green-400";
 const SOURCE_LABELS: Record<RosterSource, string> = { rule: "Rules", added: "Added", leader: "Leader choice" };
 
 const FILTER_LABELS: Record<RosterFilter, string> = {
-  in: "Confirmed",
+  in: "In",
   required: "Required",
   optional: "Optional",
   declined: "Required, declined",

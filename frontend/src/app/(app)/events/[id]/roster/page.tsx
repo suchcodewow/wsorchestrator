@@ -31,7 +31,7 @@ export default async function EventRosterPage({
   const [event, page, counts, awaiting] = await Promise.all([
     getEvent(id),
     listRoster(id, query, filter, track, changedToday),
-    rosterCounts(id),
+    rosterCounts(id, track),
     leadersAwaiting(id),
   ]);
   if (!event) notFound();

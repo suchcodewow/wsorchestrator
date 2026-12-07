@@ -376,7 +376,8 @@ export type RosterCounts = {
   tracks: Record<string, number>;
 };
 
-export async function rosterCounts(eventId: string): Promise<RosterCounts> {
+/** The counts for the roster, or with `track` for only the people on that track; `tracks` always counts every one. */
+export async function rosterCounts(eventId: string, track: string | null = null): Promise<RosterCounts> {
   const [{ rows: totals }, { rows: perTrack }] = await Promise.all([
     db.execute<Omit<RosterCounts, "tracks">>(sql`
       select count(*) filter (where ${FILTER_SQL.in})::int as "in",
@@ -387,7 +388,8 @@ export async function rosterCounts(eventId: string): Promise<RosterCounts> {
              count(*) filter (where ${IN} and x.rsvp)::int as attending,
              count(*) filter (where ${IN} and x.rsvp = false)::int as declined,
              count(*) filter (where ${FILTER_SQL.declined})::int as "requiredDeclined"
-        from (${rosterSelect(eventId)}) x`),
+        from (${rosterSelect(eventId)}) x
+       ${track ? sql`where ${track} = any(x.tracks)` : sql``}`),
     db.execute<{ track_id: string; n: number }>(sql`
       select rt.track_id, count(*)::int as n
         from ${eventRosterTracks} rt join ${eventRoster} r on r.id = rt.roster_id
