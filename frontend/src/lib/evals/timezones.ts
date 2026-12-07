@@ -2,7 +2,7 @@
  * Where each employee normally is, as an IANA time zone, in
  * `employees.timezone`:
  *
- * - The HiBob sync gives anyone under the Organization Leader who has none
+ * - The HiBob sync gives every employee it sends who has none
  *   the one Slack has for them (`slackTimezones`); it never replaces one
  *   already there.
  * - Their answer to the Pre-Bootcamp form's time zone question replaces

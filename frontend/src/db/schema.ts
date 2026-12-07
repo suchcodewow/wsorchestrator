@@ -917,8 +917,8 @@ export const employees = pgTable(
     track: text("track").$type<EmployeeTrack>(),
     /**
      * Their usual time zone, an IANA name such as `America/Chicago`; null
-     * until Slack or they say. The HiBob sync fills it from Slack where it is
-     * null and never replaces one; the Pre-Bootcamp form's time zone question
+     * until Slack or they say. The HiBob sync fills it from Slack, for everyone it
+     * sends, where it is null and never replaces one; the Pre-Bootcamp form's time zone question
      * sets it (`lib/evals/timezones.ts`).
      */
     timezone: text("timezone"),

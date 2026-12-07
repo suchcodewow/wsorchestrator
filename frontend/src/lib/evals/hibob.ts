@@ -191,10 +191,10 @@ export async function syncHibobEmployees(trigger: HibobSyncTrigger, actorId: str
     // next bootcamp, then their title's list.
     const [lists, deferral, added] = await Promise.all([titleListMap(), deferralRule(), addedTracks()]);
 
-    // Slack's zone for each of them under the leader who has none yet, before the
-    // transaction so the wait on Slack holds no lock.
+    // Slack's zone for everyone HiBob sends who has none yet, not only those under the leader: Events needs
+    // one for each person on a roster. Before the transaction so the wait on Slack holds no lock.
     const haveZone = await emailsWithTimezone();
-    const wantZone = new Set(unique.filter((r) => orgDepth.has(r.id) && !haveZone.has(r.email)).map((r) => r.email));
+    const wantZone = new Set(unique.filter((r) => !haveZone.has(r.email)).map((r) => r.email));
     const fromSlack = await slackTimezones(wantZone);
 
     await db.transaction(async (tx) => {
