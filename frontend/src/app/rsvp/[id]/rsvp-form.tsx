@@ -240,7 +240,7 @@ export function RsvpFiller({ rsvp }: { rsvp: RsvpView }) {
       <motion.div variants={riseChild} className="space-y-1.5">
         <h1 className="text-3xl font-medium tracking-tight">{rsvp.name}</h1>
         <p className="text-sm text-muted-foreground">
-          {[formatDays(rsvp.startDate, rsvp.endDate), rsvp.location].filter(Boolean).join(" · ")}
+          {[formatDays(rsvp.startDate, rsvp.endDate), rsvp.location.replace(/_/g, " ")].filter(Boolean).join(" · ")}
         </p>
       </motion.div>
 

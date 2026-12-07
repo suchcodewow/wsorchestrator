@@ -123,7 +123,7 @@ export function EventsView({
                 </SortHeader>
                 <PlainHeader>Status</PlainHeader>
                 <SortHeader column="location" {...sortProps}>
-                  Location
+                  Time zone
                 </SortHeader>
                 <PlainHeader>Tracks</PlainHeader>
                 <SortHeader column="roster" {...sortProps}>
@@ -148,7 +148,7 @@ export function EventsView({
                     <td className="px-5 py-2.5">
                       <Badge variant={row.status === "active" ? "default" : "outline"}>{EVENT_STATUS_LABELS[row.status]}</Badge>
                     </td>
-                    <td className="px-5 py-2.5 text-muted-foreground">{row.location || "—"}</td>
+                    <td className="px-5 py-2.5 text-muted-foreground">{row.location ? row.location.replace(/_/g, " ") : "—"}</td>
                     <td className="px-5 py-2.5 tabular-nums">{row.tracks}</td>
                     <td className="px-5 py-2.5 tabular-nums">{row.roster.toLocaleString()}</td>
                     <td className="px-5 py-2.5 text-muted-foreground">{row.ruleGroupName ?? "—"}</td>

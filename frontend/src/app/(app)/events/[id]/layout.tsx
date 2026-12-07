@@ -40,7 +40,11 @@ export default async function EventLayout({ children, params }: { children: Reac
           )}
         </div>
         <p className="text-sm text-muted-foreground">
-          {[formatDays(event.startDate, event.endDate), event.location, event.status === "complete" && EVENT_STATUS_LABELS.complete]
+          {[
+            formatDays(event.startDate, event.endDate),
+            event.location.replace(/_/g, " "),
+            event.status === "complete" && EVENT_STATUS_LABELS.complete,
+          ]
             .filter(Boolean)
             .join(" · ")}
         </p>

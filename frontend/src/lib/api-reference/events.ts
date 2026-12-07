@@ -45,7 +45,17 @@ const fieldList = Object.entries(EVENT_FIELDS)
 
 const EVENT_BODY: Field[] = [
   { name: "name", type: "string", required: true, note: `up to ${EVENT_LIMITS.name} characters` },
-  { name: "location", type: '"US" | "EMEA" | "APAC" | "LATAM" | ""', note: "the region it is held in; blank for none" },
+  { name: "location", type: "string", note: 'the IANA time zone it is held in, such as "America/Chicago"; blank for none' },
+  {
+    name: "earlyArrival",
+    type: "boolean",
+    note: "whether attendees far from its time zone may check in two days before their first track, not one; default false",
+  },
+  {
+    name: "earlyArrivalZones",
+    type: "number",
+    note: "how many time zones away that is, 0 to 14: their UTC offset from the event's must exceed it; default 3",
+  },
   { name: "status", type: '"active" | "complete"', note: "set by hand, any number active at once; default active" },
   { name: "facilityId", type: "string | null", note: "a Scheduler settings facility, whose rooms its sessions use" },
   {
@@ -152,7 +162,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         access: "eventReader",
         token: true,
         params: [EVENT_ID],
-        returns: `{ id, name, location, startDate, endDate, status: "active" | "complete", facilityId, facilityName, hotelFrom: string | null, hotelTo: string | null, rosterRefreshedAt, rsvpIntroduction, rsvpQuestions: ${QUESTION_SHAPE}[], rsvpTemplateId, tracks: ${TRACK_SHAPE}[], staff: ${STAFF_SHAPE}[], level }`,
+        returns: `{ id, name, location, startDate, endDate, status: "active" | "complete", earlyArrival, earlyArrivalZones, facilityId, facilityName, hotelFrom: string | null, hotelTo: string | null, rosterRefreshedAt, rsvpIntroduction, rsvpQuestions: ${QUESTION_SHAPE}[], rsvpTemplateId, tracks: ${TRACK_SHAPE}[], staff: ${STAFF_SHAPE}[], level }`,
         errors: [{ status: 404, error: "not_found", when: "no such event, or one you cannot open" }],
       },
       {
@@ -600,7 +610,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
             {
               name: "hotelArrival",
               type: "string | null",
-              note: "YYYY-MM-DD, the day they check in to the hotel Harness books, on or after the day before their first track (two days for someone outside the event region's time zones) and the event's hotelFrom; with hotelDeparture, or both null or left out for no room. Ignored when not attending",
+              note: "YYYY-MM-DD, the day they check in to the hotel Harness books, on or after the day before their first track (two days for someone far from the event's time zone, if it allows) and the event's hotelFrom; with hotelDeparture, or both null or left out for no room. Ignored when not attending",
             },
             {
               name: "hotelDeparture",
@@ -616,7 +626,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           {
             status: 400,
             error: "hotel_dates",
-            when: "only one hotel date is given, check-out is not after check-in, either is outside the days their tracks allow (the day before the first, two for someone outside the event region's time zones, to the day after the last, within the event's hotel), or the event has no hotel",
+            when: "only one hotel date is given, check-out is not after check-in, either is outside the days their tracks allow (the day before the first, two for someone far from the event's time zone, if it allows, to the day after the last, within the event's hotel), or the event has no hotel",
           },
           { status: 400, error: "reason_required", when: "someone required is not attending and gave no declineReason" },
           { status: 404, error: "not_on_roster", when: "they are not on the roster" },
@@ -666,7 +676,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
             {
               name: "hotelArrival",
               type: "string | null",
-              note: "YYYY-MM-DD, the day they check in to the hotel Harness books, on or after the day before their first track (two days for someone outside the event region's time zones) and the event's hotelFrom; with hotelDeparture, or both null or left out for no room. Ignored when not attending",
+              note: "YYYY-MM-DD, the day they check in to the hotel Harness books, on or after the day before their first track (two days for someone far from the event's time zone, if it allows) and the event's hotelFrom; with hotelDeparture, or both null or left out for no room. Ignored when not attending",
             },
             {
               name: "hotelDeparture",
@@ -682,7 +692,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           {
             status: 400,
             error: "hotel_dates",
-            when: "only one hotel date is given, check-out is not after check-in, either is outside the days their tracks allow (the day before the first, two for someone outside the event region's time zones, to the day after the last, within the event's hotel), or the event has no hotel",
+            when: "only one hotel date is given, check-out is not after check-in, either is outside the days their tracks allow (the day before the first, two for someone far from the event's time zone, if it allows, to the day after the last, within the event's hotel), or the event has no hotel",
           },
           { status: 400, error: "reason_required", when: "someone required is not attending and gave no declineReason" },
           { status: 404, error: "not_on_roster", when: "you are not on the roster" },

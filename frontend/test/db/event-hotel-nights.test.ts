@@ -149,10 +149,12 @@ describe("hotel dates on the RSVP", () => {
 });
 
 describe("hotel dates for someone international", () => {
-  test("open two days before the first track for someone outside the event's region's zones, one for anyone else", async () => {
+  test("open two days before the first track for someone more time zones from the event than it allows, one for anyone else", async () => {
     const input = eventInputSchema.parse({
       name: "hotel International",
-      location: "US",
+      location: "America/Chicago",
+      earlyArrival: true,
+      earlyArrivalZones: 3,
       hotelFrom: "2026-12-12",
       hotelTo: "2026-12-17",
       tracks: [{ name: "Main", startDate: "2026-12-15", endDate: "2026-12-16" }],

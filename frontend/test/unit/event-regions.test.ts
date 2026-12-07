@@ -4,34 +4,35 @@ import { INTERNATIONAL_EARLY_DAYS, isInternational } from "../../src/lib/events/
 
 const WINTER = "2027-02-09";
 const SUMMER = "2027-07-13";
+const on = (zones = 3) => ({ earlyArrival: true, earlyArrivalZones: zones });
 
 describe("isInternational", () => {
-  test("is someone outside the zones of the event's region", () => {
-    assert.equal(isInternational("Europe/London", "US", WINTER), true);
-    assert.equal(isInternational("Asia/Kolkata", "US", WINTER), true);
-    assert.equal(isInternational("America/Chicago", "EMEA", WINTER), true);
-    assert.equal(isInternational("America/Chicago", "APAC", WINTER), true);
-    assert.equal(isInternational("Europe/Berlin", "LATAM", WINTER), true);
+  test("is someone more time zones from the event than it allows", () => {
+    assert.equal(isInternational("Europe/London", "America/Chicago", on(), WINTER), true); // 6 hours
+    assert.equal(isInternational("Asia/Kolkata", "America/Chicago", on(), WINTER), true);
+    assert.equal(isInternational("America/Chicago", "Europe/Paris", on(), WINTER), true);
   });
 
-  test("is not someone inside them, daylight saving as it is on the event's date", () => {
-    for (const zone of ["America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "Pacific/Honolulu"]) {
-      assert.equal(isInternational(zone, "US", WINTER), false, zone);
-      assert.equal(isInternational(zone, "US", SUMMER), false, zone);
-    }
-    for (const zone of ["Europe/London", "Europe/Paris", "Africa/Johannesburg", "Asia/Dubai"])
-      assert.equal(isInternational(zone, "EMEA", SUMMER), false, zone);
-    for (const zone of ["Asia/Singapore", "Asia/Tokyo", "Australia/Sydney", "Pacific/Auckland"])
-      assert.equal(isInternational(zone, "APAC", WINTER), false, zone);
-    for (const zone of ["America/Mexico_City", "America/Bogota", "America/Sao_Paulo"])
-      assert.equal(isInternational(zone, "LATAM", WINTER), false, zone);
+  test("is not someone within it: exactly as many zones as allowed is still near", () => {
+    assert.equal(isInternational("America/Los_Angeles", "America/New_York", on(), WINTER), false); // 3 hours
+    assert.equal(isInternational("America/Los_Angeles", "America/New_York", on(2), WINTER), true);
+    assert.equal(isInternational("America/Chicago", "America/Chicago", on(0), WINTER), false);
+    assert.equal(isInternational("America/New_York", "America/Chicago", on(0), WINTER), true);
   });
 
-  test("is no one when the zone or the region is unknown", () => {
-    assert.equal(isInternational(null, "US", WINTER), false);
-    assert.equal(isInternational("Mars/Olympus", "US", WINTER), false);
-    assert.equal(isInternational("Europe/London", "", WINTER), false);
-    assert.equal(isInternational("Europe/London", "Atlantis", WINTER), false);
+  test("counts half-hour zones, and daylight saving as it is on the event's first day", () => {
+    assert.equal(isInternational("Asia/Kolkata", "Asia/Dubai", on(1), WINTER), true); // 1.5 hours
+    assert.equal(isInternational("Asia/Kolkata", "Asia/Dubai", on(2), WINTER), false);
+    // London is 5 hours from New York, but 4 in the weeks the US has changed its clocks and the UK has not.
+    assert.equal(isInternational("Europe/London", "America/New_York", on(4), SUMMER), true);
+    assert.equal(isInternational("Europe/London", "America/New_York", on(4), "2027-03-20"), false);
+  });
+
+  test("is no one with early arrival off, or when either zone is unknown", () => {
+    assert.equal(isInternational("Asia/Tokyo", "America/Chicago", { earlyArrival: false, earlyArrivalZones: 3 }, WINTER), false);
+    assert.equal(isInternational(null, "America/Chicago", on(), WINTER), false);
+    assert.equal(isInternational("Mars/Olympus", "America/Chicago", on(), WINTER), false);
+    assert.equal(isInternational("Asia/Tokyo", "", on(), WINTER), false);
   });
 
   test("gets two days", () => {

@@ -34,7 +34,7 @@ import {
 } from "@/db/schema";
 import { noteAudit } from "@/lib/audit-context";
 import { endDate } from "@/lib/events/events";
-import { INTERNATIONAL_EARLY_DAYS, isInternational } from "@/lib/events/regions";
+import { INTERNATIONAL_EARLY_DAYS, isInternational, type EarlyArrival } from "@/lib/events/regions";
 import { hotelWindow, trackDatesOf } from "@/lib/events/track-dates";
 import { timezoneOnRecord } from "@/lib/evals/timezones";
 import { keepAnswersTo, visibleQuestions, withRsvpDietary, type RsvpForm } from "@/lib/events/questions";
@@ -151,8 +151,8 @@ async function tracksOfPerson(rosterId: string, eventStart: string): Promise<MyR
 }
 
 /** How many days before their first track `email` may check in: more for someone outside the event's region's time zones. */
-async function earlyDaysFor(email: string, location: string, startDate: string): Promise<number> {
-  return isInternational(await timezoneOnRecord(email), location, startDate) ? INTERNATIONAL_EARLY_DAYS : 1;
+async function earlyDaysFor(email: string, event: EarlyArrival & { location: string; startDate: string }): Promise<number> {
+  return isInternational(await timezoneOnRecord(email), event.location, event, event.startDate) ? INTERNATIONAL_EARLY_DAYS : 1;
 }
 
 /** Someone's RSVP as they would see it, or null if they are not on the roster. */
@@ -164,6 +164,8 @@ export async function myRsvp(eventId: string, email: string): Promise<MyRsvp | n
     .select({
       name: events.name,
       location: events.location,
+      earlyArrival: events.earlyArrival,
+      earlyArrivalZones: events.earlyArrivalZones,
       startDate: events.startDate,
       endDate,
       introduction: events.rsvpIntroduction,
@@ -198,7 +200,7 @@ export async function myRsvp(eventId: string, email: string): Promise<MyRsvp | n
     hotel: hotelWindow(
       event.hotelFrom && event.hotelTo ? { from: event.hotelFrom, to: event.hotelTo } : null,
       tracks,
-      await earlyDaysFor(email, event.location, event.startDate),
+      await earlyDaysFor(email, event),
     ),
     form: { introduction: event.introduction, questions: withRsvpDietary(event.questions) },
     required: entry.attendance === "required",
@@ -261,6 +263,8 @@ export async function saveRsvp(
     .select({
       questions: events.rsvpQuestions,
       location: events.location,
+      earlyArrival: events.earlyArrival,
+      earlyArrivalZones: events.earlyArrivalZones,
       startDate: events.startDate,
       hotelFrom: events.hotelFrom,
       hotelTo: events.hotelTo,
@@ -278,7 +282,7 @@ export async function saveRsvp(
     const window = hotelWindow(
       event.hotelFrom && event.hotelTo ? { from: event.hotelFrom, to: event.hotelTo } : null,
       await tracksOfPerson(entry.id, event.startDate),
-      await earlyDaysFor(address, event.location, event.startDate),
+      await earlyDaysFor(address, event),
     );
     if (!hotelDatesFit(hotel.hotelArrival, hotel.hotelDeparture, window)) return { ok: false, error: { problem: "hotel_dates" } };
   }

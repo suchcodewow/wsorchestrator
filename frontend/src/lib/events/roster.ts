@@ -324,12 +324,22 @@ export type HotelNight = {
 /** Rooms each night of the event's hotel, nights nobody needs yet included; none without a hotel. */
 export async function hotelNights(eventId: string): Promise<HotelNight[]> {
   // The zones of those on the roster that are international to the event, by the one rule `isInternational` holds.
-  const [event] = await db.select({ location: events.location, startDate: events.startDate }).from(events).where(eq(events.id, eventId));
+  const [event] = await db
+    .select({
+      location: events.location,
+      earlyArrival: events.earlyArrival,
+      earlyArrivalZones: events.earlyArrivalZones,
+      startDate: events.startDate,
+    })
+    .from(events)
+    .where(eq(events.id, eventId));
   const { rows: zoneRows } = await db.execute<{ timezone: string }>(sql`
     select distinct e.timezone from ${employees} e
      where e.timezone is not null and e.email in (select r.email from ${eventRoster} r where r.event_id = ${eventId})
      limit 600`);
-  const far = event ? zoneRows.filter((z) => isInternational(z.timezone, event.location, event.startDate)).map((z) => z.timezone) : [];
+  const far = event
+    ? zoneRows.filter((z) => isInternational(z.timezone, event.location, event, event.startDate)).map((z) => z.timezone)
+    : [];
   const farZones = far.length
     ? sql`array[${sql.join(
         far.map((z) => sql`${z}`),
