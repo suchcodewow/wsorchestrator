@@ -14,12 +14,15 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { FloatingField, FloatingTextarea } from "@/components/ui/floating-field";
 import { EVENT_LIMITS, ROSTER_ATTENDANCE, type RosterAttendance } from "@/db/schema";
 import type { RosterRow } from "@/lib/events/roster";
+import { shiftDay } from "@/lib/events/track-dates";
+import { formatDays } from "../../format";
 import { SPACE_LABELS } from "../../roster-spaces-rows";
 
 const ERRORS: Record<string, string> = {
   invalid: "Check the details: a guest needs a first name, a last name and a role.",
   unknown_track: "A track was removed; reload the page.",
   exists: "Someone else on the roster has that email.",
+  hotel_dates: "Give both hotel dates, checking out after checking in, within the hotel's dates, or neither.",
   not_found: "They are no longer on the roster.",
   from_rules: "The rules put them on; take them off instead.",
 };
@@ -28,18 +31,22 @@ export function PersonDialog({
   eventId,
   person,
   tracks,
+  hotel,
   canEdit,
   onClose,
 }: {
   eventId: string;
   person: RosterRow | null;
   tracks: { id: string; name: string }[];
+  hotel: { from: string; to: string } | null;
   canEdit: boolean;
   onClose: () => void;
 }) {
   return (
     <Dialog open={person !== null} onOpenChange={(next) => !next && onClose()}>
-      {person && <PersonForm key={person.id} eventId={eventId} person={person} tracks={tracks} canEdit={canEdit} onClose={onClose} />}
+      {person && (
+        <PersonForm key={person.id} eventId={eventId} person={person} tracks={tracks} hotel={hotel} canEdit={canEdit} onClose={onClose} />
+      )}
     </Dialog>
   );
 }
@@ -48,12 +55,14 @@ function PersonForm({
   eventId,
   person: p,
   tracks,
+  hotel,
   canEdit,
   onClose,
 }: {
   eventId: string;
   person: RosterRow;
   tracks: { id: string; name: string }[];
+  hotel: { from: string; to: string } | null;
   canEdit: boolean;
   onClose: () => void;
 }) {
@@ -67,6 +76,10 @@ function PersonForm({
   const [lastName, setLastName] = useState(p.lastName);
   const [role, setRole] = useState(p.role);
   const [email, setEmail] = useState(p.email ?? "");
+  /** The days they check in and out as shown: what an organizer set, or else what they picked. Editing either sets both by hand. */
+  const [arrival, setArrival] = useState(p.hotelArrival ?? "");
+  const [departure, setDeparture] = useState(p.hotelDeparture ?? "");
+  const [hotelTouched, setHotelTouched] = useState(false);
   const [pending, setPending] = useState<"save" | "delete" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const shownTracks = picked ?? p.tracks;
@@ -77,6 +90,7 @@ function PersonForm({
     const patch: Record<string, unknown> = { excluded, notes };
     if (picked !== null || p.tracksPinned) patch.tracks = picked;
     if (space !== (p.attendancePinned ? p.attendance : null)) patch.attendance = space;
+    if (hotelTouched) Object.assign(patch, { hotelArrival: arrival || null, hotelDeparture: departure || null });
     if (p.external) Object.assign(patch, { firstName, lastName, role, email: email.trim() || null });
     try {
       const res = await fetch(`/api/events/${eventId}/roster/${p.id}`, {
@@ -248,6 +262,63 @@ function PersonForm({
                   {t.name}
                 </label>
               ))}
+            </fieldset>
+          )}
+          {hotel && (
+            <fieldset className="grid gap-1.5">
+              <legend className="mb-1.5 flex w-full items-center justify-between text-sm font-medium">
+                Hotel
+                {canEdit && (p.hotelSet || hotelTouched) && (
+                  <button
+                    type="button"
+                    className="text-xs font-normal text-muted-foreground underline underline-offset-2"
+                    onClick={() => {
+                      setArrival(p.hotelSet ? "" : (p.hotelArrival ?? ""));
+                      setDeparture(p.hotelSet ? "" : (p.hotelDeparture ?? ""));
+                      setHotelTouched(p.hotelSet);
+                    }}
+                  >
+                    {p.hotelSet ? "Go back to what they picked" : "Undo"}
+                  </button>
+                )}
+              </legend>
+              {p.hotelWindow ? (
+                <p className="text-xs text-muted-foreground">
+                  May check in and out {formatDays(p.hotelWindow.from, p.hotelWindow.to).replace(" – ", " to ")}; you may set any days
+                  within the hotel&apos;s {formatDays(hotel.from, hotel.to).replace(" – ", " to ")}.
+                </p>
+              ) : null}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <FloatingField
+                  id="pd-arrival"
+                  label="Check-in"
+                  type="date"
+                  value={arrival}
+                  disabled={readOnly}
+                  min={hotel.from}
+                  max={shiftDay(hotel.to, -1)}
+                  onChange={(e) => {
+                    setArrival(e.target.value);
+                    if (departure && e.target.value && departure <= e.target.value) setDeparture("");
+                    setHotelTouched(true);
+                  }}
+                  className="datetime-field tabular-nums"
+                />
+                <FloatingField
+                  id="pd-departure"
+                  label="Check-out"
+                  type="date"
+                  value={departure}
+                  disabled={readOnly}
+                  min={arrival ? shiftDay(arrival, 1) : shiftDay(hotel.from, 1)}
+                  max={hotel.to}
+                  onChange={(e) => {
+                    setDeparture(e.target.value);
+                    setHotelTouched(true);
+                  }}
+                  className="datetime-field tabular-nums"
+                />
+              </div>
             </fieldset>
           )}
           <FloatingTextarea

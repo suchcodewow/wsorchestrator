@@ -1311,7 +1311,7 @@ describe("someone named on an event", () => {
       ["eventEditor", "POST", `/api/events/${editorEvent}/surveys`, {}, 400],
       ["eventGuest", "PATCH", `/api/events/${guestEvent}`, { location: "e2e" }, 403],
       ["eventGuest", "GET", `/api/events/${editorEvent}`, undefined, 404],
-      ["eventEditor", "PATCH", `/api/events/${editorEvent}`, { location: "US" }, 200],
+      ["eventEditor", "PATCH", `/api/events/${editorEvent}`, { location: "America/Chicago" }, 200],
       // Only an Events Administrator grants Admin, or deletes an event.
       ["eventEditor", "PATCH", `/api/events/${editorEvent}`, { access: [{ email: "someone@example.com", level: "admin" }] }, 403],
       ["eventEditor", "DELETE", `/api/events/${editorEvent}`, undefined, 403],

@@ -25,11 +25,12 @@ export default async function EventRosterPage({
   const asked = read(search, "filter");
   const filter: RosterFilter = ROSTER_FILTERS.includes(asked as RosterFilter) ? (asked as RosterFilter) : "in";
   const askedTrack = read(search, "track");
+  const changedToday = read(search, "changed") === "today";
   const track = askedTrack && isUuid(askedTrack) ? askedTrack : null;
 
   const [event, page, counts, awaiting] = await Promise.all([
     getEvent(id),
-    listRoster(id, query, filter, track),
+    listRoster(id, query, filter, track, changedToday),
     rosterCounts(id),
     leadersAwaiting(id),
   ]);
@@ -45,10 +46,12 @@ export default async function EventRosterPage({
         ),
         rosterRefreshedAt: event.rosterRefreshedAt?.toISOString() ?? null,
         tracks: event.tracks.map((t) => ({ id: t.id, name: t.name })),
+        hotel: event.hotelFrom && event.hotelTo ? { from: event.hotelFrom, to: event.hotelTo } : null,
       }}
       query={query}
       filter={filter}
       track={track}
+      changedToday={changedToday}
       page={page}
       counts={counts}
       awaiting={awaiting}

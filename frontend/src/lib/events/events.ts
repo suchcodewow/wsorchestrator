@@ -13,7 +13,6 @@ import { db } from "@/db";
 import {
   EVENT_ACCESS_LEVELS,
   EVENT_LIMITS,
-  EVENT_REGIONS,
   EVENT_STATUSES,
   employees,
   additionalStaff,
@@ -35,6 +34,8 @@ import { namedOn } from "@/lib/events/access";
 import { managersAmong, setTrackLeaders, trackLeadersOf } from "@/lib/events/leader-choice";
 import { refreshRoster } from "@/lib/events/roster";
 import { NO_SPACES, rosterSpacesSchema, setTrackSpaces, trackSpacesOf, type RosterSpaceGroups } from "@/lib/events/roster-spaces";
+import { MAX_EARLY_ARRIVAL_ZONES } from "@/lib/events/regions";
+import { isTimeZone } from "@/lib/timezones";
 import { hotelDatesError, trackDatesOf, trackDaysOf, type TrackDays } from "@/lib/events/track-dates";
 import type { EventSort } from "@/lib/list-specs";
 import { pageWindow, toPage, type ListQuery, type Page } from "@/lib/paging";
@@ -129,7 +130,11 @@ export type EventStaffMember = { email: string; level: EventAccessLevel; name: s
 export type EventDetail = {
   id: string;
   name: string;
+  /** The IANA time zone it is held in, or blank. */
   location: string;
+  /** Whether those far from `location` may arrive two days early, and how many time zones away that is. */
+  earlyArrival: boolean;
+  earlyArrivalZones: number;
   startDate: string;
   endDate: string;
   status: EventStatus;
@@ -194,6 +199,8 @@ export async function getEvent(id: string): Promise<EventDetail | null> {
       id: events.id,
       name: events.name,
       location: events.location,
+      earlyArrival: events.earlyArrival,
+      earlyArrivalZones: events.earlyArrivalZones,
       startDate: events.startDate,
       endDate,
       status: events.status,
@@ -221,7 +228,7 @@ export async function eventName(id: string): Promise<string | null> {
 
 // ─── Creating and changing ──────────────────────────────────────────────────
 
-const isoDay = z
+export const isoDay = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
   .refine((d) => !Number.isNaN(Date.parse(`${d}T00:00:00Z`)), "a date");
@@ -262,8 +269,9 @@ function staffNamedAccess(raw: unknown): unknown {
   return { ...rest, staff: access };
 }
 
-/** A region, or blank for none. */
-const regionSchema = z.union([z.enum(EVENT_REGIONS), z.literal("")]);
+/** An IANA time zone, or blank for none. */
+const zoneSchema = z.union([z.string().refine(isTimeZone, "not a time zone"), z.literal("")]);
+const earlyZonesSchema = z.number().int().min(0).max(MAX_EARLY_ARRIVAL_ZONES);
 
 /** The hotel's dates, when a body gives either, must be a pair `hotelDatesError` accepts. */
 function checkHotel(body: { hotelFrom?: string | null; hotelTo?: string | null }, ctx: z.RefinementCtx) {
@@ -275,7 +283,9 @@ function checkHotel(body: { hotelFrom?: string | null; hotelTo?: string | null }
 const eventFields = z
   .object({
     name: z.string().trim().min(1).max(EVENT_LIMITS.name),
-    location: regionSchema.default(""),
+    location: zoneSchema.default(""),
+    earlyArrival: z.boolean().default(false),
+    earlyArrivalZones: earlyZonesSchema.default(3),
     status: z.enum(EVENT_STATUSES).default("active"),
     facilityId: z.string().uuid().nullable().default(null),
     hotelFrom: isoDay.nullable().default(null),
@@ -292,7 +302,9 @@ export const eventPatchSchema = z.preprocess(
   z
     .object({
       name: z.string().trim().min(1).max(EVENT_LIMITS.name),
-      location: regionSchema,
+      location: zoneSchema,
+      earlyArrival: z.boolean(),
+      earlyArrivalZones: earlyZonesSchema,
       status: z.enum(EVENT_STATUSES),
       facilityId: z.string().uuid().nullable(),
       hotelFrom: isoDay.nullable(),
@@ -446,6 +458,8 @@ export async function createEvent(actorId: string, input: EventInput): Promise<{
         .values({
           name: input.name,
           location: input.location,
+          earlyArrival: input.earlyArrival,
+          earlyArrivalZones: input.earlyArrivalZones,
           status: input.status,
           // Day 1 until its tracks are saved, which set it.
           startDate: input.tracks[0]!.startDate,

@@ -34,7 +34,7 @@ import {
 } from "@/db/schema";
 import { noteAudit } from "@/lib/audit-context";
 import { endDate } from "@/lib/events/events";
-import { INTERNATIONAL_EARLY_DAYS, isInternational } from "@/lib/events/regions";
+import { INTERNATIONAL_EARLY_DAYS, isInternational, type EarlyArrival } from "@/lib/events/regions";
 import { hotelWindow, trackDatesOf } from "@/lib/events/track-dates";
 import { timezoneOnRecord } from "@/lib/evals/timezones";
 import { keepAnswersTo, visibleQuestions, withRsvpDietary, type RsvpForm } from "@/lib/events/questions";
@@ -113,16 +113,31 @@ export type MyRsvp = {
   answers: IntakeAnswers;
   hotelArrival: string | null;
   hotelDeparture: string | null;
+  /** The days an organizer set for them to check in and out, which the dates above no longer decide. */
+  hotelSet: { arrival: string; departure: string } | null;
   submittedAt: Date | null;
 };
 
 /** `email`'s place on an event's roster, unless they are not on it or were taken off. */
-async function rosterEntryOf(eventId: string, email: string): Promise<{ id: string; attendance: RosterAttendance } | null> {
+async function rosterEntryOf(
+  eventId: string,
+  email: string,
+): Promise<{ id: string; attendance: RosterAttendance; hotelSet: { arrival: string; departure: string } | null } | null> {
   const [row] = await db
-    .select({ id: eventRoster.id, attendance: eventRoster.attendance })
+    .select({
+      id: eventRoster.id,
+      attendance: eventRoster.attendance,
+      arrival: eventRoster.hotelArrivalOverride,
+      departure: eventRoster.hotelDepartureOverride,
+    })
     .from(eventRoster)
     .where(and(eq(eventRoster.eventId, eventId), eq(eventRoster.email, email.toLowerCase()), eq(eventRoster.excluded, false)));
-  return row ?? null;
+  if (!row) return null;
+  return {
+    id: row.id,
+    attendance: row.attendance,
+    hotelSet: row.arrival && row.departure ? { arrival: row.arrival, departure: row.departure } : null,
+  };
 }
 
 /** Marks someone's place on the roster as changed now: an RSVP of theirs is a change to it. */
@@ -151,8 +166,8 @@ async function tracksOfPerson(rosterId: string, eventStart: string): Promise<MyR
 }
 
 /** How many days before their first track `email` may check in: more for someone outside the event's region's time zones. */
-async function earlyDaysFor(email: string, location: string, startDate: string): Promise<number> {
-  return isInternational(await timezoneOnRecord(email), location, startDate) ? INTERNATIONAL_EARLY_DAYS : 1;
+async function earlyDaysFor(email: string, event: EarlyArrival & { location: string; startDate: string }): Promise<number> {
+  return isInternational(await timezoneOnRecord(email), event.location, event, event.startDate) ? INTERNATIONAL_EARLY_DAYS : 1;
 }
 
 /** Someone's RSVP as they would see it, or null if they are not on the roster. */
@@ -164,6 +179,8 @@ export async function myRsvp(eventId: string, email: string): Promise<MyRsvp | n
     .select({
       name: events.name,
       location: events.location,
+      earlyArrival: events.earlyArrival,
+      earlyArrivalZones: events.earlyArrivalZones,
       startDate: events.startDate,
       endDate,
       introduction: events.rsvpIntroduction,
@@ -198,7 +215,7 @@ export async function myRsvp(eventId: string, email: string): Promise<MyRsvp | n
     hotel: hotelWindow(
       event.hotelFrom && event.hotelTo ? { from: event.hotelFrom, to: event.hotelTo } : null,
       tracks,
-      await earlyDaysFor(email, event.location, event.startDate),
+      await earlyDaysFor(email, event),
     ),
     form: { introduction: event.introduction, questions: withRsvpDietary(event.questions) },
     required: entry.attendance === "required",
@@ -207,6 +224,7 @@ export async function myRsvp(eventId: string, email: string): Promise<MyRsvp | n
     answers: latest?.answers ?? {},
     hotelArrival: latest?.hotelArrival ?? null,
     hotelDeparture: latest?.hotelDeparture ?? null,
+    hotelSet: entry.hotelSet,
     submittedAt: latest?.submittedAt ?? null,
   };
 }
@@ -261,6 +279,8 @@ export async function saveRsvp(
     .select({
       questions: events.rsvpQuestions,
       location: events.location,
+      earlyArrival: events.earlyArrival,
+      earlyArrivalZones: events.earlyArrivalZones,
       startDate: events.startDate,
       hotelFrom: events.hotelFrom,
       hotelTo: events.hotelTo,
@@ -278,7 +298,7 @@ export async function saveRsvp(
     const window = hotelWindow(
       event.hotelFrom && event.hotelTo ? { from: event.hotelFrom, to: event.hotelTo } : null,
       await tracksOfPerson(entry.id, event.startDate),
-      await earlyDaysFor(address, event.location, event.startDate),
+      await earlyDaysFor(address, event),
     );
     if (!hotelDatesFit(hotel.hotelArrival, hotel.hotelDeparture, window)) return { ok: false, error: { problem: "hotel_dates" } };
   }

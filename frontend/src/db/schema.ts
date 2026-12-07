@@ -4426,10 +4426,6 @@ export type EventAccessLevel = (typeof EVENT_ACCESS_LEVELS)[number];
 /** An RSVP question: an intake question that may be marked sensitive, which only event admins read the answers to. */
 export type EventQuestion = IntakeQuestion & { sensitive: boolean };
 
-/** The regions an event is held in, which is all its location says. */
-export const EVENT_REGIONS = ["US", "EMEA", "APAC", "LATAM"] as const;
-export type EventRegion = (typeof EVENT_REGIONS)[number];
-
 export const EVENT_LIMITS = {
   name: 200,
   location: 300,
@@ -4522,8 +4518,15 @@ export const events = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     name: text("name").notNull(),
-    /** The region it is held in, one of `EVENT_REGIONS`, or blank for none given. */
+    /** The time zone it is held in, an IANA name such as `America/Chicago`, or blank for none given. */
     location: text("location").notNull().default(""),
+    /**
+     * Whether someone living more than `earlyArrivalZones` time zones from `location` may check in two days
+     * before their first track, not one (`lib/events/regions.ts`).
+     */
+    earlyArrival: boolean("early_arrival").notNull().default(false),
+    /** How many time zones away that is: their offset from `location` must be more than this many hours. */
+    earlyArrivalZones: integer("early_arrival_zones").notNull().default(3),
     /** The rooms its sessions pick from, if it is held at one of Scheduler settings' facilities. */
     facilityId: uuid("facility_id").references(() => facilities.id, { onDelete: "set null" }),
     /** Day 1 of the event: its earliest track's first day, never set on its own. */
@@ -4788,6 +4791,9 @@ export const eventRoster = pgTable(
     attendance: text("attendance").$type<RosterAttendance>().notNull().default("required"),
     attendancePinned: boolean("attendance_pinned").notNull().default(false),
     notes: text("notes").notNull().default(""),
+    /** The days an organizer set for them to check in and out of the event's hotel, in place of what they picked; both or neither. */
+    hotelArrivalOverride: date("hotel_arrival_override", { mode: "string" }),
+    hotelDepartureOverride: date("hotel_departure_override", { mode: "string" }),
     addedBy: text("added_by").references(() => users.id, { onDelete: "set null" }),
     addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
