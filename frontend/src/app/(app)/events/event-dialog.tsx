@@ -25,7 +25,7 @@ import { daysFrom, hotelDatesError, shiftDay, trackDaysOf } from "@/lib/events/t
 import { riseChild, staggerParent } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { EVENT_STATUS_LABELS, formatDays } from "./format";
-import { EMPTY_SPACES, RosterSpacesRows, type RosterSpaceDraft } from "./roster-spaces-rows";
+import { EMPTY_SPACES, RosterSpacesRows, type LeaderDraft, type RosterSpaceDraft } from "./roster-spaces-rows";
 
 type TrackDraft = {
   key: string;
@@ -36,6 +36,8 @@ type TrackDraft = {
   endDate: string;
   /** The rule groups in each of its spaces, by id. */
   spaces: RosterSpaceDraft;
+  /** Its Leader Choice. */
+  leaders: LeaderDraft[];
   copyFrom?: string;
   /** What copyFrom names, to show. */
   copyLabel?: string;
@@ -59,6 +61,7 @@ const ERRORS: Record<string, string> = {
   duplicate_staff: "Someone is on the Additional Staff twice.",
   admin_only: "Only an Events Administrator adds or removes someone at Admin.",
   not_found: "Someone removed this event.",
+  not_leader: "Everyone in a Leader Choice must manage someone.",
 };
 
 const key = () => crypto.randomUUID();
@@ -70,6 +73,7 @@ const newTrack = (list: TrackDraft[]): TrackDraft => ({
   startDate: list[0]?.startDate ?? "",
   endDate: list[0]?.endDate ?? "",
   spaces: EMPTY_SPACES,
+  leaders: [],
   sessions: 0,
 });
 
@@ -83,6 +87,7 @@ const draftOf = (t: TrackRow): Omit<TrackDraft, "key"> => ({
     optional: t.spaces.optional.map((g) => g.id),
     ignored: t.spaces.ignored.map((g) => g.id),
   },
+  leaders: t.leaders,
   sessions: t.sessions,
 });
 
@@ -279,6 +284,7 @@ function EventForm({
         startDate: t.startDate,
         endDate: t.endDate,
         spaces: t.spaces,
+        leaders: t.leaders.map((l) => l.email),
         ...(!t.id && t.copyFrom ? { copyFrom: t.copyFrom } : {}),
       })),
       ...(managesStaff && { staff: staff.map(({ email, level }) => ({ email, level })) }),
@@ -489,6 +495,8 @@ function EventForm({
                         ruleGroups={ruleGroups}
                         value={t.spaces}
                         onChange={(spaces) => change(t.key, { spaces })}
+                        leaders={t.leaders}
+                        onLeadersChange={(leaders) => change(t.key, { leaders })}
                       />
                     </div>
                     {((t.copyLabel && !t.id) || (t.id && t.sessions > 0)) && (

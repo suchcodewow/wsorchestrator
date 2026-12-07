@@ -31,7 +31,7 @@ const LOOKS_LIKE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  * Each keystroke aborts the request before it, so a slow answer never
  * overwrites a newer one.
  */
-export function useEmployeeSearch(q: string, enabled: boolean) {
+export function useEmployeeSearch(q: string, enabled: boolean, match: "person" | "manager" = "person") {
   const [matches, setMatches] = useState<EmployeeCandidate[]>([]);
 
   useEffect(() => {
@@ -40,7 +40,8 @@ export function useEmployeeSearch(q: string, enabled: boolean) {
     const t = setTimeout(async () => {
       try {
         // Name and email only: a manager's name would otherwise bring up their whole team.
-        const res = await fetch(`/api/evals/employees?${new URLSearchParams({ q, match: "person" })}`, {
+        // `manager` narrows that to people with someone reporting to them.
+        const res = await fetch(`/api/evals/employees?${new URLSearchParams({ q, match })}`, {
           signal: ctrl.signal,
         });
         const body = res.ok ? ((await res.json()) as { people?: EmployeeCandidate[] }) : null;
@@ -53,7 +54,7 @@ export function useEmployeeSearch(q: string, enabled: boolean) {
       clearTimeout(t);
       ctrl.abort();
     };
-  }, [q, enabled]);
+  }, [q, enabled, match]);
 
   return { matches, clear: () => setMatches([]) };
 }

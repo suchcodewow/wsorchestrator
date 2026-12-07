@@ -12,6 +12,7 @@ import { Fragment, useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { ChevronRight, Loader2, Pencil, RefreshCw, UserPlus } from "lucide-react";
+import type { RosterSource } from "@/db/schema";
 import { HEADER_ROW, Pager, PlainHeader, SortHeader, TableSearch, useListParams } from "@/components/data-table";
 import { INLINE_SELECT } from "@/components/ui/inline-select";
 import { Badge } from "@/components/ui/badge";
@@ -38,6 +39,8 @@ export type RosterEvent = {
 /** A track someone is only invited to, rather than required on. */
 const OPTIONAL_TEXT = "text-green-600 dark:text-green-400";
 
+const SOURCE_LABELS: Record<RosterSource, string> = { rule: "Rules", added: "Added", leader: "Leader choice" };
+
 const FILTER_LABELS: Record<RosterFilter, string> = {
   in: "In",
   required: "Required",
@@ -60,6 +63,7 @@ export function RosterView({
   track,
   page,
   counts,
+  awaiting,
   canEdit,
 }: {
   event: RosterEvent;
@@ -68,6 +72,8 @@ export function RosterView({
   track: string | null;
   page: Page<RosterRow>;
   counts: RosterCounts;
+  /** Leader Choice leaders with anyone in their org still to decide. */
+  awaiting: { email: string; fullName: string; people: number }[];
   canEdit: boolean;
 }) {
   const router = useRouter();
@@ -146,6 +152,18 @@ export function RosterView({
         <motion.p variants={riseChild} className="text-sm text-muted-foreground">
           {notice}
         </motion.p>
+      )}
+
+      {awaiting.length > 0 && (
+        <motion.div variants={riseChild} className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
+          <span className="font-medium">Awaiting leaders</span>
+          {awaiting.map((l, i) => (
+            <span key={l.email} title={l.email} className="text-muted-foreground">
+              {i > 0 && "· "}
+              {l.fullName} <span className="tabular-nums">({l.people})</span>
+            </span>
+          ))}
+        </motion.div>
       )}
 
       <motion.div variants={riseChild} className="flex flex-wrap items-center gap-3">
@@ -301,12 +319,12 @@ export function RosterView({
                                   </li>
                                 ))}
                               </ul>
-                              {p.attendancePinned && p.source === "rule" && (
+                              {p.attendancePinned && p.source !== "added" && (
                                 <span className="text-xs text-muted-foreground">Required or optional picked by hand</span>
                               )}
                             </dd>
                             <dt className="text-muted-foreground">Source</dt>
-                            <dd>{p.source === "rule" ? "Rules" : "Added"}</dd>
+                            <dd>{SOURCE_LABELS[p.source]}</dd>
                             {p.notes.trim() && (
                               <>
                                 <dt className="text-muted-foreground">Notes</dt>

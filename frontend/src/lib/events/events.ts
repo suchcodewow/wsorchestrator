@@ -32,6 +32,7 @@ import {
 } from "@/db/schema";
 import { noteAudit } from "@/lib/audit-context";
 import { namedOn } from "@/lib/events/access";
+import { managersAmong, setTrackLeaders, trackLeadersOf } from "@/lib/events/leader-choice";
 import { refreshRoster } from "@/lib/events/roster";
 import { NO_SPACES, rosterSpacesSchema, setTrackSpaces, trackSpacesOf, type RosterSpaceGroups } from "@/lib/events/roster-spaces";
 import { hotelDatesError, trackDatesOf, trackDaysOf, type TrackDays } from "@/lib/events/track-dates";
@@ -118,6 +119,8 @@ export type TrackRow = {
   days: number;
   /** The rule groups in each of its spaces; with no Required or Optional group, it takes the whole roster. */
   spaces: RosterSpaceGroups;
+  /** Its Leader Choice: who decides for their own org on it, in name order. */
+  leaders: { email: string; name: string | null }[];
   sessions: number;
 };
 
@@ -159,8 +162,14 @@ export async function eventTracksOf(eventId: string): Promise<TrackRow[]> {
     .where(eq(eventTracks.eventId, eventId))
     .orderBy(asc(eventTracks.position), eventTracks.createdAt)
     .limit(EVENT_LIMITS.tracks);
-  const spaces = await trackSpacesOf(rows.map((t) => t.id));
-  return rows.map(({ eventStart, ...t }) => ({ ...t, spaces: spaces.get(t.id)!, ...trackDatesOf(eventStart, t) }));
+  const ids = rows.map((t) => t.id);
+  const [spaces, leaders] = await Promise.all([trackSpacesOf(ids), trackLeadersOf(ids)]);
+  return rows.map(({ eventStart, ...t }) => ({
+    ...t,
+    spaces: spaces.get(t.id)!,
+    leaders: leaders.get(t.id) ?? [],
+    ...trackDatesOf(eventStart, t),
+  }));
 }
 
 /** Everyone named on an event's Additional Staff, with the name HiBob or their account gives them. */
@@ -225,6 +234,8 @@ export const trackInputSchema = z.object({
   endDate: isoDay,
   /** The rule groups in each of its spaces; with no Required or Optional group, it takes the whole roster. */
   spaces: rosterSpacesSchema.default(NO_SPACES),
+  /** Its Leader Choice, by email: each must manage someone. Left out, a track it has keeps its own, and a new one has none. */
+  leaders: z.array(z.string().trim().toLowerCase().email().max(320)).max(EVENT_LIMITS.trackLeaders).optional(),
   /** For a new track: another event's track whose schedule it starts with. */
   copyFrom: z.string().uuid().optional(),
 });
@@ -296,7 +307,8 @@ export const eventPatchSchema = z.preprocess(
 export type EventInput = z.infer<typeof eventInputSchema>;
 export type EventPatch = z.infer<typeof eventPatchSchema>;
 
-export type EventError = "not_found" | "unknown_track" | "unknown_reference" | "duplicate_staff" | "admin_only" | "invalid_dates";
+export type EventError =
+  "not_found" | "unknown_track" | "unknown_reference" | "duplicate_staff" | "admin_only" | "invalid_dates" | "not_leader";
 
 export const EVENT_STATUS_FOR: Record<EventError, number> = {
   not_found: 404,
@@ -305,6 +317,7 @@ export const EVENT_STATUS_FOR: Record<EventError, number> = {
   duplicate_staff: 400,
   admin_only: 403,
   invalid_dates: 400,
+  not_leader: 400,
 };
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -326,6 +339,13 @@ async function setTracks(tx: Tx, eventId: string, actorId: string, input: z.infe
   const counted = trackDaysOf(input);
   // The schema refused these already; this is for a caller that skipped it.
   if ("error" in counted) throw new Refused("invalid_dates");
+  // A leader already on a track stays though they no longer manage anyone; only one newly named must.
+  const kept = await trackLeadersOf(input.flatMap((t) => (t.id ? [t.id] : [])));
+  const named = input.flatMap((t) => (t.leaders ?? []).filter((e) => !kept.get(t.id ?? "")?.some((l) => l.email === e)));
+  if (named.length > 0) {
+    const managers = await managersAmong(named);
+    if (named.some((e) => !managers.has(e))) throw new Refused("not_leader");
+  }
   await tx.update(events).set({ startDate: counted.startDate }).where(eq(events.id, eventId));
   const tracks = input.map((t, i) => ({ ...t, ...(counted.tracks[i] as TrackDays) }));
   const keep = tracks.flatMap((t) => (t.id ? [t.id] : []));
@@ -347,6 +367,7 @@ async function setTracks(tx: Tx, eventId: string, actorId: string, input: z.infe
     if (t.id) {
       await tx.update(eventTracks).set(values).where(eq(eventTracks.id, t.id));
       await setTrackSpaces(tx, t.id, t.spaces);
+      if (t.leaders) await setTrackLeaders(tx, t.id, t.leaders, actorId);
       // Days a shorter track no longer has take their sessions with them.
       await tx.delete(scheduleSessions).where(and(eq(scheduleSessions.eventTrackId, t.id), sql`${scheduleSessions.day} > ${t.days}`));
       continue;
@@ -356,6 +377,7 @@ async function setTracks(tx: Tx, eventId: string, actorId: string, input: z.infe
       .values({ ...values, eventId })
       .returning({ id: eventTracks.id });
     await setTrackSpaces(tx, made!.id, t.spaces);
+    if (t.leaders) await setTrackLeaders(tx, made!.id, t.leaders, actorId);
     if (t.copyFrom) {
       // Each session comes across with its staff; rooms stay behind, since the
       // source may be held somewhere else.

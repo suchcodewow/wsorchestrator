@@ -31,6 +31,7 @@ export type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
  *   eventEditor  Edit on that event, or an Events Administrator (eventLevelFor)
  *   eventsAdmin  Events Administrator                   (canManageEvents, canManageEventSettings)
  *   rosterMember someone on that event's roster, for their own RSVP
+ *   eventLeader  someone in a Leader Choice of one of that event's tracks, for their own org
  *   userAdmin    an administrator in any area          (canManageUsers)
  *   pageAdmin    the administrator of the page a tour belongs to (canEditTour)
  *   platform     Platform Administrator                (canManageBackups, canManageSignInDomains, canDeleteUsers)
@@ -65,6 +66,7 @@ export type AccessKey =
   | "eventEditor"
   | "eventsAdmin"
   | "rosterMember"
+  | "eventLeader"
   | "userAdmin"
   | "pageAdmin"
   | "platform"
@@ -98,6 +100,7 @@ export const ACCESS_LABELS: Record<AccessKey, string> = {
   eventEditor: `Edit or above on that event's Additional Staff, or ${EVENTS_ROLE_LABELS.administrator}`,
   eventsAdmin: EVENTS_ROLE_LABELS.administrator,
   rosterMember: "Someone on that event's roster, for their own RSVP",
+  eventLeader: "Someone in a Leader Choice of one of that event's tracks, for their own org",
   userAdmin: "An administrator in any area",
   pageAdmin: "The administrator of the page: whoever can open the settings its sidebar entry leads to, else its area's administrator",
   platform: PLATFORM_ADMIN_LABEL,

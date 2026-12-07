@@ -126,7 +126,13 @@ function PersonForm({
       <DialogHeader>
         <DialogTitle>{p.name || p.email}</DialogTitle>
         <DialogDescription>
-          {[p.role, p.department, p.site, p.external ? "Guest" : null, p.source === "rule" ? "From the rules" : "Added by hand"]
+          {[
+            p.role,
+            p.department,
+            p.site,
+            p.external ? "Guest" : null,
+            { rule: "From the rules", leader: "A leader's choice", added: "Added by hand" }[p.source],
+          ]
             .filter(Boolean)
             .join(" · ")}
         </DialogDescription>
@@ -150,7 +156,7 @@ function PersonForm({
           <fieldset className="grid gap-1.5">
             <legend className="mb-1.5 flex w-full items-center justify-between text-sm font-medium">
               Type
-              {space !== null && canEdit && p.source === "rule" && (
+              {space !== null && canEdit && p.source !== "added" && (
                 <button
                   type="button"
                   className="text-xs font-normal text-muted-foreground underline underline-offset-2"

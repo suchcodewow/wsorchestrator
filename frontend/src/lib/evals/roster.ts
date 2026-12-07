@@ -82,9 +82,11 @@ const EMPLOYEE_SORT_COLUMNS = {
 /**
  * What an employee search looks in: `all` is every column the Employees tab
  * shows, manager included; `person` is only the name and email, for a picker
- * finding one person, where a search for a manager would list their reports.
+ * finding one person, where a search for a manager would list their reports;
+ * `manager` is `person` among those with someone still at the company
+ * reporting to them, for an event's Leader Choice.
  */
-export const EMPLOYEE_MATCHES = ["all", "person"] as const;
+export const EMPLOYEE_MATCHES = ["all", "person", "manager"] as const;
 export type EmployeeMatch = (typeof EMPLOYEE_MATCHES)[number];
 
 /**
@@ -94,7 +96,7 @@ export type EmployeeMatch = (typeof EMPLOYEE_MATCHES)[number];
 export async function listEmployees(query: ListQuery<EmployeeSort>, match: EmployeeMatch = "all"): Promise<Page<EmployeeListing>> {
   const { limit, offset } = pageWindow(query.page);
   const searched =
-    match === "person"
+    match === "person" || match === "manager"
       ? [employees.fullName, officialNameSql, employees.email]
       : [
           employees.fullName,
@@ -109,7 +111,15 @@ export async function listEmployees(query: ListQuery<EmployeeSort>, match: Emplo
   const rows = await db
     .select(EMPLOYEE_COLUMNS)
     .from(employees)
-    .where(and(eq(employees.active, true), searchAny(query.q, searched)))
+    .where(
+      and(
+        eq(employees.active, true),
+        searchAny(query.q, searched),
+        match === "manager"
+          ? sql`exists (select 1 from ${employees} d where d.reports_to_email = ${employees.email} and d.active)`
+          : undefined,
+      ),
+    )
     .orderBy(...orderFor(EMPLOYEE_SORT_COLUMNS[query.sort], query.dir, employees.fullName, employees.id))
     .limit(limit)
     .offset(offset);

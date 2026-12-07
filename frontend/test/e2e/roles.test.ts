@@ -266,6 +266,7 @@ const PAGES: Record<string, PageCase> = {
   "/event-settings/rules/<unknown>": { path: () => `/event-settings/rules/${MISSING}`, expect: () => 404 },
   // Anyone signed in is told whether an RSVP is theirs.
   "/rsvp/<unknown>": { path: () => `/rsvp/${MISSING}`, expect: () => 200 },
+  "/leader-choice/<unknown>": { path: () => `/leader-choice/${MISSING}`, expect: () => 200 },
   "/scheduler-settings": {
     path: () => "/scheduler-settings",
     expect: (a) => (canManageTrainingSettings(a) ? { to: SCHEDULER_SETTINGS_TABS[0]!.href } : 404),
@@ -812,6 +813,8 @@ const ROUTES: RouteCase[] = [
   { method: "GET", path: `/api/events/${MISSING}/rsvp/me`, allowed: true },
   { method: "PUT", path: `/api/events/${MISSING}/rsvp/me`, allowed: true, body: () => ({}) },
   { method: "PATCH", path: `/api/events/${MISSING}/rsvp/me`, allowed: true, body: () => ({}) },
+  { method: "GET", path: `/api/events/${MISSING}/leader-choice`, allowed: true },
+  { method: "PUT", path: `/api/events/${MISSING}/leader-choice`, allowed: true, body: () => ({}) },
   { method: "GET", path: `/api/events/${MISSING}/slack`, allowed: true },
   { method: "PATCH", path: `/api/events/${MISSING}/slack`, allowed: true, body: () => ({}) },
   { method: "POST", path: `/api/events/${MISSING}/slack/sync`, allowed: true },

@@ -88,7 +88,7 @@ export const TIMED_JOBS: readonly TimedJobDef[] = [
     key: "event-rsvp-reminders",
     name: "Event RSVP reminders",
     summary:
-      "Sends everyone on the roster of an event with Daily RSVP Reminders on, required or optional, who has not RSVP'd a Slack message with a link to it; a dry run while the Slack sync is.",
+      "Sends everyone on the roster of an event with Daily RSVP Reminders on, required or optional, who has not RSVP'd a Slack message with a link to it, then each Leader Choice leader of an event with Daily Leader Reminders on who has anyone still to decide; a dry run while the Slack sync is.",
     cron: "0 9 * * *",
     timeZone: "America/New_York",
     schedule: "Daily at 9:00 AM Eastern",

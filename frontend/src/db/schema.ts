@@ -4447,6 +4447,10 @@ export const EVENT_LIMITS = {
   ruleGroups: 200,
   /** Rule groups in one space (Required, Optional or Ignored) of one track. */
   spaceGroups: 20,
+  /** People in one track's Leader Choice. */
+  trackLeaders: 100,
+  /** Choices one leader saves at once. */
+  leaderChoices: 2_000,
   /** Why someone required cannot attend. */
   declineReason: 1000,
   templates: 200,
@@ -4537,6 +4541,10 @@ export const events = pgTable(
     slackRsvpReminders: boolean("slack_rsvp_reminders").notNull().default(false),
     /** The America/New_York day its reminders last went out, so a retried tick does not message anyone twice. */
     slackRsvpRemindedOn: date("slack_rsvp_reminded_on", { mode: "string" }),
+    /** Daily direct messages to each Leader Choice leader with anyone in their org still to decide; only ever on while Slack is. */
+    slackLeaderReminders: boolean("slack_leader_reminders").notNull().default(false),
+    /** The America/New_York day the leader reminders last went out. */
+    slackLeaderRemindedOn: date("slack_leader_reminded_on", { mode: "string" }),
     rsvpIntroduction: text("rsvp_introduction").notNull().default(""),
     rsvpQuestions: jsonb("rsvp_questions").$type<EventQuestion[]>().notNull().default([]),
     /** The template its form was last started from; nothing follows from it afterwards. */
@@ -4551,6 +4559,7 @@ export const events = pgTable(
     index("events_status_idx").on(t.status, t.startDate),
     check("events_status_check", sql`${t.status} in ('active', 'complete')`),
     check("events_slack_reminders_check", sql`not ${t.slackRsvpReminders} or ${t.slackEnabled}`),
+    check("events_slack_leader_reminders_check", sql`not ${t.slackLeaderReminders} or ${t.slackEnabled}`),
     check("events_slack_channel_check", sql`${t.slackChannel} = '' or ${t.slackChannel} ~ '^[a-z0-9][a-z0-9_-]{0,79}$'`),
     check(
       "events_hotel_check",
@@ -4617,6 +4626,59 @@ export const eventTrackGroups = pgTable(
     primaryKey({ columns: [t.trackId, t.ruleGroupId] }),
     index("event_track_groups_group_idx").on(t.ruleGroupId),
     check("event_track_groups_space_check", sql`${t.space} in ('required', 'optional', 'ignored')`),
+  ],
+);
+
+/**
+ * A track's Leader Choice: people who manage someone, each of whom decides, on
+ * this track, for everyone in their org the rules leave out, or overrides what
+ * the rules say. Each person is decided by the nearest leader above them; a
+ * leader under another leader owns their own branch.
+ */
+export const eventTrackLeaders = pgTable(
+  "event_track_leaders",
+  {
+    trackId: uuid("track_id")
+      .notNull()
+      .references(() => eventTracks.id, { onDelete: "cascade" }),
+    /** Lowercased. */
+    email: text("email").notNull(),
+    addedBy: text("added_by").references(() => users.id, { onDelete: "set null" }),
+    addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.trackId, t.email] }), index("event_track_leaders_email_idx").on(t.email)],
+);
+
+/** What a leader can choose for someone on a track: on it as required or optional, or off it. */
+export const LEADER_CHOICES = ["required", "optional", "no"] as const;
+export type LeaderChoice = (typeof LEADER_CHOICES)[number];
+
+/**
+ * One leader's choice for one person on one track. It beats the track's rules, as a pick made by hand does, and
+ * stays when the person moves to another org or the leader leaves the track; a pick made by hand for the whole
+ * person on the roster beats it in turn.
+ */
+export const eventLeaderChoices = pgTable(
+  "event_leader_choices",
+  {
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    trackId: uuid("track_id")
+      .notNull()
+      .references(() => eventTracks.id, { onDelete: "cascade" }),
+    /** Lowercased. */
+    email: text("email").notNull(),
+    choice: text("choice").$type<LeaderChoice>().notNull(),
+    /** The leader it was saved as, lowercased. */
+    leaderEmail: text("leader_email").notNull(),
+    decidedBy: text("decided_by").references(() => users.id, { onDelete: "set null" }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.trackId, t.email] }),
+    index("event_leader_choices_event_idx").on(t.eventId, t.email),
+    check("event_leader_choices_choice_check", sql`${t.choice} in ('required', 'optional', 'no')`),
   ],
 );
 
@@ -4688,8 +4750,8 @@ export const additionalStaff = pgTable(
 
 export type AdditionalStaffRow = typeof additionalStaff.$inferSelect;
 
-/** How someone came to be on a roster: matched by the event's rules, or added by hand. */
-export const ROSTER_SOURCES = ["rule", "added"] as const;
+/** How someone came to be on a roster: matched by the event's rules, added by hand, or chosen by a leader. */
+export const ROSTER_SOURCES = ["rule", "added", "leader"] as const;
 export type RosterSource = (typeof ROSTER_SOURCES)[number];
 
 /**
@@ -4734,7 +4796,7 @@ export const eventRoster = pgTable(
       .where(sql`${t.email} is not null`),
     index("event_roster_event_idx").on(t.eventId, t.addedAt),
     index("event_roster_updated_idx").on(t.eventId, t.updatedAt),
-    check("event_roster_source_check", sql`${t.source} in ('rule', 'added')`),
+    check("event_roster_source_check", sql`${t.source} in ('rule', 'added', 'leader')`),
     check("event_roster_attendance_check", sql`${t.attendance} in ('required', 'optional')`),
   ],
 );

@@ -1,0 +1,180 @@
+/**
+ * Leader Choice, against a real database.
+ *
+ * A track's leaders each decide for their own org on it: the nearest leader
+ * above someone owns them, so a leader under another owns their own branch.
+ * A slot is still to decide until a leader chose for it, the track's rules
+ * place them, or event staff picked for them by hand. A choice beats the
+ * rules on the roster; someone new in a leader's org is to decide at once.
+ */
+
+import "../support/test-env";
+
+import { after, before, describe, test } from "node:test";
+import assert from "node:assert/strict";
+import { and, eq } from "drizzle-orm";
+
+import { db } from "@/db";
+import { employees, eventRoster } from "@/db/schema";
+import { createEvent, eventInputSchema, eventTracksOf } from "@/lib/events/events";
+import { ruleGroupInputSchema } from "@/lib/events/fields";
+import { leaderOrg, leaderSummary, leadersAwaiting, saveLeaderChoices } from "@/lib/events/leader-choice";
+import { leaderReminderText } from "@/lib/events/leader-reminder-values";
+import { createRuleGroup } from "@/lib/events/rule-groups";
+import { addEmployee } from "@/lib/events/roster";
+import { PERSONAS } from "../support/access";
+import { testScope, type TestUser } from "../support/seed";
+
+const scope = testScope("evleader");
+
+let admin: TestUser;
+let leaderUser: TestUser;
+let top: string;
+let boss: string;
+let mgr: string;
+let ic1: string;
+let ic2: string;
+let ruled: string;
+let eventId: string;
+let mainId: string;
+
+/** Puts `email` under `manager`, with the chain above them. */
+async function reportsTo(email: string, manager: string, chain: string[]) {
+  await db
+    .update(employees)
+    .set({ reportsToEmail: manager, companyChain: chain.join(";") })
+    .where(eq(employees.email, email));
+}
+
+const rosterRow = (email: string) =>
+  db
+    .select({ source: eventRoster.source, attendance: eventRoster.attendance })
+    .from(eventRoster)
+    .where(and(eq(eventRoster.eventId, eventId), eq(eventRoster.email, email)))
+    .then((r) => r[0] ?? null);
+
+before(async () => {
+  await scope.setUp();
+  admin = await scope.createUser("admin", PERSONAS.eventsAdmin);
+  top = await scope.createEmployee("top");
+  boss = await scope.createEmployee("boss");
+  mgr = await scope.createEmployee("mgr");
+  ic1 = await scope.createEmployee("ic1");
+  ic2 = await scope.createEmployee("ic2");
+  ruled = await scope.createEmployee("ruled");
+  await reportsTo(boss, top, [top]);
+  for (const e of [mgr, ic1, ruled]) await reportsTo(e, boss, [boss, top]);
+  await reportsTo(ic2, mgr, [mgr, boss, top]);
+  leaderUser = await scope.createUser("boss", PERSONAS.nobody, boss);
+
+  const group = await createRuleGroup(
+    admin.id,
+    ruleGroupInputSchema.parse({ name: `${scope}-ruled`, rules: [{ id: "r1", field: "email", operator: "is", values: [ruled] }] }),
+  );
+  assert.ok(group.ok, JSON.stringify(group));
+  const created = await createEvent(
+    admin.id,
+    eventInputSchema.parse({
+      name: "evleader Summit",
+      tracks: [{ name: "Main", startDate: "2027-06-07", endDate: "2027-06-08", spaces: { required: [group.id] }, leaders: [boss, mgr] }],
+    }),
+  );
+  assert.ok(created.ok, JSON.stringify(created));
+  eventId = created.id;
+  mainId = (await eventTracksOf(eventId))[0]!.id;
+});
+after(() => scope.tearDown());
+
+describe("Leader Choice", () => {
+  test("names only people who manage someone", async () => {
+    const refused = await createEvent(
+      admin.id,
+      eventInputSchema.parse({
+        name: "evleader Bad",
+        tracks: [{ name: "Main", startDate: "2027-06-07", endDate: "2027-06-07", leaders: [ic1] }],
+      }),
+    );
+    assert.deepEqual(refused, { ok: false, error: "not_leader" });
+    const tracks = await eventTracksOf(eventId);
+    assert.deepEqual(tracks[0]!.leaders.map((l) => l.email).sort(), [boss, mgr].sort());
+  });
+
+  test("gives each person to the nearest leader above them, the rules deciding whom they place", async () => {
+    assert.equal(await leaderSummary(eventId, ic1), null);
+    assert.equal((await leaderSummary(eventId, boss))!.pending, 2, "ic1 and mgr; ruled is placed by the rules, ic2 is mgr's");
+    assert.equal((await leaderSummary(eventId, mgr))!.pending, 1);
+
+    const org = await leaderOrg(eventId, boss, boss, true, 1);
+    assert.ok(org.ok);
+    assert.deepEqual(org.page.rows.map((r) => r.email).sort(), [ic1, mgr].sort());
+    const mgrRow = org.page.rows.find((r) => r.email === mgr)!;
+    assert.equal(mgrRow.reports, 1);
+    assert.equal(mgrRow.pendingBelow, 0, "ic2 is mgr's to decide, not boss's");
+
+    const all = await leaderOrg(eventId, boss, boss, false, 1);
+    assert.ok(all.ok);
+    assert.equal(all.page.rows.find((r) => r.email === ruled)!.slots[0]!.rule, "required");
+
+    const below = await leaderOrg(eventId, boss, mgr, false, 1);
+    assert.ok(below.ok);
+    assert.deepEqual(
+      below.page.rows.map((r) => [r.email, r.slots[0]!.decides, r.slots[0]!.decidedBy]),
+      [[ic2, false, "mgr employee"]],
+    );
+    assert.deepEqual(await leaderOrg(eventId, boss, top, false, 1), { ok: false, error: "not_in_org" });
+    assert.deepEqual(await leaderOrg(eventId, ic1, ic1, false, 1), { ok: false, error: "not_leader" });
+
+    assert.deepEqual(
+      (await leadersAwaiting(eventId)).map((l) => [l.email, l.people]),
+      [
+        [boss, 2],
+        [mgr, 1],
+      ],
+    );
+  });
+
+  test("saves only a leader's own choices, which beat the rules on the roster", async () => {
+    const notMine = await saveLeaderChoices(eventId, boss, leaderUser.id, [{ email: ic2, trackId: mainId, choice: "required" }]);
+    assert.deepEqual(notMine, { ok: false, error: "not_yours", emails: [ic2] });
+
+    assert.ok((await rosterRow(ruled)) !== null, "the rules put ruled on");
+    const saved = await saveLeaderChoices(eventId, boss, leaderUser.id, [
+      { email: ic1, trackId: mainId, choice: "optional" },
+      { email: mgr, trackId: mainId, choice: "no" },
+      { email: ruled, trackId: mainId, choice: "no" },
+    ]);
+    assert.deepEqual(saved, { ok: true, saved: 3, cleared: 0, pending: 0 });
+    assert.deepEqual(await rosterRow(ic1), { source: "leader", attendance: "optional" });
+    assert.equal(await rosterRow(mgr), null);
+    assert.equal(await rosterRow(ruled), null, "a leader's No beats the rules");
+
+    assert.deepEqual(
+      (await leadersAwaiting(eventId)).map((l) => l.email),
+      [mgr],
+    );
+
+    // Taken back, the rules decide again.
+    assert.ok((await saveLeaderChoices(eventId, boss, leaderUser.id, [{ email: ruled, trackId: mainId, choice: null }])).ok);
+    assert.deepEqual(await rosterRow(ruled), { source: "rule", attendance: "required" });
+  });
+
+  test("starts again for someone new in the org, and leaves anyone staff picked for to staff", async () => {
+    const ic3 = await scope.createEmployee("ic3");
+    await reportsTo(ic3, boss, [boss, top]);
+    assert.equal((await leaderSummary(eventId, boss))!.pending, 1);
+    assert.ok((await leadersAwaiting(eventId)).some((l) => l.email === boss));
+
+    assert.ok((await addEmployee(eventId, admin.id, ic3)).ok);
+    assert.equal((await leaderSummary(eventId, boss))!.pending, 0);
+    const refused = await saveLeaderChoices(eventId, boss, leaderUser.id, [{ email: ic3, trackId: mainId, choice: "no" }]);
+    assert.deepEqual(refused, { ok: false, error: "not_yours", emails: [ic3] });
+  });
+
+  test("reminds with the facts exactly, whatever Val's line says", () => {
+    assert.equal(
+      leaderReminderText("Hello!", "Summit", 3, "https://x/leader-choice/1"),
+      "Hello!\n\n*Summit*: 3 people in your org are waiting for you to choose Required, Optional or No.\n\n<https://x/leader-choice/1|Make your choices>",
+    );
+    assert.match(leaderReminderText("Hi", "S", 1, "l"), /1 person in your org is waiting/);
+  });
+});

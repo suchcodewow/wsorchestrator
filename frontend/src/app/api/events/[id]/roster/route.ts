@@ -14,6 +14,7 @@ import {
   rosterCounts,
   type RosterFilter,
 } from "@/lib/events/roster";
+import { leadersAwaiting } from "@/lib/events/leader-choice";
 import { requireEventLevel, type IdParams } from "@/lib/events/route-gate";
 import { EVENT_ROSTER_LIST } from "@/lib/list-specs";
 import { parseListQuery } from "@/lib/paging";
@@ -26,12 +27,13 @@ export async function GET(req: Request, { params }: IdParams) {
   const asked = search.get("filter");
   const filter: RosterFilter = ROSTER_FILTERS.includes(asked as RosterFilter) ? (asked as RosterFilter) : "in";
   const track = search.get("track");
-  const [page, counts, nights] = await Promise.all([
+  const [page, counts, nights, awaitingLeaders] = await Promise.all([
     listRoster(gate.eventId, parseListQuery(search, EVENT_ROSTER_LIST), filter, track && /^[0-9a-f-]{36}$/i.test(track) ? track : null),
     rosterCounts(gate.eventId),
     hotelNights(gate.eventId),
+    leadersAwaiting(gate.eventId),
   ]);
-  return NextResponse.json({ people: page.rows, page: page.page, hasMore: page.hasMore, counts, nights });
+  return NextResponse.json({ people: page.rows, page: page.page, hasMore: page.hasMore, counts, nights, awaitingLeaders });
 }
 
 const tracks = z.array(z.string().uuid()).max(EVENT_LIMITS.tracks).optional();

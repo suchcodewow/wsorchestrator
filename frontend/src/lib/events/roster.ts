@@ -12,6 +12,10 @@
  *
  * Each person attends the tracks that put them on, and every track that puts
  * nobody on, unless their tracks were picked by hand.
+ *
+ * A Leader Choice leader's choice for someone on a track beats that track's
+ * rules (`roster-spaces.ts`); someone only a choice puts on is on as `leader`,
+ * and comes off, as someone the rules placed does, once nothing puts them on.
  */
 
 import "server-only";
@@ -23,10 +27,12 @@ import {
   SCHEDULE_LIMITS,
   SURVEY_LIMITS,
   employees,
+  eventLeaderChoices,
   eventRoster,
   eventRosterTracks,
   eventRsvpResponses,
   eventTrackGroups,
+  eventTrackLeaders,
   eventTracks,
   events,
   type RosterAttendance,
@@ -41,8 +47,8 @@ import {
   emailsRequired,
   emailsRequiredOnTrack,
   eventTrackRules,
-  includesAnyone,
   inScope,
+  putsAnyoneOn,
   type TrackRules,
 } from "@/lib/events/roster-spaces";
 import type { EventRosterSort } from "@/lib/list-specs";
@@ -413,6 +419,8 @@ async function defaultTracks(eventId: string, rosterId: string) {
     select ${rosterId}, t.id from ${eventTracks} t
      where t.event_id = ${eventId}
        and not exists (select 1 from ${eventTrackGroups} g where g.track_id = t.id and g.space in ('required', 'optional'))
+       and not exists (select 1 from ${eventTrackLeaders} l where l.track_id = t.id)
+       and not exists (select 1 from ${eventLeaderChoices} c where c.track_id = t.id)
     on conflict do nothing`);
 }
 
@@ -585,7 +593,7 @@ export async function removeRosterEntry(eventId: string, id: string): Promise<{ 
     .where(and(eq(eventRoster.eventId, eventId), eq(eventRoster.id, id)));
   if (!row) return { ok: false, error: "not_found" };
   noteAudit({ target: id, targetLabel: row.email ?? undefined });
-  if (row.source === "rule") return { ok: false, error: "from_rules" };
+  if (row.source !== "added") return { ok: false, error: "from_rules" };
   await db.delete(eventRoster).where(eq(eventRoster.id, id));
   return { ok: true };
 }
@@ -619,7 +627,7 @@ async function assignTracks(eventId: string, tracks: TrackRules[], rosterId?: st
       returning rt.roster_id`),
   );
   for (const t of tracks) {
-    const on = includesAnyone(t.rules) ? sql`coalesce(r.email in ${emailsOnTrack(t.rules)}, false)` : sql`true`;
+    const on = putsAnyoneOn(t) ? sql`coalesce(r.email in ${emailsOnTrack(t)}, false)` : sql`true`;
     await db.execute(
       touched(sql`
         delete from ${eventRosterTracks} rt using ${eventRoster} r
@@ -673,7 +681,7 @@ async function assignTrackAttendance(eventId: string, tracks: TrackRules[], rost
      where rt.roster_id = r.id and r.event_id = ${eventId} and ${who}
        and (r.attendance_pinned or r.external or r.email is null) and rt.attendance is distinct from r.attendance`);
   for (const t of tracks) {
-    const space = sql`case when r.email in ${emailsRequiredOnTrack(t.rules)} then 'required' else 'optional' end`;
+    const space = sql`case when r.email in ${emailsRequiredOnTrack(t)} then 'required' else 'optional' end`;
     await db.execute(sql`
       update ${eventRosterTracks} rt set attendance = ${space}
         from ${eventRoster} r
@@ -685,7 +693,7 @@ async function assignTrackAttendance(eventId: string, tracks: TrackRules[], rost
 /** Whom the rules placed and no track puts on any more; with no track putting anyone on, nobody. */
 function leavingCondition(eventId: string, tracks: TrackRules[]): SQL {
   const out = anyIncludes(tracks) ? sql`r.email not in ${emailsInScope(tracks)}` : sql`false`;
-  return sql`r.event_id = ${eventId} and r.source = 'rule' and not r.excluded and ${out}`;
+  return sql`r.event_id = ${eventId} and r.source in ('rule', 'leader') and not r.excluded and ${out}`;
 }
 
 /**
@@ -708,7 +716,10 @@ export async function refreshRoster(
   if (anyIncludes(tracks)) {
     const added = await db.execute(sql`
       insert into ${eventRoster} (event_id, email, source, attendance)
-      select ${eventId}, m.email, 'rule', case when m.email in ${emailsRequired(tracks)} then 'required' else 'optional' end
+      select ${eventId}, m.email,
+             case when exists (select 1 from ${eventLeaderChoices} c where c.event_id = ${eventId} and c.email = m.email and c.choice <> 'no')
+                  then 'leader' else 'rule' end,
+             case when m.email in ${emailsRequired(tracks)} then 'required' else 'optional' end
         from (select distinct ${employees.email} as email from ${employees} where ${inScope(tracks)}) m
        where (select count(*) from ${eventRoster} where event_id = ${eventId}) < ${EVENT_LIMITS.roster}
       on conflict (event_id, email) where email is not null do nothing`);
