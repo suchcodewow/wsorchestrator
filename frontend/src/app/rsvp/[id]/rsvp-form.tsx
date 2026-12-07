@@ -31,7 +31,6 @@ export type RsvpView = {
   location: string;
   startDate: string;
   endDate: string;
-  open: boolean;
   tracks: { name: string; startDate: string; endDate: string }[];
   /** The first check-in and last check-out of the hotel Harness books, or null if it books none. */
   hotel: { from: string; to: string } | null;
@@ -53,7 +52,6 @@ const ERRORS: Record<string, string> = {
   required: "Answer every question marked with *.",
   not_an_option: "One of your answers is not one the form offers. The form may have changed: reload the page.",
   not_a_name: "Give a first name only: letters, with no spaces.",
-  closed: "The RSVP has closed.",
   not_on_roster: "You are no longer on this event's list.",
   hotel_dates: "Pick both hotel dates, checking out after you check in, or neither.",
   reason_required: "Say why you can't attend.",
@@ -246,22 +244,16 @@ export function RsvpFiller({ rsvp }: { rsvp: RsvpView }) {
         </p>
       </motion.div>
 
-      <fieldset disabled={!rsvp.open || busy !== null} className="min-w-0 space-y-6">
+      <fieldset disabled={busy !== null} className="min-w-0 space-y-6">
         <motion.div variants={riseChild} className="divide-y overflow-hidden rounded-2xl border bg-card shadow-sm">
-          {(rsvp.form.introduction || savedAt || !rsvp.open) && (
+          {(rsvp.form.introduction || savedAt) && (
             <div className="space-y-3 px-5 py-4 text-sm leading-relaxed">
               {rsvp.form.introduction && (
                 <p className="whitespace-pre-line">
                   <Rich text={rsvp.form.introduction} />
                 </p>
               )}
-              {!rsvp.open ? (
-                <p className="text-muted-foreground">
-                  The RSVP is closed{attending === null ? "." : `; your answer was that you are ${attending ? "" : "not "}coming.`}
-                </p>
-              ) : (
-                savedAt && <p className="text-muted-foreground">Answered {formatWhen(savedAt)}. Change anything below and save again.</p>
-              )}
+              {savedAt && <p className="text-muted-foreground">Answered {formatWhen(savedAt)}. Change anything below and save again.</p>}
             </div>
           )}
 
@@ -279,11 +271,11 @@ export function RsvpFiller({ rsvp }: { rsvp: RsvpView }) {
             </div>
           )}
 
-          {rsvp.open && declining && why}
+          {declining && why}
 
-          {rsvp.open && attending === null && !declining && choice}
+          {attending === null && !declining && choice}
 
-          {rsvp.open && attending === false && !declining && (
+          {attending === false && !declining && (
             <div className="space-y-3 px-5 py-4">
               <p role="status" className="flex items-center gap-2 text-sm font-medium">
                 <CheckCircle2 className="size-4 text-brand" />
@@ -375,7 +367,7 @@ export function RsvpFiller({ rsvp }: { rsvp: RsvpView }) {
           </motion.p>
         )}
 
-        {rsvp.open && attending && (
+        {attending && (
           <motion.div variants={riseChild} className="flex flex-wrap items-center gap-3">
             <Button type="submit" variant="brand" disabled={busy !== null}>
               {busy === "save" ? <Loader2 className="animate-spin" /> : savedAt ? <Save /> : <Send />}

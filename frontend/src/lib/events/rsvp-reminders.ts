@@ -1,6 +1,6 @@
 /**
  * An event's Daily RSVP Reminders. For each active event with its Slack and
- * its reminders on and its RSVP open, everyone on the roster who has not
+ * its reminders on, everyone on the roster who has not
  * answered it, required or optional, is sent a direct message with a link to
  * the RSVP. Someone on the roster is not asked once they answer, are
  * excluded, or have left.
@@ -104,7 +104,6 @@ export async function runEventRsvpReminders(deadline: number, appUrl: string): P
         eq(events.status, "active"),
         eq(events.slackEnabled, true),
         eq(events.slackRsvpReminders, true),
-        eq(events.rsvpOpen, true),
         or(isNull(events.slackRsvpRemindedOn), ne(events.slackRsvpRemindedOn, today)),
       ),
     )

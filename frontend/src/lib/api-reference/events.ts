@@ -152,7 +152,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         access: "eventReader",
         token: true,
         params: [EVENT_ID],
-        returns: `{ id, name, location, startDate, endDate, status: "active" | "complete", facilityId, facilityName, hotelFrom: string | null, hotelTo: string | null, rosterRefreshedAt, rsvpOpen, rsvpIntroduction, rsvpQuestions: ${QUESTION_SHAPE}[], rsvpTemplateId, tracks: ${TRACK_SHAPE}[], staff: ${STAFF_SHAPE}[], level }`,
+        returns: `{ id, name, location, startDate, endDate, status: "active" | "complete", facilityId, facilityName, hotelFrom: string | null, hotelTo: string | null, rosterRefreshedAt, rsvpIntroduction, rsvpQuestions: ${QUESTION_SHAPE}[], rsvpTemplateId, tracks: ${TRACK_SHAPE}[], staff: ${STAFF_SHAPE}[], level }`,
         errors: [{ status: 404, error: "not_found", when: "no such event, or one you cannot open" }],
       },
       {
@@ -539,7 +539,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
       {
         method: "PUT",
         path: "/api/events/{id}/rsvp/form",
-        summary: "Saves the RSVP form's introduction and questions, or only opens or closes it.",
+        summary: "Saves the RSVP form's introduction and questions.",
         access: "eventEditor",
         token: true,
         params: [EVENT_ID],
@@ -550,12 +550,11 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
             {
               name: "questions",
               type: `${QUESTION_SHAPE}[]`,
-              note: `up to ${INTAKE_LIMITS.questions}; leave out with introduction to send only open`,
+              note: `up to ${INTAKE_LIMITS.questions}`,
             },
-            { name: "open", type: "boolean", note: "whether those on the roster can answer it" },
           ],
         },
-        returns: "{ updatedAt } or { ok: true }",
+        returns: "{ updatedAt }",
         errors: [{ status: 400, error: "invalid", when: "a question is incomplete, or two share an id" }],
       },
       {
@@ -687,7 +686,6 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           },
           { status: 400, error: "reason_required", when: "someone required is not attending and gave no declineReason" },
           { status: 404, error: "not_on_roster", when: "you are not on the roster" },
-          { status: 409, error: "closed", when: "the RSVP is not open" },
         ],
       },
       {
@@ -715,7 +713,6 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           { status: 400, error: "invalid", when: "the body is not that shape" },
           { status: 400, error: "reason_required", when: "someone required is not attending and gave no declineReason" },
           { status: 404, error: "not_on_roster", when: "no such event, or you are not on its roster" },
-          { status: 409, error: "closed", when: "the RSVP is not open" },
         ],
       },
       {

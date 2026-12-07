@@ -3,11 +3,11 @@
 /** What the RSVPs add up to, question by question, and everyone's latest answers in a table as wide as the window. */
 
 import { motion } from "framer-motion";
-import { Lock } from "lucide-react";
+import { Lock, TriangleAlert } from "lucide-react";
 import { HEADER_ROW, Pager, PlainHeader, SortHeader, TableSearch, useListParams } from "@/components/data-table";
 import { WideView } from "@/components/wide-view";
 import type { EventQuestion } from "@/db/schema";
-import type { RsvpRow, RsvpSummary } from "@/lib/events/rsvp";
+import type { QuestionSummary, RsvpRow, RsvpSummary } from "@/lib/events/rsvp";
 import type { EventRsvpSort } from "@/lib/list-specs";
 import { DIETARY_KEYS, DIETARY_OTHER, HAS_OPTIONS, isDietaryQuestion, type IntakeAnswers } from "@/lib/logistics/intake-values";
 import { riseChild, staggerParent } from "@/lib/motion";
@@ -42,7 +42,8 @@ export function ResponsesView({
 }) {
   const { set } = useListParams();
   const sortProps = { sort: query.sort, dir: query.dir };
-  const lists = summary.questions.filter((q) => HAS_OPTIONS.has(q.kind) && q.options.length > 0);
+  const dietary = summary.questions.find((q) => isDietaryQuestion(q));
+  const lists = summary.questions.filter((q) => !isDietaryQuestion(q) && HAS_OPTIONS.has(q.kind) && q.options.length > 0);
 
   return (
     <motion.div variants={staggerParent(0.05)} initial="hidden" animate="show" className="space-y-6">
@@ -58,6 +59,8 @@ export function ResponsesView({
           </div>
         )}
       </motion.div>
+
+      {dietary && dietary.options.length > 0 && <DietaryCharts question={dietary} />}
 
       {lists.length > 0 && (
         <motion.div variants={riseChild} className="grid gap-4 md:grid-cols-2">
@@ -212,6 +215,61 @@ export function ResponsesView({
         </motion.div>
       </WideView>
     </motion.div>
+  );
+}
+
+/** The dietary needs of those coming as Logistics shows them: what was marked critical, then what was not, most-checked first. */
+function DietaryCharts({ question }: { question: QuestionSummary }) {
+  const critical = question.options
+    .filter((o) => (o.critical ?? 0) > 0)
+    .map((o) => ({ item: o.option, count: o.critical! }))
+    .sort((a, b) => b.count - a.count);
+  const notCritical = question.options
+    .filter((o) => o.count - (o.critical ?? 0) > 0)
+    .map((o) => ({ item: o.option, count: o.count - (o.critical ?? 0) }))
+    .sort((a, b) => b.count - a.count);
+  return (
+    <motion.div variants={riseChild} className="max-w-4xl space-y-6">
+      <h2 className="text-xl font-medium tracking-tight">Dietary needs</h2>
+      <DietaryCard title="Marked critical" items={critical} critical />
+      <DietaryCard title="Not marked critical" items={notCritical} />
+    </motion.div>
+  );
+}
+
+function DietaryCard({ title, items, critical = false }: { title: string; items: { item: string; count: number }[]; critical?: boolean }) {
+  const most = Math.max(1, ...items.map((c) => c.count));
+  return (
+    <section className="space-y-3 rounded-2xl border bg-card px-5 py-4 shadow-sm">
+      <h3 className={cn("flex items-center gap-1.5 text-sm font-medium", critical && "text-destructive")}>
+        {critical && <TriangleAlert className="size-4 shrink-0" aria-hidden />}
+        {title}
+      </h3>
+      {items.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          {critical ? "No one has marked anything critical." : "No one has checked anything that is not critical."}
+        </p>
+      ) : (
+        <ul className="space-y-1.5">
+          {items.map(({ item, count }) => (
+            <li
+              key={item}
+              title={`${count.toLocaleString()} ${count === 1 ? "attendee" : "attendees"}: ${item}`}
+              className="grid grid-cols-[11rem_1fr_2.5rem] items-center gap-3 rounded-md px-1 py-0.5 text-sm hover:bg-muted/40"
+            >
+              <span className="truncate">{item}</span>
+              <span className="h-3 overflow-hidden rounded-r bg-muted/40">
+                <span
+                  className={cn("block h-full rounded-r", critical ? "bg-destructive" : "bg-brand")}
+                  style={{ width: `max(4px, ${(count / most) * 100}%)` }}
+                />
+              </span>
+              <span className="text-right font-medium tabular-nums">{count.toLocaleString()}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

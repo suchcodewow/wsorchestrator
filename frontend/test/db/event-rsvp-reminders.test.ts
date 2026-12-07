@@ -16,7 +16,7 @@ import { eventRoster } from "@/db/schema";
 import { createEvent, eventInputSchema } from "@/lib/events/events";
 import { addEmployee } from "@/lib/events/roster";
 import { rsvpOutstanding, rsvpReminderText } from "@/lib/events/rsvp-reminders";
-import { saveRsvp, setRsvpOpen } from "@/lib/events/rsvp";
+import { saveRsvp } from "@/lib/events/rsvp";
 import { eventSlackSettings, saveEventSlackSettings } from "@/lib/events/slack";
 import { PERSONAS } from "../support/access";
 import { testScope, type TestUser } from "../support/seed";
@@ -67,7 +67,6 @@ describe("Daily RSVP Reminders", () => {
 
   test("go to everyone on the roster who has not RSVP'd, required or optional", async () => {
     assert.deepEqual((await rsvpOutstanding(eventId)).map((p) => p.email).sort(), [ana, ben, cam].sort());
-    await setRsvpOpen(eventId, true);
     assert.deepEqual(await saveRsvp(eventId, ana, { attending: true, answers: {} }), { ok: true });
     assert.deepEqual(await saveRsvp(eventId, cam, { attending: false, answers: {} }), { ok: true });
     assert.deepEqual(

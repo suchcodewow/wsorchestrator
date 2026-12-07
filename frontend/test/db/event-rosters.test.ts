@@ -33,7 +33,7 @@ import {
   updateRosterEntry,
   type RosterFilter,
 } from "@/lib/events/roster";
-import { myRsvp, saveAttendance, saveRsvp, setRsvpOpen } from "@/lib/events/rsvp";
+import { myRsvp, saveAttendance, saveRsvp } from "@/lib/events/rsvp";
 import { EVENT_ROSTER_LIST } from "@/lib/list-specs";
 import { parseListQuery } from "@/lib/paging";
 import { PERSONAS } from "../support/access";
@@ -213,7 +213,6 @@ describe("a track's three spaces", () => {
   });
 
   test("asks a reason of the required who decline, and lists them with it", async () => {
-    await setRsvpOpen(eventId, true);
     assert.deepEqual(await saveAttendance(eventId, ana, false), { ok: false, error: { problem: "reason_required" } });
     assert.deepEqual(await saveAttendance(eventId, ana, false, "   "), { ok: false, error: { problem: "reason_required" } });
     assert.deepEqual(
@@ -356,7 +355,6 @@ describe("when someone on a roster last changed", () => {
 
       await pause();
       assert.ok((await updateRosterEntry(eventId, moved.get(una)!.id, { notes: "Vegan" })).ok);
-      await setRsvpOpen(eventId, true);
       await pause();
       assert.deepEqual(await saveAttendance(eventId, vic, true), { ok: true });
       const after = await stamps();

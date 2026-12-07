@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 
 import { createEvent, eventInputSchema, eventTracksOf, updateEvent } from "@/lib/events/events";
 import { addEmployee, addGuest, hotelNights } from "@/lib/events/roster";
-import { myRsvp, saveAttendance, saveRsvp, setRsvpOpen } from "@/lib/events/rsvp";
+import { myRsvp, saveAttendance, saveRsvp } from "@/lib/events/rsvp";
 import { PERSONAS } from "../support/access";
 import { testScope, type TestUser } from "../support/seed";
 
@@ -92,7 +92,6 @@ describe("hotel dates on the RSVP", () => {
     assert.ok((await addEmployee(eventId, admin.id, ana, [made.partners])).ok);
     assert.ok((await addEmployee(eventId, admin.id, ben, [made.main, made.partners])).ok);
     assert.ok((await addEmployee(eventId, admin.id, cal, [made.main])).ok);
-    assert.deepEqual(await setRsvpOpen(eventId, true), { ok: true });
   });
 
   test("shows each person the tracks they are on, with their dates, and the hotel's dates", async () => {
