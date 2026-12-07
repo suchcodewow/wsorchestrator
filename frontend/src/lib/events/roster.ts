@@ -326,6 +326,23 @@ export async function trackAttendees(
   };
 }
 
+/**
+ * Each track's guests for its Google meetings: everyone on it with an email, but the excluded, those who have
+ * left and anyone whose latest RSVP says they are not coming, as lowercased emails by track id.
+ */
+export async function meetingGuestsByTrack(eventId: string): Promise<Map<string, string[]>> {
+  const { rows } = await db.execute<{ track_id: string; email: string }>(sql`
+    select t.track_id::text as track_id, lower(x.email) as email
+      from (${rosterSelect(eventId)}) x
+      join ${eventRosterTracks} t on t.roster_id = x.id
+     where not x.excluded and not x."left" and x.email is not null and x.rsvp is not false
+     order by lower(x.email)
+     limit ${EVENT_LIMITS.roster * 10}`);
+  const out = new Map<string, string[]>();
+  for (const r of rows) out.set(r.track_id, [...(out.get(r.track_id) ?? []), r.email]);
+  return out;
+}
+
 /** Everyone on the roster with an email, but the excluded and those who have left: whom its Slack channel holds. */
 export async function rosterEmails(eventId: string): Promise<string[]> {
   const rows = await db

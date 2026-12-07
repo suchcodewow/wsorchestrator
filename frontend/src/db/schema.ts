@@ -4550,6 +4550,10 @@ export const events = pgTable(
     slackLeaderReminders: boolean("slack_leader_reminders").notNull().default(false),
     /** The America/New_York day the leader reminders last went out. */
     slackLeaderRemindedOn: date("slack_leader_reminded_on", { mode: "string" }),
+    /** Its Meetings tab's switch: the sync makes a Google meeting for each full day of each track while it is on. */
+    meetingsEnabled: boolean("meetings_enabled").notNull().default(false),
+    /** Whether Google emails guests about its meetings' invites and changes; off, silent, until turned on. */
+    meetingsSendUpdates: boolean("meetings_send_updates").notNull().default(false),
     rsvpIntroduction: text("rsvp_introduction").notNull().default(""),
     rsvpQuestions: jsonb("rsvp_questions").$type<EventQuestion[]>().notNull().default([]),
     /** The template its form was last started from; nothing follows from it afterwards. */
@@ -4603,6 +4607,10 @@ export const eventTracks = pgTable(
     days: integer("days").notNull().default(1),
     hotelFrom: integer("hotel_from"),
     hotelTo: integer("hotel_to"),
+    /** Its Google meetings' title; blank for the track's name. */
+    meetingTitle: text("meeting_title").notNull().default(""),
+    /** Its Google meetings' description; blank for none. */
+    meetingDescription: text("meeting_description").notNull().default(""),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -4906,6 +4914,85 @@ export const eventRsvpResponses = pgTable(
       sql`(${t.hotelArrival} is null) = (${t.hotelDeparture} is null) and (${t.hotelArrival} is null or ${t.hotelDeparture} > ${t.hotelArrival})`,
     ),
   ],
+);
+
+export const EVENT_MEETING_STATUSES = ["running", "succeeded", "failed"] as const;
+export type EventMeetingStatus = (typeof EVENT_MEETING_STATUSES)[number];
+export const EVENT_MEETING_ACTIONS = ["created", "updated", "cancelled", "invited", "removed", "failed"] as const;
+export type EventMeetingAction = (typeof EVENT_MEETING_ACTIONS)[number];
+
+/** One Google meeting the sync made on the calendar: one full day of one track, with who it invited. */
+export const eventMeetings = pgTable(
+  "event_meetings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    /** Null once its track is deleted; the next sync takes the meeting off the calendar. */
+    trackId: uuid("track_id").references(() => eventTracks.id, { onDelete: "set null" }),
+    day: date("day", { mode: "string" }).notNull(),
+    /** The event's id on the calendar. */
+    googleEventId: text("google_event_id").notNull(),
+    /** Lowercased: whom the sync invited, so it takes off only those. */
+    guests: text("guests").array().$type<string[]>().notNull().default([]),
+    title: text("title").notNull().default(""),
+    description: text("description").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("event_meetings_track_day_idx").on(t.trackId, t.day), index("event_meetings_event_idx").on(t.eventId, t.day)],
+);
+
+/** One run of an event's Meetings sync, or preview of it, and how it ended. */
+export const eventMeetingRuns = pgTable(
+  "event_meeting_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    trigger: text("trigger").$type<"schedule" | "manual">().notNull(),
+    triggeredBy: text("triggered_by").references(() => users.id, { onDelete: "set null" }),
+    status: text("status").$type<EventMeetingStatus>().notNull().default("running"),
+    /** Reads the calendar's state as last stored and logs what it would do, but changes nothing. */
+    dryRun: boolean("dry_run").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    created: integer("created").notNull().default(0),
+    invited: integer("invited").notNull().default(0),
+    removed: integer("removed").notNull().default(0),
+    failures: integer("failures").notNull().default(0),
+    error: text("error"),
+    notes: jsonb("notes").$type<string[]>().notNull().default([]),
+  },
+  (t) => [
+    index("event_meeting_runs_event_idx").on(t.eventId, t.startedAt),
+    uniqueIndex("event_meeting_runs_one_running_idx")
+      .on(t.eventId)
+      .where(sql`${t.status} = 'running'`),
+    check("event_meeting_runs_trigger_check", sql`${t.trigger} in ('schedule', 'manual')`),
+    check("event_meeting_runs_status_check", sql`${t.status} in ('running', 'succeeded', 'failed')`),
+  ],
+);
+
+/** What a run did, or in a dry run would have done, to each meeting and guest. */
+export const eventMeetingChanges = pgTable(
+  "event_meeting_changes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => eventMeetingRuns.id, { onDelete: "cascade" }),
+    trackName: text("track_name").notNull(),
+    day: date("day", { mode: "string" }),
+    action: text("action").$type<EventMeetingAction>().notNull(),
+    /** Lowercased; empty for a change to the meeting itself. */
+    email: text("email").notNull().default(""),
+    detail: text("detail"),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("event_meeting_changes_run_idx").on(t.runId, t.at)],
 );
 
 export type EventRecord = typeof events.$inferSelect;

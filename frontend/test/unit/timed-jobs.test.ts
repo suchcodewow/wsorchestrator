@@ -95,7 +95,7 @@ describe("dispatched jobs", () => {
   test("each calls its button's sync with no dry-run or test-group override", () => {
     const calls: Record<string, RegExp[]> = {
       "hibob-sync": [/syncHibobEmployees\("schedule", null\)/, /runSlackSync\("schedule", null, deadline, \{ scope: "all", appUrl \}\)/],
-      "google-meetings-sync": [/runMeetingSync\("schedule", null, deadline\)/],
+      "google-meetings-sync": [/runMeetingSync\("schedule", null, deadline\)/, /runAllEventMeetings\(deadline\)/],
       "canary-wire-pull": [/scheduledStep\(\)/],
       "event-rsvp-reminders": [/runEventRsvpReminders\(deadline, appUrl\)/],
       "diagnostic-reminders": [/runDiagnosticReminders\("schedule", null, deadline, \{ appUrl \}\)/],
