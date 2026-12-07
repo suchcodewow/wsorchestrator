@@ -205,7 +205,7 @@ export function LeaderChoiceView({ summary, initial }: { summary: LeaderSummary;
   }
 
   const tracks = summary.tracks;
-  const columns = useMemo(() => `minmax(14rem,1fr) repeat(${tracks.length}, 13.5rem)`, [tracks.length]);
+  const columns = useMemo(() => `minmax(14rem,1fr) repeat(${tracks.length}, ${TRACK_REM}rem)`, [tracks.length]);
   const rootLevel = levels.get(root);
 
   /** `under`'s direct reports and, below each one open, theirs; `path` is everyone above them, from the leader down. */
@@ -273,7 +273,7 @@ export function LeaderChoiceView({ summary, initial }: { summary: LeaderSummary;
 
         <div>
           {/* Save and the column labels stay in view however far down the org a leader scrolls. */}
-          <div className="sticky top-14 z-30 divide-y rounded-t-2xl border bg-card">
+          <div className="sticky top-14 z-30 rounded-t-2xl border bg-card">
             <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5">
               <label className="flex items-center gap-2.5 text-sm font-medium">
                 Unselected only
@@ -298,9 +298,10 @@ export function LeaderChoiceView({ summary, initial }: { summary: LeaderSummary;
               </div>
             </div>
             <div
-              className="grid items-end gap-3 px-5 py-2.5 text-xs font-medium text-muted-foreground"
+              className="relative grid items-end gap-3 px-5 py-2.5 text-xs font-medium text-muted-foreground"
               style={{ gridTemplateColumns: columns }}
             >
+              <TrackDividers count={tracks.length} />
               <span>{summary.leader.fullName}&apos;s org</span>
               {tracks.map((t) => (
                 <div key={t.id} className="grid gap-1">
@@ -338,8 +339,9 @@ export function LeaderChoiceView({ summary, initial }: { summary: LeaderSummary;
               })}
             </div>
           </div>
-          <div className="rounded-b-2xl border border-t-0 bg-card shadow-sm">
-            <div className="divide-y">
+          <div className="relative rounded-b-2xl border border-t-0 bg-card shadow-sm">
+            <TrackDividers count={tracks.length} />
+            <div>
               {rootLevel && rootLevel.rows.length === 0 && !rootLevel.loading ? (
                 <div className="px-5 py-8 text-center text-sm text-muted-foreground">
                   {unselected ? "Nobody in your org is waiting on you." : "Nobody reports to you."}
@@ -353,6 +355,21 @@ export function LeaderChoiceView({ summary, initial }: { summary: LeaderSummary;
       </div>
     </TooltipProvider>
   );
+}
+
+/** Each track's column is 13.5rem wide, with the rows' 0.75rem gap between columns and 1.25rem padding at the right. */
+const TRACK_REM = 13.5;
+const GAP_REM = 0.75;
+const PAD_REM = 1.25;
+
+/** A vertical line between each two tracks' columns, the full height of what it sits in, which must be `relative`. */
+function TrackDividers({ count }: { count: number }) {
+  return Array.from({ length: count - 1 }, (_, i) => {
+    // From the right edge to the middle of the gap before the (i + 1)th track from the right.
+    const after = i + 1;
+    const right = PAD_REM + after * TRACK_REM + (after - 1) * GAP_REM + GAP_REM / 2;
+    return <span key={i} aria-hidden className="pointer-events-none absolute inset-y-0 w-px bg-border" style={{ right: `${right}rem` }} />;
+  });
 }
 
 function LoadingRow({ depth, columns }: { depth: number; columns: string }) {
