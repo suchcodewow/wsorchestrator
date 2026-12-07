@@ -1,6 +1,8 @@
 import { CHECKLIST_LIMITS, EVENT_LIMITS, INTAKE_LIMITS, SCHEDULE_LIMITS, SURVEY_LIMITS } from "@/db/schema";
 import { EVENT_FIELDS, OPERATORS } from "@/lib/events/fields";
 import {
+  EVENT_MEETING_CHANGE_LIST,
+  EVENT_MEETING_RUN_LIST,
   SLACK_SYNC_CHANGE_LIST,
   SLACK_SYNC_LIST,
   EVENT_LIST,
@@ -450,7 +452,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
             note: "a CSV download instead of JSON: everyone the filter, track and search match, not a page, one row each with their type, tracks, RSVP, hotel days, notes and dates",
           },
         ],
-        returns: `{ people: ${ROSTER_SHAPE}[], ${PAGE_FIELDS}, counts: { in, required, optional, excluded, left, attending, declined, requiredDeclined, tracks: Record<trackId, number> }, nights: { night, rooms, confirmed }[], awaitingLeaders: { email, fullName, people: number }[] }; text/csv with format=csv`,
+        returns: `{ people: ${ROSTER_SHAPE}[], ${PAGE_FIELDS}, counts: { in, required, optional, excluded, left, attending, declined, requiredDeclined, tracks: Record<trackId, number> (every track) }; the counts but tracks are of only the track asked for, if any, nights: { night, rooms, confirmed }[], awaitingLeaders: { email, fullName, people: number }[] }; text/csv with format=csv`,
         errors: [{ status: 400, error: "invalid_format", when: "format is set to anything but csv" }],
       },
       {
@@ -901,6 +903,90 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           ...listQuery(SLACK_SYNC_CHANGE_LIST.sorts, "the channel, the action, the email, the name or the detail"),
         ],
         returns: `{ run: { id, eventId, trigger: "manual", scope: "event", triggeredBy: string | null, status: "running" | "succeeded" | "failed", dryRun: boolean, startedAt, finishedAt, invited, removed, messaged, notInSlack, failures: number, unfinished: boolean, error: string | null, notes: string[] }, counts: { all, channels, messages, problems: number }, changes: { id, channelName, action, email, fullName: string | null, detail: string | null, at }[], ${PAGE_FIELDS} }`,
+        errors: [{ status: 404, error: "not_found", when: "no such run of this event" }],
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/meetings",
+        summary:
+          "Reads the event's Meetings tab: whether Google Meetings is on, whether Google emails guests, and each track's meeting title and description.",
+        access: "eventReader",
+        token: true,
+        notes:
+          "sendUpdates is whether Google emails guests about the invites and changes; false is silent, a separate switch per event. Each track's title is blank while its meetings use the track's name, and its description is blank for none. firstDay and lastDay are the dates of the track's first and last day. live is whether the Google Meetings sync is live (the same switch as eVals Settings → Google Meetings); in dry run, Sync now only logs what it would do. running is whether one of this event's syncs is under way.",
+        params: [EVENT_ID],
+        returns:
+          "{ enabled: boolean, sendUpdates: boolean, tracks: { id, name, title, description, firstDay, lastDay }[], live: boolean, running: boolean }",
+      },
+      {
+        method: "PATCH",
+        path: "/api/events/{id}/meetings",
+        summary:
+          "Turns the event's Google Meetings on or off, chooses silent or emailed updates, or sets tracks' meeting titles and descriptions.",
+        access: "eventEditor",
+        token: true,
+        params: [EVENT_ID],
+        body: {
+          kind: "json",
+          fields: [
+            { name: "enabled", type: "boolean", note: "off until turned on; Sync now does nothing while it is off" },
+            { name: "sendUpdates", type: "boolean", note: "true for Google to email guests about invites and changes; false for silent" },
+            {
+              name: "tracks",
+              type: "{ id: string, title?: string, description?: string }[]",
+              note: "the tracks to change, by id; a blank title is the track's name, up to 200; a description up to 8000, blank for none",
+            },
+          ],
+        },
+        returns: "As GET /api/events/{id}/meetings.",
+        errors: [
+          { status: 400, error: "invalid", when: "no field is given, or one is not that shape" },
+          { status: 400, error: "unknown_track", when: "a track in tracks is not one of the event's" },
+        ],
+      },
+      {
+        method: "POST",
+        path: "/api/events/{id}/meetings/sync",
+        summary:
+          "Sync now: makes a Google meeting on the GTM calendar for each full day of each track still to come, and invites everyone attending it.",
+        access: "eventEditor",
+        token: true,
+        notes:
+          "Each day is one all-day meeting with a Google Meet link, titled and described as its track's fields say. It invites everyone on the track with an email, but the excluded, those who have left and anyone whose latest RSVP says they are not coming. A later run adds anyone since put on the track, takes off anyone since declined or left (only those it invited), follows a changed title or description, and takes off the calendar a meeting whose day or track has gone. Google emails guests only while sendUpdates is on. The run is logged, and GET /api/events/{id}/meetings/runs/{runId} says what it did, and to whom. While the Google Meetings sync is in dry run, or with preview, it changes nothing and logs what it would do; with preview it runs whether or not the event's switch is on. The timed Google Meetings sync runs this for every active event with Meetings on. Allows 300 seconds.",
+        params: [EVENT_ID],
+        body: { kind: "json", fields: [{ name: "preview", type: "boolean", note: "true for a dry run whether or not the sync is live" }] },
+        returns:
+          '{ ok: true, runId: string | null, status: "succeeded" | "skipped", dryRun: boolean, unfinished: boolean, notes: string[], created, invited, removed, failures: number }',
+        errors: [
+          { status: 400, error: "invalid", when: "the body is not that shape" },
+          { status: 409, error: "off", when: "the event's Meetings switch is off, and it is not a preview" },
+          { status: 409, error: "already_running", when: "one of this event's syncs is under way" },
+          { status: 409, error: "not_configured", when: "Google is not configured on this deployment" },
+          { status: 409, error: "not_connected", when: "no Google account is connected, and the sync is live" },
+          { status: 409, error: "revoked", when: "Google no longer accepts the connected account's token" },
+          { status: 502, error: "google_error", when: "Google refused the sync; detail has its answer" },
+        ],
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/meetings/runs",
+        summary: "Lists the event's Meetings syncs and previews, newest first, a page at a time.",
+        access: "eventReader",
+        token: true,
+        notes: "A run that has said running for over 10 minutes is shown as failed.",
+        params: [EVENT_ID],
+        query: listQuery(EVENT_MEETING_RUN_LIST.sorts, "who started it, the trigger, the status or the error", "desc"),
+        returns: `{ runs: { id, eventId, trigger: "schedule" | "manual", triggeredBy: string | null, status: "running" | "succeeded" | "failed", dryRun: boolean, startedAt, finishedAt, created, invited, removed, failures: number, error: string | null, notes: string[] }[], ${PAGE_FIELDS} }`,
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/meetings/runs/{runId}",
+        summary: "One of the event's Meetings syncs and a page of what it did, and to whom.",
+        access: "eventReader",
+        token: true,
+        params: [EVENT_ID, { name: "runId", type: "string", required: true, note: "the run's id" }],
+        query: listQuery(EVENT_MEETING_CHANGE_LIST.sorts, "the track, the action, the email or the detail"),
+        returns: `{ run: { id, eventId, trigger: "schedule" | "manual", triggeredBy: string | null, status: "running" | "succeeded" | "failed", dryRun: boolean, startedAt, finishedAt, created, invited, removed, failures: number, error: string | null, notes: string[] }, changes: { id, trackName, day: string | null, action: "created" | "updated" | "cancelled" | "invited" | "removed" | "failed", email, detail: string | null, at }[], ${PAGE_FIELDS} }`,
         errors: [{ status: 404, error: "not_found", when: "no such run of this event" }],
       },
       {

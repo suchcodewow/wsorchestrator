@@ -49,7 +49,7 @@ export async function GET(req: Request, { params }: IdParams) {
   }
   const [page, counts, nights, awaitingLeaders] = await Promise.all([
     listRoster(gate.eventId, parseListQuery(search, EVENT_ROSTER_LIST), filter, trackId, changedToday),
-    rosterCounts(gate.eventId),
+    rosterCounts(gate.eventId, trackId),
     hotelNights(gate.eventId),
     leadersAwaiting(gate.eventId),
   ]);

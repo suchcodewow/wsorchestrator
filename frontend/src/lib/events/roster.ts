@@ -326,6 +326,23 @@ export async function trackAttendees(
   };
 }
 
+/**
+ * Each track's guests for its Google meetings: everyone on it with an email, but the excluded, those who have
+ * left and anyone whose latest RSVP says they are not coming, as lowercased emails by track id.
+ */
+export async function meetingGuestsByTrack(eventId: string): Promise<Map<string, string[]>> {
+  const { rows } = await db.execute<{ track_id: string; email: string }>(sql`
+    select t.track_id::text as track_id, lower(x.email) as email
+      from (${rosterSelect(eventId)}) x
+      join ${eventRosterTracks} t on t.roster_id = x.id
+     where not x.excluded and not x."left" and x.email is not null and x.rsvp is not false
+     order by lower(x.email)
+     limit ${EVENT_LIMITS.roster * 10}`);
+  const out = new Map<string, string[]>();
+  for (const r of rows) out.set(r.track_id, [...(out.get(r.track_id) ?? []), r.email]);
+  return out;
+}
+
 /** Everyone on the roster with an email, but the excluded and those who have left: whom its Slack channel holds. */
 export async function rosterEmails(eventId: string): Promise<string[]> {
   const rows = await db
@@ -359,7 +376,8 @@ export type RosterCounts = {
   tracks: Record<string, number>;
 };
 
-export async function rosterCounts(eventId: string): Promise<RosterCounts> {
+/** The counts for the roster, or with `track` for only the people on that track; `tracks` always counts every one. */
+export async function rosterCounts(eventId: string, track: string | null = null): Promise<RosterCounts> {
   const [{ rows: totals }, { rows: perTrack }] = await Promise.all([
     db.execute<Omit<RosterCounts, "tracks">>(sql`
       select count(*) filter (where ${FILTER_SQL.in})::int as "in",
@@ -370,7 +388,8 @@ export async function rosterCounts(eventId: string): Promise<RosterCounts> {
              count(*) filter (where ${IN} and x.rsvp)::int as attending,
              count(*) filter (where ${IN} and x.rsvp = false)::int as declined,
              count(*) filter (where ${FILTER_SQL.declined})::int as "requiredDeclined"
-        from (${rosterSelect(eventId)}) x`),
+        from (${rosterSelect(eventId)}) x
+       ${track ? sql`where ${track} = any(x.tracks)` : sql``}`),
     db.execute<{ track_id: string; n: number }>(sql`
       select rt.track_id, count(*)::int as n
         from ${eventRosterTracks} rt join ${eventRoster} r on r.id = rt.roster_id

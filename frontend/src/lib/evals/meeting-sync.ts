@@ -141,11 +141,11 @@ export const SYNC_STATUS_FOR: Record<MeetingSyncError, number> = {
   google_error: 502,
 };
 
-type Connected = { ok: true; connection: GoogleConnection; calendar: CalendarClient };
-type NotConnected = { ok: false; error: Exclude<MeetingSyncError, "already_running">; message: string };
+export type Connected = { ok: true; connection: GoogleConnection; calendar: CalendarClient };
+export type NotConnected = { ok: false; error: Exclude<MeetingSyncError, "already_running">; message: string };
 
 /** The connected account's Calendar API, or why there is none. */
-async function connect(): Promise<Connected | NotConnected> {
+export async function connect(): Promise<Connected | NotConnected> {
   const client = oauthClient();
   if (!client) return { ok: false, error: "not_configured", message: "AUTH_GOOGLE_ID and AUTH_GOOGLE_SECRET are not set." };
   const connection = await googleConnection();
