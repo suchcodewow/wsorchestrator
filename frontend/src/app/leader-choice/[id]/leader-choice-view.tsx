@@ -51,8 +51,8 @@ type Below = { under: string; trackId: string; choice: LeaderChoice; path: strin
 const coveringOf = (below: Below[], trackId: string, path: string[]) =>
   [...below].reverse().find((b) => b.trackId === trackId && path.includes(b.under));
 
-/** What a slot shows before any change here: the saved choice, else where the rules put them; Ignored reads as No. */
-const savedOf = (slot: LeaderSlot): LeaderChoice | null => slot.choice ?? (slot.rule === "ignored" ? "no" : slot.rule);
+/** What a slot shows before any change here: the saved choice, else where the rules put them. */
+const savedOf = (slot: LeaderSlot): LeaderChoice | null => slot.choice ?? (slot.rule === "ignored" ? null : slot.rule);
 
 export function LeaderChoiceView({ summary, initial }: { summary: LeaderSummary; initial: Page<LeaderOrgRow> }) {
   const root = summary.leader.email;
@@ -388,8 +388,8 @@ function PersonRow({
   onChoose: (row: LeaderOrgRow, slot: LeaderSlot, choice: LeaderChoice, path: string[]) => void;
   onChooseBelow: (under: string, path: string[], trackId: string, choice: LeaderChoice) => void;
 }) {
-  // Teams below a nearer leader are theirs to set, so only tracks where this leader decides for this manager.
-  const teamTracks = tracks.filter((t) => row.slots.find((s) => s.trackId === t.id)?.decides);
+  // Only tracks where setting the whole team reaches someone: not a nearer leader's branch, nor anyone uninvited.
+  const teamTracks = tracks.filter((t) => row.slots.find((s) => s.trackId === t.id)?.decidesBelow);
   return (
     <div className="grid items-center gap-3 px-5 py-2" style={{ gridTemplateColumns: columns }}>
       <div className="flex min-w-0 items-center gap-1.5" style={{ paddingLeft: `${depth * 1.5}rem` }}>
@@ -448,6 +448,12 @@ function PersonRow({
         </div>
       </div>
       {row.slots.map((slot) => {
+        if (!slot.invited)
+          return (
+            <span key={slot.trackId} className="text-center text-xs text-muted-foreground">
+              Not invited
+            </span>
+          );
         const readOnly = locked || !slot.decides || row.setByStaff;
         const edit = edits.get(keyOf(slot.trackId, row.email));
         // Everyone below someone above them reaches them only where this leader may choose for them.
