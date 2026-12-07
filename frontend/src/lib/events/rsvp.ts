@@ -34,7 +34,9 @@ import {
 } from "@/db/schema";
 import { noteAudit } from "@/lib/audit-context";
 import { endDate } from "@/lib/events/events";
+import { INTERNATIONAL_EARLY_DAYS, isInternational } from "@/lib/events/regions";
 import { hotelWindow, trackDatesOf } from "@/lib/events/track-dates";
+import { timezoneOnRecord } from "@/lib/evals/timezones";
 import { keepAnswersTo, visibleQuestions, withRsvpDietary, type RsvpForm } from "@/lib/events/questions";
 import type { EventRsvpSort } from "@/lib/list-specs";
 import {
@@ -98,8 +100,8 @@ export type MyRsvp = {
   /** The tracks they are on, in the event's order. */
   tracks: { name: string; startDate: string; endDate: string }[];
   /**
-   * The first check-in and last check-out they may pick: the day before their first track to the day after their
-   * last, within the hotel Harness books; null if it books none, or none of it suits their tracks.
+   * The first check-in and last check-out they may pick: the day before their first track (two for someone
+   * international) to the day after their last, within the hotel Harness books; null if it books none, or none of it suits their tracks.
    */
   hotel: { from: string; to: string } | null;
   form: RsvpForm;
@@ -148,6 +150,11 @@ async function tracksOfPerson(rosterId: string, eventStart: string): Promise<MyR
   return rows.map((t) => ({ name: t.name, ...trackDatesOf(eventStart, t) }));
 }
 
+/** How many days before their first track `email` may check in: more for someone outside the event's region's time zones. */
+async function earlyDaysFor(email: string, location: string, startDate: string): Promise<number> {
+  return isInternational(await timezoneOnRecord(email), location, startDate) ? INTERNATIONAL_EARLY_DAYS : 1;
+}
+
 /** Someone's RSVP as they would see it, or null if they are not on the roster. */
 export async function myRsvp(eventId: string, email: string): Promise<MyRsvp | null> {
   const entry = await rosterEntryOf(eventId, email);
@@ -188,7 +195,11 @@ export async function myRsvp(eventId: string, email: string): Promise<MyRsvp | n
     startDate: event.startDate,
     endDate: event.endDate,
     tracks,
-    hotel: hotelWindow(event.hotelFrom && event.hotelTo ? { from: event.hotelFrom, to: event.hotelTo } : null, tracks),
+    hotel: hotelWindow(
+      event.hotelFrom && event.hotelTo ? { from: event.hotelFrom, to: event.hotelTo } : null,
+      tracks,
+      await earlyDaysFor(email, event.location, event.startDate),
+    ),
     form: { introduction: event.introduction, questions: withRsvpDietary(event.questions) },
     required: entry.attendance === "required",
     attending: latest?.attending ?? null,
@@ -247,7 +258,13 @@ export async function saveRsvp(
   const reason = reasonFor(entry.attendance, input.attending, input.declineReason);
   if (entry.attendance === "required" && !input.attending && !reason) return { ok: false, error: { problem: "reason_required" } };
   const [event] = await db
-    .select({ questions: events.rsvpQuestions, startDate: events.startDate, hotelFrom: events.hotelFrom, hotelTo: events.hotelTo })
+    .select({
+      questions: events.rsvpQuestions,
+      location: events.location,
+      startDate: events.startDate,
+      hotelFrom: events.hotelFrom,
+      hotelTo: events.hotelTo,
+    })
     .from(events)
     .where(eq(events.id, eventId));
   if (!event) return { ok: false, error: { problem: "not_on_roster" } };
@@ -261,6 +278,7 @@ export async function saveRsvp(
     const window = hotelWindow(
       event.hotelFrom && event.hotelTo ? { from: event.hotelFrom, to: event.hotelTo } : null,
       await tracksOfPerson(entry.id, event.startDate),
+      await earlyDaysFor(address, event.location, event.startDate),
     );
     if (!hotelDatesFit(hotel.hotelArrival, hotel.hotelDeparture, window)) return { ok: false, error: { problem: "hotel_dates" } };
   }

@@ -33,6 +33,7 @@ import {
   type RosterSource,
 } from "@/db/schema";
 import { noteAudit } from "@/lib/audit-context";
+import { INTERNATIONAL_EARLY_DAYS, isInternational } from "@/lib/events/regions";
 import {
   anyIncludes,
   emailsInScope,
@@ -313,7 +314,7 @@ export type HotelNight = {
   night: number;
   /**
    * Everyone in who has not said they are not coming and needs a room that night: on the nights they picked, or
-   * until they pick, on every night they may (the day before their first track to the day after their last).
+   * until they pick, on every night they may (the day, or two for someone international, before their first track to the day after their last).
    */
   rooms: number;
   /** Of those, who has said they are coming and picked that night. */
@@ -322,18 +323,32 @@ export type HotelNight = {
 
 /** Rooms each night of the event's hotel, nights nobody needs yet included; none without a hotel. */
 export async function hotelNights(eventId: string): Promise<HotelNight[]> {
+  // The zones of those on the roster that are international to the event, by the one rule `isInternational` holds.
+  const [event] = await db.select({ location: events.location, startDate: events.startDate }).from(events).where(eq(events.id, eventId));
+  const { rows: zoneRows } = await db.execute<{ timezone: string }>(sql`
+    select distinct e.timezone from ${employees} e
+     where e.timezone is not null and e.email in (select r.email from ${eventRoster} r where r.event_id = ${eventId})
+     limit 600`);
+  const far = event ? zoneRows.filter((z) => isInternational(z.timezone, event.location, event.startDate)).map((z) => z.timezone) : [];
+  const farZones = far.length
+    ? sql`array[${sql.join(
+        far.map((z) => sql`${z}`),
+        sql`, `,
+      )}]::text[]`
+    : sql`array[]::text[]`;
   const { rows } = await db.execute<HotelNight>(sql`
     with ev as (select start_date, hotel_from, hotel_to from ${events} where id = ${eventId} and hotel_from is not null),
     people as (
       select r.id, rsvp.attending, rsvp.hotel_arrival, rsvp.hotel_departure,
-             coalesce(ev.start_date + span.first_day - 2, ev.hotel_from) as win_from,
+             coalesce(ev.start_date + span.first_day - 1 - (case when zone.timezone = any(${farZones}) then ${INTERNATIONAL_EARLY_DAYS}::int else 1 end), ev.hotel_from) as win_from,
              coalesce(ev.start_date + span.after_day - 1, ev.hotel_to) as win_to
         from ${eventRoster} r
         cross join ev
         left join lateral (select v.attending, v.hotel_arrival, v.hotel_departure from ${eventRsvpResponses} v
                             where v.event_id = r.event_id and v.email = r.email order by v.submitted_at desc limit 1) rsvp on true
-        -- The day before the first day of their tracks to the day after the last, as hotelWindow does in track-dates.ts;
+        -- The day (two for someone international) before the first day of their tracks to the day after the last, as hotelWindow does in track-dates.ts;
         -- with no track, the whole hotel. The nights below are already within the hotel.
+        left join lateral (select e.timezone from ${employees} e where e.email = r.email order by e.active desc limit 1) zone on true
         cross join lateral (select min(t.start_day) as first_day, max(t.start_day + t.days) as after_day
                               from ${eventRosterTracks} x join ${eventTracks} t on t.id = x.track_id where x.roster_id = r.id) span
        where r.event_id = ${eventId} and not r.excluded and not r."left"

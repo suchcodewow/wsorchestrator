@@ -108,3 +108,15 @@ describe("hotelWindow", () => {
     assert.equal(hotelWindow(hotel, [track("2027-03-01", "2027-03-02")]), null);
   });
 });
+
+describe("hotelWindow for someone international", () => {
+  const hotel = { from: "2027-02-06", to: "2027-02-13" };
+
+  test("opens two days before the first track, and still ends a day after the last", () => {
+    assert.deepEqual(hotelWindow(hotel, [{ startDate: "2027-02-09", endDate: "2027-02-10" }], 2), { from: "2027-02-07", to: "2027-02-11" });
+  });
+
+  test("never leaves the event's hotel", () => {
+    assert.deepEqual(hotelWindow(hotel, [{ startDate: "2027-02-07", endDate: "2027-02-10" }], 2), { from: "2027-02-06", to: "2027-02-11" });
+  });
+});

@@ -25,7 +25,7 @@ import { firstNameOf, preferredFullName } from "@/lib/logistics/intake-values";
 import { chainsToTop, orgUnder } from "@/lib/evals/org";
 import { refreshRostersAfterSync } from "@/lib/events/roster";
 import { getOrgLeaderEmail } from "@/lib/evals/settings";
-import { emailsWithTimezone, slackTimezones } from "@/lib/evals/timezones";
+import { emailsWithOwnTimezone, slackTimezones } from "@/lib/evals/timezones";
 import { trackFor } from "@/lib/evals/title-lists";
 import { titleListMap } from "@/lib/evals/titles";
 import { addedTracks, deferralRule } from "@/lib/evals/tracks";
@@ -149,6 +149,19 @@ const BATCH = 500;
 export type SyncResult =
   { ok: true; runId: string; count: number; skipped: number } | { ok: false; runId: string | null; error: HibobError; detail?: string };
 
+/**
+ * The zone and source a synced row takes: what it already holds if they gave it or it predates the source,
+ * otherwise Slack's, or the last one Slack gave when Slack has none now.
+ */
+function zoneFor(
+  own: { timezone: string | null; timezoneSource: "slack" | "form" | null } | undefined,
+  slack: string | undefined,
+): { timezone: string | null; timezoneSource: "slack" | "form" | null } {
+  if (own?.timezone && own.timezoneSource !== "slack") return { timezone: own.timezone, timezoneSource: own.timezoneSource };
+  const zone = slack ?? own?.timezone ?? null;
+  return { timezone: zone, timezoneSource: zone ? "slack" : null };
+}
+
 export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /**
@@ -191,9 +204,10 @@ export async function syncHibobEmployees(trigger: HibobSyncTrigger, actorId: str
     // next bootcamp, then their title's list.
     const [lists, deferral, added] = await Promise.all([titleListMap(), deferralRule(), addedTracks()]);
 
-    // Slack's zone for everyone HiBob sends who has none yet, not only those under the leader: Events needs
-    // one for each person on a roster. Before the transaction so the wait on Slack holds no lock.
-    const haveZone = await emailsWithTimezone();
+    // Slack's zone for everyone HiBob sends, not only those under the leader: Events needs one for each person on
+    // a roster. Those with a zone of their own keep it; Slack's own values are refreshed. Before the
+    // transaction so the wait on Slack holds no lock.
+    const haveZone = await emailsWithOwnTimezone();
     const wantZone = new Set(unique.filter((r) => !haveZone.has(r.email)).map((r) => r.email));
     const fromSlack = await slackTimezones(wantZone);
 
@@ -211,6 +225,7 @@ export async function syncHibobEmployees(trigger: HibobSyncTrigger, actorId: str
           email: employees.email,
           chosenName: employees.chosenName,
           timezone: employees.timezone,
+          timezoneSource: employees.timezoneSource,
           trackPinned: employees.trackPinned,
           trackOverride: employees.trackOverride,
           slackUserId: employees.slackUserId,
@@ -254,7 +269,7 @@ export async function syncHibobEmployees(trigger: HibobSyncTrigger, actorId: str
                 chosenName: own?.chosenName ?? null,
                 trackPinned: own?.trackPinned ?? false,
                 trackOverride: own?.trackOverride ?? null,
-                timezone: own?.timezone ?? fromSlack.get(r.email) ?? null,
+                ...zoneFor(own, fromSlack.get(r.email)),
                 slackUserId: own?.slackUserId ?? null,
                 slackLookedUpAt: own?.slackLookedUpAt ?? null,
               };
@@ -281,7 +296,9 @@ export async function syncHibobEmployees(trigger: HibobSyncTrigger, actorId: str
               companyChain: sql`excluded.company_chain`,
               track: sql`excluded.track`,
               active: sql`true`,
-              timezone: sql`coalesce(${employees.timezone}, excluded.timezone)`,
+              // Excluded already carries what the row held where that is to be kept.
+              timezone: sql`excluded.timezone`,
+              timezoneSource: sql`excluded.timezone_source`,
             },
           });
       }

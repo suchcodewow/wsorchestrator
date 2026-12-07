@@ -2,16 +2,17 @@
  * Where each employee normally is, as an IANA time zone, in
  * `employees.timezone`:
  *
- * - The HiBob sync gives every employee it sends who has none
- *   the one Slack has for them (`slackTimezones`); it never replaces one
- *   already there.
+ * - The HiBob sync gives every employee it sends who has none the one Slack
+ *   has for them (`slackTimezones`), and refreshes it each run while Slack is
+ *   where it came from (`timezone_source` is `slack`). It never replaces one
+ *   a person gave, or one stored before the source was kept.
  * - Their answer to the Pre-Bootcamp form's time zone question replaces
- *   whatever is there (`setTimezone`).
+ *   whatever is there and is theirs from then on (`setTimezone`).
  */
 
 import "server-only";
 
-import { isNotNull, sql } from "drizzle-orm";
+import { and, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { employees } from "@/db/schema";
 import { slackClient, SlackError, SlackOutOfTime, slackToken } from "@/lib/slack";
@@ -19,9 +20,12 @@ import { isTimeZone } from "@/lib/timezones";
 
 const SLACK_BUDGET_MS = 60_000;
 
-/** Everyone who has a time zone already, by lowercased email. */
-export async function emailsWithTimezone(): Promise<Set<string>> {
-  const rows = await db.select({ email: employees.email }).from(employees).where(isNotNull(employees.timezone));
+/** Everyone whose time zone the sync leaves alone, by lowercased email: they gave it, or it was stored before its source was kept. */
+export async function emailsWithOwnTimezone(): Promise<Set<string>> {
+  const rows = await db
+    .select({ email: employees.email })
+    .from(employees)
+    .where(and(isNotNull(employees.timezone), or(isNull(employees.timezoneSource), ne(employees.timezoneSource, "slack"))));
   return new Set(rows.map((r) => r.email));
 }
 
@@ -77,7 +81,7 @@ export async function slackTimezones(emails: Set<string>): Promise<Map<string, s
 export async function setTimezone(email: string, timezone: string): Promise<boolean> {
   const updated = await db
     .update(employees)
-    .set({ timezone })
+    .set({ timezone, timezoneSource: "form" })
     .where(sql`lower(${employees.email}) = ${email.toLowerCase()}`)
     .returning({ id: employees.id });
   return updated.length > 0;

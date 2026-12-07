@@ -43,16 +43,21 @@ export function hotelDatesError(hotelFrom: string | null, hotelTo: string | null
 }
 
 /**
- * The days someone may check in and out of the hotel: from the day before the first day of their tracks to the day
- * after the last, never outside the event's hotel. Null if that leaves no night, or the hotel is not booked.
- * `tracks` empty means they may book across the whole hotel. `hotelNights` applies the same rule in SQL.
+ * The days someone may check in and out of the hotel: from `earlyDays` before the first day of their tracks (one
+ * day, or two for someone international: `lib/events/regions.ts`) to the day after the last, never outside the
+ * event's hotel. Null if that leaves no night, or the hotel is not booked. `tracks` empty means they may book
+ * across the whole hotel. `hotelNights` applies the same rule in SQL.
  */
-export function hotelWindow(hotel: { from: string; to: string } | null, tracks: TrackDates[]): { from: string; to: string } | null {
+export function hotelWindow(
+  hotel: { from: string; to: string } | null,
+  tracks: TrackDates[],
+  earlyDays = 1,
+): { from: string; to: string } | null {
   if (!hotel) return null;
   if (tracks.length === 0) return hotel;
   const first = tracks.map((t) => t.startDate).reduce((a, b) => (b < a ? b : a));
   const last = tracks.map((t) => t.endDate).reduce((a, b) => (b > a ? b : a));
-  const from = shiftDay(first, -1);
+  const from = shiftDay(first, -earlyDays);
   const to = shiftDay(last, 1);
   const window = { from: from > hotel.from ? from : hotel.from, to: to < hotel.to ? to : hotel.to };
   return window.from < window.to ? window : null;

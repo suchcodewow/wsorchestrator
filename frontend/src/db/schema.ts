@@ -923,6 +923,11 @@ export const employees = pgTable(
      */
     timezone: text("timezone"),
     /**
+     * Who set `timezone`: `slack`, the HiBob sync, which refreshes it each run, or `form`, their own answer,
+     * which it never replaces. Null for no zone, and for one stored before this was kept, which stays as it is.
+     */
+    timezoneSource: text("timezone_source").$type<"slack" | "form">(),
+    /**
      * The preferred first name they gave on the Pre-Bootcamp form. `fullName`
      * shows it with their official last name in place of the first name their
      * email gives; their official name stays in `raw`. Null while they

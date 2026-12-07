@@ -14,6 +14,9 @@ import "../support/test-env";
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 
+import { eq } from "drizzle-orm";
+import { db } from "@/db";
+import { employees } from "@/db/schema";
 import { createEvent, eventInputSchema, eventTracksOf, updateEvent } from "@/lib/events/events";
 import { addEmployee, addGuest, hotelNights } from "@/lib/events/roster";
 import { myRsvp, saveAttendance, saveRsvp } from "@/lib/events/rsvp";
@@ -142,5 +145,42 @@ describe("hotel dates on the RSVP", () => {
     assert.deepEqual(await saveAttendance(eventId, ana, false, "On leave"), { ok: true });
     const declined = (await myRsvp(eventId, ana))!;
     assert.deepEqual([declined.hotelArrival, declined.hotelDeparture], [null, null]);
+  });
+});
+
+describe("hotel dates for someone international", () => {
+  test("open two days before the first track for someone outside the event's region's zones, one for anyone else", async () => {
+    const input = eventInputSchema.parse({
+      name: "hotel International",
+      location: "US",
+      hotelFrom: "2026-12-12",
+      hotelTo: "2026-12-17",
+      tracks: [{ name: "Main", startDate: "2026-12-15", endDate: "2026-12-16" }],
+    });
+    const created = await createEvent(admin.id, input);
+    assert.ok(created.ok, JSON.stringify(created));
+    const main = (await eventTracksOf(created.id))[0]!.id;
+    const near = await scope.createEmployee("near");
+    const far = await scope.createEmployee("far");
+    const unknown = await scope.createEmployee("unknown");
+    await db.update(employees).set({ timezone: "America/Chicago" }).where(eq(employees.email, near));
+    await db.update(employees).set({ timezone: "Europe/London" }).where(eq(employees.email, far));
+    for (const email of [near, far, unknown]) assert.ok((await addEmployee(created.id, admin.id, email, [main])).ok);
+
+    assert.deepEqual((await myRsvp(created.id, near))!.hotel, { from: "2026-12-14", to: "2026-12-17" });
+    assert.deepEqual((await myRsvp(created.id, far))!.hotel, { from: "2026-12-13", to: "2026-12-17" });
+    assert.deepEqual((await myRsvp(created.id, unknown))!.hotel, { from: "2026-12-14", to: "2026-12-17" });
+
+    const tooEarly = (email: string) =>
+      saveRsvp(created.id, email, { attending: true, answers: {}, hotelArrival: "2026-12-13", hotelDeparture: "2026-12-15" });
+    assert.deepEqual(await tooEarly(near), { ok: false, error: { problem: "hotel_dates" } });
+    assert.deepEqual(await tooEarly(far), { ok: true });
+
+    // Nights of Dec 12 to 16. The international one picked the nights of the 13th and 14th; the other two, not
+    // yet answered, need every night they may stay: the 14th to the 16th.
+    assert.deepEqual(
+      (await hotelNights(created.id)).map((n) => n.rooms),
+      [0, 1, 3, 2, 2],
+    );
   });
 });
