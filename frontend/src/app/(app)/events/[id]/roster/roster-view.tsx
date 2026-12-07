@@ -306,9 +306,6 @@ export function RosterView({
                           >
                             <Pencil className={cn("size-3.5", edited ? "text-green-500" : "text-foreground dark:text-white")} />
                           </button>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1.5 pl-5 text-xs text-muted-foreground">
-                          {p.email}
                           {p.external && <Badge variant="outline">Guest</Badge>}
                           {p.excluded && <Badge variant="outline">Taken off</Badge>}
                           {p.left && <Badge variant="outline">Left</Badge>}
@@ -343,6 +340,8 @@ export function RosterView({
                       <tr id={`person-${p.id}`} className="border-b bg-muted/30 last:border-b-0">
                         <td colSpan={5} className="px-5 pt-1 pb-4 pl-10">
                           <dl className="grid gap-x-8 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+                            <dt className="text-muted-foreground">Email</dt>
+                            <dd>{p.email ?? "—"}</dd>
                             <dt className="text-muted-foreground">Department</dt>
                             <dd>{[p.department, p.site].filter(Boolean).join(" · ") || "—"}</dd>
                             <dt className="text-muted-foreground">Tracks</dt>
