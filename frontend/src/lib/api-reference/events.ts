@@ -751,7 +751,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         token: true,
         params: [EVENT_ID],
         notes:
-          "Each choice puts someone on a track as required or optional, or keeps them off it, whatever the track's rules say, as a pick made by hand would; null takes a choice back to the rules. Only choices you decide are taken, for someone event staff did not pick for by hand, and nothing is saved if any is not. pending is how many in your org still have a track to decide afterwards.",
+          "Each choice puts someone on a track as required or optional, or keeps them off it, whatever the track's rules say, as a pick made by hand would; null takes a choice back to the rules. below comes first, in order, each for everyone below under on its track whom you decide there and event staff did not pick for by hand (under as you is everyone you decide on it); then choices, each for one person, which beat it. A choice for someone who is not yours to make refuses the whole save. people is how many people end up with a choice saved or taken back; pending is how many in your org still have a track to decide afterwards. With dryRun, nothing is saved and pending is as things stand.",
         body: {
           kind: "json",
           fields: [
@@ -759,13 +759,19 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
               name: "choices",
               type: '{ email, trackId, choice: "required" | "optional" | "no" | null }[]',
               required: true,
-              note: `1 to ${EVENT_LIMITS.leaderChoices}; of two for one person and track, the last counts`,
+              note: `up to ${EVENT_LIMITS.leaderChoices}; of two for one person and track, the last counts`,
             },
+            {
+              name: "below",
+              type: '{ under: email, trackId, choice: "required" | "optional" | "no" }[]',
+              note: `up to ${EVENT_LIMITS.belowChoices}, applied in order before choices; choices and below together must hold at least one`,
+            },
+            { name: "dryRun", type: "boolean", note: "says what saving would do, and saves nothing" },
           ],
         },
-        returns: "{ ok: true, saved: number, cleared: number, pending: number }",
+        returns: "{ ok: true, dryRun: boolean, people: number, saved: number, cleared: number, pending: number }",
         errors: [
-          { status: 400, error: "invalid", when: "the body is not that shape" },
+          { status: 400, error: "invalid", when: "the body is not that shape, or has neither choices nor below" },
           { status: 400, error: "unknown_track", when: "a trackId is not a track you are a leader on" },
           {
             status: 403,

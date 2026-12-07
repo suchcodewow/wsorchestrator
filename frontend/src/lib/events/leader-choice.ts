@@ -312,8 +312,11 @@ export async function leaderOrg(
   return { ok: true, page: toPage(out, page) };
 }
 
+const choiceValue = z.enum(LEADER_CHOICES);
+
 export const leaderChoicesSchema = z
   .object({
+    /** One person on one track each; applied after `below`, so they beat it. */
     choices: z
       .array(
         z
@@ -321,16 +324,29 @@ export const leaderChoicesSchema = z
             email: z.string().trim().toLowerCase().email().max(320),
             trackId: z.string().uuid(),
             /** Null takes a choice back, leaving the track's rules to decide. */
-            choice: z.enum(LEADER_CHOICES).nullable(),
+            choice: choiceValue.nullable(),
           })
           .strict(),
       )
-      .min(1)
-      .max(EVENT_LIMITS.leaderChoices),
+      .max(EVENT_LIMITS.leaderChoices)
+      .default([]),
+    /**
+     * Everyone below `under` on a track that the leader decides, in order, a later one beating an earlier; `under`
+     * as the leader themselves is everyone they decide on it.
+     */
+    below: z
+      .array(
+        z.object({ under: z.string().trim().toLowerCase().email().max(320), trackId: z.string().uuid(), choice: choiceValue }).strict(),
+      )
+      .max(EVENT_LIMITS.belowChoices)
+      .default([]),
+    /** Says what saving would do, and saves nothing. */
+    dryRun: z.boolean().default(false),
   })
-  .strict();
+  .strict()
+  .refine((b) => b.choices.length + b.below.length > 0, "nothing to save");
 
-export type LeaderChoiceInput = z.infer<typeof leaderChoicesSchema>["choices"];
+export type LeaderChoicesInput = z.infer<typeof leaderChoicesSchema>;
 
 export type SaveChoicesError = "not_found" | "not_leader" | "complete" | "unknown_track" | "not_yours";
 
@@ -342,17 +358,35 @@ export const SAVE_CHOICES_STATUS_FOR: Record<SaveChoicesError, number> = {
   not_yours: 403,
 };
 
+export type SaveChoicesResult = {
+  ok: true;
+  dryRun: boolean;
+  /** People with a choice saved or taken back, across the tracks. */
+  people: number;
+  saved: number;
+  cleared: number;
+  /** People in the leader's org still to decide afterwards; as things stand, on a dry run. */
+  pending: number;
+};
+
+/** How many rows go in one insert. */
+const INSERT_CHUNK = 1_000;
+
 /**
- * Saves a leader's choices, each for someone they decide on one of their tracks, then refreshes the roster so
- * they take effect. Nothing is saved if any is not theirs to make: `emails` names those.
+ * Saves a leader's choices, then refreshes the roster so they take effect. `below` comes first, each for everyone
+ * below someone on a track whom the leader decides there and event staff did not pick for by hand; then `choices`,
+ * each for one person, which beat it. Nothing is saved if any of `choices` is not theirs to make: `emails` names
+ * those.
  */
 export async function saveLeaderChoices(
   eventId: string,
   email: string,
   actorId: string,
-  choices: LeaderChoiceInput,
-): Promise<{ ok: true; saved: number; cleared: number; pending: number } | { ok: false; error: SaveChoicesError; emails?: string[] }> {
+  input: Pick<LeaderChoicesInput, "choices"> & Partial<Pick<LeaderChoicesInput, "below" | "dryRun">>,
+): Promise<SaveChoicesResult | { ok: false; error: SaveChoicesError; emails?: string[] }> {
   const me = lower(email);
+  const below = input.below ?? [];
+  const dryRun = input.dryRun ?? false;
   const [event] = await db.select({ name: events.name, status: events.status }).from(events).where(eq(events.id, eventId));
   if (!event) return { ok: false, error: "not_found" };
   noteAudit({ target: eventId, targetLabel: event.name });
@@ -360,31 +394,53 @@ export async function saveLeaderChoices(
   const tracks = await leaderTracks(eventId, me);
   if (tracks.length === 0) return { ok: false, error: "not_leader" };
   const index = new Map(tracks.map((t, i) => [t.trackId, i]));
-  if (choices.some((c) => !index.has(c.trackId))) return { ok: false, error: "unknown_track" };
+  if ([...input.choices, ...below].some((c) => !index.has(c.trackId))) return { ok: false, error: "unknown_track" };
 
-  // The last of two for one person and track is the one that counts.
-  const byKey = new Map(choices.map((c) => [`${c.trackId} ${c.email}`, c]));
-  const wanted = [...byKey.values()];
-  const people = [...new Set(wanted.map((c) => c.email))];
-  const owned = tracks.map((t, i) => sql`${ownerOn(t.trackId)} = ${me} as ${sql.raw(`mine_${i}`)}`);
-  const { rows } = await db.execute<Record<string, unknown>>(sql`
-    select ${employees.email} as email, ${setByStaff(eventId)} as set_by_staff, ${sql.join(owned, sql`, `)}
-      from ${employees}
-     where ${employees.active} and ${inArray(employees.email, people)}`);
-  const found = new Map(rows.map((r) => [r.email as string, r]));
-  const refused = wanted.filter((c) => {
-    const r = found.get(c.email);
-    return !r || r.set_by_staff === true || r[`mine_${index.get(c.trackId)}`] !== true;
-  });
-  if (refused.length > 0) return { ok: false, error: "not_yours", emails: [...new Set(refused.map((c) => c.email))].slice(0, PAGE_SIZE) };
+  // Each person and track ends with the last choice made for them.
+  const final = new Map<string, { email: string; trackId: string; choice: LeaderChoice | null }>();
+  for (const op of below) {
+    const t = tracks[index.get(op.trackId)!]!;
+    const { rows } = await db.execute<{ email: string }>(sql`
+      select ${employees.email} as email from ${employees}
+       where ${employees.active} and ${ownerOn(t.trackId)} = ${me} and not ${setByStaff(eventId)}
+         and ${placeIn(sql`${op.under}`, sql`${employees.companyChain}`)} > 0`);
+    for (const r of rows) final.set(`${op.trackId} ${r.email}`, { email: r.email, trackId: op.trackId, choice: op.choice });
+  }
 
+  const people = [...new Set(input.choices.map((c) => c.email))];
+  if (people.length > 0) {
+    const owned = tracks.map((t, i) => sql`${ownerOn(t.trackId)} = ${me} as ${sql.raw(`mine_${i}`)}`);
+    const { rows } = await db.execute<Record<string, unknown>>(sql`
+      select ${employees.email} as email, ${setByStaff(eventId)} as set_by_staff, ${sql.join(owned, sql`, `)}
+        from ${employees}
+       where ${employees.active} and ${inArray(employees.email, people)}`);
+    const found = new Map(rows.map((r) => [r.email as string, r]));
+    const refused = input.choices.filter((c) => {
+      const r = found.get(c.email);
+      return !r || r.set_by_staff === true || r[`mine_${index.get(c.trackId)}`] !== true;
+    });
+    if (refused.length > 0) return { ok: false, error: "not_yours", emails: [...new Set(refused.map((c) => c.email))].slice(0, PAGE_SIZE) };
+    for (const c of input.choices) final.set(`${c.trackId} ${c.email}`, c);
+  }
+
+  const wanted = [...final.values()];
   const set = wanted.filter((c): c is typeof c & { choice: LeaderChoice } => c.choice !== null);
   const clear = wanted.filter((c) => c.choice === null);
+  const touched = new Set(wanted.map((c) => c.email)).size;
+  if (dryRun) {
+    const summary = await leaderSummary(eventId, me);
+    return { ok: true, dryRun, people: touched, saved: set.length, cleared: clear.length, pending: summary?.pending ?? 0 };
+  }
+
   await db.transaction(async (tx) => {
-    if (set.length > 0)
+    for (let i = 0; i < set.length; i += INSERT_CHUNK)
       await tx
         .insert(eventLeaderChoices)
-        .values(set.map((c) => ({ eventId, trackId: c.trackId, email: c.email, choice: c.choice, leaderEmail: me, decidedBy: actorId })))
+        .values(
+          set
+            .slice(i, i + INSERT_CHUNK)
+            .map((c) => ({ eventId, trackId: c.trackId, email: c.email, choice: c.choice, leaderEmail: me, decidedBy: actorId })),
+        )
         .onConflictDoUpdate({
           target: [eventLeaderChoices.trackId, eventLeaderChoices.email],
           set: {
@@ -402,12 +458,14 @@ export async function saveLeaderChoices(
   noteAudit({
     detail: {
       leader: me,
+      people: touched,
       saved: set.length,
       cleared: clear.length,
-      choices: wanted.slice(0, 50).map((c) => ({ email: c.email, track: c.trackId, choice: c.choice })),
+      below: below.map((b) => ({ under: b.under, track: b.trackId, choice: b.choice })),
+      choices: input.choices.slice(0, 50).map((c) => ({ email: c.email, track: c.trackId, choice: c.choice })),
     },
   });
-  return { ok: true, saved: set.length, cleared: clear.length, pending: summary?.pending ?? 0 };
+  return { ok: true, dryRun, people: touched, saved: set.length, cleared: clear.length, pending: summary?.pending ?? 0 };
 }
 
 export type LeaderAwaiting = { email: string; fullName: string; people: number };

@@ -50,7 +50,7 @@ export const PUT = audited(async function PUT(req: Request, { params }: IdParams
   const parsed = leaderChoicesSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "invalid" }, { status: 400 });
 
-  const result = await saveLeaderChoices(id.data, user.email, user.id, parsed.data.choices);
+  const result = await saveLeaderChoices(id.data, user.email, user.id, parsed.data);
   if (!result.ok) {
     // Someone who is not a leader on it learns nothing of the event.
     const status = result.error === "not_leader" ? 404 : SAVE_CHOICES_STATUS_FOR[result.error];

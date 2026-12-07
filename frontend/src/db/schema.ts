@@ -4451,6 +4451,8 @@ export const EVENT_LIMITS = {
   trackLeaders: 100,
   /** Choices one leader saves at once. */
   leaderChoices: 2_000,
+  /** "Everyone below someone" choices one leader saves at once. */
+  belowChoices: 200,
   /** Why someone required cannot attend. */
   declineReason: 1000,
   templates: 200,
