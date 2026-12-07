@@ -917,11 +917,16 @@ export const employees = pgTable(
     track: text("track").$type<EmployeeTrack>(),
     /**
      * Their usual time zone, an IANA name such as `America/Chicago`; null
-     * until Slack or they say. The HiBob sync fills it from Slack where it is
-     * null and never replaces one; the Pre-Bootcamp form's time zone question
+     * until Slack or they say. The HiBob sync fills it from Slack, for everyone it
+     * sends, where it is null and never replaces one; the Pre-Bootcamp form's time zone question
      * sets it (`lib/evals/timezones.ts`).
      */
     timezone: text("timezone"),
+    /**
+     * Who set `timezone`: `slack`, the HiBob sync, which refreshes it each run, or `form`, their own answer,
+     * which it never replaces. Null for no zone, and for one stored before this was kept, which stays as it is.
+     */
+    timezoneSource: text("timezone_source").$type<"slack" | "form">(),
     /**
      * The preferred first name they gave on the Pre-Bootcamp form. `fullName`
      * shows it with their official last name in place of the first name their
@@ -4421,10 +4426,6 @@ export type EventAccessLevel = (typeof EVENT_ACCESS_LEVELS)[number];
 /** An RSVP question: an intake question that may be marked sensitive, which only event admins read the answers to. */
 export type EventQuestion = IntakeQuestion & { sensitive: boolean };
 
-/** The regions an event is held in, which is all its location says. */
-export const EVENT_REGIONS = ["US", "EMEA", "APAC", "LATAM"] as const;
-export type EventRegion = (typeof EVENT_REGIONS)[number];
-
 export const EVENT_LIMITS = {
   name: 200,
   location: 300,
@@ -4442,6 +4443,12 @@ export const EVENT_LIMITS = {
   ruleGroups: 200,
   /** Rule groups in one space (Required, Optional or Ignored) of one track. */
   spaceGroups: 20,
+  /** People in one track's Leader Choice. */
+  trackLeaders: 100,
+  /** Choices one leader saves at once. */
+  leaderChoices: 2_000,
+  /** "Everyone below someone" choices one leader saves at once. */
+  belowChoices: 200,
   /** Why someone required cannot attend. */
   declineReason: 1000,
   templates: 200,
@@ -4511,8 +4518,15 @@ export const events = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     name: text("name").notNull(),
-    /** The region it is held in, one of `EVENT_REGIONS`, or blank for none given. */
+    /** The time zone it is held in, an IANA name such as `America/Chicago`, or blank for none given. */
     location: text("location").notNull().default(""),
+    /**
+     * Whether someone living more than `earlyArrivalZones` time zones from `location` may check in two days
+     * before their first track, not one (`lib/events/regions.ts`).
+     */
+    earlyArrival: boolean("early_arrival").notNull().default(false),
+    /** How many time zones away that is: their offset from `location` must be more than this many hours. */
+    earlyArrivalZones: integer("early_arrival_zones").notNull().default(3),
     /** The rooms its sessions pick from, if it is held at one of Scheduler settings' facilities. */
     facilityId: uuid("facility_id").references(() => facilities.id, { onDelete: "set null" }),
     /** Day 1 of the event: its earliest track's first day, never set on its own. */
@@ -4532,6 +4546,14 @@ export const events = pgTable(
     slackRsvpReminders: boolean("slack_rsvp_reminders").notNull().default(false),
     /** The America/New_York day its reminders last went out, so a retried tick does not message anyone twice. */
     slackRsvpRemindedOn: date("slack_rsvp_reminded_on", { mode: "string" }),
+    /** Daily direct messages to each Leader Choice leader with anyone in their org still to decide; only ever on while Slack is. */
+    slackLeaderReminders: boolean("slack_leader_reminders").notNull().default(false),
+    /** The America/New_York day the leader reminders last went out. */
+    slackLeaderRemindedOn: date("slack_leader_reminded_on", { mode: "string" }),
+    /** Its Meetings tab's switch: the sync makes a Google meeting for each full day of each track while it is on. */
+    meetingsEnabled: boolean("meetings_enabled").notNull().default(false),
+    /** Whether Google emails guests about its meetings' invites and changes; off, silent, until turned on. */
+    meetingsSendUpdates: boolean("meetings_send_updates").notNull().default(false),
     rsvpIntroduction: text("rsvp_introduction").notNull().default(""),
     rsvpQuestions: jsonb("rsvp_questions").$type<EventQuestion[]>().notNull().default([]),
     /** The template its form was last started from; nothing follows from it afterwards. */
@@ -4546,6 +4568,7 @@ export const events = pgTable(
     index("events_status_idx").on(t.status, t.startDate),
     check("events_status_check", sql`${t.status} in ('active', 'complete')`),
     check("events_slack_reminders_check", sql`not ${t.slackRsvpReminders} or ${t.slackEnabled}`),
+    check("events_slack_leader_reminders_check", sql`not ${t.slackLeaderReminders} or ${t.slackEnabled}`),
     check("events_slack_channel_check", sql`${t.slackChannel} = '' or ${t.slackChannel} ~ '^[a-z0-9][a-z0-9_-]{0,79}$'`),
     check(
       "events_hotel_check",
@@ -4584,6 +4607,10 @@ export const eventTracks = pgTable(
     days: integer("days").notNull().default(1),
     hotelFrom: integer("hotel_from"),
     hotelTo: integer("hotel_to"),
+    /** Its Google meetings' title; blank for the track's name. */
+    meetingTitle: text("meeting_title").notNull().default(""),
+    /** Its Google meetings' description; blank for none. */
+    meetingDescription: text("meeting_description").notNull().default(""),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -4612,6 +4639,59 @@ export const eventTrackGroups = pgTable(
     primaryKey({ columns: [t.trackId, t.ruleGroupId] }),
     index("event_track_groups_group_idx").on(t.ruleGroupId),
     check("event_track_groups_space_check", sql`${t.space} in ('required', 'optional', 'ignored')`),
+  ],
+);
+
+/**
+ * A track's Leader Choice: people who manage someone, each of whom decides, on
+ * this track, for everyone in their org the rules leave out, or overrides what
+ * the rules say. Each person is decided by the nearest leader above them; a
+ * leader under another leader owns their own branch.
+ */
+export const eventTrackLeaders = pgTable(
+  "event_track_leaders",
+  {
+    trackId: uuid("track_id")
+      .notNull()
+      .references(() => eventTracks.id, { onDelete: "cascade" }),
+    /** Lowercased. */
+    email: text("email").notNull(),
+    addedBy: text("added_by").references(() => users.id, { onDelete: "set null" }),
+    addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.trackId, t.email] }), index("event_track_leaders_email_idx").on(t.email)],
+);
+
+/** What a leader can choose for someone on a track: on it as required or optional, or off it. */
+export const LEADER_CHOICES = ["required", "optional", "no"] as const;
+export type LeaderChoice = (typeof LEADER_CHOICES)[number];
+
+/**
+ * One leader's choice for one person on one track. It beats the track's rules, as a pick made by hand does, and
+ * stays when the person moves to another org or the leader leaves the track; a pick made by hand for the whole
+ * person on the roster beats it in turn.
+ */
+export const eventLeaderChoices = pgTable(
+  "event_leader_choices",
+  {
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    trackId: uuid("track_id")
+      .notNull()
+      .references(() => eventTracks.id, { onDelete: "cascade" }),
+    /** Lowercased. */
+    email: text("email").notNull(),
+    choice: text("choice").$type<LeaderChoice>().notNull(),
+    /** The leader it was saved as, lowercased. */
+    leaderEmail: text("leader_email").notNull(),
+    decidedBy: text("decided_by").references(() => users.id, { onDelete: "set null" }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.trackId, t.email] }),
+    index("event_leader_choices_event_idx").on(t.eventId, t.email),
+    check("event_leader_choices_choice_check", sql`${t.choice} in ('required', 'optional', 'no')`),
   ],
 );
 
@@ -4683,8 +4763,8 @@ export const additionalStaff = pgTable(
 
 export type AdditionalStaffRow = typeof additionalStaff.$inferSelect;
 
-/** How someone came to be on a roster: matched by the event's rules, or added by hand. */
-export const ROSTER_SOURCES = ["rule", "added"] as const;
+/** How someone came to be on a roster: matched by the event's rules, added by hand, or chosen by a leader. */
+export const ROSTER_SOURCES = ["rule", "added", "leader"] as const;
 export type RosterSource = (typeof ROSTER_SOURCES)[number];
 
 /**
@@ -4719,6 +4799,9 @@ export const eventRoster = pgTable(
     attendance: text("attendance").$type<RosterAttendance>().notNull().default("required"),
     attendancePinned: boolean("attendance_pinned").notNull().default(false),
     notes: text("notes").notNull().default(""),
+    /** The days an organizer set for them to check in and out of the event's hotel, in place of what they picked; both or neither. */
+    hotelArrivalOverride: date("hotel_arrival_override", { mode: "string" }),
+    hotelDepartureOverride: date("hotel_departure_override", { mode: "string" }),
     addedBy: text("added_by").references(() => users.id, { onDelete: "set null" }),
     addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -4729,7 +4812,7 @@ export const eventRoster = pgTable(
       .where(sql`${t.email} is not null`),
     index("event_roster_event_idx").on(t.eventId, t.addedAt),
     index("event_roster_updated_idx").on(t.eventId, t.updatedAt),
-    check("event_roster_source_check", sql`${t.source} in ('rule', 'added')`),
+    check("event_roster_source_check", sql`${t.source} in ('rule', 'added', 'leader')`),
     check("event_roster_attendance_check", sql`${t.attendance} in ('required', 'optional')`),
   ],
 );
@@ -4744,8 +4827,18 @@ export const eventRosterTracks = pgTable(
     trackId: uuid("track_id")
       .notNull()
       .references(() => eventTracks.id, { onDelete: "cascade" }),
+    /**
+     * Whether this track requires them or only invites them: by its own rules, or as picked by hand for the
+     * whole person (`event_roster.attendance`, pinned). The person's own `attendance` is required if any of
+     * these is.
+     */
+    attendance: text("attendance").$type<RosterAttendance>().notNull().default("required"),
   },
-  (t) => [primaryKey({ columns: [t.rosterId, t.trackId] }), index("event_roster_tracks_track_idx").on(t.trackId)],
+  (t) => [
+    primaryKey({ columns: [t.rosterId, t.trackId] }),
+    index("event_roster_tracks_track_idx").on(t.trackId),
+    check("event_roster_tracks_attendance_check", sql`${t.attendance} in ('required', 'optional')`),
+  ],
 );
 
 /**
@@ -4821,6 +4914,85 @@ export const eventRsvpResponses = pgTable(
       sql`(${t.hotelArrival} is null) = (${t.hotelDeparture} is null) and (${t.hotelArrival} is null or ${t.hotelDeparture} > ${t.hotelArrival})`,
     ),
   ],
+);
+
+export const EVENT_MEETING_STATUSES = ["running", "succeeded", "failed"] as const;
+export type EventMeetingStatus = (typeof EVENT_MEETING_STATUSES)[number];
+export const EVENT_MEETING_ACTIONS = ["created", "updated", "cancelled", "invited", "removed", "failed"] as const;
+export type EventMeetingAction = (typeof EVENT_MEETING_ACTIONS)[number];
+
+/** One Google meeting the sync made on the calendar: one full day of one track, with who it invited. */
+export const eventMeetings = pgTable(
+  "event_meetings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    /** Null once its track is deleted; the next sync takes the meeting off the calendar. */
+    trackId: uuid("track_id").references(() => eventTracks.id, { onDelete: "set null" }),
+    day: date("day", { mode: "string" }).notNull(),
+    /** The event's id on the calendar. */
+    googleEventId: text("google_event_id").notNull(),
+    /** Lowercased: whom the sync invited, so it takes off only those. */
+    guests: text("guests").array().$type<string[]>().notNull().default([]),
+    title: text("title").notNull().default(""),
+    description: text("description").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("event_meetings_track_day_idx").on(t.trackId, t.day), index("event_meetings_event_idx").on(t.eventId, t.day)],
+);
+
+/** One run of an event's Meetings sync, or preview of it, and how it ended. */
+export const eventMeetingRuns = pgTable(
+  "event_meeting_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    trigger: text("trigger").$type<"schedule" | "manual">().notNull(),
+    triggeredBy: text("triggered_by").references(() => users.id, { onDelete: "set null" }),
+    status: text("status").$type<EventMeetingStatus>().notNull().default("running"),
+    /** Reads the calendar's state as last stored and logs what it would do, but changes nothing. */
+    dryRun: boolean("dry_run").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    created: integer("created").notNull().default(0),
+    invited: integer("invited").notNull().default(0),
+    removed: integer("removed").notNull().default(0),
+    failures: integer("failures").notNull().default(0),
+    error: text("error"),
+    notes: jsonb("notes").$type<string[]>().notNull().default([]),
+  },
+  (t) => [
+    index("event_meeting_runs_event_idx").on(t.eventId, t.startedAt),
+    uniqueIndex("event_meeting_runs_one_running_idx")
+      .on(t.eventId)
+      .where(sql`${t.status} = 'running'`),
+    check("event_meeting_runs_trigger_check", sql`${t.trigger} in ('schedule', 'manual')`),
+    check("event_meeting_runs_status_check", sql`${t.status} in ('running', 'succeeded', 'failed')`),
+  ],
+);
+
+/** What a run did, or in a dry run would have done, to each meeting and guest. */
+export const eventMeetingChanges = pgTable(
+  "event_meeting_changes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => eventMeetingRuns.id, { onDelete: "cascade" }),
+    trackName: text("track_name").notNull(),
+    day: date("day", { mode: "string" }),
+    action: text("action").$type<EventMeetingAction>().notNull(),
+    /** Lowercased; empty for a change to the meeting itself. */
+    email: text("email").notNull().default(""),
+    detail: text("detail"),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("event_meeting_changes_run_idx").on(t.runId, t.at)],
 );
 
 export type EventRecord = typeof events.$inferSelect;

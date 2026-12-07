@@ -28,6 +28,7 @@ import {
 } from "@/lib/presentations/page";
 import { cn } from "@/lib/utils";
 import { INLINE_SELECT } from "@/components/ui/inline-select";
+import { Select } from "@/components/ui/select";
 
 const SELECT = cn(INLINE_SELECT, "h-8 px-2");
 
@@ -108,7 +109,7 @@ export function ElementPanel({
               onChange={(e) => set({ text: e.target.value }, "text")}
             />
             <div className="grid grid-cols-[1fr_4.5rem] gap-2">
-              <select
+              <Select
                 aria-label="Font"
                 className={SELECT}
                 value={el.font}
@@ -119,7 +120,7 @@ export function ElementPanel({
                     {FONT_LABELS[f]}
                   </option>
                 ))}
-              </select>
+              </Select>
               <NumberInput label="Font size" value={el.fontSize} min={8} max={400} onChange={(fontSize) => set({ fontSize }, "fontSize")} />
             </div>
             <div className="flex items-center gap-1">
@@ -133,7 +134,7 @@ export function ElementPanel({
                   {align === "left" ? <AlignLeft /> : align === "center" ? <AlignCenter /> : <AlignRight />}
                 </Toggle>
               ))}
-              <select
+              <Select
                 aria-label="Vertical alignment"
                 className={cn(SELECT, "ml-1 w-24")}
                 value={el.valign}
@@ -142,7 +143,7 @@ export function ElementPanel({
                 <option value="top">Top</option>
                 <option value="middle">Middle</option>
                 <option value="bottom">Bottom</option>
-              </select>
+              </Select>
             </div>
           </div>
 
@@ -206,7 +207,7 @@ export function ElementPanel({
 
       <div className="space-y-2 px-4 py-3">
         <Row label="Reveal">
-          <select
+          <Select
             aria-label="Reveal"
             className={SELECT}
             value={el.reveal?.on ?? "none"}
@@ -218,7 +219,7 @@ export function ElementPanel({
             <option value="click" disabled={others.length === 0}>
               On click of…
             </option>
-          </select>
+          </Select>
         </Row>
         {el.reveal?.on === "enter" && (
           <Row label="After (ms)">
@@ -244,7 +245,7 @@ export function ElementPanel({
         )}
         {el.reveal?.on === "click" && (
           <Row label="Clicked">
-            <select
+            <Select
               aria-label="Element that reveals it"
               className={SELECT}
               value={el.reveal.by}
@@ -255,12 +256,12 @@ export function ElementPanel({
                   {elementLabel(o, doc)}
                 </option>
               ))}
-            </select>
+            </Select>
           </Row>
         )}
         {el.reveal && (
           <Row label="Effect">
-            <select
+            <Select
               aria-label="Reveal effect"
               className={SELECT}
               value={el.reveal.effect}
@@ -271,7 +272,7 @@ export function ElementPanel({
                   {REVEAL_EFFECT_LABELS[effect]}
                 </option>
               ))}
-            </select>
+            </Select>
           </Row>
         )}
       </div>
@@ -285,7 +286,7 @@ function BorderRow({ el, set }: { el: PageElement; set: (patch: Partial<PageElem
   return (
     <div className="space-y-2 px-4 py-3">
       <Row label="Border">
-        <select
+        <Select
           aria-label="Border effect"
           className={SELECT}
           value={el.border?.effect ?? "none"}
@@ -304,7 +305,7 @@ function BorderRow({ el, set }: { el: PageElement; set: (patch: Partial<PageElem
               {BORDER_EFFECT_LABELS[effect]}
             </option>
           ))}
-        </select>
+        </Select>
         {el.border && (
           <ColorInput
             label="Border colour"

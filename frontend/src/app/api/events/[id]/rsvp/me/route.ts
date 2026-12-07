@@ -34,7 +34,7 @@ export const PUT = audited(async function PUT(req: Request, { params }: IdParams
 
   const result = await saveRsvp(id.data, user.email, parsed.data);
   if (!result.ok) {
-    const status = result.error.problem === "not_on_roster" ? 404 : result.error.problem === "closed" ? 409 : 400;
+    const status = result.error.problem === "not_on_roster" ? 404 : 400;
     return NextResponse.json({ error: result.error.problem, ...result.error }, { status });
   }
   return NextResponse.json({ ok: true });

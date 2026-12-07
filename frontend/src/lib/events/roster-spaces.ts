@@ -10,8 +10,14 @@
  * required if any track requires them. A track with no Required or Optional
  * group puts nobody on, and takes everyone on the roster.
  *
- * Someone added by hand is in the space picked for them, and the rules never
- * move or remove them (`roster.ts`).
+ * Beside the three spaces, a track's Leader Choice names people who manage
+ * someone; each decides for their own org on that track (`leader-choice.ts`).
+ * A leader's choice beats the track's rules: Required or Optional puts the
+ * person on the track as that, and No keeps them off it. A track with a Leader
+ * Choice puts on only whom its groups or its leaders do.
+ *
+ * Someone added by hand is in the space picked for them, and neither the rules
+ * nor a leader moves or removes them (`roster.ts`).
  */
 
 import "server-only";
@@ -23,8 +29,10 @@ import {
   EVENT_LIMITS,
   ROSTER_SPACES,
   employees,
+  eventLeaderChoices,
   eventRuleGroups,
   eventTrackGroups,
+  eventTrackLeaders,
   eventTracks,
   type EventRule,
   type RosterSpace,
@@ -92,11 +100,14 @@ type RuleSource = { match: RuleMatch; rules: EventRule[] };
 /** Each space's groups as rules to match, for one track. */
 export type SpaceRules = Record<RosterSpace, RuleSource[]>;
 
-/** One track's rules, by its id. */
-export type TrackRules = { trackId: string; rules: SpaceRules };
+/** One track's rules, by its id, and whether it has a Leader Choice: leaders, or choices they saved. */
+export type TrackRules = { trackId: string; rules: SpaceRules; chooses: boolean };
 
 /** Whether a track's spaces put anyone on: a Required or Optional group. Ignored alone only takes people off. */
 export const includesAnyone = (rules: SpaceRules): boolean => rules.required.length + rules.optional.length > 0;
+
+/** Whether a track puts anyone on: a Required or Optional group, or a Leader Choice. Otherwise it takes the whole roster. */
+export const putsAnyoneOn = (t: TrackRules): boolean => includesAnyone(t.rules) || t.chooses;
 
 /** Every track of an event with the rules in its spaces, in the event's order. */
 export async function eventTrackRules(eventId: string): Promise<TrackRules[]> {
@@ -107,6 +118,16 @@ export async function eventTrackRules(eventId: string): Promise<TrackRules[]> {
     .orderBy(eventTracks.position, eventTracks.createdAt)
     .limit(EVENT_LIMITS.tracks);
   if (tracks.length === 0) return [];
+  const ids = tracks.map((t) => t.id);
+  const choosing = await db.execute<{ id: string }>(sql`
+    select t.id::text as id from ${eventTracks} t
+     where t.id in (${sql.join(
+       ids.map((id) => sql`${id}::uuid`),
+       sql`, `,
+     )})
+       and (exists (select 1 from ${eventTrackLeaders} l where l.track_id = t.id)
+            or exists (select 1 from ${eventLeaderChoices} c where c.track_id = t.id))`);
+  const chooses = new Set(choosing.rows.map((r) => r.id));
   const rows = await db
     .select({
       trackId: eventTrackGroups.trackId,
@@ -125,7 +146,7 @@ export async function eventTrackRules(eventId: string): Promise<TrackRules[]> {
     .limit(EVENT_LIMITS.spaceGroups * ROSTER_SPACES.length * EVENT_LIMITS.tracks);
   const byTrack = new Map(tracks.map((t) => [t.id, { required: [], optional: [], ignored: [] } as SpaceRules]));
   for (const r of rows) byTrack.get(r.trackId)?.[r.space].push({ match: r.match, rules: r.rules });
-  return tracks.map((t) => ({ trackId: t.id, rules: byTrack.get(t.id)! }));
+  return tracks.map((t) => ({ trackId: t.id, rules: byTrack.get(t.id)!, chooses: chooses.has(t.id) }));
 }
 
 /** An employee row matching any of `groups`, or false for none. */
@@ -156,18 +177,45 @@ function requiredOnTrack(rules: SpaceRules): SQL {
   return sql`(coalesce(${anyOf(rules.required)}, false) and ${notIgnored(rules)})`;
 }
 
+/** The choice a leader saved for `email` on a track, or null for none. */
+export const choiceOn = (trackId: string, email: SQL): SQL =>
+  sql`(select c.choice from ${eventLeaderChoices} c where c.track_id = ${trackId}::uuid and c.email = ${email})`;
+
+/** An employee row a track puts on now: by a leader's choice where there is one, by its rules otherwise. */
+function onTrackNow(t: TrackRules): SQL {
+  return sql`coalesce(${choiceOn(t.trackId, sql`${employees.email}`)} <> 'no', ${onTrack(t.rules)})`;
+}
+
+/** An employee row a track requires now: by a leader's choice where there is one, by its rules otherwise. */
+function requiredNow(t: TrackRules): SQL {
+  return sql`coalesce(${choiceOn(t.trackId, sql`${employees.email}`)} = 'required', ${requiredOnTrack(t.rules)})`;
+}
+
+/**
+ * Where a track's rules alone place an employee row: `required`, `optional`, `ignored` when an Ignored group
+ * matches them, or null when its rules say nothing about them. Use it where `employees` is in the query.
+ */
+export function ruleStatus(rules: SpaceRules): SQL {
+  return sql`(case when coalesce(${anyOf(rules.ignored)}, false) then 'ignored'
+                   when coalesce(${anyOf(rules.required)}, false) then 'required'
+                   when coalesce(${anyOf(rules.optional)}, false) then 'optional' end)`;
+}
+
 /** Whether any of `tracks` puts anyone on the roster. */
-export const anyIncludes = (tracks: TrackRules[]): boolean => tracks.some((t) => includesAnyone(t.rules));
+export const anyIncludes = (tracks: TrackRules[]): boolean => tracks.some(putsAnyoneOn);
 
 /** An employee row some track puts on the roster. */
-export const inScope = (tracks: TrackRules[]): SQL => either(tracks.filter((t) => includesAnyone(t.rules)).map((t) => onTrack(t.rules)));
+export const inScope = (tracks: TrackRules[]): SQL => either(tracks.filter(putsAnyoneOn).map(onTrackNow));
 
 /** Emails some track puts on the roster, as a subquery. */
 export const emailsInScope = (tracks: TrackRules[]): SQL => sql`(select ${employees.email} from ${employees} where ${inScope(tracks)})`;
 
 /** Emails some track requires, as a subquery: everyone else the tracks put on is optional. */
 export const emailsRequired = (tracks: TrackRules[]): SQL =>
-  sql`(select ${employees.email} from ${employees} where ${either(tracks.map((t) => requiredOnTrack(t.rules)))})`;
+  sql`(select ${employees.email} from ${employees} where ${either(tracks.map(requiredNow))})`;
 
 /** Emails one track puts on, as a subquery. */
-export const emailsOnTrack = (rules: SpaceRules): SQL => sql`(select ${employees.email} from ${employees} where ${onTrack(rules)})`;
+export const emailsOnTrack = (t: TrackRules): SQL => sql`(select ${employees.email} from ${employees} where ${onTrackNow(t)})`;
+
+/** Emails one track requires, as a subquery: anyone else it puts on is optional on it. */
+export const emailsRequiredOnTrack = (t: TrackRules): SQL => sql`(select ${employees.email} from ${employees} where ${requiredNow(t)})`;

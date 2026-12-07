@@ -20,6 +20,7 @@ import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
 import { cn } from "@/lib/utils";
 import { INLINE_SELECT } from "@/components/ui/inline-select";
+import { Select } from "@/components/ui/select";
 
 const SELECT = cn(INLINE_SELECT, "w-auto px-2 disabled:cursor-wait");
 
@@ -70,7 +71,7 @@ export function ResponsesView({
   return (
     <motion.div variants={staggerParent(0.05)} initial="hidden" animate="show" className="space-y-6">
       <motion.div variants={riseChild} className="flex flex-wrap items-center gap-3">
-        <select
+        <Select
           aria-label="Form"
           value={form}
           disabled={pending}
@@ -83,10 +84,10 @@ export function ResponsesView({
               {INTAKE_FORM_LABELS[id]}
             </option>
           ))}
-        </select>
+        </Select>
         <TableSearch value={query.q} placeholder="Search names, emails and answers" label="Search responses" className="min-w-56 flex-1" />
         <div role="group" aria-label="Filter by an answer" className="flex flex-wrap items-center gap-2">
-          <select
+          <Select
             aria-label="Question"
             value={chosen?.id ?? ""}
             disabled={pending}
@@ -99,9 +100,9 @@ export function ResponsesView({
                 {q.title}
               </option>
             ))}
-          </select>
+          </Select>
           {chosen && (
-            <select
+            <Select
               aria-label="Answer"
               value={filter?.answer ?? ""}
               disabled={pending}
@@ -114,7 +115,7 @@ export function ResponsesView({
                   {o}
                 </option>
               ))}
-            </select>
+            </Select>
           )}
           {pending && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
         </div>

@@ -19,6 +19,8 @@ import { runSlackSync } from "@/lib/cohorts/slack-sync";
 import { STATUS_FOR, syncHibobEmployees } from "@/lib/evals/hibob";
 import { syncWorkdayEmployees } from "@/lib/evals/workday";
 import { runMeetingSync, SYNC_STATUS_FOR } from "@/lib/evals/meeting-sync";
+import { runAllEventMeetings } from "@/lib/events/meetings";
+import { runEventLeaderReminders } from "@/lib/events/leader-reminders";
 import { runEventRsvpReminders } from "@/lib/events/rsvp-reminders";
 import { REMINDER_STATUS_FOR, runDiagnosticReminders } from "@/lib/iris/reminders";
 import { runTeamReplies } from "@/lib/val/dispatch";
@@ -65,17 +67,24 @@ export const TIMED_JOB_RUNS: Record<string, TimedJobRun> = {
     describe: (body) => (typeof body.count === "number" ? `${body.count} employees synced` : null),
   },
 
-  /** Sync Now on eVals Settings → Google Meetings, without preview. */
+  /**
+   * Sync Now on eVals Settings → Google Meetings, without preview, then each
+   * event's Meetings tab sync; the events' failure is logged on their tabs and
+   * does not fail the job.
+   */
   "google-meetings-sync": {
     async run({ deadline }) {
       const result = await runMeetingSync("schedule", null, deadline);
+      const eventMeetings = await runAllEventMeetings(deadline).catch((err: unknown) => ({
+        error: err instanceof Error ? err.message : String(err),
+      }));
       if (!result.ok) {
         return NextResponse.json(
           { error: result.error, detail: result.detail, runId: result.runId },
           { status: SYNC_STATUS_FOR[result.error] },
         );
       }
-      return NextResponse.json(result);
+      return NextResponse.json({ ...result, eventMeetings });
     },
     describe: (body) => {
       if (typeof body.invited !== "number" || typeof body.removed !== "number") return null;
@@ -88,12 +97,17 @@ export const TIMED_JOB_RUNS: Record<string, TimedJobRun> = {
   "event-rsvp-reminders": {
     async run({ appUrl, deadline }) {
       const result = await runEventRsvpReminders(deadline, appUrl);
-      if (result.events === 0 && result.note === null) return NextResponse.json({ skipped: "No event had reminders due" });
-      return NextResponse.json(result);
+      // Daily Leader Reminders go out on the same tick, after the RSVP reminders.
+      const leaders = await runEventLeaderReminders(deadline, appUrl);
+      if (result.events === 0 && result.note === null && leaders.events === 0 && leaders.note === null)
+        return NextResponse.json({ skipped: "No event had reminders due" });
+      return NextResponse.json({ ...result, leaders });
     },
     describe: (body) => {
       if (typeof body.messaged !== "number") return null;
-      const summary = `${body.messaged} reminded, ${body.notInSlack} not in Slack, ${body.failed} failed`;
+      let summary = `${body.messaged} reminded, ${body.notInSlack} not in Slack, ${body.failed} failed`;
+      const leaders = body.leaders as { messaged?: unknown } | undefined;
+      if (leaders && typeof leaders.messaged === "number" && leaders.messaged > 0) summary += `; ${leaders.messaged} leaders reminded`;
       return body.dryRun === true ? `Dry run: ${summary}` : summary;
     },
   },

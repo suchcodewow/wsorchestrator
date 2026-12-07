@@ -31,7 +31,6 @@ export type RsvpView = {
   location: string;
   startDate: string;
   endDate: string;
-  open: boolean;
   tracks: { name: string; startDate: string; endDate: string }[];
   /** The first check-in and last check-out of the hotel Harness books, or null if it books none. */
   hotel: { from: string; to: string } | null;
@@ -43,6 +42,8 @@ export type RsvpView = {
   answers: IntakeAnswers;
   hotelArrival: string | null;
   hotelDeparture: string | null;
+  /** The days an organizer set for them, which they cannot change here. */
+  hotelSet: { arrival: string; departure: string } | null;
   submittedAt: string | null;
 };
 
@@ -53,7 +54,6 @@ const ERRORS: Record<string, string> = {
   required: "Answer every question marked with *.",
   not_an_option: "One of your answers is not one the form offers. The form may have changed: reload the page.",
   not_a_name: "Give a first name only: letters, with no spaces.",
-  closed: "The RSVP has closed.",
   not_on_roster: "You are no longer on this event's list.",
   hotel_dates: "Pick both hotel dates, checking out after you check in, or neither.",
   reason_required: "Say why you can't attend.",
@@ -165,7 +165,7 @@ export function RsvpFiller({ rsvp }: { rsvp: RsvpView }) {
     });
     const unwritten = questions.filter((q) => unwrittenOther(q, out));
     const wrong = [...unanswered, ...unwritten];
-    const hotelWrong = Boolean(rsvp.hotel) && (!arrival !== !departure || (arrival !== "" && departure <= arrival));
+    const hotelWrong = Boolean(rsvp.hotel) && !rsvp.hotelSet && (!arrival !== !departure || (arrival !== "" && departure <= arrival));
     setMissing(new Set([...wrong.map((q) => q.id), ...(hotelWrong ? [HOTEL] : [])]));
     if (wrong.length > 0) {
       setError(ERRORS.required!);
@@ -176,7 +176,9 @@ export function RsvpFiller({ rsvp }: { rsvp: RsvpView }) {
       return;
     }
     const hotelDates =
-      rsvp.hotel && arrival ? { hotelArrival: arrival, hotelDeparture: departure } : { hotelArrival: null, hotelDeparture: null };
+      rsvp.hotel && !rsvp.hotelSet && arrival
+        ? { hotelArrival: arrival, hotelDeparture: departure }
+        : { hotelArrival: null, hotelDeparture: null };
     setBusy("save");
     setError(null);
     try {
@@ -242,26 +244,20 @@ export function RsvpFiller({ rsvp }: { rsvp: RsvpView }) {
       <motion.div variants={riseChild} className="space-y-1.5">
         <h1 className="text-3xl font-medium tracking-tight">{rsvp.name}</h1>
         <p className="text-sm text-muted-foreground">
-          {[formatDays(rsvp.startDate, rsvp.endDate), rsvp.location].filter(Boolean).join(" · ")}
+          {[formatDays(rsvp.startDate, rsvp.endDate), rsvp.location.replace(/_/g, " ")].filter(Boolean).join(" · ")}
         </p>
       </motion.div>
 
-      <fieldset disabled={!rsvp.open || busy !== null} className="min-w-0 space-y-6">
+      <fieldset disabled={busy !== null} className="min-w-0 space-y-6">
         <motion.div variants={riseChild} className="divide-y overflow-hidden rounded-2xl border bg-card shadow-sm">
-          {(rsvp.form.introduction || savedAt || !rsvp.open) && (
+          {(rsvp.form.introduction || savedAt) && (
             <div className="space-y-3 px-5 py-4 text-sm leading-relaxed">
               {rsvp.form.introduction && (
                 <p className="whitespace-pre-line">
                   <Rich text={rsvp.form.introduction} />
                 </p>
               )}
-              {!rsvp.open ? (
-                <p className="text-muted-foreground">
-                  The RSVP is closed{attending === null ? "." : `; your answer was that you are ${attending ? "" : "not "}coming.`}
-                </p>
-              ) : (
-                savedAt && <p className="text-muted-foreground">Answered {formatWhen(savedAt)}. Change anything below and save again.</p>
-              )}
+              {savedAt && <p className="text-muted-foreground">Answered {formatWhen(savedAt)}. Change anything below and save again.</p>}
             </div>
           )}
 
@@ -279,11 +275,11 @@ export function RsvpFiller({ rsvp }: { rsvp: RsvpView }) {
             </div>
           )}
 
-          {rsvp.open && declining && why}
+          {declining && why}
 
-          {rsvp.open && attending === null && !declining && choice}
+          {attending === null && !declining && choice}
 
-          {rsvp.open && attending === false && !declining && (
+          {attending === false && !declining && (
             <div className="space-y-3 px-5 py-4">
               <p role="status" className="flex items-center gap-2 text-sm font-medium">
                 <CheckCircle2 className="size-4 text-brand" />
@@ -301,33 +297,40 @@ export function RsvpFiller({ rsvp }: { rsvp: RsvpView }) {
             <fieldset className={cn("space-y-3 px-5 py-4", missing.has(HOTEL) && "bg-destructive/5")}>
               <legend className="sr-only">Hotel</legend>
               <p className="text-sm font-medium">
-                Harness will book the hotel. International attendees can book up to 2 days before the event.
+                Harness will book the hotel, from the day before your first session to the day after your last.
               </p>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <FloatingField
-                  id="rsvp-arrival"
-                  label="Arrival"
-                  type="date"
-                  value={arrival}
-                  min={rsvp.hotel.from}
-                  max={shiftDay(rsvp.hotel.to, -1)}
-                  onChange={(e) => {
-                    setArrival(e.target.value);
-                    if (departure && e.target.value && departure <= e.target.value) setDeparture("");
-                  }}
-                  className="datetime-field tabular-nums"
-                />
-                <FloatingField
-                  id="rsvp-departure"
-                  label="Departure"
-                  type="date"
-                  value={departure}
-                  min={arrival ? shiftDay(arrival, 1) : shiftDay(rsvp.hotel.from, 1)}
-                  max={rsvp.hotel.to}
-                  onChange={(e) => setDeparture(e.target.value)}
-                  className="datetime-field tabular-nums"
-                />
-              </div>
+              {rsvp.hotelSet ? (
+                <p className="text-sm">
+                  Your hotel is booked from {formatDays(rsvp.hotelSet.arrival, rsvp.hotelSet.departure).replace(" – ", " to ")}. Ask the
+                  organizers to change it.
+                </p>
+              ) : (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <FloatingField
+                    id="rsvp-arrival"
+                    label="Arrival"
+                    type="date"
+                    value={arrival}
+                    min={rsvp.hotel.from}
+                    max={shiftDay(rsvp.hotel.to, -1)}
+                    onChange={(e) => {
+                      setArrival(e.target.value);
+                      if (departure && e.target.value && departure <= e.target.value) setDeparture("");
+                    }}
+                    className="datetime-field tabular-nums"
+                  />
+                  <FloatingField
+                    id="rsvp-departure"
+                    label="Departure"
+                    type="date"
+                    value={departure}
+                    min={arrival ? shiftDay(arrival, 1) : shiftDay(rsvp.hotel.from, 1)}
+                    max={rsvp.hotel.to}
+                    onChange={(e) => setDeparture(e.target.value)}
+                    className="datetime-field tabular-nums"
+                  />
+                </div>
+              )}
               {missing.has(HOTEL) && <p className="text-xs text-destructive">{ERRORS.hotel_dates}</p>}
             </fieldset>
           )}
@@ -375,7 +378,7 @@ export function RsvpFiller({ rsvp }: { rsvp: RsvpView }) {
           </motion.p>
         )}
 
-        {rsvp.open && attending && (
+        {attending && (
           <motion.div variants={riseChild} className="flex flex-wrap items-center gap-3">
             <Button type="submit" variant="brand" disabled={busy !== null}>
               {busy === "save" ? <Loader2 className="animate-spin" /> : savedAt ? <Save /> : <Send />}

@@ -18,6 +18,7 @@ import { HAS_OPTIONS, HAS_OTHER, KIND_LABELS } from "@/lib/logistics/intake-valu
 import { riseChild } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { INLINE_SELECT } from "@/components/ui/inline-select";
+import { Select } from "@/components/ui/select";
 
 export const QUESTION_SELECT = cn(INLINE_SELECT, "px-2");
 
@@ -99,7 +100,7 @@ export function QuestionListEditor<Q extends EditableQuestion>({
                 maxLength={INTAKE_LIMITS.title}
                 onChange={(e) => change(q.id, { title: e.target.value } as Partial<Q>)}
               />
-              <select
+              <Select
                 aria-label={`Question ${i + 1} kind`}
                 value={q.kind}
                 onChange={(e) => setKind(q, e.target.value as IntakeQuestionKind)}
@@ -110,7 +111,7 @@ export function QuestionListEditor<Q extends EditableQuestion>({
                     {KIND_LABELS[k]}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
           </div>
 

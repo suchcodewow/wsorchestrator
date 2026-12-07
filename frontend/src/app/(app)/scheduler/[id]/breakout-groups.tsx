@@ -28,6 +28,7 @@ import { Crown, DoorOpen, Eraser, Loader2, WandSparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FloatingSelect } from "@/components/ui/floating-field";
 import { INLINE_SELECT } from "@/components/ui/inline-select";
+import { Select } from "@/components/ui/select";
 import { AUDIENCE_TRACKS, SCHEDULE_LIMITS, type ScheduleTrack, type SessionAudience } from "@/db/schema";
 import { STAGE_LABELS } from "@/lib/evals/assessment-values";
 import type { RoomRow } from "@/lib/scheduler/facilities";
@@ -519,7 +520,7 @@ function RoomSelect({
 }) {
   const mine = value ? (busy.get(value) ?? []) : [];
   return (
-    <select
+    <Select
       aria-label={label}
       value={value ?? ""}
       onChange={(e) => onChange(e.target.value || null)}
@@ -544,6 +545,6 @@ function RoomSelect({
           </option>
         );
       })}
-    </select>
+    </Select>
   );
 }

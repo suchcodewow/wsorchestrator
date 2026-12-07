@@ -20,7 +20,7 @@ import { bootcampRegistrations, bootcamps, events } from "@/db/schema";
 import { addAttendee, removeAttendee } from "@/lib/cohorts/additions";
 import { createEvent, eventInputSchema, eventTracksOf } from "@/lib/events/events";
 import { addEmployee } from "@/lib/events/roster";
-import { myRsvp, rsvpSummary, saveAttendance, saveRsvp, setRsvpOpen } from "@/lib/events/rsvp";
+import { myRsvp, rsvpSummary, saveAttendance, saveRsvp } from "@/lib/events/rsvp";
 import { nextClassOf } from "@/lib/cohorts/registrations";
 import { attendMyIntake, getMyIntake } from "@/lib/logistics/intake";
 import { DIETARY_KEYS } from "@/lib/logistics/intake-values";
@@ -53,7 +53,6 @@ describe("an event's RSVP", () => {
     ana = await scope.createEmployee("ana");
     ben = await scope.createEmployee("ben");
     for (const email of [ana, ben]) assert.ok((await addEmployee(eventId, admin.id, email, [main])).ok);
-    assert.deepEqual(await setRsvpOpen(eventId, true), { ok: true });
   });
   after(async () => {
     await db.delete(events).where(eq(events.id, eventId));
@@ -100,14 +99,12 @@ describe("an event's RSVP", () => {
     );
   });
 
-  test("saves No as coming no longer, with nothing kept, and refuses once closed", async () => {
+  test("saves No as coming no longer, with nothing kept", async () => {
     // Added by hand, Ben is required, so a No says why.
     assert.deepEqual(await saveAttendance(eventId, ben, false), { ok: false, error: { problem: "reason_required" } });
     assert.deepEqual(await saveAttendance(eventId, ben, false, "Customer visit"), { ok: true });
     const mine = (await myRsvp(eventId, ben))!;
     assert.deepEqual([mine.attending, mine.answers], [false, {}]);
-    await setRsvpOpen(eventId, false);
-    assert.deepEqual(await saveAttendance(eventId, ben, true), { ok: false, error: { problem: "closed" } });
     const stranger = await scope.createEmployee("stranger");
     assert.deepEqual(await saveAttendance(eventId, stranger, true), { ok: false, error: { problem: "not_on_roster" } });
   });

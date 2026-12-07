@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { formatWhen } from "@/lib/format-values";
 import { ToolLogo } from "../../games/guess-who/tool-logo";
 import { INLINE_SELECT } from "@/components/ui/inline-select";
+import { Select } from "@/components/ui/select";
 
 const SELECT = cn(INLINE_SELECT, "px-2.5");
 
@@ -152,7 +153,7 @@ export function GuessWhoSettingsForm({
                   >
                     {team === "red" ? "Red" : "Blue"}
                   </span>
-                  <select
+                  <Select
                     aria-label={`Round ${i + 1} ${team} mystery tool`}
                     value={r[team]}
                     onChange={(e) => setRound(i, team, e.target.value)}
@@ -164,7 +165,7 @@ export function GuessWhoSettingsForm({
                         {t.name}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </label>
               ))}
               <Button

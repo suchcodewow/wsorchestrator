@@ -18,14 +18,17 @@ import { EmployeePicker } from "@/components/employee-picker";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { FloatingField, FloatingSelect } from "@/components/ui/floating-field";
-import { EVENT_ACCESS_LEVELS, EVENT_LIMITS, EVENT_REGIONS, EVENT_STATUSES, type EventAccessLevel, type EventStatus } from "@/db/schema";
+import { EVENT_ACCESS_LEVELS, EVENT_LIMITS, EVENT_STATUSES, type EventAccessLevel, type EventStatus } from "@/db/schema";
 import type { EventDetail, TrackRow, TrackSource } from "@/lib/events/events";
 import { ACCESS_LEVEL_LABELS } from "@/lib/events/levels";
+import { INTERNATIONAL_EARLY_DAYS, MAX_EARLY_ARRIVAL_ZONES } from "@/lib/events/regions";
+import { timeZoneChoices } from "@/lib/timezones";
 import { daysFrom, hotelDatesError, shiftDay, trackDaysOf } from "@/lib/events/track-dates";
 import { riseChild, staggerParent } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { EVENT_STATUS_LABELS, formatDays } from "./format";
-import { EMPTY_SPACES, RosterSpacesRows, type RosterSpaceDraft } from "./roster-spaces-rows";
+import { EMPTY_SPACES, RosterSpacesRows, type LeaderDraft, type RosterSpaceDraft } from "./roster-spaces-rows";
+import { Select } from "@/components/ui/select";
 
 type TrackDraft = {
   key: string;
@@ -36,6 +39,8 @@ type TrackDraft = {
   endDate: string;
   /** The rule groups in each of its spaces, by id. */
   spaces: RosterSpaceDraft;
+  /** Its Leader Choice. */
+  leaders: LeaderDraft[];
   copyFrom?: string;
   /** What copyFrom names, to show. */
   copyLabel?: string;
@@ -52,13 +57,14 @@ const ROW_DATE =
   "datetime-field h-8 rounded-md border bg-field px-2 text-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/50";
 
 const ERRORS: Record<string, string> = {
-  invalid: "Check the name, the region, the hotel's dates and every track: each needs a name and dates.",
+  invalid: "Check the name, the time zone, the hotel's dates and every track: each needs a name and dates.",
   invalid_dates: "Check the tracks' dates.",
   unknown_track: "A track it copies from is no longer there; pick another.",
   unknown_reference: "The facility or a rule group was removed; pick another.",
   duplicate_staff: "Someone is on the Additional Staff twice.",
   admin_only: "Only an Events Administrator adds or removes someone at Admin.",
   not_found: "Someone removed this event.",
+  not_leader: "Everyone in a Leader Choice must manage someone.",
 };
 
 const key = () => crypto.randomUUID();
@@ -70,6 +76,7 @@ const newTrack = (list: TrackDraft[]): TrackDraft => ({
   startDate: list[0]?.startDate ?? "",
   endDate: list[0]?.endDate ?? "",
   spaces: EMPTY_SPACES,
+  leaders: [],
   sessions: 0,
 });
 
@@ -83,6 +90,7 @@ const draftOf = (t: TrackRow): Omit<TrackDraft, "key"> => ({
     optional: t.spaces.optional.map((g) => g.id),
     ignored: t.spaces.ignored.map((g) => g.id),
   },
+  leaders: t.leaders,
   sessions: t.sessions,
 });
 
@@ -173,6 +181,9 @@ function EventForm({
   const [loaded, setLoaded] = useState(eventId === null);
   const [name, setName] = useState("");
   const [location, setLocation] = useState("");
+  const [earlyArrival, setEarlyArrival] = useState(false);
+  /** Kept as typed so the box can be cleared; a number once it is saved. */
+  const [earlyZones, setEarlyZones] = useState("3");
   const [status, setStatus] = useState<EventStatus>("active");
   const [facilityId, setFacilityId] = useState<string | null>(null);
   const [hotel, setHotel] = useState(false);
@@ -201,7 +212,9 @@ function EventForm({
           }
           const e = (await eventRes.json()) as EventDetail;
           setName(e.name);
-          setLocation((EVENT_REGIONS as readonly string[]).includes(e.location) ? e.location : "");
+          setLocation(e.location);
+          setEarlyArrival(e.earlyArrival);
+          setEarlyZones(String(e.earlyArrivalZones));
           setStatus(e.status);
           setFacilityId(e.facilityId);
           setHotel(e.hotelFrom !== null);
@@ -269,6 +282,8 @@ function EventForm({
     const body = {
       name,
       location,
+      earlyArrival,
+      earlyArrivalZones: Number(earlyZones),
       status,
       facilityId,
       hotelFrom: hotel ? hotelFrom : null,
@@ -279,6 +294,7 @@ function EventForm({
         startDate: t.startDate,
         endDate: t.endDate,
         spaces: t.spaces,
+        leaders: t.leaders.map((l) => l.email),
         ...(!t.id && t.copyFrom ? { copyFrom: t.copyFrom } : {}),
       })),
       ...(managesStaff && { staff: staff.map(({ email, level }) => ({ email, level })) }),
@@ -306,6 +322,9 @@ function EventForm({
   const counted = countedDates(tracks);
   const datesError = counted && "error" in counted ? counted.error : null;
   const hotelError = hotel && hotelFrom && hotelTo ? hotelDatesError(hotelFrom, hotelTo) : null;
+  const zonesReady =
+    !earlyArrival ||
+    (earlyZones !== "" && Number.isInteger(Number(earlyZones)) && Number(earlyZones) >= 0 && Number(earlyZones) <= MAX_EARLY_ARRIVAL_ZONES);
   const hotelReady = !hotel || (hotelFrom !== "" && hotelTo !== "" && hotelError === null);
 
   return (
@@ -345,13 +364,13 @@ function EventForm({
                 required
                 autoFocus
               />
-              <FloatingSelect id="ev-location" label="Location" value={location} required onChange={(e) => setLocation(e.target.value)}>
+              <FloatingSelect id="ev-location" label="Time zone" value={location} required onChange={(e) => setLocation(e.target.value)}>
                 <option value="" disabled hidden>
-                  Pick a region
+                  Pick a time zone
                 </option>
-                {EVENT_REGIONS.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
+                {timeZoneChoices(undefined, location).map((z) => (
+                  <option key={z.value} value={z.value}>
+                    {z.label}
                   </option>
                 ))}
               </FloatingSelect>
@@ -380,6 +399,31 @@ function EventForm({
                   ))}
                 </FloatingSelect>
               )}
+            </motion.div>
+
+            <motion.div variants={riseChild} className="flex flex-wrap items-center gap-x-2 gap-y-2 text-sm">
+              <label className="flex cursor-pointer items-center gap-3 font-medium">
+                <input
+                  type="checkbox"
+                  checked={earlyArrival}
+                  onChange={(e) => setEarlyArrival(e.target.checked)}
+                  className="size-3.5 accent-brand"
+                />
+                Allow attendees more than
+              </label>
+              <input
+                type="number"
+                aria-label="Time zones away"
+                value={earlyZones}
+                min={0}
+                max={MAX_EARLY_ARRIVAL_ZONES}
+                disabled={!earlyArrival}
+                onChange={(e) => setEarlyZones(e.target.value)}
+                className="h-8 w-16 rounded-md border bg-card px-2 text-sm tabular-nums disabled:opacity-50"
+              />
+              <span className={cn("font-medium", !earlyArrival && "text-muted-foreground")}>
+                time zones away to arrive up to {INTERNATIONAL_EARLY_DAYS} days early.
+              </span>
             </motion.div>
 
             <motion.div variants={riseChild} className="grid gap-1">
@@ -424,7 +468,7 @@ function EventForm({
                 <div className="flex items-center justify-between gap-3 bg-muted/40 pr-2">
                   <Section title="Tracks" className="bg-transparent" />
                   {sources.length > 0 && (
-                    <select
+                    <Select
                       aria-label="Copy tracks from another event"
                       value=""
                       onChange={(e) => {
@@ -439,7 +483,7 @@ function EventForm({
                           {s.eventName} ({s.tracks.length})
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   )}
                 </div>
                 {tracks.map((t, i) => (
@@ -489,6 +533,8 @@ function EventForm({
                         ruleGroups={ruleGroups}
                         value={t.spaces}
                         onChange={(spaces) => change(t.key, { spaces })}
+                        leaders={t.leaders}
+                        onLeadersChange={(leaders) => change(t.key, { leaders })}
                       />
                     </div>
                     {((t.copyLabel && !t.id) || (t.id && t.sessions > 0)) && (
@@ -565,7 +611,7 @@ function EventForm({
                           <div className="truncate font-medium">{a.name || a.email}</div>
                           {a.name && <div className="truncate text-xs text-muted-foreground">{a.email}</div>}
                         </div>
-                        <select
+                        <Select
                           aria-label={`${a.name || a.email}'s level`}
                           value={a.level}
                           disabled={fixed}
@@ -581,7 +627,7 @@ function EventForm({
                               {ACCESS_LEVEL_LABELS[l]}
                             </option>
                           ))}
-                        </select>
+                        </Select>
                         <Button
                           type="button"
                           variant="ghost"
@@ -621,7 +667,14 @@ function EventForm({
               type="submit"
               variant="brand"
               disabled={
-                pending || !name.trim() || !location || !hotelReady || !counted || datesError !== null || tracks.some((t) => !t.name.trim())
+                pending ||
+                !name.trim() ||
+                !location ||
+                !zonesReady ||
+                !hotelReady ||
+                !counted ||
+                datesError !== null ||
+                tracks.some((t) => !t.name.trim())
               }
             >
               {pending && <Loader2 className="animate-spin" />}

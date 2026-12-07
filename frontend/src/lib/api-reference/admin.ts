@@ -3872,13 +3872,13 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         query: [
           {
             name: "match",
-            type: `"all" | "person"`,
-            note: "What q searches. person: only the name and email, as the people pickers search. Default all.",
+            type: `"all" | "person" | "manager"`,
+            note: "What q searches. person: only the name and email, as the people pickers search. manager: the same, among those with someone still at the company reporting to them, as an event's Leader Choice picker searches. Default all.",
           },
           ...listQuery(EMPLOYEE_LIST.sorts, "the name, email, title, department, site, or the manager's name or email"),
         ],
         returns: `{ people: { id, email, fullName, nameChosen: boolean, title, department, site, reportsToEmail, reportsToName, startDate, activeEffectiveDate }[], ${PAGE_FIELDS}, total: number, syncedAt: ISO 8601 string | null }`,
-        errors: [{ status: 400, error: "invalid_match", when: "match is not all or person" }],
+        errors: [{ status: 400, error: "invalid_match", when: "match is not all, person or manager" }],
       },
       {
         method: "GET",

@@ -33,7 +33,7 @@ import {
   updateRosterEntry,
   type RosterFilter,
 } from "@/lib/events/roster";
-import { myRsvp, saveAttendance, saveRsvp, setRsvpOpen } from "@/lib/events/rsvp";
+import { myRsvp, saveAttendance, saveRsvp } from "@/lib/events/rsvp";
 import { EVENT_ROSTER_LIST } from "@/lib/list-specs";
 import { parseListQuery } from "@/lib/paging";
 import { PERSONAS } from "../support/access";
@@ -103,6 +103,44 @@ describe("a roster from rules", () => {
     await db.update(employees).set({ active: false }).where(eq(employees.email, ben));
     await markLeavers(created.id);
     assert.deepEqual(await rosterOf(created.id, names), [`${ana}: rule, Breakout+Social`, `${ben}: rule left, Main+Social`]);
+  });
+});
+
+describe("required or optional on each track", () => {
+  test("someone is required on one track and optional on another, required overall, and a hand-picked space covers every track", async () => {
+    const admin = await scope.createUser("pertrack", PERSONAS.eventsAdmin);
+    const ana = await scope.createEmployee("pt-ana");
+    const ben = await scope.createEmployee("pt-ben");
+    const must = await group(admin.id, `${scope}-pt-must`, [ana]);
+    const invited = await group(admin.id, `${scope}-pt-invited`, [ana, ben]);
+    const created = await createEvent(
+      admin.id,
+      eventInputSchema.parse({
+        name: "Per track",
+        tracks: [
+          { name: "SKO", startDate: "2026-12-15", endDate: "2026-12-16", spaces: { required: [must] } },
+          { name: "SL2", startDate: "2026-12-17", endDate: "2026-12-17", spaces: { optional: [invited] } },
+        ],
+      }),
+    );
+    assert.ok(created.ok, JSON.stringify(created));
+    const names = new Map((await eventTracksOf(created.id)).map((t) => [t.id, t.name]));
+    const perTrack = async (email: string) => {
+      const page = await listRoster(created.id, parseListQuery(new URLSearchParams("q=" + email), EVENT_ROSTER_LIST), "in");
+      const row = page.rows.find((r) => r.email === email)!;
+      return { overall: row.attendance, tracks: row.tracks.map((t) => `${names.get(t)}: ${row.trackAttendance[t]}`).sort(), id: row.id };
+    };
+
+    const ana1 = await perTrack(ana);
+    assert.deepEqual([ana1.overall, ana1.tracks], ["required", ["SKO: required", "SL2: optional"]]);
+    const ben1 = await perTrack(ben);
+    assert.deepEqual([ben1.overall, ben1.tracks], ["optional", ["SL2: optional"]]);
+
+    // Picked by hand, it holds on every track; handed back to the rules, it goes track by track again.
+    assert.ok((await updateRosterEntry(created.id, ana1.id, { attendance: "optional" })).ok);
+    assert.deepEqual((await perTrack(ana)).tracks, ["SKO: optional", "SL2: optional"]);
+    assert.ok((await updateRosterEntry(created.id, ana1.id, { attendance: null })).ok);
+    assert.deepEqual((await perTrack(ana)).tracks, ["SKO: required", "SL2: optional"]);
   });
 });
 
@@ -213,7 +251,6 @@ describe("a track's three spaces", () => {
   });
 
   test("asks a reason of the required who decline, and lists them with it", async () => {
-    await setRsvpOpen(eventId, true);
     assert.deepEqual(await saveAttendance(eventId, ana, false), { ok: false, error: { problem: "reason_required" } });
     assert.deepEqual(await saveAttendance(eventId, ana, false, "   "), { ok: false, error: { problem: "reason_required" } });
     assert.deepEqual(
@@ -356,7 +393,6 @@ describe("when someone on a roster last changed", () => {
 
       await pause();
       assert.ok((await updateRosterEntry(eventId, moved.get(una)!.id, { notes: "Vegan" })).ok);
-      await setRsvpOpen(eventId, true);
       await pause();
       assert.deepEqual(await saveAttendance(eventId, vic, true), { ok: true });
       const after = await stamps();

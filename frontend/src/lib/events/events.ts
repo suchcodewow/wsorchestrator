@@ -13,7 +13,6 @@ import { db } from "@/db";
 import {
   EVENT_ACCESS_LEVELS,
   EVENT_LIMITS,
-  EVENT_REGIONS,
   EVENT_STATUSES,
   employees,
   additionalStaff,
@@ -32,8 +31,11 @@ import {
 } from "@/db/schema";
 import { noteAudit } from "@/lib/audit-context";
 import { namedOn } from "@/lib/events/access";
+import { managersAmong, setTrackLeaders, trackLeadersOf } from "@/lib/events/leader-choice";
 import { refreshRoster } from "@/lib/events/roster";
 import { NO_SPACES, rosterSpacesSchema, setTrackSpaces, trackSpacesOf, type RosterSpaceGroups } from "@/lib/events/roster-spaces";
+import { MAX_EARLY_ARRIVAL_ZONES } from "@/lib/events/regions";
+import { isTimeZone } from "@/lib/timezones";
 import { hotelDatesError, trackDatesOf, trackDaysOf, type TrackDays } from "@/lib/events/track-dates";
 import type { EventSort } from "@/lib/list-specs";
 import { pageWindow, toPage, type ListQuery, type Page } from "@/lib/paging";
@@ -118,6 +120,8 @@ export type TrackRow = {
   days: number;
   /** The rule groups in each of its spaces; with no Required or Optional group, it takes the whole roster. */
   spaces: RosterSpaceGroups;
+  /** Its Leader Choice: who decides for their own org on it, in name order. */
+  leaders: { email: string; name: string | null }[];
   sessions: number;
 };
 
@@ -126,7 +130,11 @@ export type EventStaffMember = { email: string; level: EventAccessLevel; name: s
 export type EventDetail = {
   id: string;
   name: string;
+  /** The IANA time zone it is held in, or blank. */
   location: string;
+  /** Whether those far from `location` may arrive two days early, and how many time zones away that is. */
+  earlyArrival: boolean;
+  earlyArrivalZones: number;
   startDate: string;
   endDate: string;
   status: EventStatus;
@@ -136,7 +144,6 @@ export type EventDetail = {
   hotelFrom: string | null;
   hotelTo: string | null;
   rosterRefreshedAt: Date | null;
-  rsvpOpen: boolean;
   rsvpIntroduction: string;
   rsvpQuestions: EventQuestion[];
   rsvpTemplateId: string | null;
@@ -160,8 +167,14 @@ export async function eventTracksOf(eventId: string): Promise<TrackRow[]> {
     .where(eq(eventTracks.eventId, eventId))
     .orderBy(asc(eventTracks.position), eventTracks.createdAt)
     .limit(EVENT_LIMITS.tracks);
-  const spaces = await trackSpacesOf(rows.map((t) => t.id));
-  return rows.map(({ eventStart, ...t }) => ({ ...t, spaces: spaces.get(t.id)!, ...trackDatesOf(eventStart, t) }));
+  const ids = rows.map((t) => t.id);
+  const [spaces, leaders] = await Promise.all([trackSpacesOf(ids), trackLeadersOf(ids)]);
+  return rows.map(({ eventStart, ...t }) => ({
+    ...t,
+    spaces: spaces.get(t.id)!,
+    leaders: leaders.get(t.id) ?? [],
+    ...trackDatesOf(eventStart, t),
+  }));
 }
 
 /** Everyone named on an event's Additional Staff, with the name HiBob or their account gives them. */
@@ -186,6 +199,8 @@ export async function getEvent(id: string): Promise<EventDetail | null> {
       id: events.id,
       name: events.name,
       location: events.location,
+      earlyArrival: events.earlyArrival,
+      earlyArrivalZones: events.earlyArrivalZones,
       startDate: events.startDate,
       endDate,
       status: events.status,
@@ -194,7 +209,6 @@ export async function getEvent(id: string): Promise<EventDetail | null> {
       hotelFrom: events.hotelFrom,
       hotelTo: events.hotelTo,
       rosterRefreshedAt: events.rosterRefreshedAt,
-      rsvpOpen: events.rsvpOpen,
       rsvpIntroduction: events.rsvpIntroduction,
       rsvpQuestions: events.rsvpQuestions,
       rsvpTemplateId: events.rsvpTemplateId,
@@ -214,7 +228,7 @@ export async function eventName(id: string): Promise<string | null> {
 
 // ─── Creating and changing ──────────────────────────────────────────────────
 
-const isoDay = z
+export const isoDay = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
   .refine((d) => !Number.isNaN(Date.parse(`${d}T00:00:00Z`)), "a date");
@@ -227,6 +241,8 @@ export const trackInputSchema = z.object({
   endDate: isoDay,
   /** The rule groups in each of its spaces; with no Required or Optional group, it takes the whole roster. */
   spaces: rosterSpacesSchema.default(NO_SPACES),
+  /** Its Leader Choice, by email: each must manage someone. Left out, a track it has keeps its own, and a new one has none. */
+  leaders: z.array(z.string().trim().toLowerCase().email().max(320)).max(EVENT_LIMITS.trackLeaders).optional(),
   /** For a new track: another event's track whose schedule it starts with. */
   copyFrom: z.string().uuid().optional(),
 });
@@ -253,8 +269,9 @@ function staffNamedAccess(raw: unknown): unknown {
   return { ...rest, staff: access };
 }
 
-/** A region, or blank for none. */
-const regionSchema = z.union([z.enum(EVENT_REGIONS), z.literal("")]);
+/** An IANA time zone, or blank for none. */
+const zoneSchema = z.union([z.string().refine(isTimeZone, "not a time zone"), z.literal("")]);
+const earlyZonesSchema = z.number().int().min(0).max(MAX_EARLY_ARRIVAL_ZONES);
 
 /** The hotel's dates, when a body gives either, must be a pair `hotelDatesError` accepts. */
 function checkHotel(body: { hotelFrom?: string | null; hotelTo?: string | null }, ctx: z.RefinementCtx) {
@@ -266,7 +283,9 @@ function checkHotel(body: { hotelFrom?: string | null; hotelTo?: string | null }
 const eventFields = z
   .object({
     name: z.string().trim().min(1).max(EVENT_LIMITS.name),
-    location: regionSchema.default(""),
+    location: zoneSchema.default(""),
+    earlyArrival: z.boolean().default(false),
+    earlyArrivalZones: earlyZonesSchema.default(3),
     status: z.enum(EVENT_STATUSES).default("active"),
     facilityId: z.string().uuid().nullable().default(null),
     hotelFrom: isoDay.nullable().default(null),
@@ -283,7 +302,9 @@ export const eventPatchSchema = z.preprocess(
   z
     .object({
       name: z.string().trim().min(1).max(EVENT_LIMITS.name),
-      location: regionSchema,
+      location: zoneSchema,
+      earlyArrival: z.boolean(),
+      earlyArrivalZones: earlyZonesSchema,
       status: z.enum(EVENT_STATUSES),
       facilityId: z.string().uuid().nullable(),
       hotelFrom: isoDay.nullable(),
@@ -298,7 +319,8 @@ export const eventPatchSchema = z.preprocess(
 export type EventInput = z.infer<typeof eventInputSchema>;
 export type EventPatch = z.infer<typeof eventPatchSchema>;
 
-export type EventError = "not_found" | "unknown_track" | "unknown_reference" | "duplicate_staff" | "admin_only" | "invalid_dates";
+export type EventError =
+  "not_found" | "unknown_track" | "unknown_reference" | "duplicate_staff" | "admin_only" | "invalid_dates" | "not_leader";
 
 export const EVENT_STATUS_FOR: Record<EventError, number> = {
   not_found: 404,
@@ -307,6 +329,7 @@ export const EVENT_STATUS_FOR: Record<EventError, number> = {
   duplicate_staff: 400,
   admin_only: 403,
   invalid_dates: 400,
+  not_leader: 400,
 };
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -328,6 +351,13 @@ async function setTracks(tx: Tx, eventId: string, actorId: string, input: z.infe
   const counted = trackDaysOf(input);
   // The schema refused these already; this is for a caller that skipped it.
   if ("error" in counted) throw new Refused("invalid_dates");
+  // A leader already on a track stays though they no longer manage anyone; only one newly named must.
+  const kept = await trackLeadersOf(input.flatMap((t) => (t.id ? [t.id] : [])));
+  const named = input.flatMap((t) => (t.leaders ?? []).filter((e) => !kept.get(t.id ?? "")?.some((l) => l.email === e)));
+  if (named.length > 0) {
+    const managers = await managersAmong(named);
+    if (named.some((e) => !managers.has(e))) throw new Refused("not_leader");
+  }
   await tx.update(events).set({ startDate: counted.startDate }).where(eq(events.id, eventId));
   const tracks = input.map((t, i) => ({ ...t, ...(counted.tracks[i] as TrackDays) }));
   const keep = tracks.flatMap((t) => (t.id ? [t.id] : []));
@@ -349,6 +379,7 @@ async function setTracks(tx: Tx, eventId: string, actorId: string, input: z.infe
     if (t.id) {
       await tx.update(eventTracks).set(values).where(eq(eventTracks.id, t.id));
       await setTrackSpaces(tx, t.id, t.spaces);
+      if (t.leaders) await setTrackLeaders(tx, t.id, t.leaders, actorId);
       // Days a shorter track no longer has take their sessions with them.
       await tx.delete(scheduleSessions).where(and(eq(scheduleSessions.eventTrackId, t.id), sql`${scheduleSessions.day} > ${t.days}`));
       continue;
@@ -358,6 +389,7 @@ async function setTracks(tx: Tx, eventId: string, actorId: string, input: z.infe
       .values({ ...values, eventId })
       .returning({ id: eventTracks.id });
     await setTrackSpaces(tx, made!.id, t.spaces);
+    if (t.leaders) await setTrackLeaders(tx, made!.id, t.leaders, actorId);
     if (t.copyFrom) {
       // Each session comes across with its staff; rooms stay behind, since the
       // source may be held somewhere else.
@@ -426,6 +458,8 @@ export async function createEvent(actorId: string, input: EventInput): Promise<{
         .values({
           name: input.name,
           location: input.location,
+          earlyArrival: input.earlyArrival,
+          earlyArrivalZones: input.earlyArrivalZones,
           status: input.status,
           // Day 1 until its tracks are saved, which set it.
           startDate: input.tracks[0]!.startDate,

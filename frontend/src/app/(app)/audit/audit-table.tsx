@@ -12,6 +12,7 @@ import type { AuditSort } from "@/lib/list-specs";
 import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
 import { cn } from "@/lib/utils";
+import { Select } from "@/components/ui/select";
 
 const WHEN = new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -81,7 +82,7 @@ function Filters({ filter, activities }: { filter: AuditFilter; activities: { id
   const { set } = useListParams();
   return (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-      <select
+      <Select
         aria-label="Filter by activity"
         value={filter.activity ?? ""}
         onChange={(e) => set({ activity: e.target.value || null })}
@@ -93,7 +94,7 @@ function Filters({ filter, activities }: { filter: AuditFilter; activities: { id
             {a.title}
           </option>
         ))}
-      </select>
+      </Select>
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={filter.system} onChange={(e) => set({ system: e.target.checked ? null : "0" })} />
         System

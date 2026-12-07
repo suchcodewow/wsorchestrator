@@ -247,6 +247,8 @@ const PAGES: Record<string, PageCase> = {
   "/events/<unknown>/print": { path: () => `/events/${MISSING}/print`, expect: () => 404 },
   "/events/<unknown>/slack": { path: () => `/events/${MISSING}/slack`, expect: () => 404 },
   "/events/<unknown>/forms/superlatives": { path: () => `/events/${MISSING}/forms/superlatives`, expect: () => 404 },
+  "/events/<unknown>/meetings": { path: () => `/events/${MISSING}/meetings`, expect: () => 404 },
+  "/events/<unknown>/meetings/<unknown>": { path: () => `/events/${MISSING}/meetings/${MISSING}`, expect: () => 404 },
   "/events/<unknown>/slack/<unknown>": { path: () => `/events/${MISSING}/slack/${MISSING}`, expect: () => 404 },
   "/events/<unknown>/responses/survey/<unknown>": { path: () => `/events/${MISSING}/responses/survey/${MISSING}`, expect: () => 404 },
   "/events/<unknown>/responses/survey/superlatives/<unknown>": {
@@ -266,6 +268,7 @@ const PAGES: Record<string, PageCase> = {
   "/event-settings/rules/<unknown>": { path: () => `/event-settings/rules/${MISSING}`, expect: () => 404 },
   // Anyone signed in is told whether an RSVP is theirs.
   "/rsvp/<unknown>": { path: () => `/rsvp/${MISSING}`, expect: () => 200 },
+  "/leader-choice/<unknown>": { path: () => `/leader-choice/${MISSING}`, expect: () => 200 },
   "/scheduler-settings": {
     path: () => "/scheduler-settings",
     expect: (a) => (canManageTrainingSettings(a) ? { to: SCHEDULER_SETTINGS_TABS[0]!.href } : 404),
@@ -812,9 +815,16 @@ const ROUTES: RouteCase[] = [
   { method: "GET", path: `/api/events/${MISSING}/rsvp/me`, allowed: true },
   { method: "PUT", path: `/api/events/${MISSING}/rsvp/me`, allowed: true, body: () => ({}) },
   { method: "PATCH", path: `/api/events/${MISSING}/rsvp/me`, allowed: true, body: () => ({}) },
+  { method: "GET", path: `/api/events/${MISSING}/leader-choice`, allowed: true },
+  { method: "PUT", path: `/api/events/${MISSING}/leader-choice`, allowed: true, body: () => ({}) },
   { method: "GET", path: `/api/events/${MISSING}/slack`, allowed: true },
   { method: "PATCH", path: `/api/events/${MISSING}/slack`, allowed: true, body: () => ({}) },
   { method: "POST", path: `/api/events/${MISSING}/slack/sync`, allowed: true },
+  { method: "GET", path: `/api/events/${MISSING}/meetings`, allowed: true },
+  { method: "PATCH", path: `/api/events/${MISSING}/meetings`, allowed: true, body: () => ({}) },
+  { method: "POST", path: `/api/events/${MISSING}/meetings/sync`, allowed: true },
+  { method: "GET", path: `/api/events/${MISSING}/meetings/runs`, allowed: true },
+  { method: "GET", path: `/api/events/${MISSING}/meetings/runs/${MISSING}`, allowed: true },
   { method: "GET", path: `/api/events/${MISSING}/slack/runs`, allowed: true },
   { method: "GET", path: `/api/events/${MISSING}/slack/runs/${MISSING}`, allowed: true },
   { method: "GET", path: `/api/events/${MISSING}/attendees`, allowed: true },
@@ -1308,7 +1318,7 @@ describe("someone named on an event", () => {
       ["eventEditor", "POST", `/api/events/${editorEvent}/surveys`, {}, 400],
       ["eventGuest", "PATCH", `/api/events/${guestEvent}`, { location: "e2e" }, 403],
       ["eventGuest", "GET", `/api/events/${editorEvent}`, undefined, 404],
-      ["eventEditor", "PATCH", `/api/events/${editorEvent}`, { location: "US" }, 200],
+      ["eventEditor", "PATCH", `/api/events/${editorEvent}`, { location: "America/Chicago" }, 200],
       // Only an Events Administrator grants Admin, or deletes an event.
       ["eventEditor", "PATCH", `/api/events/${editorEvent}`, { access: [{ email: "someone@example.com", level: "admin" }] }, 403],
       ["eventEditor", "DELETE", `/api/events/${editorEvent}`, undefined, 403],

@@ -1,6 +1,8 @@
 import { CHECKLIST_LIMITS, EVENT_LIMITS, INTAKE_LIMITS, SCHEDULE_LIMITS, SURVEY_LIMITS } from "@/db/schema";
 import { EVENT_FIELDS, OPERATORS } from "@/lib/events/fields";
 import {
+  EVENT_MEETING_CHANGE_LIST,
+  EVENT_MEETING_RUN_LIST,
   SLACK_SYNC_CHANGE_LIST,
   SLACK_SYNC_LIST,
   EVENT_LIST,
@@ -19,7 +21,7 @@ const EVENT_ID: Field = { name: "id", type: "string", required: true, note: "the
 const SESSION_ID: Field = { name: "sessionId", type: "string", required: true, note: "the session's id" };
 
 const TRACK_SHAPE =
-  "{ id, name, startDate, endDate, startDay: number, days: number, spaces: { required: { id, name }[], optional: { id, name }[], ignored: { id, name }[] }, sessions: number }";
+  "{ id, name, startDate, endDate, startDay: number, days: number, spaces: { required: { id, name }[], optional: { id, name }[], ignored: { id, name }[] }, leaders: { email, name: string | null }[], sessions: number }";
 const STAFF_SHAPE = '{ email, level: "view" | "edit" | "admin", name: string | null }';
 const QUESTION_SHAPE =
   '{ id, kind: "short" | "paragraph" | "choice" | "checkboxes" | "dropdown", title, description, required: boolean, options: string[], other: boolean, sensitive: boolean }';
@@ -30,7 +32,7 @@ const COMMENT_SHAPE = "{ id, body, authorId: string | null, authorName, authorEm
 const CLASH_SHAPE =
   '{ sessionId, name, track: string, day: number, start: number, end: number, what: { kind: "person", email, fullName } | { kind: "room", roomId } | { kind: "audience", group }, where?: string }';
 const ROSTER_SHAPE =
-  '{ id, email: string | null, external: boolean, name, firstName, lastName, role, department, site, source: "rule" | "added", attendance: "required" | "optional", attendancePinned: boolean, excluded: boolean, left: boolean, tracks: string[], tracksPinned: boolean, notes, rsvp: boolean | null, declineReason, addedAt, updatedAt }';
+  '{ id, email: string | null, external: boolean, name, firstName, lastName, role, department, site, source: "rule" | "added" | "leader", attendance: "required" | "optional", attendancePinned: boolean, excluded: boolean, left: boolean, tracks: string[], trackAttendance: Record<trackId, "required" | "optional">, tracksPinned: boolean, notes, rsvp: boolean | null, declineReason, hotelWindow: { from, to } | null (the days they may check in and out), hotelArrival: string | null, hotelDeparture: string | null (what an organizer set, else what they picked), hotelSet: boolean (an organizer set them), addedAt, updatedAt }';
 const RULE_SHAPE = "{ id, field, operator, values: string[] }";
 const CHECKLIST_DAY: Field[] = [
   EVENT_ID,
@@ -45,7 +47,17 @@ const fieldList = Object.entries(EVENT_FIELDS)
 
 const EVENT_BODY: Field[] = [
   { name: "name", type: "string", required: true, note: `up to ${EVENT_LIMITS.name} characters` },
-  { name: "location", type: '"US" | "EMEA" | "APAC" | "LATAM" | ""', note: "the region it is held in; blank for none" },
+  { name: "location", type: "string", note: 'the IANA time zone it is held in, such as "America/Chicago"; blank for none' },
+  {
+    name: "earlyArrival",
+    type: "boolean",
+    note: "whether attendees far from its time zone may check in two days before their first track, not one; default false",
+  },
+  {
+    name: "earlyArrivalZones",
+    type: "number",
+    note: "how many time zones away that is, 0 to 14: their UTC offset from the event's must exceed it; default 3",
+  },
   { name: "status", type: '"active" | "complete"', note: "set by hand, any number active at once; default active" },
   { name: "facilityId", type: "string | null", note: "a Scheduler settings facility, whose rooms its sessions use" },
   {
@@ -60,13 +72,14 @@ const EVENT_BODY: Field[] = [
   },
   {
     name: "tracks",
-    type: "{ id?, name, startDate, endDate, spaces?: { required?: string[], optional?: string[], ignored?: string[] }, copyFrom? }[]",
+    type: "{ id?, name, startDate, endDate, spaces?: { required?: string[], optional?: string[], ignored?: string[] }, leaders?: string[], copyFrom? }[]",
     required: true,
     note:
       `1 to ${EVENT_LIMITS.tracks}, in order. Give a track's id to keep it, its schedule and who is on it; a track left out is removed with its schedule. ` +
       `startDate and endDate are YYYY-MM-DD, its first and last days, at most ${EVENT_LIMITS.trackDays} days apart; the event has no dates of its own and runs from its earliest track's first day, which every track starts within ${EVENT_LIMITS.trackStart} days of. ` +
       "A track's sessions keep their day of the track, so moving its dates moves its schedule; days a shorter track no longer has lose their sessions. " +
-      `spaces are the rule groups in each of the track's spaces, up to ${EVENT_LIMITS.spaceGroups} each, a group in one space of a track at most: whom an Ignored group matches is left off the track, whatever else matches them; of the rest, anyone a Required group matches is required on it, and anyone only an Optional one matches is optional. The roster is everyone some track puts on, required if any track requires them; a track with no Required or Optional group takes the whole roster. Left out, a track has no groups. copyFrom, on a new track, is another event's track whose sessions it starts with.`,
+      `spaces are the rule groups in each of the track's spaces, up to ${EVENT_LIMITS.spaceGroups} each, a group in one space of a track at most: whom an Ignored group matches is left off the track, whatever else matches them; of the rest, anyone a Required group matches is required on it, and anyone only an Optional one matches is optional. The roster is everyone some track puts on, required if any track requires them; a track with no Required or Optional group and no leaders takes the whole roster. Left out, a track has no groups. ` +
+      `leaders is the track's Leader Choice, up to ${EVENT_LIMITS.trackLeaders} emails, each someone newly named must have someone still at the company reporting to them: each decides on the track, through GET and PUT /api/events/{id}/leader-choice, for everyone in their org the nearest leader above is them, and their choice beats the track's rules. Left out, a track keeps its leaders, and a new one has none. copyFrom, on a new track, is another event's track whose sessions it starts with.`,
   },
   {
     name: "staff",
@@ -80,6 +93,7 @@ const EVENT_ERRORS = [
   { status: 400, error: "unknown_track", when: "a track id is not one of this event's, or copyFrom names a track you cannot open" },
   { status: 400, error: "unknown_reference", when: "the facility or a rule group does not exist" },
   { status: 400, error: "duplicate_staff", when: "an email appears twice in staff" },
+  { status: 400, error: "not_leader", when: "someone newly named in a track's leaders has nobody reporting to them" },
 ];
 
 const RULE_GROUP_BODY: Field[] = [
@@ -152,7 +166,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         access: "eventReader",
         token: true,
         params: [EVENT_ID],
-        returns: `{ id, name, location, startDate, endDate, status: "active" | "complete", facilityId, facilityName, hotelFrom: string | null, hotelTo: string | null, rosterRefreshedAt, rsvpOpen, rsvpIntroduction, rsvpQuestions: ${QUESTION_SHAPE}[], rsvpTemplateId, tracks: ${TRACK_SHAPE}[], staff: ${STAFF_SHAPE}[], level }`,
+        returns: `{ id, name, location, startDate, endDate, status: "active" | "complete", earlyArrival, earlyArrivalZones, facilityId, facilityName, hotelFrom: string | null, hotelTo: string | null, rosterRefreshedAt, rsvpIntroduction, rsvpQuestions: ${QUESTION_SHAPE}[], rsvpTemplateId, tracks: ${TRACK_SHAPE}[], staff: ${STAFF_SHAPE}[], level }`,
         errors: [{ status: 404, error: "not_found", when: "no such event, or one you cannot open" }],
       },
       {
@@ -419,7 +433,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         path: "/api/events/{id}/roster",
         summary: "Lists the event's roster a page at a time, with its counts and the rooms needed each night.",
         notes:
-          "updatedAt is when anything about someone on the roster last changed: being put on it, by hand or the first time the rules find them in HiBob; being taken off or put back; their type, tracks, notes or details; leaving or coming back; and each RSVP they save.",
+          "updatedAt is when anything about someone on the roster last changed: being put on it, by hand or the first time the rules find them in HiBob; being taken off or put back; their type, tracks, notes or details; leaving or coming back; and each RSVP they save. source is rule, added (by hand) or leader (put on only by a Leader Choice leader's choice). awaitingLeaders is each Leader Choice leader with anyone in their org still to decide, and how many people, most first.",
         access: "eventReader",
         token: true,
         params: [EVENT_ID],
@@ -431,8 +445,15 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
             note: "default in: neither taken off nor left. required and optional narrow in to that type; declined is the required who said they cannot attend",
           },
           { name: "track", type: "string", note: "only those on this track" },
+          { name: "changed", type: '"today"', note: "only those whose entry changed since midnight today, Eastern" },
+          {
+            name: "format",
+            type: '"csv"',
+            note: "a CSV download instead of JSON: everyone the filter, track and search match, not a page, one row each with their type, tracks, RSVP, hotel days, notes and dates",
+          },
         ],
-        returns: `{ people: ${ROSTER_SHAPE}[], ${PAGE_FIELDS}, counts: { in, required, optional, excluded, left, attending, declined, requiredDeclined, tracks: Record<trackId, number> }, nights: { night, rooms, confirmed }[] }`,
+        returns: `{ people: ${ROSTER_SHAPE}[], ${PAGE_FIELDS}, counts: { in, required, optional, excluded, left, attending, declined, requiredDeclined, tracks: Record<trackId, number> }, nights: { night, rooms, confirmed }[], awaitingLeaders: { email, fullName, people: number }[] }; text/csv with format=csv`,
+        errors: [{ status: 400, error: "invalid_format", when: "format is set to anything but csv" }],
       },
       {
         method: "POST",
@@ -513,12 +534,23 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
             { name: "lastName", type: "string", note: "a guest's only" },
             { name: "role", type: "string", note: "a guest's only" },
             { name: "email", type: "string | null", note: "a guest's only" },
+            {
+              name: "hotelArrival",
+              type: "string | null",
+              note: "YYYY-MM-DD, the day an organizer has them check in to the hotel, within the event's hotel dates, whatever their window or RSVP says; send with hotelDeparture, or both null to go back to what they picked",
+            },
+            { name: "hotelDeparture", type: "string | null", note: "YYYY-MM-DD, the day they check out; after hotelArrival" },
           ],
         },
         returns: "{ ok: true }",
         errors: [
           { status: 400, error: "invalid", when: "a guest's field on an employee" },
           { status: 400, error: "unknown_track", when: "a track is not this event's" },
+          {
+            status: 400,
+            error: "hotel_dates",
+            when: "only one hotel date is given, check-out is not after check-in, or either is outside the event's hotel dates, or it has none",
+          },
           { status: 404, error: "not_found", when: "no such person on this roster" },
           { status: 409, error: "exists", when: "another on the roster has that email" },
         ],
@@ -533,13 +565,13 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         returns: "{ ok: true }",
         errors: [
           { status: 404, error: "not_found", when: "no such person on this roster" },
-          { status: 409, error: "from_rules", when: "the rules put them on; set excluded instead" },
+          { status: 409, error: "from_rules", when: "the rules or a leader's choice put them on; set excluded instead" },
         ],
       },
       {
         method: "PUT",
         path: "/api/events/{id}/rsvp/form",
-        summary: "Saves the RSVP form's introduction and questions, or only opens or closes it.",
+        summary: "Saves the RSVP form's introduction and questions.",
         access: "eventEditor",
         token: true,
         params: [EVENT_ID],
@@ -550,12 +582,11 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
             {
               name: "questions",
               type: `${QUESTION_SHAPE}[]`,
-              note: `up to ${INTAKE_LIMITS.questions}; leave out with introduction to send only open`,
+              note: `up to ${INTAKE_LIMITS.questions}`,
             },
-            { name: "open", type: "boolean", note: "whether those on the roster can answer it" },
           ],
         },
-        returns: "{ updatedAt } or { ok: true }",
+        returns: "{ updatedAt }",
         errors: [{ status: 400, error: "invalid", when: "a question is incomplete, or two share an id" }],
       },
       {
@@ -601,12 +632,12 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
             {
               name: "hotelArrival",
               type: "string | null",
-              note: "YYYY-MM-DD, the day they check in to the hotel Harness books, on or after the event's hotelFrom; with hotelDeparture, or both null or left out for no room. Ignored when not attending",
+              note: "YYYY-MM-DD, the day they check in to the hotel Harness books, on or after the day before their first track (two days for someone far from the event's time zone, if it allows) and the event's hotelFrom; with hotelDeparture, or both null or left out for no room. Ignored when not attending",
             },
             {
               name: "hotelDeparture",
               type: "string | null",
-              note: "YYYY-MM-DD, the day they check out, after hotelArrival and on or before the event's hotelTo",
+              note: "YYYY-MM-DD, the day they check out, after hotelArrival and on or before the day after their last track and the event's hotelTo",
             },
           ],
         },
@@ -617,7 +648,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           {
             status: 400,
             error: "hotel_dates",
-            when: "only one hotel date is given, check-out is not after check-in, either is outside the event's hotel, or the event has no hotel",
+            when: "only one hotel date is given, check-out is not after check-in, either is outside the days their tracks allow (the day before the first, two for someone far from the event's time zone, if it allows, to the day after the last, within the event's hotel), or the event has no hotel",
           },
           { status: 400, error: "reason_required", when: "someone required is not attending and gave no declineReason" },
           { status: 404, error: "not_on_roster", when: "they are not on the roster" },
@@ -644,7 +675,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         params: [EVENT_ID],
         notes:
           "tracks are the tracks you are on, in the event's order. hotel is the hotel Harness books, from its first check-in to its last check-out, or null for none. required is whether your type is required, and so whether you give a declineReason if you cannot attend.",
-        returns: `{ eventId, name, location, startDate, endDate, open, tracks: { name, startDate, endDate }[], hotel: { from, to } | null, form: { introduction, questions: ${QUESTION_SHAPE}[] }, required: boolean, attending: boolean | null, declineReason, answers, hotelArrival: string | null, hotelDeparture: string | null, submittedAt }`,
+        returns: `{ eventId, name, location, startDate, endDate, open, tracks: { name, startDate, endDate }[], hotel: { from, to } | null (the days they may pick), form: { introduction, questions: ${QUESTION_SHAPE}[] }, required: boolean, attending: boolean | null, declineReason, answers, hotelArrival: string | null, hotelDeparture: string | null, submittedAt }`,
         errors: [{ status: 404, error: "not_found", when: "no such event, or you are not on its roster" }],
       },
       {
@@ -667,12 +698,12 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
             {
               name: "hotelArrival",
               type: "string | null",
-              note: "YYYY-MM-DD, the day they check in to the hotel Harness books, on or after the event's hotelFrom; with hotelDeparture, or both null or left out for no room. Ignored when not attending",
+              note: "YYYY-MM-DD, the day they check in to the hotel Harness books, on or after the day before their first track (two days for someone far from the event's time zone, if it allows) and the event's hotelFrom; with hotelDeparture, or both null or left out for no room. Ignored when not attending",
             },
             {
               name: "hotelDeparture",
               type: "string | null",
-              note: "YYYY-MM-DD, the day they check out, after hotelArrival and on or before the event's hotelTo",
+              note: "YYYY-MM-DD, the day they check out, after hotelArrival and on or before the day after their last track and the event's hotelTo",
             },
           ],
         },
@@ -683,11 +714,10 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           {
             status: 400,
             error: "hotel_dates",
-            when: "only one hotel date is given, check-out is not after check-in, either is outside the event's hotel, or the event has no hotel",
+            when: "only one hotel date is given, check-out is not after check-in, either is outside the days their tracks allow (the day before the first, two for someone far from the event's time zone, if it allows, to the day after the last, within the event's hotel), or the event has no hotel",
           },
           { status: 400, error: "reason_required", when: "someone required is not attending and gave no declineReason" },
           { status: 404, error: "not_on_roster", when: "you are not on the roster" },
-          { status: 409, error: "closed", when: "the RSVP is not open" },
         ],
       },
       {
@@ -715,7 +745,71 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           { status: 400, error: "invalid", when: "the body is not that shape" },
           { status: 400, error: "reason_required", when: "someone required is not attending and gave no declineReason" },
           { status: 404, error: "not_on_roster", when: "no such event, or you are not on its roster" },
-          { status: 409, error: "closed", when: "the RSVP is not open" },
+        ],
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/leader-choice",
+        summary: "Reads your Leader Choice on an event: the tracks you decide on, and one level of your org chart.",
+        access: "eventLeader",
+        token: true,
+        params: [EVENT_ID],
+        query: [
+          { name: "under", type: "email", note: "whose direct reports to list: you, or anyone in your org. Default you" },
+          {
+            name: "unselected",
+            type: '"0" | "1"',
+            note: "1 lists only those with, or with anyone below them with, a track you still have to decide. Default 1",
+          },
+          { name: "page", type: "number", note: "1-based, 100 a page" },
+        ],
+        notes:
+          "You decide, on each track you are a leader on, for everyone in your org whose nearest leader above on that track is you; a nearer leader's branch is listed with decides false and decidedBy naming them. In each slot, choice is what a leader saved, rule is where the track's rules alone put them (null for nowhere), and a slot is still to decide while both are null, setByStaff is false and you decide it. pending counts the people in your org with one; pendingBelow, those below each person. setByStaff is someone event staff picked for by hand on the roster, which no leader's choice changes. Being a leader opens nothing else of the event.",
+        returns:
+          '{ eventId, eventName, status, startDate, leader: { email, fullName, title }, tracks: { id, name }[], pending: number, people: { email, fullName, title, reports: number, pending: boolean, pendingBelow: number, setByStaff: boolean, slots: { trackId, choice: "required" | "optional" | "no" | null, rule: "required" | "optional" | "ignored" | null, decides: boolean, decidedBy: string | null }[] }[], page: number, hasMore: boolean }',
+        errors: [
+          { status: 400, error: "invalid", when: "under, unselected or page is not that shape" },
+          { status: 404, error: "not_found", when: "no such event, or you are not a leader on any of its tracks" },
+          { status: 404, error: "not_in_org", when: "under is not you or anyone in your org" },
+        ],
+      },
+      {
+        method: "PUT",
+        path: "/api/events/{id}/leader-choice",
+        summary: "Saves your Leader Choice for people in your org, then brings the roster up to date.",
+        access: "eventLeader",
+        token: true,
+        params: [EVENT_ID],
+        notes:
+          "Each choice puts someone on a track as required or optional, or keeps them off it, whatever the track's rules say, as a pick made by hand would; null takes a choice back to the rules. below comes first, in order, each for everyone below under on its track whom you decide there and event staff did not pick for by hand (under as you is everyone you decide on it); then choices, each for one person, which beat it. A choice for someone who is not yours to make refuses the whole save. people is how many people end up with a choice saved or taken back; pending is how many in your org still have a track to decide afterwards. With dryRun, nothing is saved and pending is as things stand.",
+        body: {
+          kind: "json",
+          fields: [
+            {
+              name: "choices",
+              type: '{ email, trackId, choice: "required" | "optional" | "no" | null }[]',
+              required: true,
+              note: `up to ${EVENT_LIMITS.leaderChoices}; of two for one person and track, the last counts`,
+            },
+            {
+              name: "below",
+              type: '{ under: email, trackId, choice: "required" | "optional" | "no" }[]',
+              note: `up to ${EVENT_LIMITS.belowChoices}, applied in order before choices; choices and below together must hold at least one`,
+            },
+            { name: "dryRun", type: "boolean", note: "says what saving would do, and saves nothing" },
+          ],
+        },
+        returns: "{ ok: true, dryRun: boolean, people: number, saved: number, cleared: number, pending: number }",
+        errors: [
+          { status: 400, error: "invalid", when: "the body is not that shape, or has neither choices nor below" },
+          { status: 400, error: "unknown_track", when: "a trackId is not a track you are a leader on" },
+          {
+            status: 403,
+            error: "not_yours",
+            when: "someone is not yours to decide on that track, has left, or was picked for by event staff; emails names them",
+          },
+          { status: 404, error: "not_found", when: "no such event, or you are not a leader on any of its tracks" },
+          { status: 409, error: "complete", when: "the event is complete" },
         ],
       },
       {
@@ -725,10 +819,10 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         access: "eventReader",
         token: true,
         notes:
-          "rsvpReminders is whether Daily RSVP Reminders are on: each day, everyone on the roster, required or optional, with no RSVP yet is sent a Slack message with a link to it; it is only ever on while enabled is. channel is blank while the event uses defaultChannel, the name made from its own (lowercased, with each run of anything but letters and digits made a hyphen). live is whether the Slack sync is live (PUT /api/settings/slack-mode); in dry run, Sync now only logs what it would do. connected is whether Slack is connected; running whether one of this event's syncs is under way.",
+          "rsvpReminders is whether Daily RSVP Reminders are on: each day, everyone on the roster, required or optional, with no RSVP yet is sent a Slack message with a link to it; it is only ever on while enabled is. leaderReminders is whether Daily Leader Reminders are on: each day until the event starts, each leader in a track's Leader Choice with anyone in their org still to decide is sent a Slack message with a link to their Leader Choice page; it too is only ever on while enabled is. channel is blank while the event uses defaultChannel, the name made from its own (lowercased, with each run of anything but letters and digits made a hyphen). live is whether the Slack sync is live (PUT /api/settings/slack-mode); in dry run, Sync now only logs what it would do. connected is whether Slack is connected; running whether one of this event's syncs is under way.",
         params: [EVENT_ID],
         returns:
-          "{ enabled: boolean, rsvpReminders: boolean, channel, defaultChannel, live: boolean, connected: boolean, running: boolean }",
+          "{ enabled: boolean, rsvpReminders: boolean, leaderReminders: boolean, channel, defaultChannel, live: boolean, connected: boolean, running: boolean }",
       },
       {
         method: "PATCH",
@@ -743,9 +837,10 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
             {
               name: "enabled",
               type: "boolean",
-              note: "off until turned on; Sync now does nothing while it is off; turning it off turns rsvpReminders off too",
+              note: "off until turned on; Sync now does nothing while it is off; turning it off turns rsvpReminders and leaderReminders off too",
             },
             { name: "rsvpReminders", type: "boolean", note: "Daily RSVP Reminders; off until turned on, and only while enabled is on" },
+            { name: "leaderReminders", type: "boolean", note: "Daily Leader Reminders; off until turned on, and only while enabled is on" },
             {
               name: "channel",
               type: "string",
@@ -754,10 +849,10 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           ],
         },
         returns:
-          "{ enabled: boolean, rsvpReminders: boolean, channel, defaultChannel, live: boolean, connected: boolean, running: boolean }",
+          "{ enabled: boolean, rsvpReminders: boolean, leaderReminders: boolean, channel, defaultChannel, live: boolean, connected: boolean, running: boolean }",
         errors: [
           { status: 400, error: "invalid", when: "no field is given, or channel is not a name Slack takes" },
-          { status: 409, error: "off", when: "rsvpReminders is turned on while the event's Slack is off" },
+          { status: 409, error: "off", when: "rsvpReminders or leaderReminders is turned on while the event's Slack is off" },
         ],
       },
       {
@@ -808,6 +903,90 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           ...listQuery(SLACK_SYNC_CHANGE_LIST.sorts, "the channel, the action, the email, the name or the detail"),
         ],
         returns: `{ run: { id, eventId, trigger: "manual", scope: "event", triggeredBy: string | null, status: "running" | "succeeded" | "failed", dryRun: boolean, startedAt, finishedAt, invited, removed, messaged, notInSlack, failures: number, unfinished: boolean, error: string | null, notes: string[] }, counts: { all, channels, messages, problems: number }, changes: { id, channelName, action, email, fullName: string | null, detail: string | null, at }[], ${PAGE_FIELDS} }`,
+        errors: [{ status: 404, error: "not_found", when: "no such run of this event" }],
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/meetings",
+        summary:
+          "Reads the event's Meetings tab: whether Google Meetings is on, whether Google emails guests, and each track's meeting title and description.",
+        access: "eventReader",
+        token: true,
+        notes:
+          "sendUpdates is whether Google emails guests about the invites and changes; false is silent, a separate switch per event. Each track's title is blank while its meetings use the track's name, and its description is blank for none. firstDay and lastDay are the dates of the track's first and last day. live is whether the Google Meetings sync is live (the same switch as eVals Settings → Google Meetings); in dry run, Sync now only logs what it would do. running is whether one of this event's syncs is under way.",
+        params: [EVENT_ID],
+        returns:
+          "{ enabled: boolean, sendUpdates: boolean, tracks: { id, name, title, description, firstDay, lastDay }[], live: boolean, running: boolean }",
+      },
+      {
+        method: "PATCH",
+        path: "/api/events/{id}/meetings",
+        summary:
+          "Turns the event's Google Meetings on or off, chooses silent or emailed updates, or sets tracks' meeting titles and descriptions.",
+        access: "eventEditor",
+        token: true,
+        params: [EVENT_ID],
+        body: {
+          kind: "json",
+          fields: [
+            { name: "enabled", type: "boolean", note: "off until turned on; Sync now does nothing while it is off" },
+            { name: "sendUpdates", type: "boolean", note: "true for Google to email guests about invites and changes; false for silent" },
+            {
+              name: "tracks",
+              type: "{ id: string, title?: string, description?: string }[]",
+              note: "the tracks to change, by id; a blank title is the track's name, up to 200; a description up to 8000, blank for none",
+            },
+          ],
+        },
+        returns: "As GET /api/events/{id}/meetings.",
+        errors: [
+          { status: 400, error: "invalid", when: "no field is given, or one is not that shape" },
+          { status: 400, error: "unknown_track", when: "a track in tracks is not one of the event's" },
+        ],
+      },
+      {
+        method: "POST",
+        path: "/api/events/{id}/meetings/sync",
+        summary:
+          "Sync now: makes a Google meeting on the GTM calendar for each full day of each track still to come, and invites everyone attending it.",
+        access: "eventEditor",
+        token: true,
+        notes:
+          "Each day is one all-day meeting with a Google Meet link, titled and described as its track's fields say. It invites everyone on the track with an email, but the excluded, those who have left and anyone whose latest RSVP says they are not coming. A later run adds anyone since put on the track, takes off anyone since declined or left (only those it invited), follows a changed title or description, and takes off the calendar a meeting whose day or track has gone. Google emails guests only while sendUpdates is on. The run is logged, and GET /api/events/{id}/meetings/runs/{runId} says what it did, and to whom. While the Google Meetings sync is in dry run, or with preview, it changes nothing and logs what it would do; with preview it runs whether or not the event's switch is on. The timed Google Meetings sync runs this for every active event with Meetings on. Allows 300 seconds.",
+        params: [EVENT_ID],
+        body: { kind: "json", fields: [{ name: "preview", type: "boolean", note: "true for a dry run whether or not the sync is live" }] },
+        returns:
+          '{ ok: true, runId: string | null, status: "succeeded" | "skipped", dryRun: boolean, unfinished: boolean, notes: string[], created, invited, removed, failures: number }',
+        errors: [
+          { status: 400, error: "invalid", when: "the body is not that shape" },
+          { status: 409, error: "off", when: "the event's Meetings switch is off, and it is not a preview" },
+          { status: 409, error: "already_running", when: "one of this event's syncs is under way" },
+          { status: 409, error: "not_configured", when: "Google is not configured on this deployment" },
+          { status: 409, error: "not_connected", when: "no Google account is connected, and the sync is live" },
+          { status: 409, error: "revoked", when: "Google no longer accepts the connected account's token" },
+          { status: 502, error: "google_error", when: "Google refused the sync; detail has its answer" },
+        ],
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/meetings/runs",
+        summary: "Lists the event's Meetings syncs and previews, newest first, a page at a time.",
+        access: "eventReader",
+        token: true,
+        notes: "A run that has said running for over 10 minutes is shown as failed.",
+        params: [EVENT_ID],
+        query: listQuery(EVENT_MEETING_RUN_LIST.sorts, "who started it, the trigger, the status or the error", "desc"),
+        returns: `{ runs: { id, eventId, trigger: "schedule" | "manual", triggeredBy: string | null, status: "running" | "succeeded" | "failed", dryRun: boolean, startedAt, finishedAt, created, invited, removed, failures: number, error: string | null, notes: string[] }[], ${PAGE_FIELDS} }`,
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/meetings/runs/{runId}",
+        summary: "One of the event's Meetings syncs and a page of what it did, and to whom.",
+        access: "eventReader",
+        token: true,
+        params: [EVENT_ID, { name: "runId", type: "string", required: true, note: "the run's id" }],
+        query: listQuery(EVENT_MEETING_CHANGE_LIST.sorts, "the track, the action, the email or the detail"),
+        returns: `{ run: { id, eventId, trigger: "schedule" | "manual", triggeredBy: string | null, status: "running" | "succeeded" | "failed", dryRun: boolean, startedAt, finishedAt, created, invited, removed, failures: number, error: string | null, notes: string[] }, changes: { id, trackName, day: string | null, action: "created" | "updated" | "cancelled" | "invited" | "removed" | "failed", email, detail: string | null, at }[], ${PAGE_FIELDS} }`,
         errors: [{ status: 404, error: "not_found", when: "no such run of this event" }],
       },
       {

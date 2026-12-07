@@ -66,7 +66,10 @@ export function EventSlackView({
   const typed = channel.trim().toLowerCase();
   const changed = typed !== shown;
 
-  async function save(patch: { enabled?: boolean; rsvpReminders?: boolean; channel?: string }, what: "switch" | "channel" | "reminders") {
+  async function save(
+    patch: { enabled?: boolean; rsvpReminders?: boolean; leaderReminders?: boolean; channel?: string },
+    what: "switch" | "channel" | "reminders",
+  ) {
     setBusy(what);
     setError(null);
     try {
@@ -153,6 +156,18 @@ export function EventSlackView({
               disabled={!canManage || busy !== null}
               title={canManage ? undefined : "Edit on this event turns it on or off"}
               onChange={(on) => void save({ rsvpReminders: on }, "reminders")}
+            />
+          </div>
+        )}
+        {settings.enabled && (
+          <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5">
+            <span className="text-sm font-medium">Daily Leader Reminders</span>
+            <PillSwitch
+              label={settings.leaderReminders ? "On" : "Off"}
+              on={settings.leaderReminders}
+              disabled={!canManage || busy !== null}
+              title={canManage ? undefined : "Edit on this event turns it on or off"}
+              onChange={(on) => void save({ leaderReminders: on }, "reminders")}
             />
           </div>
         )}

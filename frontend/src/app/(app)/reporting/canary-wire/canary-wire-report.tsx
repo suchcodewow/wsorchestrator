@@ -20,6 +20,7 @@ import { HeatMap } from "./heat-map";
 import { RefreshControl } from "./refresh-control";
 import { Meter, PILL, SELECT_PILL } from "./ui";
 import { formatPct } from "@/lib/canary-wire/report";
+import { Select } from "@/components/ui/select";
 
 export function CanaryWireReport({
   view,
@@ -86,13 +87,13 @@ export function CanaryWireReport({
       </motion.div>
 
       <motion.div variants={riseChild} className="flex flex-wrap items-center gap-2">
-        <select aria-label="Month" value={view.month} onChange={(e) => go(e.target.value)} className={SELECT_PILL}>
+        <Select aria-label="Month" value={view.month} onChange={(e) => go(e.target.value)} className={SELECT_PILL}>
           {view.months.map((m) => (
             <option key={m} value={m}>
               {withData.has(m) ? m : `${m} (no data)`}
             </option>
           ))}
-        </select>
+        </Select>
         {/* Shown to everyone, so the page reads the same for all who open it;
             greyed out, on Everyone, for someone with no one reporting to them. */}
         <PillSwitch

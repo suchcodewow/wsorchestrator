@@ -1,16 +1,22 @@
 "use client";
 
 /**
- * The rule groups in each of a track's three spaces, Required, Optional and Ignored. Folded, as it starts, it is
- * one line naming each space with how many groups it has; opened, a row each: each group removed with its X, and
- * added from the groups none of the track's spaces has yet. A group is in one space of a track at most.
+ * The rule groups in each of a track's three spaces, Required, Optional and Ignored, and its Leader Choice. Folded,
+ * as it starts, it is one line naming each with how many it has; opened, a row each: each group or leader removed
+ * with its X, groups added from those none of the track's spaces has yet, and leaders found among the employees who
+ * manage someone. A group is in one space of a track at most.
  */
 
 import { useState } from "react";
 import { ChevronRight, Plus, X } from "lucide-react";
 import { EVENT_LIMITS, ROSTER_SPACES, type RosterSpace } from "@/db/schema";
+import { EmployeeMatches, useEmployeeSearch } from "@/components/employee-picker";
 import { INLINE_SELECT } from "@/components/ui/inline-select";
+import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+
+/** A track's Leader Choice as the form holds it. */
+export type LeaderDraft = { email: string; name: string | null };
 
 export type RosterSpaceDraft = Record<RosterSpace, string[]>;
 
@@ -30,12 +36,16 @@ export function RosterSpacesRows({
   ruleGroups,
   value,
   onChange,
+  leaders,
+  onLeadersChange,
 }: {
   /** Tells one track's controls from another's. */
   idPrefix: string;
   ruleGroups: { id: string; name: string }[];
   value: RosterSpaceDraft;
   onChange: (next: RosterSpaceDraft) => void;
+  leaders: LeaderDraft[];
+  onLeadersChange: (next: LeaderDraft[]) => void;
 }) {
   const [open, setOpen] = useState(false);
   const nameOf = new Map(ruleGroups.map((g) => [g.id, g.name]));
@@ -58,6 +68,10 @@ export function RosterSpacesRows({
             {SPACE_LABELS[space]} <span className="tabular-nums">{value[space].length}</span>
           </span>
         ))}
+        <span>
+          <span className="px-1">·</span>
+          Leader Choice <span className="tabular-nums">{leaders.length}</span>
+        </span>
       </button>
 
       {open && (
@@ -88,7 +102,7 @@ export function RosterSpacesRows({
                   </span>
                 ))}
                 {first ? (
-                  <select
+                  <Select
                     id={`${idPrefix}-${space}`}
                     aria-label={`Add a rule group to ${SPACE_LABELS[space]}`}
                     value=""
@@ -98,10 +112,10 @@ export function RosterSpacesRows({
                   >
                     <option value="">Add a rule group</option>
                     {options}
-                  </select>
+                  </Select>
                 ) : (
                   <span className="relative inline-flex">
-                    <select
+                    <Select
                       id={`${idPrefix}-${space}`}
                       aria-label={`Add another rule group to ${SPACE_LABELS[space]}`}
                       title="Add another"
@@ -114,15 +128,86 @@ export function RosterSpacesRows({
                         Add another
                       </option>
                       {options}
-                    </select>
+                    </Select>
                     <Plus className="pointer-events-none absolute inset-0 m-auto size-3.5 text-muted-foreground" />
                   </span>
                 )}
               </div>
             );
           })}
+          <LeadersRow idPrefix={idPrefix} leaders={leaders} onChange={onLeadersChange} />
         </div>
       )}
+    </div>
+  );
+}
+
+/** The Leader Choice row: each leader as a chip, and a field that finds someone who manages people to add. */
+function LeadersRow({
+  idPrefix,
+  leaders,
+  onChange,
+}: {
+  idPrefix: string;
+  leaders: LeaderDraft[];
+  onChange: (next: LeaderDraft[]) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  const q = query.trim();
+  const { matches, clear } = useEmployeeSearch(q, open && q.length > 0, "manager");
+  const full = leaders.length >= EVENT_LIMITS.trackLeaders;
+  const fresh = matches.filter((m) => !leaders.some((l) => l.email === m.email));
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
+      <span className="w-20 shrink-0 font-medium">Leader Choice</span>
+      {leaders.map((l) => (
+        <span key={l.email} title={l.email} className="inline-flex items-center gap-1 rounded-full bg-muted py-0.5 pr-1 pl-2.5 text-xs">
+          {l.name || l.email}
+          <button
+            type="button"
+            aria-label={`Remove ${l.name || l.email} from Leader Choice`}
+            onClick={() => onChange(leaders.filter((x) => x.email !== l.email))}
+            className="rounded-full p-0.5 text-muted-foreground hover:bg-background hover:text-foreground"
+          >
+            <X className="size-3" />
+          </button>
+        </span>
+      ))}
+      <span className="relative inline-flex">
+        <input
+          id={`${idPrefix}-leaders`}
+          aria-label="Add a leader to Leader Choice"
+          placeholder={leaders.length === 0 ? "Add a leader" : "Add another"}
+          value={query}
+          disabled={full}
+          autoComplete="off"
+          spellCheck={false}
+          maxLength={200}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setOpen(true);
+          }}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setOpen(false)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.preventDefault();
+            if (e.key === "Escape") setOpen(false);
+          }}
+          className={cn(ROW_SELECT, "w-44 placeholder:text-muted-foreground")}
+        />
+        {open && q.length > 0 && (
+          <EmployeeMatches
+            matches={fresh}
+            onChoose={(m) => {
+              onChange([...leaders, { email: m.email, name: m.fullName }]);
+              setQuery("");
+              clear();
+            }}
+          />
+        )}
+      </span>
     </div>
   );
 }

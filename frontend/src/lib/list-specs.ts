@@ -69,6 +69,14 @@ export type ChannelContactSort = (typeof CHANNEL_CONTACT_LIST.sorts)[number];
 export const SLACK_SYNC_LIST = spec(["startedAt", "triggeredBy", "status"], "desc");
 export type SlackSyncSort = (typeof SLACK_SYNC_LIST.sorts)[number];
 
+/** An event's Meetings tab: each sync and preview, newest first. */
+export const EVENT_MEETING_RUN_LIST = spec(["startedAt", "triggeredBy", "status"], "desc");
+export type EventMeetingRunSort = (typeof EVENT_MEETING_RUN_LIST.sorts)[number];
+
+/** One Meetings run's changes, in the order they happened. */
+export const EVENT_MEETING_CHANGE_LIST = spec(["at", "trackName", "action", "email"]);
+export type EventMeetingChangeSort = (typeof EVENT_MEETING_CHANGE_LIST.sorts)[number];
+
 export const SLACK_SYNC_CHANGE_LIST = spec(["at", "channelName", "action", "email"]);
 export type SlackSyncChangeSort = (typeof SLACK_SYNC_CHANGE_LIST.sorts)[number];
 

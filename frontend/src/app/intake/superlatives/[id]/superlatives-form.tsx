@@ -16,6 +16,7 @@ import type { MySuperlatives } from "@/lib/surveys/superlatives";
 import { EVENT_SUPERLATIVES_TITLE } from "@/lib/surveys/superlative-values";
 import { cn } from "@/lib/utils";
 import { INLINE_SELECT } from "@/components/ui/inline-select";
+import { Select } from "@/components/ui/select";
 
 const SELECT = cn(INLINE_SELECT, "h-10 px-2");
 
@@ -108,7 +109,7 @@ export function SuperlativesFiller({ survey }: { survey: MySuperlatives }) {
                 <span className="text-destructive"> *</span>
               </span>
             </span>
-            <select
+            <Select
               value={votes[x.id] ?? ""}
               required
               aria-invalid={missing.has(x.id)}
@@ -123,7 +124,7 @@ export function SuperlativesFiller({ survey }: { survey: MySuperlatives }) {
                   {n.fullName || n.email}
                 </option>
               ))}
-            </select>
+            </Select>
             {missing.has(x.id) && <span className="block text-xs text-destructive">Choose a classmate.</span>}
           </motion.label>
         ))}

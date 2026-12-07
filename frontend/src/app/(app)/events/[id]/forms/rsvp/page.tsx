@@ -1,4 +1,4 @@
-/** The RSVP tab: the form those on the roster answer, from a template or written here, and whether it is open. */
+/** The RSVP tab: the form those on the roster answer, from a template or written here. */
 
 import { notFound } from "next/navigation";
 import { getEvent } from "@/lib/events/events";
@@ -16,7 +16,7 @@ export default async function EventRsvpPage({ params }: { params: Promise<{ id: 
   return (
     <RsvpEditor
       eventId={id}
-      initial={{ introduction: event.rsvpIntroduction, questions: event.rsvpQuestions, open: event.rsvpOpen }}
+      initial={{ introduction: event.rsvpIntroduction, questions: event.rsvpQuestions }}
       templates={templates}
       canEdit={canEdit}
     />

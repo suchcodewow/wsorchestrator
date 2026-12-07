@@ -33,6 +33,7 @@ import { motion } from "framer-motion";
 import { CheckCircle2, Eye, Loader2, Save, Send } from "lucide-react";
 import { useMemo, useState } from "react";
 import { INLINE_SELECT } from "@/components/ui/inline-select";
+import { Select } from "@/components/ui/select";
 
 const SELECT = cn(INLINE_SELECT, "px-2");
 
@@ -414,14 +415,14 @@ function TimeZoneSelect({ title, value, onChange }: { title: string; value: stri
   // The list holds every zone and the opened one, so only a value the form never offered (a stale answer) falls back.
   const shown = choices.some((c) => c.value === value) ? value : (choices.find((c) => c.value === opened)?.value ?? "");
   return (
-    <select aria-label={title} value={shown} onChange={(e) => onChange(e.target.value)} className={SELECT}>
+    <Select aria-label={title} value={shown} onChange={(e) => onChange(e.target.value)} className={SELECT}>
       <option value="">Choose</option>
       {choices.map((c) => (
         <option key={c.value} value={c.value}>
           {c.label}
         </option>
       ))}
-    </select>
+    </Select>
   );
 }
 
@@ -568,14 +569,14 @@ export function Answer({
 
   if (q.kind === "dropdown") {
     return (
-      <select aria-label={q.title} value={(value as string) ?? ""} onChange={(e) => onChange(e.target.value)} className={SELECT}>
+      <Select aria-label={q.title} value={(value as string) ?? ""} onChange={(e) => onChange(e.target.value)} className={SELECT}>
         <option value="">Choose</option>
         {q.options.map((o) => (
           <option key={o} value={o}>
             {o}
           </option>
         ))}
-      </select>
+      </Select>
     );
   }
 
