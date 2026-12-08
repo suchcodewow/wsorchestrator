@@ -338,3 +338,144 @@ describe("the roster changed today", () => {
     assert.equal((await rosterCsv(eventId, new URLSearchParams(), "in", null, true))!.csv.trimEnd().split("\r\n").length, 2);
   });
 });
+
+describe("hotel dates for someone international", () => {
+  test("open two days before the first track for someone more time zones from the event than it allows, one for anyone else", async () => {
+    const input = eventInputSchema.parse({
+      name: "hotel International",
+      location: "America/Chicago",
+      earlyArrival: true,
+      earlyArrivalZones: 3,
+      hotelFrom: "2026-12-12",
+      hotelTo: "2026-12-17",
+      tracks: [{ name: "Main", startDate: "2026-12-15", endDate: "2026-12-16" }],
+    });
+    const created = await createEvent(admin.id, input);
+    assert.ok(created.ok, JSON.stringify(created));
+    const main = (await eventTracksOf(created.id))[0]!.id;
+    const near = await scope.createEmployee("near");
+    const far = await scope.createEmployee("far");
+    const unknown = await scope.createEmployee("unknown");
+    await db.update(employees).set({ timezone: "America/Chicago" }).where(eq(employees.email, near));
+    await db.update(employees).set({ timezone: "Europe/London" }).where(eq(employees.email, far));
+    for (const email of [near, far, unknown]) assert.ok((await addEmployee(created.id, admin.id, email, [main])).ok);
+
+    assert.deepEqual((await myRsvp(created.id, near))!.hotel, { from: "2026-12-14", to: "2026-12-17" });
+    assert.deepEqual((await myRsvp(created.id, far))!.hotel, { from: "2026-12-13", to: "2026-12-17" });
+    assert.deepEqual((await myRsvp(created.id, unknown))!.hotel, { from: "2026-12-14", to: "2026-12-17" });
+
+    const tooEarly = (email: string) =>
+      saveRsvp(created.id, email, { attending: true, answers: {}, hotelArrival: "2026-12-13", hotelDeparture: "2026-12-15" });
+    assert.deepEqual(await tooEarly(near), { ok: false, error: { problem: "hotel_dates" } });
+    assert.deepEqual(await tooEarly(far), { ok: true });
+
+    // Nights of Dec 12 to 16. The international one picked the nights of the 13th and 14th; the other two, not
+    // yet answered, need every night they may stay: the 14th to the 16th.
+    assert.deepEqual(
+      (await hotelNights(created.id)).map((n) => n.rooms),
+      [0, 1, 3, 2, 2],
+    );
+  });
+});
+
+describe("hotel dates on the roster", () => {
+  test("shows each person's window and what they picked, and an organizer may set the days by hand", async () => {
+    const { eventId, main, partners } = await eventWithHotel("hotel Roster");
+    const ana = await scope.createEmployee("rosana");
+    const ben = await scope.createEmployee("rosben");
+    assert.ok((await addEmployee(eventId, admin.id, ana, [partners])).ok);
+    assert.ok((await addEmployee(eventId, admin.id, ben, [main])).ok);
+    assert.deepEqual(
+      await saveRsvp(eventId, ana, { attending: true, answers: {}, hotelArrival: "2026-12-15", hotelDeparture: "2026-12-16" }),
+      {
+        ok: true,
+      },
+    );
+
+    const listed = async () => {
+      const page = await listRoster(eventId, parseListQuery({}, EVENT_ROSTER_LIST));
+      return new Map(page.rows.map((r) => [r.email, r]));
+    };
+    let rows = await listed();
+    const anaRow = rows.get(ana)!;
+    // Ana's one day is Dec 16: the day before to the day after, within the hotel.
+    assert.deepEqual(anaRow.hotelWindow, { from: "2026-12-15", to: "2026-12-17" });
+    assert.deepEqual([anaRow.hotelArrival, anaRow.hotelDeparture, anaRow.hotelSet], ["2026-12-15", "2026-12-16", false]);
+    const benRow = rows.get(ben)!;
+    assert.deepEqual([benRow.hotelArrival, benRow.hotelDeparture, benRow.hotelSet], [null, null, false]);
+
+    // Outside her window but inside the hotel is allowed by hand.
+    assert.deepEqual(await updateRosterEntry(eventId, anaRow.id, { hotelArrival: "2026-12-14", hotelDeparture: "2026-12-16" }), {
+      ok: true,
+    });
+    rows = await listed();
+    assert.deepEqual(
+      [rows.get(ana)!.hotelArrival, rows.get(ana)!.hotelDeparture, rows.get(ana)!.hotelSet],
+      ["2026-12-14", "2026-12-16", true],
+    );
+    assert.deepEqual((await myRsvp(eventId, ana))!.hotelSet, { arrival: "2026-12-14", departure: "2026-12-16" });
+    // Ana's nights by hand are Dec 14 and 15, one confirmed each; Ben, unanswered, may stay every night his track allows.
+    assert.deepEqual(
+      (await hotelNights(eventId)).map((n) => [n.rooms, n.confirmed]),
+      [
+        [2, 1],
+        [2, 1],
+        [1, 0],
+      ],
+    );
+
+    const refused = { ok: false, error: "hotel_dates" };
+    assert.deepEqual(await updateRosterEntry(eventId, anaRow.id, { hotelArrival: "2026-12-13", hotelDeparture: "2026-12-15" }), refused);
+    assert.deepEqual(await updateRosterEntry(eventId, anaRow.id, { hotelArrival: "2026-12-15", hotelDeparture: "2026-12-15" }), refused);
+    assert.deepEqual(await updateRosterEntry(eventId, anaRow.id, { hotelArrival: "2026-12-15", hotelDeparture: null }), refused);
+
+    assert.deepEqual(await updateRosterEntry(eventId, anaRow.id, { hotelArrival: null, hotelDeparture: null }), { ok: true });
+    const back = (await listed()).get(ana)!;
+    assert.deepEqual([back.hotelArrival, back.hotelDeparture, back.hotelSet], ["2026-12-15", "2026-12-16", false]);
+  });
+});
+
+describe("the roster as a CSV", () => {
+  test("holds everyone the filter matches, with their hotel days, and makes formulas into text", async () => {
+    const { eventId, main } = await eventWithHotel("hotel Csv");
+    const ana = await scope.createEmployee("csvana");
+    assert.ok((await addEmployee(eventId, admin.id, ana, [main])).ok);
+    assert.ok((await addGuest(eventId, admin.id, { firstName: "=Evil", lastName: "Guest", role: "Partner, VIP" }, [main])).ok);
+    assert.deepEqual(
+      await saveRsvp(eventId, ana, { attending: true, answers: {}, hotelArrival: "2026-12-14", hotelDeparture: "2026-12-16" }),
+      {
+        ok: true,
+      },
+    );
+    const made = (await rosterCsv(eventId, new URLSearchParams(), "in", null))!;
+    const lines = made.csv.trimEnd().split("\r\n");
+    assert.equal(lines.length, 3);
+    assert.match(lines[0]!, /^Name,Email,Guest,Role,/);
+    const anaLine = lines.find((l) => l.includes(ana))!;
+    assert.ok(anaLine.includes("Coming") && anaLine.includes("2026-12-14,2026-12-16,No"), anaLine);
+    const guestLine = lines.find((l) => l.includes("Evil"))!;
+    assert.ok(guestLine.startsWith("'=Evil Guest") || guestLine.startsWith("\"'=Evil Guest"), guestLine);
+    assert.ok(guestLine.includes('"Partner, VIP"'), guestLine);
+    assert.equal((await rosterCsv(eventId, new URLSearchParams(), "excluded", null))!.csv.trimEnd().split("\r\n").length, 1);
+  });
+});
+
+describe("the roster changed today", () => {
+  test("lists only those whose entry changed since midnight today", async () => {
+    const { eventId, main } = await eventWithHotel("hotel Today");
+    const ana = await scope.createEmployee("todayana");
+    const ben = await scope.createEmployee("todayben");
+    assert.ok((await addEmployee(eventId, admin.id, ana, [main])).ok);
+    assert.ok((await addEmployee(eventId, admin.id, ben, [main])).ok);
+    const query = parseListQuery({}, EVENT_ROSTER_LIST);
+    assert.equal((await listRoster(eventId, query, "in", null, true)).rows.length, 2);
+    // Ben's entry last changed a week ago.
+    await db.execute(sql`update event_roster set updated_at = now() - interval '7 days' where event_id = ${eventId} and email = ${ben}`);
+    assert.deepEqual(
+      (await listRoster(eventId, query, "in", null, true)).rows.map((r) => r.email),
+      [ana],
+    );
+    assert.equal((await listRoster(eventId, query, "in", null, false)).rows.length, 2);
+    assert.equal((await rosterCsv(eventId, new URLSearchParams(), "in", null, true))!.csv.trimEnd().split("\r\n").length, 2);
+  });
+});
