@@ -15,7 +15,10 @@ function FloatingField({
     <div className={cn("float-field", wrapperClassName)}>
       {/* A blank placeholder is what lets `:placeholder-shown` tell an empty field from a filled one. */}
       <input id={id} placeholder=" " className={className} {...props} />
-      <label htmlFor={id}>{label}</label>
+      <label htmlFor={id}>
+        {label}
+        {props.required && <span aria-hidden> *</span>}
+      </label>
     </div>
   );
 }
@@ -55,7 +58,10 @@ function FloatingSelect({
       >
         {children}
       </Select>
-      <label htmlFor={id}>{label}</label>
+      <label htmlFor={id}>
+        {label}
+        {props.required && <span aria-hidden> *</span>}
+      </label>
     </div>
   );
 }

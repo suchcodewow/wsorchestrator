@@ -10,7 +10,7 @@ import { redirect } from "next/navigation";
 import { auth, signInPath } from "@/auth";
 import { AmbientBackdrop } from "@/components/ambient-backdrop";
 import { SiteHeader } from "@/components/site-header";
-import { leaderOrg, leaderSummary } from "@/lib/events/leader-choice";
+import { actingLeader, leaderOrg, leaderSummary } from "@/lib/events/leader-choice";
 import { isUuid } from "@/lib/utils";
 import { IntakeNotice as Notice } from "../../intake/intake-shell";
 import { LeaderChoiceView } from "./leader-choice-view";
@@ -24,12 +24,23 @@ export const dynamic = "force-dynamic";
 
 const SHELL = "max-w-5xl";
 
-export default async function LeaderChoicePage({ params }: { params: Promise<{ id: string }> }) {
+export default async function LeaderChoicePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const session = await auth();
   if (!session?.user) redirect(await signInPath());
   const { id } = await params;
   const email = session.user.email;
-  const summary = isUuid(id) && email ? await leaderSummary(id, email) : null;
+  const as = (await searchParams).as;
+  // Event staff with Edit open a leader's page with ?as=, to choose for them.
+  const leader = isUuid(id)
+    ? await actingLeader({ access: session.user.access, email: email ?? null }, id, typeof as === "string" ? as : null)
+    : null;
+  const summary = leader ? await leaderSummary(id, leader) : null;
   const org = summary ? await leaderOrg(id, summary.leader.email, summary.leader.email, true, 1) : null;
 
   return (
@@ -38,7 +49,11 @@ export default async function LeaderChoicePage({ params }: { params: Promise<{ i
       <SiteHeader session={session} width={SHELL} />
       <main className={`relative mx-auto ${SHELL} px-6 py-10`}>
         {summary && org?.ok ? (
-          <LeaderChoiceView summary={summary} initial={org.page} />
+          <LeaderChoiceView
+            summary={summary}
+            initial={org.page}
+            onBehalfOf={leader !== email?.toLowerCase() ? summary.leader.fullName : null}
+          />
         ) : (
           <Notice heading="This page is not for you">
             It is for the leaders who choose how their org attends this event, and {email ?? "this account"} is not one of them.

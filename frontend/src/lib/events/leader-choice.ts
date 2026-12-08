@@ -41,6 +41,8 @@ import {
   type RosterSpace,
 } from "@/db/schema";
 import { noteAudit } from "@/lib/audit-context";
+import { eventLevelFor } from "@/lib/events/access";
+import { atLeast } from "@/lib/events/levels";
 import { refreshRoster } from "@/lib/events/roster";
 import { choiceOn, eventTrackRules, ignoredOn, ruleStatus, type TrackRules } from "@/lib/events/roster-spaces";
 import { PAGE_SIZE, pageWindow, toPage, type Page } from "@/lib/paging";
@@ -135,6 +137,24 @@ async function leaderTracks(eventId: string, email: string): Promise<(TrackRules
   if (mine.length === 0) return [];
   const names = new Map(mine.map((t) => [t.id, t.name]));
   return (await eventTrackRules(eventId)).filter((t) => names.has(t.trackId)).map((t) => ({ ...t, name: names.get(t.trackId)! }));
+}
+
+/**
+ * Whose Leader Choice the caller works in: their own, or the leader's named by `as` when the caller has Edit on the
+ * event, so staff can choose for a leader who has not. Null when `as` is named and the caller may not, or the
+ * caller is not a leader on it.
+ */
+export async function actingLeader(
+  caller: { access: Parameters<typeof eventLevelFor>[0]["access"]; email: string | null },
+  eventId: string,
+  as: string | null | undefined,
+): Promise<string | null> {
+  const asked = as?.trim().toLowerCase();
+  if (asked && asked !== caller.email?.toLowerCase()) {
+    const level = await eventLevelFor(caller, eventId);
+    return level && atLeast(level, "edit") ? asked : null;
+  }
+  return caller.email ? lower(caller.email) : null;
 }
 
 /** Whether `email` is a leader on any track of the event: who may open its Leader Choice page. */

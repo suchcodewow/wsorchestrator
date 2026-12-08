@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import type { TeamPostPerson } from "../../src/db/schema";
 import {
   FALLBACK_LINES,
+  REPLY_TRACKS,
   buildReplyPrompt,
   buildVoicePrompt,
   changedText,
@@ -16,6 +17,7 @@ import {
   unclearText,
   withoutBotMention,
 } from "../../src/lib/cohorts/team-replies-values";
+import { TRACK_CHOICES } from "../../src/lib/evals/tracks";
 
 const PEOPLE: TeamPostPerson[] = [
   { email: "ada@example.test", fullName: "Ada Lovelace", stage: "intermediate", list: "stalled" },
@@ -53,8 +55,12 @@ describe("reading Claude's answer", () => {
     );
   });
 
-  it("refuses a track it cannot set", () => {
-    assert.equal(replySchema.safeParse({ request: true, changes: [{ person: 1, track: "ignored" }] }).success, false);
+  it("accepts every track the Cohort tab offers, and refuses any other", () => {
+    for (const track of TRACK_CHOICES) {
+      assert.equal(replySchema.safeParse({ request: true, changes: [{ person: 1, track }] }).success, true, track);
+    }
+    assert.deepEqual([...REPLY_TRACKS], [...TRACK_CHOICES]);
+    assert.equal(replySchema.safeParse({ request: true, changes: [{ person: 1, track: "vip" }] }).success, false);
   });
 });
 
@@ -78,7 +84,7 @@ describe("the answer in the thread", () => {
   it("asks again in Val's own words when it cannot tell", () => {
     assert.equal(
       unclearText("U9", "Hmm, help me out?", COHORT),
-      `<@U9> Hmm, help me out?\n_Give me a name from the list and Sales, Engineer or Deferred, or use ${TAB}. Please tag me when you do!_`,
+      `<@U9> Hmm, help me out?\n_Give me a name from the list and a track, such as Sales, Engineer or Deferred, or use ${TAB}. Please tag me when you do!_`,
     );
   });
 

@@ -55,8 +55,19 @@ const coveringOf = (below: Below[], trackId: string, path: string[]) =>
 /** What a slot shows before any change here: the saved choice, else where the rules put them. */
 const savedOf = (slot: LeaderSlot): LeaderChoice | null => slot.choice ?? (slot.rule === "ignored" ? null : slot.rule);
 
-export function LeaderChoiceView({ summary, initial }: { summary: LeaderSummary; initial: Page<LeaderOrgRow> }) {
+export function LeaderChoiceView({
+  summary,
+  initial,
+  onBehalfOf = null,
+}: {
+  summary: LeaderSummary;
+  initial: Page<LeaderOrgRow>;
+  /** The leader's name when event staff are choosing for them. */
+  onBehalfOf?: string | null;
+}) {
   const root = summary.leader.email;
+  /** Added to every request while choosing for another leader. */
+  const asQuery: Record<string, string> = onBehalfOf ? { as: summary.leader.email } : {};
   const locked = summary.status !== "active";
   const [unselected, setUnselected] = useState(true);
   const [pendingCount, setPendingCount] = useState(summary.pending);
@@ -74,7 +85,7 @@ export function LeaderChoiceView({ summary, initial }: { summary: LeaderSummary;
   async function load(under: string, page: number, onlyUnselected = unselected) {
     setLevels((m) => new Map(m).set(under, { ...(m.get(under) ?? { rows: [], page: 1, hasMore: false }), loading: true }));
     try {
-      const params = new URLSearchParams({ under, unselected: onlyUnselected ? "1" : "0", page: String(page) });
+      const params = new URLSearchParams({ under, unselected: onlyUnselected ? "1" : "0", page: String(page), ...asQuery });
       const res = await fetch(`/api/events/${summary.eventId}/leader-choice?${params}`);
       const body = res.ok ? ((await res.json()) as { people: LeaderOrgRow[]; page: number; hasMore: boolean; pending: number }) : null;
       if (!body) throw new Error(String(res.status));
@@ -154,7 +165,7 @@ export function LeaderChoiceView({ summary, initial }: { summary: LeaderSummary;
     setSaving(true);
     setError(null);
     const put = (dryRun: boolean) =>
-      fetch(`/api/events/${summary.eventId}/leader-choice`, {
+      fetch(`/api/events/${summary.eventId}/leader-choice${onBehalfOf ? `?${new URLSearchParams(asQuery)}` : ""}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -262,6 +273,7 @@ export function LeaderChoiceView({ summary, initial }: { summary: LeaderSummary;
               : `${pendingCount} ${pendingCount === 1 ? "person" : "people"} in your org to decide`}
             {" · "}
             {summary.leader.fullName}
+            {onBehalfOf && " · choosing on their behalf"}
           </p>
         </div>
 

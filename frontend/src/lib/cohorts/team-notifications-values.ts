@@ -8,8 +8,11 @@ import type { CandidateStage } from "@/lib/evals/current-cohort";
 /** The channel the message is posted to, public or private, as long as the Slack app is in it. */
 export const TEAM_CHANNEL = "enablement-team";
 
-/** How many RSVP reminders someone has been sent, still unanswered, before the team hears of it. */
-export const STALLED_AFTER_REMINDERS = 3;
+/** The team hears of someone each time they have been sent this many more RSVP reminders without answering: the 5th, the 10th, and so on. */
+export const STALLED_EVERY_REMINDERS = 5;
+
+/** Whether `reminders` is one of those milestones, which is what puts someone on the message. */
+export const isStalledMilestone = (reminders: number) => reminders >= STALLED_EVERY_REMINDERS && reminders % STALLED_EVERY_REMINDERS === 0;
 
 /** The most names a list shows; the rest are counted. */
 export const MAX_NAMES = 40;
@@ -31,26 +34,11 @@ function list<T extends { fullName: string; stage: CandidateStage }>(people: T[]
   return lines.join("\n");
 }
 
-/**
- * How the app is named where it asks to be tagged: its bot user as a Slack
- * mention, which Slack shows under whatever the app is called, or "@Val" when
- * the id is not known (a dry run without Slack).
- */
-export const botMention = (botUserId: string | null) => (botUserId ? `<@${botUserId}>` : "@Val");
-
 /** The line every message Val posts in the team's channel ends with, in Val's own voice: only a reply that tags Val is read. */
-export function tagHint(botUserId: string | null): string {
-  const val = botMention(botUserId);
-  return `_Want me to change someone's track? Please tag me in this thread, like ${val} Stephen should be on Engineer, and I'll take it from there!_`;
-}
+export const TAG_HINT = "_If I can make a change, tag me in a reply on this thread!_";
 
 /** The message, or null when neither list has anyone: nothing is posted for an empty day. */
-export function teamNotificationText(
-  untracked: UntrackedPerson[],
-  stalled: StalledPerson[],
-  link: string,
-  botUserId: string | null = null,
-): string | null {
+export function teamNotificationText(untracked: UntrackedPerson[], stalled: StalledPerson[], link: string): string | null {
   if (untracked.length === 0 && stalled.length === 0) return null;
   const parts: string[] = [];
   if (stalled.length > 0) {
@@ -59,5 +47,5 @@ export function teamNotificationText(
   if (untracked.length > 0) {
     parts.push(`*Need a track, and have none (${untracked.length.toLocaleString()})*\n${list(untracked, () => "")}`);
   }
-  return `${parts.join("\n\n")}\n\n${tagHint(botUserId)}\n<${link}|Open the Cohort tab>`;
+  return `${parts.join("\n\n")}\n\n${TAG_HINT}\n<${link}|Open the Cohort tab>`;
 }

@@ -1,4 +1,4 @@
-/** One event: its name, with the edit button beside it for whoever can change it, and its dates and place, above its tabs. */
+/** One event: its name, with the edit button beside it for whoever can change it, and a note once it is complete, above its tabs. */
 
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -8,7 +8,7 @@ import { eventPageGate } from "@/lib/events/page-gate";
 import { ruleGroupPicks } from "@/lib/events/rule-groups";
 import { canManageEvents } from "@/lib/roles";
 import { facilityPicks } from "@/lib/scheduler/facilities";
-import { EVENT_STATUS_LABELS, formatDays } from "../format";
+import { EVENT_STATUS_LABELS } from "../format";
 import { EditEventButton, EventTabs } from "./event-header";
 
 export const metadata: Metadata = { title: "Event" };
@@ -39,15 +39,7 @@ export default async function EventLayout({ children, params }: { children: Reac
             />
           )}
         </div>
-        <p className="text-sm text-muted-foreground">
-          {[
-            formatDays(event.startDate, event.endDate),
-            event.location.replace(/_/g, " "),
-            event.status === "complete" && EVENT_STATUS_LABELS.complete,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </p>
+        {event.status === "complete" && <p className="text-sm text-muted-foreground">{EVENT_STATUS_LABELS.complete}</p>}
       </div>
 
       <EventTabs id={id} />

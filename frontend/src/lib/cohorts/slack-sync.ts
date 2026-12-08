@@ -53,14 +53,8 @@ import {
   intakeRemindersSentToday,
   outstandingIntake,
 } from "@/lib/logistics/intake-reminders";
-import {
-  claimTeamNotificationsToday,
-  getTeamNotificationsOn,
-  recordTeamPost,
-  teamNotification,
-  teamNotificationsSentToday,
-} from "@/lib/cohorts/team-notifications";
-import { STALLED_AFTER_REMINDERS, TEAM_CHANNEL } from "@/lib/cohorts/team-notifications-values";
+import { getTeamNotificationsOn, recordTeamPost, teamNotification, teamNotificationsSentToday } from "@/lib/cohorts/team-notifications";
+import { STALLED_EVERY_REMINDERS, TEAM_CHANNEL } from "@/lib/cohorts/team-notifications-values";
 import { INTAKE_FORM_HEADINGS, intakeInviteText, intakeReminderText } from "@/lib/logistics/intake-values";
 import { answeredIntake, getIntakeForm } from "@/lib/logistics/intake";
 import { cohortStageOf } from "@/lib/evals/current-cohort";
@@ -659,24 +653,28 @@ async function sendReminders(slack: SlackClient | null, dryRun: boolean, appUrl:
 /**
  * The Team Notifications message, posted to the team's channel once a day while
  * it is on: who needs a track and has none, and who has been reminded to RSVP
- * three or more times and still has not. Nothing is posted while the test
+ * the 5th, 10th, ... time and still has not. Nothing is posted while the test
  * group is on, since it would name the real cohort, or on a day with no one
  * to name. See `lib/cohorts/team-notifications.ts`.
  */
-async function sendTeamNotification(slack: SlackClient | null, dryRun: boolean, appUrl: string, log: RunLog): Promise<string | null> {
+async function sendTeamNotification(
+  slack: SlackClient | null,
+  dryRun: boolean,
+  appUrl: string,
+  log: RunLog,
+  force: boolean,
+): Promise<string | null> {
   if (!(await getTeamNotificationsOn())) {
     return `Team Notifications are off, so nothing was posted to #${TEAM_CHANNEL}. Turn them on above.`;
   }
   if ((await getTestGroup()).on) {
     return `The test group is on, so nothing was posted to #${TEAM_CHANNEL}: it would name the real cohort.`;
   }
-  // The message asks to be tagged in replies, by the app's own Slack user where Slack can say who that is.
-  const botUserId = slack ? (await slack.call<{ user_id: string }>("auth.test", {})).user_id : null;
-  const { text, shown } = await teamNotification(`${appUrl.replace(/\/+$/, "")}/scheduler/active/cohort`, botUserId);
+  const { text, shown } = await teamNotification(`${appUrl.replace(/\/+$/, "")}/scheduler/active/cohort`);
   if (!text)
-    return `No one needs a track, and no one has missed ${STALLED_AFTER_REMINDERS}+ RSVP reminders, so nothing was posted to #${TEAM_CHANNEL}.`;
-  const alreadySent = dryRun ? await teamNotificationsSentToday() : !(await claimTeamNotificationsToday());
-  if (alreadySent) return `Today's message to #${TEAM_CHANNEL} has already gone out.`;
+    return `No one needs a track, and no one has just been sent their ${STALLED_EVERY_REMINDERS}th, 10th, ... RSVP reminder, so nothing was posted to #${TEAM_CHANNEL}.`;
+  // One message a day; Sync Now, pressed by a person, sends another.
+  if (!force && (await teamNotificationsSentToday())) return `Today's message to #${TEAM_CHANNEL} has already gone out.`;
 
   if (dryRun || !slack) {
     log.note({ channelName: TEAM_CHANNEL, action: "messaged", detail: text });
@@ -854,7 +852,7 @@ export async function runSlackSync(
     const parts = [
       scope !== "reminders" && (() => syncChannels(slack, runId, dryRun, log)),
       scope !== "channels" && (() => sendReminders(slack, dryRun, appUrl, log)),
-      scope !== "channels" && (() => sendTeamNotification(slack, dryRun, appUrl, log)),
+      scope !== "channels" && (() => sendTeamNotification(slack, dryRun, appUrl, log, trigger === "manual" && !preview)),
     ].filter((part) => part !== false);
     try {
       // Fails fast, and plainly, on a token Slack no longer takes.
