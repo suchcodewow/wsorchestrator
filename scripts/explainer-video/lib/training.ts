@@ -19,6 +19,8 @@ export type Step =
   | { do: "goto"; path: string }
   /** Moves the cursor onto the target and clicks it. */
   | ({ do: "click"; target: Target } & Anchored)
+  /** Moves the cursor onto the target and right-clicks it, opening its context menu. */
+  | ({ do: "rightclick"; target: Target } & Anchored)
   /** Moves the cursor onto the target without clicking: what it reveals on hover is shown. */
   | ({ do: "hover"; target: Target } & Anchored)
   /** Moves the cursor onto the target and rings it, to point something out. */
