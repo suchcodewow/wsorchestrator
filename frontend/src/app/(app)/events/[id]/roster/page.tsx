@@ -45,8 +45,8 @@ export default async function EventRosterPage({
           (t) => t.spaces.required.length + t.spaces.optional.length + t.spaces.ignored.length + t.leaders.length > 0,
         ),
         rosterRefreshedAt: event.rosterRefreshedAt?.toISOString() ?? null,
-        tracks: event.tracks.map((t) => ({ id: t.id, name: t.name })),
-        hotel: event.hotelFrom && event.hotelTo ? { from: event.hotelFrom, to: event.hotelTo } : null,
+        tracks: event.tracks.map((t) => ({ id: t.id, name: t.name, startDate: t.startDate, endDate: t.endDate, hotel: t.hotel })),
+        hotel: event.tracks.some((t) => t.hotel),
       }}
       query={query}
       filter={filter}

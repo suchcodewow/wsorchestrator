@@ -25,7 +25,8 @@ function cell(value: string): string {
 const day = (iso: string | null) => iso ?? "";
 
 const COLUMNS = [
-  "Name",
+  "First name",
+  "Last name",
   "Email",
   "Guest",
   "Role",
@@ -70,7 +71,8 @@ export async function rosterCsv(
   }
 
   const rows = people.map((p) => [
-    p.name,
+    p.firstName,
+    p.lastName,
     p.email ?? "",
     p.external ? "Yes" : "No",
     p.role,

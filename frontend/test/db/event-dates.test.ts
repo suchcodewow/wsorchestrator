@@ -1,8 +1,8 @@
 /**
  * An event's dates and status, against a real database.
  *
- * Each track has a first and last date, and the event's hotel has dates of
- * its own; the event has no start of its own and runs from its earliest
+ * Each track has a first and last date, and says whether Harness books a
+ * hotel for it; the event has no start of its own and runs from its earliest
  * track's first day. Moving that track moves day 1, and every other track
  * keeps its dates and its sessions where they were, as the hotel keeps its
  * dates. A track's sessions keep their day of the track, so moving its dates
@@ -48,6 +48,7 @@ const resend = (t: Awaited<ReturnType<typeof eventTracksOf>>[number], change: Re
   name: t.name,
   startDate: t.startDate,
   endDate: t.endDate,
+  hotel: t.hotel,
   spaces: {
     required: t.spaces.required.map((g) => g.id),
     optional: t.spaces.optional.map((g) => g.id),
@@ -62,11 +63,9 @@ describe("an event's dates", () => {
   before(async () => {
     eventId = await made({
       name: "evdates Summit",
-      hotelFrom: "2027-06-08",
-      hotelTo: "2027-06-10",
       tracks: [
-        { name: "Partners", startDate: "2027-06-09", endDate: "2027-06-10" },
-        { name: "Kickoff", startDate: "2027-06-07", endDate: "2027-06-08" },
+        { name: "Partners", startDate: "2027-06-09", endDate: "2027-06-10", hotel: true },
+        { name: "Kickoff", startDate: "2027-06-07", endDate: "2027-06-08", hotel: true },
       ],
     });
   });
@@ -83,14 +82,14 @@ describe("an event's dates", () => {
     );
   });
 
-  test("hotel nights are counted from day 1, from the check-in to the night before the check-out", async () => {
+  test("hotel nights are counted from day 1, from the night before the first hotel track to the night of the last day", async () => {
     assert.deepEqual(
       (await hotelNights(eventId)).map((n) => n.night),
-      [2, 3],
+      [0, 1, 2, 3, 4],
     );
   });
 
-  test("moving the earliest track moves day 1, and the other track keeps its dates and schedule, and the hotel its dates", async () => {
+  test("moving the earliest track moves day 1, and the other track keeps its dates and schedule, and the hotel follows the tracks", async () => {
     const [partners, kickoff] = await eventTracksOf(eventId);
     const first = await createSessionOn(
       admin.id,
@@ -123,10 +122,9 @@ describe("an event's dates", () => {
         ["Kickoff", "2027-06-08", "2027-06-09", 1],
       ],
     );
-    assert.deepEqual([event.hotelFrom, event.hotelTo], ["2027-06-08", "2027-06-10"]);
     assert.deepEqual(
       (await hotelNights(eventId)).map((n) => n.night),
-      [1, 2],
+      [0, 1, 2, 3],
     );
     assert.equal((await scheduleEvent(eventId))!.startDate, "2027-06-08");
 
@@ -152,15 +150,34 @@ describe("an event's dates", () => {
     assert.equal("startDate" in parsed, false);
   });
 
-  test("a hotel checking out on or before it checks in, or given half its dates, is refused", () => {
+  test("a track's hotel is its own: left out, a new track has none and a saved one keeps what it had", async () => {
     const tracks = [{ name: "Main", startDate: "2027-07-02", endDate: "2027-07-03" }];
-    const refused = (hotel: Record<string, string>) => !eventInputSchema.safeParse({ name: "evdates Hotel", tracks, ...hotel }).success;
-    assert.ok(refused({ hotelFrom: "2027-07-03", hotelTo: "2027-07-02" }));
-    assert.ok(refused({ hotelFrom: "2027-07-03", hotelTo: "2027-07-03" }));
-    assert.ok(refused({ hotelFrom: "2027-07-01" }));
-    assert.ok(!refused({ hotelFrom: "2027-07-01", hotelTo: "2027-07-03" }));
-    assert.ok(!eventPatchSchema.safeParse({ hotelTo: "2027-07-03" }).success);
-    assert.ok(eventPatchSchema.safeParse({ hotelFrom: null, hotelTo: null }).success);
+    assert.equal(eventInputSchema.parse({ name: "evdates Hotel", tracks }) !== null, true);
+    const id = await made({
+      name: "evdates Hotel",
+      tracks: [
+        { ...tracks[0], hotel: true },
+        { name: "Side", startDate: "2027-07-02", endDate: "2027-07-02" },
+      ],
+    });
+    assert.deepEqual(
+      (await eventTracksOf(id)).map((t) => [t.name, t.hotel]),
+      [
+        ["Main", true],
+        ["Side", false],
+      ],
+    );
+    const [main, side] = await eventTracksOf(id);
+    const { hotel: _main, ...mainKept } = resend(main!);
+    const { hotel: _side, ...sideKept } = resend(side!);
+    assert.ok((await updateEvent(id, admin.id, { tracks: [mainKept, { ...sideKept, hotel: true }] }, true)).ok);
+    assert.deepEqual(
+      (await eventTracksOf(id)).map((t) => [t.name, t.hotel]),
+      [
+        ["Main", true],
+        ["Side", true],
+      ],
+    );
   });
 
   test("dates out of order or out of range are refused", () => {

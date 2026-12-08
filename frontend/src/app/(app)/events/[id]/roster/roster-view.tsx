@@ -9,6 +9,7 @@
  */
 
 import { Fragment, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
 import { ChevronRight, Download, Loader2, Pencil, RefreshCw, UserPlus } from "lucide-react";
@@ -34,9 +35,9 @@ export type RosterEvent = {
   /** Whether any track has a rule group, and so a refresh can change the roster. */
   followsRules: boolean;
   rosterRefreshedAt: string | null;
-  tracks: { id: string; name: string }[];
-  /** The first check-in and last check-out of the hotel Harness books; null if it books none. */
-  hotel: { from: string; to: string } | null;
+  tracks: { id: string; name: string; startDate: string; endDate: string; hotel: boolean }[];
+  /** Whether Harness books a hotel for any track. */
+  hotel: boolean;
 };
 
 /** What has been changed by hand on someone's entry, which the pencil is green for. Tracks and type count only for those the rules put on, since someone added by hand is given theirs. */
@@ -50,19 +51,22 @@ function editedWhat(p: RosterRow): string[] {
   ].filter((w): w is string => w !== null);
 }
 
+/** What the rules or a leader gave someone that was then changed by hand: their tracks, their type, their place on the roster. */
+const overridden = (p: RosterRow) => editedWhat(p).filter((w) => w !== "notes" && w !== "hotel dates");
+
 /** A track someone is only invited to, rather than required on. */
 const OPTIONAL_TEXT = "text-green-600 dark:text-green-400";
 
 const SOURCE_LABELS: Record<RosterSource, string> = { rule: "Rules", added: "Added", leader: "Leader choice" };
 
 const FILTER_LABELS: Record<RosterFilter, string> = {
-  in: "In",
+  in: "Eligible",
   required: "Required",
   optional: "Optional",
   declined: "Required, declined",
-  excluded: "Taken off",
-  left: "Left",
-  all: "All Eligible",
+  excluded: "Removed",
+  left: "Left Company",
+  all: "All",
 };
 
 /** The filters offered above the table; the others still work from a link or the API. */
@@ -116,7 +120,7 @@ export function RosterView({
     declined: counts.requiredDeclined,
     excluded: counts.excluded,
     left: counts.left,
-    all: counts.in + counts.excluded + counts.left,
+    all: counts.in + counts.excluded,
   };
 
   function toggleOpen(id: string) {
@@ -166,7 +170,17 @@ export function RosterView({
           {awaiting.map((l, i) => (
             <span key={l.email} title={l.email} className="text-muted-foreground">
               {i > 0 && "· "}
-              {l.fullName} <span className="tabular-nums">({l.people})</span>
+              {canEdit ? (
+                <Link
+                  href={`/leader-choice/${event.id}?${new URLSearchParams({ as: l.email })}`}
+                  className="underline-offset-2 hover:text-foreground hover:underline"
+                >
+                  {l.fullName}
+                </Link>
+              ) : (
+                l.fullName
+              )}{" "}
+              <span className="tabular-nums">({l.people})</span>
             </span>
           ))}
         </motion.div>
@@ -307,8 +321,7 @@ export function RosterView({
                             <Pencil className={cn("size-3.5", edited ? "text-green-500" : "text-foreground dark:text-white")} />
                           </button>
                           {p.external && <Badge variant="outline">Guest</Badge>}
-                          {p.excluded && <Badge variant="outline">Taken off</Badge>}
-                          {p.left && <Badge variant="outline">Left</Badge>}
+                          {p.left ? <Badge variant="outline">Left Company</Badge> : p.excluded && <Badge variant="outline">Removed</Badge>}
                         </div>
                       </td>
                       <td className="px-5 py-2.5">{p.role || "—"}</td>
@@ -371,7 +384,7 @@ export function RosterView({
                                       May check in and out:{" "}
                                       {p.hotelWindow
                                         ? formatDays(p.hotelWindow.from, p.hotelWindow.to).replace(" – ", " to ")
-                                        : "no night suits their tracks"}
+                                        : "no hotel track they attend"}
                                     </li>
                                     <li>
                                       {p.hotelSet ? "Set by hand" : "Picked"}:{" "}
@@ -386,7 +399,12 @@ export function RosterView({
                               </>
                             )}
                             <dt className="text-muted-foreground">Source</dt>
-                            <dd>{SOURCE_LABELS[p.source]}</dd>
+                            <dd>
+                              {SOURCE_LABELS[p.source]}
+                              {overridden(p).length > 0 && (
+                                <span className="text-muted-foreground"> · {overridden(p).join(", ")} changed by hand</span>
+                              )}
+                            </dd>
                             {p.notes.trim() && (
                               <>
                                 <dt className="text-muted-foreground">Notes</dt>

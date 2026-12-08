@@ -49,9 +49,11 @@ type SelectProps = Omit<React.ComponentProps<"button">, "value" | "onChange" | "
   onChange?: (event: { target: { value: string } }) => void;
   children?: React.ReactNode;
   required?: boolean;
+  /** The down arrow; off where the trigger is drawn as something else, such as a plus button. */
+  caret?: boolean;
 };
 
-export function Select({ value, onChange, children, className, disabled, required, ...props }: SelectProps) {
+export function Select({ value, onChange, children, className, disabled, required, caret = true, ...props }: SelectProps) {
   const entries: Entry[] = [];
   collect(children, entries);
   const options = entries.filter((e): e is Extract<Entry, { kind: "option" }> => e.kind === "option");
@@ -66,7 +68,7 @@ export function Select({ value, onChange, children, className, disabled, require
         className={cn(INLINE_SELECT, "flex items-center justify-between gap-2 text-left", className)}
       >
         <span className="truncate">{shown?.label}</span>
-        <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        {caret && <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" sideOffset={2} className="min-w-(--radix-dropdown-menu-trigger-width) max-w-96">
         <DropdownMenuRadioGroup value={current} onValueChange={(v) => onChange?.({ target: { value: v } })}>

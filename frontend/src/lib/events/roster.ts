@@ -40,7 +40,7 @@ import {
 } from "@/db/schema";
 import { noteAudit } from "@/lib/audit-context";
 import { INTERNATIONAL_EARLY_DAYS, isInternational } from "@/lib/events/regions";
-import { hotelWindow, trackDatesOf } from "@/lib/events/track-dates";
+import { hotelDatesError, hotelWindow, trackDatesOf } from "@/lib/events/track-dates";
 import {
   anyIncludes,
   emailsInScope,
@@ -120,7 +120,7 @@ function rosterSelect(eventId: string): SQL {
            coalesce(e.department, '') as department,
            coalesce(e.site, '') as site,
            v.attending as rsvp,
-           case when v.attending = false then v.decline_reason else '' end as decline_reason,
+           v.decline_reason as decline_reason,
            r.hotel_arrival_override::text as hotel_arrival_override, r.hotel_departure_override::text as hotel_departure_override,
            case when v.attending is distinct from false then v.hotel_arrival::text end as rsvp_arrival,
            case when v.attending is distinct from false then v.hotel_departure::text end as rsvp_departure,
@@ -147,7 +147,8 @@ const FILTER_SQL: Record<RosterFilter, SQL> = {
   required: sql`${IN} and x.attendance = 'required'`,
   optional: sql`${IN} and x.attendance = 'optional'`,
   declined: sql`${IN} and x.attendance = 'required' and x.rsvp = false`,
-  excluded: sql`x.excluded`,
+  // Taken off, and those who have left the company: the Removed list, each marked as which.
+  excluded: sql`(x.excluded or x."left")`,
   left: sql`x."left" and not x.excluded`,
   all: sql`true`,
 };
@@ -238,8 +239,8 @@ export async function getRosterEntry(eventId: string, id: string): Promise<Roste
 }
 
 /**
- * `people` with the days each may check in and out of the hotel (`hotelWindow`): from the day before their first
- * track, two for someone far from the event's time zone when it allows, to the day after their last.
+ * `people` with the days each may check in and out of the hotel (`hotelWindow`): from the day before the first of
+ * their hotel tracks they attend, two for someone far from the event's time zone when it allows, to the day after the last.
  */
 async function withHotelWindows(eventId: string, people: RosterRow[]): Promise<RosterRow[]> {
   const [event] = await db
@@ -248,18 +249,16 @@ async function withHotelWindows(eventId: string, people: RosterRow[]): Promise<R
       location: events.location,
       earlyArrival: events.earlyArrival,
       earlyArrivalZones: events.earlyArrivalZones,
-      hotelFrom: events.hotelFrom,
-      hotelTo: events.hotelTo,
     })
     .from(events)
     .where(eq(events.id, eventId));
-  if (!event?.hotelFrom || !event.hotelTo || people.length === 0) return people;
-  const hotel = { from: event.hotelFrom, to: event.hotelTo };
+  if (!event || people.length === 0) return people;
   const tracks = await db
     .select({ id: eventTracks.id, startDay: eventTracks.startDay, days: eventTracks.days })
     .from(eventTracks)
-    .where(eq(eventTracks.eventId, eventId))
+    .where(and(eq(eventTracks.eventId, eventId), eq(eventTracks.hotel, true)))
     .limit(EVENT_LIMITS.tracks);
+  if (tracks.length === 0) return people;
   const dates = new Map(tracks.map((t) => [t.id, trackDatesOf(event.startDate, t)]));
   const emails = people.flatMap((p) => (p.email ? [p.email.toLowerCase()] : []));
   const zoneRows = emails.length
@@ -274,11 +273,25 @@ async function withHotelWindows(eventId: string, people: RosterRow[]): Promise<R
       ).rows
     : [];
   const zoneOf = new Map(zoneRows.map((z) => [z.email, z.timezone]));
+  // The tracks they said they will attend, where they have said; null for all of theirs.
+  const pickedRows = emails.length
+    ? (
+        await db.execute<{ email: string; track_ids: string[] | null }>(sql`
+          select distinct on (v.email) v.email, v.track_ids::text[] as track_ids from ${eventRsvpResponses} v
+           where v.event_id = ${eventId} and v.email in (${sql.join(
+             emails.map((m) => sql`${m}`),
+             sql`, `,
+           )})
+           order by v.email, v.submitted_at desc`)
+      ).rows
+    : [];
+  const pickedOf = new Map(pickedRows.map((r) => [r.email, r.track_ids]));
   return people.map((p) => {
     const zone = p.email ? (zoneOf.get(p.email.toLowerCase()) ?? null) : null;
     const early = isInternational(zone, event.location, event, event.startDate) ? INTERNATIONAL_EARLY_DAYS : 1;
-    const own = p.tracks.flatMap((t) => (dates.has(t) ? [dates.get(t)!] : []));
-    return { ...p, hotelWindow: hotelWindow(hotel, own, early) };
+    const picked = p.email ? (pickedOf.get(p.email.toLowerCase()) ?? null) : null;
+    const own = p.tracks.flatMap((t) => (dates.has(t) && (picked === null || picked.includes(t)) ? [dates.get(t)!] : []));
+    return { ...p, hotelWindow: hotelWindow(own, early) };
   });
 }
 
@@ -438,24 +451,34 @@ export async function hotelNights(eventId: string): Promise<HotelNight[]> {
         sql`, `,
       )}]::text[]`
     : sql`array[]::text[]`;
+  const early = far.length > 0 ? INTERNATIONAL_EARLY_DAYS : 1;
   const { rows } = await db.execute<HotelNight>(sql`
-    with ev as (select start_date, hotel_from, hotel_to from ${events} where id = ${eventId} and hotel_from is not null),
+    -- The nights run from the day (two if anyone is international) before the first day of a hotel track to the last day of one.
+    with ev as (
+      select e.start_date,
+             min(e.start_date + t.start_day - 1) - ${early}::int as hotel_from,
+             max(e.start_date + t.start_day + t.days - 1) as hotel_to
+        from ${events} e join ${eventTracks} t on t.event_id = e.id
+       where e.id = ${eventId} and t.hotel
+       group by e.start_date
+    ),
     people as (
       select r.id, rsvp.attending, r.hotel_arrival_override is not null as set_by_hand,
              coalesce(r.hotel_arrival_override, rsvp.hotel_arrival) as hotel_arrival,
              coalesce(r.hotel_departure_override, rsvp.hotel_departure) as hotel_departure,
-             coalesce(ev.start_date + span.first_day - 1 - (case when zone.timezone = any(${farZones}) then ${INTERNATIONAL_EARLY_DAYS}::int else 1 end), ev.hotel_from) as win_from,
-             coalesce(ev.start_date + span.after_day - 1, ev.hotel_to) as win_to
+             ev.start_date + span.first_day - 1 - (case when zone.timezone = any(${farZones}) then ${INTERNATIONAL_EARLY_DAYS}::int else 1 end) as win_from,
+             ev.start_date + span.after_day - 1 as win_to
         from ${eventRoster} r
         cross join ev
-        left join lateral (select v.attending, v.hotel_arrival, v.hotel_departure from ${eventRsvpResponses} v
+        left join lateral (select v.attending, v.track_ids, v.local, v.hotel_arrival, v.hotel_departure from ${eventRsvpResponses} v
                             where v.event_id = r.event_id and v.email = r.email order by v.submitted_at desc limit 1) rsvp on true
-        -- The day (two for someone international) before the first day of their tracks to the day after the last, as hotelWindow does in track-dates.ts;
-        -- with no track, the whole hotel. The nights below are already within the hotel.
         left join lateral (select e.timezone from ${employees} e where e.email = r.email order by e.active desc limit 1) zone on true
+        -- Their hotel tracks they attend (all of theirs until they say), as hotelWindow does in track-dates.ts.
         cross join lateral (select min(t.start_day) as first_day, max(t.start_day + t.days) as after_day
-                              from ${eventRosterTracks} x join ${eventTracks} t on t.id = x.track_id where x.roster_id = r.id) span
-       where r.event_id = ${eventId} and not r.excluded and not r."left"
+                              from ${eventRosterTracks} x join ${eventTracks} t on t.id = x.track_id
+                             where x.roster_id = r.id and t.hotel and (rsvp.track_ids is null or t.id = any(rsvp.track_ids))) span
+       where r.event_id = ${eventId} and not r.excluded and not r."left" and span.first_day is not null
+         and (rsvp.local is not true or r.hotel_arrival_override is not null)
     )
     select (n.night::date - ev.start_date + 1)::int as night,
            count(p.id) filter (where p.attending is distinct from false
@@ -499,11 +522,25 @@ async function tracksOf(eventId: string): Promise<Set<string>> {
   return new Set(rows.map((r) => r.id));
 }
 
-/** Gives one person exactly `trackIds`, and keeps them through refreshes. */
-async function pinTracks(rosterId: string, trackIds: string[]) {
+/**
+ * Gives one person exactly `trackIds`, and keeps them through refreshes. Each is Required or Optional as `attendance`
+ * says; a track it does not name keeps what it was, or takes the person's own space.
+ */
+async function pinTracks(rosterId: string, trackIds: string[], attendance: Record<string, RosterAttendance> = {}) {
   await db.transaction(async (tx) => {
+    const before = new Map(
+      (await tx.select().from(eventRosterTracks).where(eq(eventRosterTracks.rosterId, rosterId))).map((r) => [r.trackId, r.attendance]),
+    );
+    const [own] = await tx.select({ attendance: eventRoster.attendance }).from(eventRoster).where(eq(eventRoster.id, rosterId));
     await tx.delete(eventRosterTracks).where(eq(eventRosterTracks.rosterId, rosterId));
-    if (trackIds.length > 0) await tx.insert(eventRosterTracks).values(trackIds.map((trackId) => ({ rosterId, trackId })));
+    if (trackIds.length > 0)
+      await tx.insert(eventRosterTracks).values(
+        trackIds.map((trackId) => ({
+          rosterId,
+          trackId,
+          attendance: attendance[trackId] ?? before.get(trackId) ?? own?.attendance ?? "required",
+        })),
+      );
     await tx
       .update(eventRoster)
       .set({ tracksPinned: true, updatedAt: sql`now()` })
@@ -620,6 +657,8 @@ export type RosterPatch = {
   tracks?: string[] | null;
   /** Picks Required or Optional by hand; null goes back to what the rules give them. */
   attendance?: RosterAttendance | null;
+  /** Required or optional on each of `tracks`, by track id; their own space becomes required if any is. */
+  trackAttendance?: Record<string, RosterAttendance>;
   notes?: string;
   firstName?: string;
   lastName?: string;
@@ -648,17 +687,12 @@ export async function updateRosterEntry(
     const known = await tracksOf(eventId);
     if (patch.tracks.some((t) => !known.has(t))) return { ok: false, error: "unknown_track" };
   }
+  if (patch.trackAttendance && (!patch.tracks || Object.keys(patch.trackAttendance).some((t) => !patch.tracks!.includes(t))))
+    return { ok: false, error: "invalid" };
   const settingHotel = patch.hotelArrival !== undefined || patch.hotelDeparture !== undefined;
   if (settingHotel) {
     const { hotelArrival: arrival = null, hotelDeparture: departure = null } = patch;
-    const [event] = await db.select({ from: events.hotelFrom, to: events.hotelTo }).from(events).where(eq(events.id, eventId));
-    const fits =
-      arrival === null && departure === null
-        ? true
-        : arrival !== null && departure !== null && event?.from && event.to
-          ? event.from <= arrival && arrival < departure && departure <= event.to
-          : false;
-    if (!fits) return { ok: false, error: "hotel_dates" };
+    if (hotelDatesError(arrival, departure) !== null) return { ok: false, error: "hotel_dates" };
   }
   const email = patch.email === undefined ? undefined : patch.email?.trim().toLowerCase() || null;
   if (email && email !== row.email) {
@@ -672,6 +706,9 @@ export async function updateRosterEntry(
   const set = {
     ...(patch.excluded !== undefined && { excluded: patch.excluded }),
     ...(patch.attendance && { attendance: patch.attendance, attendancePinned: true }),
+    ...(patch.trackAttendance && {
+      attendance: Object.values(patch.trackAttendance).includes("required") ? ("required" as const) : ("optional" as const),
+    }),
     ...(patch.attendance === null && { attendancePinned: false }),
     ...(patch.notes !== undefined && { notes: patch.notes }),
     ...(patch.firstName !== undefined && { firstName: patch.firstName }),
@@ -685,7 +722,10 @@ export async function updateRosterEntry(
       .update(eventRoster)
       .set({ ...set, updatedAt: sql`now()` })
       .where(eq(eventRoster.id, id));
-  if (patch.tracks) await pinTracks(id, patch.tracks);
+  if (patch.tracks) await pinTracks(id, patch.tracks, patch.trackAttendance);
+  if (patch.attendance && !patch.trackAttendance) {
+    await db.update(eventRosterTracks).set({ attendance: patch.attendance }).where(eq(eventRosterTracks.rosterId, id));
+  }
   if (patch.tracks === null) {
     await db
       .update(eventRoster)
@@ -779,14 +819,15 @@ async function assignAttendance(eventId: string, tracks: TrackRules[], rosterId?
   const space = sql`case when r.email in ${emailsRequired(tracks)} then 'required' else 'optional' end`;
   await db.execute(sql`
     update ${eventRoster} r set attendance = ${space}, updated_at = now()
-     where r.event_id = ${eventId} and ${who} and not r.external and r.email is not null
+     where r.event_id = ${eventId} and ${who} and not r.external and r.email is not null and not r.tracks_pinned
        and r.attendance is distinct from ${space}`);
 }
 
 /**
  * Sets, track by track, whether each of someone's tracks requires them (or just `rosterId`, or everyone): by that
  * track's own Required group, so someone can be required for one track and optional for another. Someone whose
- * space was picked by hand, or a guest, is in that space on every track of theirs.
+ * space was picked by hand, or a guest, is in that space on every track of theirs. Someone whose tracks were picked by
+ * hand keeps what was picked for each.
  */
 async function assignTrackAttendance(eventId: string, tracks: TrackRules[], rosterId?: string) {
   const who = rosterId ? sql`r.id = ${rosterId}` : sql`true`;
@@ -794,14 +835,15 @@ async function assignTrackAttendance(eventId: string, tracks: TrackRules[], rost
     update ${eventRosterTracks} rt set attendance = r.attendance
       from ${eventRoster} r
      where rt.roster_id = r.id and r.event_id = ${eventId} and ${who}
-       and (r.attendance_pinned or r.external or r.email is null) and rt.attendance is distinct from r.attendance`);
+       and not r.tracks_pinned and (r.attendance_pinned or r.external or r.email is null) and rt.attendance is distinct from r.attendance`);
   for (const t of tracks) {
     const space = sql`case when r.email in ${emailsRequiredOnTrack(t)} then 'required' else 'optional' end`;
     await db.execute(sql`
       update ${eventRosterTracks} rt set attendance = ${space}
         from ${eventRoster} r
        where rt.roster_id = r.id and rt.track_id = ${t.trackId} and r.event_id = ${eventId} and ${who}
-         and not r.attendance_pinned and not r.external and r.email is not null and rt.attendance is distinct from ${space}`);
+         and not r.tracks_pinned and not r.attendance_pinned and not r.external and r.email is not null
+         and rt.attendance is distinct from ${space}`);
   }
 }
 

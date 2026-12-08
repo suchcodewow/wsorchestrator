@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * Creates or changes an event: its name and region, whether it is active, the
- * hotel Harness books for everyone on it, its tracks with their dates and the
+ * Creates or changes an event: its name and region, whether it is active, its
+ * tracks with their dates, whether Harness books a hotel for each, and the
  * rule groups in each track's Required, Optional and Ignored spaces, and its
  * Additional Staff. The roster is everyone some track puts on. The event has no dates of
  * its own; it runs from its earliest track's first day. Saving sends the whole
@@ -23,7 +23,7 @@ import type { EventDetail, TrackRow, TrackSource } from "@/lib/events/events";
 import { ACCESS_LEVEL_LABELS } from "@/lib/events/levels";
 import { INTERNATIONAL_EARLY_DAYS, MAX_EARLY_ARRIVAL_ZONES } from "@/lib/events/regions";
 import { timeZoneChoices } from "@/lib/timezones";
-import { daysFrom, hotelDatesError, shiftDay, trackDaysOf } from "@/lib/events/track-dates";
+import { daysFrom, shiftDay, trackDaysOf } from "@/lib/events/track-dates";
 import { riseChild, staggerParent } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { EVENT_STATUS_LABELS, formatDays } from "./format";
@@ -37,6 +37,8 @@ type TrackDraft = {
   /** `YYYY-MM-DD`, or empty until picked. */
   startDate: string;
   endDate: string;
+  /** Whether Harness books a hotel for it, on its days. */
+  hotel: boolean;
   /** The rule groups in each of its spaces, by id. */
   spaces: RosterSpaceDraft;
   /** Its Leader Choice. */
@@ -52,12 +54,8 @@ type StaffDraft = { email: string; name: string | null; level: EventAccessLevel 
 /** Every card in the form: one radius, clipped so a section header's fill follows the corners. */
 const CARD = "divide-y overflow-hidden rounded-2xl border";
 
-/** A small date field that sits in a card's row. */
-const ROW_DATE =
-  "datetime-field h-8 rounded-md border bg-field px-2 text-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/50";
-
 const ERRORS: Record<string, string> = {
-  invalid: "Check the name, the time zone, the hotel's dates and every track: each needs a name and dates.",
+  invalid: "Check the name, the time zone and every track: each needs a name and dates.",
   invalid_dates: "Check the tracks' dates.",
   unknown_track: "A track it copies from is no longer there; pick another.",
   unknown_reference: "The facility or a rule group was removed; pick another.",
@@ -75,6 +73,7 @@ const newTrack = (list: TrackDraft[]): TrackDraft => ({
   name: list.length === 0 ? "Main" : `Track ${list.length + 1}`,
   startDate: list[0]?.startDate ?? "",
   endDate: list[0]?.endDate ?? "",
+  hotel: false,
   spaces: EMPTY_SPACES,
   leaders: [],
   sessions: 0,
@@ -85,6 +84,7 @@ const draftOf = (t: TrackRow): Omit<TrackDraft, "key"> => ({
   name: t.name,
   startDate: t.startDate,
   endDate: t.endDate,
+  hotel: t.hotel,
   spaces: {
     required: t.spaces.required.map((g) => g.id),
     optional: t.spaces.optional.map((g) => g.id),
@@ -186,15 +186,16 @@ function EventForm({
   const [earlyZones, setEarlyZones] = useState("3");
   const [status, setStatus] = useState<EventStatus>("active");
   const [facilityId, setFacilityId] = useState<string | null>(null);
-  const [hotel, setHotel] = useState(false);
   /** The first check-in and the last check-out. */
-  const [hotelFrom, setHotelFrom] = useState("");
-  const [hotelTo, setHotelTo] = useState("");
   const [tracks, setTracks] = useState<TrackDraft[]>(() => [newTrack([])]);
   const [staff, setStaff] = useState<StaffDraft[]>([]);
   const [sources, setSources] = useState<TrackSource[]>([]);
+  const [tab, setTab] = useState<"info" | "tracks">("info");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Save was clicked with something required missing: those fields and their tabs show red, and shake once. */
+  const [tried, setTried] = useState(false);
+  const [shaking, setShaking] = useState(false);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -217,9 +218,6 @@ function EventForm({
           setEarlyZones(String(e.earlyArrivalZones));
           setStatus(e.status);
           setFacilityId(e.facilityId);
-          setHotel(e.hotelFrom !== null);
-          setHotelFrom(e.hotelFrom ?? "");
-          setHotelTo(e.hotelTo ?? "");
           setTracks(e.tracks.map((t) => ({ key: t.id, id: t.id, ...draftOf(t) })));
           setStaff(e.staff.map((a) => ({ email: a.email, name: a.name, level: a.level })));
           setLoaded(true);
@@ -233,22 +231,6 @@ function EventForm({
 
   function change(k: string, patch: Partial<TrackDraft>) {
     setTracks((list) => list.map((t) => (t.key === k ? { ...t, ...patch } : t)));
-  }
-
-  /** Turns the hotel on from the night before the first day to the last day, or off. */
-  function bookHotel(on: boolean) {
-    setHotel(on);
-    if (!on || (hotelFrom && hotelTo)) return;
-    const starts = tracks.map((t) => t.startDate).filter(Boolean);
-    const ends = tracks.map((t) => t.endDate).filter(Boolean);
-    if (starts.length > 0)
-      setHotelFrom(
-        shiftDay(
-          starts.reduce((a, b) => (b < a ? b : a)),
-          -1,
-        ),
-      );
-    if (ends.length > 0) setHotelTo(ends.reduce((a, b) => (b > a ? b : a)));
   }
 
   function copyTracksOf(source: TrackSource) {
@@ -286,13 +268,12 @@ function EventForm({
       earlyArrivalZones: Number(earlyZones),
       status,
       facilityId,
-      hotelFrom: hotel ? hotelFrom : null,
-      hotelTo: hotel ? hotelTo : null,
       tracks: tracks.map((t) => ({
         ...(t.id ? { id: t.id } : {}),
         name: t.name,
         startDate: t.startDate,
         endDate: t.endDate,
+        hotel: t.hotel,
         spaces: t.spaces,
         leaders: t.leaders.map((l) => l.email),
         ...(!t.id && t.copyFrom ? { copyFrom: t.copyFrom } : {}),
@@ -321,11 +302,31 @@ function EventForm({
   const levels = EVENT_ACCESS_LEVELS.filter((l) => grantsAdmin || l !== "admin");
   const counted = countedDates(tracks);
   const datesError = counted && "error" in counted ? counted.error : null;
-  const hotelError = hotel && hotelFrom && hotelTo ? hotelDatesError(hotelFrom, hotelTo) : null;
   const zonesReady =
     !earlyArrival ||
     (earlyZones !== "" && Number.isInteger(Number(earlyZones)) && Number(earlyZones) >= 0 && Number(earlyZones) <= MAX_EARLY_ARRIVAL_ZONES);
-  const hotelReady = !hotel || (hotelFrom !== "" && hotelTo !== "" && hotelError === null);
+
+  /** What is missing or wrong, by field id, and on which tab. */
+  const missing = new Set<string>();
+  if (!name.trim()) missing.add("ev-name");
+  if (!location) missing.add("ev-location");
+  if (!zonesReady) missing.add("ev-zones");
+  const infoBad = missing.size > 0;
+  for (const t of tracks) {
+    if (!t.name.trim()) missing.add(`tr-name-${t.key}`);
+    if (!t.startDate || datesError) missing.add(`tr-start-${t.key}`);
+    if (!t.endDate || datesError) missing.add(`tr-end-${t.key}`);
+  }
+  const tracksBad = missing.size > 0 && [...missing].some((id) => id.startsWith("tr-"));
+  /** Props that mark a field red, and shake it on the click that found it so. */
+  const flag = (id: string) => ({ "aria-invalid": tried && missing.has(id) ? (true as const) : undefined });
+  const shake = (id: string) => (shaking && tried && missing.has(id) ? "shake" : undefined);
+  const refuse = () => {
+    setTried(true);
+    setShaking(false);
+    requestAnimationFrame(() => setShaking(true));
+    setTimeout(() => setShaking(false), 600);
+  };
 
   return (
     <DialogContent className="sm:max-w-4xl">
@@ -349,302 +350,329 @@ function EventForm({
           animate="show"
           onSubmit={(e) => {
             e.preventDefault();
-            void save();
+            if (missing.size > 0) refuse();
+            else void save();
           }}
           className="contents"
         >
           <DialogBody className="grid gap-6">
-            <motion.div variants={riseChild} className="grid gap-3 sm:grid-cols-[1fr_12rem]">
-              <FloatingField
-                id="ev-name"
-                label="Event name"
-                value={name}
-                maxLength={EVENT_LIMITS.name}
-                onChange={(e) => setName(e.target.value)}
-                required
-                autoFocus
-              />
-              <FloatingSelect id="ev-location" label="Time zone" value={location} required onChange={(e) => setLocation(e.target.value)}>
-                <option value="" disabled hidden>
-                  Pick a time zone
-                </option>
-                {timeZoneChoices(undefined, location).map((z) => (
-                  <option key={z.value} value={z.value}>
-                    {z.label}
-                  </option>
-                ))}
-              </FloatingSelect>
-            </motion.div>
+            <div role="tablist" aria-label="Event sections" className="inline-flex w-fit rounded-lg border bg-card p-0.5 shadow-xs">
+              {(
+                [
+                  ["info", "Event info"],
+                  ["tracks", "Tracks"],
+                ] as const
+              ).map(([k, label]) => (
+                <button
+                  key={k}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === k}
+                  onClick={() => setTab(k)}
+                  className={cn(
+                    "rounded-md px-3 py-1.5 text-sm transition-colors",
+                    tab === k ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
+                    tried && (k === "info" ? infoBad : tracksBad) && "text-destructive hover:text-destructive",
+                    shaking && tried && (k === "info" ? infoBad : tracksBad) && "shake",
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
 
-            <motion.div variants={riseChild} className={cn("grid gap-3", eventId && "sm:grid-cols-[1fr_12rem]")}>
-              <FloatingSelect
-                id="ev-facility"
-                label="Facility"
-                value={facilityId ?? ""}
-                onChange={(e) => setFacilityId(e.target.value || null)}
-              >
-                <option value="">None</option>
-                {facilities.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.name}
-                  </option>
-                ))}
-              </FloatingSelect>
-              {eventId && (
-                <FloatingSelect id="ev-status" label="Status" value={status} onChange={(e) => setStatus(e.target.value as EventStatus)}>
-                  {EVENT_STATUSES.map((value) => (
-                    <option key={value} value={value}>
-                      {EVENT_STATUS_LABELS[value]}
+            {tab === "info" && (
+              <>
+                <motion.div variants={riseChild} className="grid gap-3 sm:grid-cols-[1fr_12rem]">
+                  <FloatingField
+                    id="ev-name"
+                    label="Event name"
+                    value={name}
+                    maxLength={EVENT_LIMITS.name}
+                    onChange={(e) => setName(e.target.value)}
+                    required
+                    autoFocus
+                    {...flag("ev-name")}
+                    wrapperClassName={shake("ev-name")}
+                  />
+                  <FloatingSelect
+                    id="ev-location"
+                    label="Time zone"
+                    value={location}
+                    required
+                    onChange={(e) => setLocation(e.target.value)}
+                    {...flag("ev-location")}
+                    wrapperClassName={shake("ev-location")}
+                  >
+                    <option value="" disabled hidden>
+                      Pick a time zone
                     </option>
-                  ))}
-                </FloatingSelect>
-              )}
-            </motion.div>
+                    {timeZoneChoices(undefined, location).map((z) => (
+                      <option key={z.value} value={z.value}>
+                        {z.label}
+                      </option>
+                    ))}
+                  </FloatingSelect>
+                </motion.div>
 
-            <motion.div variants={riseChild} className="flex flex-wrap items-center gap-x-2 gap-y-2 text-sm">
-              <label className="flex cursor-pointer items-center gap-3 font-medium">
-                <input
-                  type="checkbox"
-                  checked={earlyArrival}
-                  onChange={(e) => setEarlyArrival(e.target.checked)}
-                  className="size-3.5 accent-brand"
-                />
-                Allow attendees more than
-              </label>
-              <input
-                type="number"
-                aria-label="Time zones away"
-                value={earlyZones}
-                min={0}
-                max={MAX_EARLY_ARRIVAL_ZONES}
-                disabled={!earlyArrival}
-                onChange={(e) => setEarlyZones(e.target.value)}
-                className="h-8 w-16 rounded-md border bg-card px-2 text-sm tabular-nums disabled:opacity-50"
-              />
-              <span className={cn("font-medium", !earlyArrival && "text-muted-foreground")}>
-                time zones away to arrive up to {INTERNATIONAL_EARLY_DAYS} days early.
-              </span>
-            </motion.div>
-
-            <motion.div variants={riseChild} className="grid gap-1">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
-                <label className="flex cursor-pointer items-center gap-3 font-medium">
-                  <input type="checkbox" checked={hotel} onChange={(e) => bookHotel(e.target.checked)} className="size-3.5 accent-brand" />
-                  Harness booked hotel
-                </label>
-                {hotel && (
-                  <span className="flex flex-wrap items-center gap-2 text-muted-foreground">
-                    starting
-                    <input
-                      type="date"
-                      aria-label="First check-in"
-                      value={hotelFrom}
-                      required
-                      onChange={(e) => setHotelFrom(e.target.value)}
-                      className={ROW_DATE}
-                    />
-                    ending
-                    <input
-                      type="date"
-                      aria-label="Last check-out"
-                      value={hotelTo}
-                      min={hotelFrom ? shiftDay(hotelFrom, 1) : undefined}
-                      required
-                      onChange={(e) => setHotelTo(e.target.value)}
-                      className={ROW_DATE}
-                    />
-                  </span>
-                )}
-              </div>
-              {hotelError && (
-                <p role="alert" className="text-xs text-destructive">
-                  {hotelError}
-                </p>
-              )}
-            </motion.div>
-
-            <motion.div variants={riseChild} className="grid gap-2">
-              <div className={CARD}>
-                <div className="flex items-center justify-between gap-3 bg-muted/40 pr-2">
-                  <Section title="Tracks" className="bg-transparent" />
-                  {sources.length > 0 && (
-                    <Select
-                      aria-label="Copy tracks from another event"
-                      value=""
-                      onChange={(e) => {
-                        const source = sources.find((s) => s.eventId === e.target.value);
-                        if (source) copyTracksOf(source);
-                      }}
-                      className="h-7 rounded-md bg-transparent px-2 text-xs text-muted-foreground hover:text-foreground"
-                    >
-                      <option value="">Copy tracks from…</option>
-                      {sources.map((s) => (
-                        <option key={s.eventId} value={s.eventId}>
-                          {s.eventName} ({s.tracks.length})
+                <motion.div variants={riseChild} className={cn("grid gap-3", eventId && "sm:grid-cols-[1fr_12rem]")}>
+                  <FloatingSelect
+                    id="ev-facility"
+                    label="Facility"
+                    value={facilityId ?? ""}
+                    onChange={(e) => setFacilityId(e.target.value || null)}
+                  >
+                    <option value="">None</option>
+                    {facilities.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name}
+                      </option>
+                    ))}
+                  </FloatingSelect>
+                  {eventId && (
+                    <FloatingSelect id="ev-status" label="Status" value={status} onChange={(e) => setStatus(e.target.value as EventStatus)}>
+                      {EVENT_STATUSES.map((value) => (
+                        <option key={value} value={value}>
+                          {EVENT_STATUS_LABELS[value]}
                         </option>
                       ))}
-                    </Select>
+                    </FloatingSelect>
                   )}
-                </div>
-                {tracks.map((t, i) => (
-                  <div key={t.key} className="grid gap-2 px-5 py-3">
-                    <div className="grid items-center gap-2 sm:grid-cols-[1fr_10rem_10rem_auto]">
-                      <FloatingField
-                        id={`tr-name-${t.key}`}
-                        label="Track name"
-                        value={t.name}
-                        maxLength={EVENT_LIMITS.name}
-                        onChange={(e) => change(t.key, { name: e.target.value })}
-                      />
-                      <FloatingField
-                        id={`tr-start-${t.key}`}
-                        label="Start date"
-                        type="date"
-                        value={t.startDate}
-                        required
-                        onChange={(e) => change(t.key, movedTo(t, e.target.value))}
-                        className="datetime-field tabular-nums"
-                      />
-                      <FloatingField
-                        id={`tr-end-${t.key}`}
-                        label="End date"
-                        type="date"
-                        value={t.endDate}
-                        min={t.startDate || undefined}
-                        required
-                        onChange={(e) => change(t.key, { endDate: e.target.value })}
-                        className="datetime-field tabular-nums"
-                      />
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`Remove track ${t.name || i + 1}`}
-                        disabled={tracks.length === 1}
-                        className="justify-self-end text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                        onClick={() => setTracks((list) => list.filter((x) => x.key !== t.key))}
+                </motion.div>
+
+                <motion.div variants={riseChild} className="flex flex-wrap items-center gap-x-2 gap-y-2 text-sm">
+                  <label className="flex cursor-pointer items-center gap-3 font-medium">
+                    <input
+                      type="checkbox"
+                      checked={earlyArrival}
+                      onChange={(e) => setEarlyArrival(e.target.checked)}
+                      className="size-3.5 accent-brand"
+                    />
+                    Allow attendees more than
+                  </label>
+                  <input
+                    type="number"
+                    aria-label="Time zones away"
+                    value={earlyZones}
+                    min={0}
+                    max={MAX_EARLY_ARRIVAL_ZONES}
+                    disabled={!earlyArrival}
+                    onChange={(e) => setEarlyZones(e.target.value)}
+                    {...flag("ev-zones")}
+                    className={cn(
+                      "h-8 w-16 rounded-md border bg-card px-2 text-sm tabular-nums disabled:opacity-50 aria-invalid:border-destructive aria-invalid:text-destructive",
+                      shake("ev-zones"),
+                    )}
+                  />
+                  <span className={cn("font-medium", !earlyArrival && "text-muted-foreground")}>
+                    time zones away to arrive up to {INTERNATIONAL_EARLY_DAYS} days early.
+                  </span>
+                </motion.div>
+              </>
+            )}
+
+            {tab === "tracks" && (
+              <motion.div variants={riseChild} className="grid gap-2">
+                <div className={CARD}>
+                  <div className="flex items-center justify-between gap-3 bg-muted/40 pr-2">
+                    <Section title="Tracks" className="bg-transparent" />
+                    {sources.length > 0 && (
+                      <Select
+                        aria-label="Copy tracks from another event"
+                        value=""
+                        onChange={(e) => {
+                          const source = sources.find((s) => s.eventId === e.target.value);
+                          if (source) copyTracksOf(source);
+                        }}
+                        className="h-7 rounded-md bg-transparent px-2 text-xs text-muted-foreground hover:text-foreground"
                       >
-                        <Trash2 className="size-3.5" />
-                      </Button>
-                    </div>
-                    <div className="grid gap-1.5">
-                      <RosterSpacesRows
-                        idPrefix={`tr-spaces-${t.key}`}
-                        ruleGroups={ruleGroups}
-                        value={t.spaces}
-                        onChange={(spaces) => change(t.key, { spaces })}
-                        leaders={t.leaders}
-                        onLeadersChange={(leaders) => change(t.key, { leaders })}
-                      />
-                    </div>
-                    {((t.copyLabel && !t.id) || (t.id && t.sessions > 0)) && (
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                        {t.copyLabel && !t.id && (
-                          <span className="inline-flex items-center gap-1">
-                            <Copy className="size-3.5" />
-                            Schedule from {t.copyLabel}
-                            <button
-                              type="button"
-                              aria-label="Don't copy its schedule"
-                              className="rounded p-0.5 hover:bg-muted hover:text-foreground"
-                              onClick={() => change(t.key, { copyFrom: undefined, copyLabel: undefined })}
-                            >
-                              <X className="size-3" />
-                            </button>
-                          </span>
-                        )}
-                        {t.id && t.sessions > 0 && (
-                          <span>
-                            {t.sessions} {t.sessions === 1 ? "session" : "sessions"}
-                          </span>
-                        )}
-                      </div>
+                        <option value="">Copy tracks from…</option>
+                        {sources.map((s) => (
+                          <option key={s.eventId} value={s.eventId}>
+                            {s.eventName} ({s.tracks.length})
+                          </option>
+                        ))}
+                      </Select>
                     )}
                   </div>
-                ))}
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                className="w-fit"
-                disabled={tracks.length >= EVENT_LIMITS.tracks}
-                onClick={() => setTracks((list) => [...list, newTrack(list)])}
-              >
-                <Plus />
-                Add track
-              </Button>
-              {datesError && (
-                <p role="alert" className="text-sm text-destructive">
-                  {datesError}
-                </p>
-              )}
-            </motion.div>
-
-            <motion.div variants={riseChild} className="grid gap-2">
-              <p className="text-sm font-medium">Additional Staff (optional)</p>
-              {managesStaff && (
-                <div>
-                  <EmployeePicker
-                    id="ev-staff"
-                    label="Add someone"
-                    placeholder="Name, or any email address"
-                    busy={false}
-                    allowAnyEmail
-                    onAdd={async (email, fullName) => {
-                      const address = email.trim().toLowerCase();
-                      if (staff.some((a) => a.email === address)) return true;
-                      setStaff((list) => [...list, { email: address, name: fullName ?? null, level: "view" }]);
-                      return true;
-                    }}
-                  />
-                </div>
-              )}
-              {staff.length === 0 && !managesStaff && <p className="text-xs text-muted-foreground">Nobody yet.</p>}
-              {staff.length > 0 && (
-                // One person needs no box of their own; a list of them does.
-                <ul className={cn("max-h-56 overflow-y-auto", staff.length > 1 && "divide-y rounded-2xl border")}>
-                  {staff.map((a) => {
-                    const fixed = !managesStaff || (a.level === "admin" && !grantsAdmin);
-                    return (
-                      <li key={a.email} className={cn("flex items-center gap-3 text-sm", staff.length > 1 ? "px-5 py-2" : "py-1")}>
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate font-medium">{a.name || a.email}</div>
-                          {a.name && <div className="truncate text-xs text-muted-foreground">{a.email}</div>}
-                        </div>
-                        <Select
-                          aria-label={`${a.name || a.email}'s level`}
-                          value={a.level}
-                          disabled={fixed}
-                          onChange={(e) =>
-                            setStaff((list) =>
-                              list.map((x) => (x.email === a.email ? { ...x, level: e.target.value as EventAccessLevel } : x)),
-                            )
-                          }
-                          className="h-8 w-24 rounded-md border bg-field px-2 text-sm disabled:opacity-60"
-                        >
-                          {(fixed ? EVENT_ACCESS_LEVELS : levels).map((l) => (
-                            <option key={l} value={l}>
-                              {ACCESS_LEVEL_LABELS[l]}
-                            </option>
-                          ))}
-                        </Select>
+                  {tracks.map((t, i) => (
+                    <div key={t.key} className="grid gap-2 px-5 py-3">
+                      <div className="grid items-center gap-2 sm:grid-cols-[1fr_10rem_10rem_auto]">
+                        <FloatingField
+                          id={`tr-name-${t.key}`}
+                          label="Track name"
+                          value={t.name}
+                          maxLength={EVENT_LIMITS.name}
+                          required
+                          onChange={(e) => change(t.key, { name: e.target.value })}
+                          {...flag(`tr-name-${t.key}`)}
+                          wrapperClassName={shake(`tr-name-${t.key}`)}
+                        />
+                        <FloatingField
+                          id={`tr-start-${t.key}`}
+                          label="Start date"
+                          type="date"
+                          value={t.startDate}
+                          required
+                          onChange={(e) => change(t.key, movedTo(t, e.target.value))}
+                          {...flag(`tr-start-${t.key}`)}
+                          wrapperClassName={shake(`tr-start-${t.key}`)}
+                          className="datetime-field tabular-nums"
+                        />
+                        <FloatingField
+                          id={`tr-end-${t.key}`}
+                          label="End date"
+                          type="date"
+                          value={t.endDate}
+                          min={t.startDate || undefined}
+                          required
+                          onChange={(e) => change(t.key, { endDate: e.target.value })}
+                          {...flag(`tr-end-${t.key}`)}
+                          wrapperClassName={shake(`tr-end-${t.key}`)}
+                          className="datetime-field tabular-nums"
+                        />
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon"
-                          aria-label={`Remove ${a.name || a.email}`}
-                          disabled={fixed}
-                          className="size-7 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                          onClick={() => setStaff((list) => list.filter((x) => x.email !== a.email))}
+                          aria-label={`Remove track ${t.name || i + 1}`}
+                          disabled={tracks.length === 1}
+                          className="justify-self-end text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                          onClick={() => setTracks((list) => list.filter((x) => x.key !== t.key))}
                         >
-                          <X className="size-3.5" />
+                          <Trash2 className="size-3.5" />
                         </Button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </motion.div>
+                      </div>
+                      <div className="grid gap-1.5">
+                        <RosterSpacesRows
+                          idPrefix={`tr-spaces-${t.key}`}
+                          ruleGroups={ruleGroups}
+                          value={t.spaces}
+                          onChange={(spaces) => change(t.key, { spaces })}
+                          leaders={t.leaders}
+                          onLeadersChange={(leaders) => change(t.key, { leaders })}
+                        />
+                      </div>
+                      <label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={t.hotel}
+                          onChange={(e) => change(t.key, { hotel: e.target.checked })}
+                          className="size-3.5 accent-brand"
+                        />
+                        Harness booked hotel
+                      </label>
+                      {((t.copyLabel && !t.id) || (t.id && t.sessions > 0)) && (
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                          {t.copyLabel && !t.id && (
+                            <span className="inline-flex items-center gap-1">
+                              <Copy className="size-3.5" />
+                              Schedule from {t.copyLabel}
+                              <button
+                                type="button"
+                                aria-label="Don't copy its schedule"
+                                className="rounded p-0.5 hover:bg-muted hover:text-foreground"
+                                onClick={() => change(t.key, { copyFrom: undefined, copyLabel: undefined })}
+                              >
+                                <X className="size-3" />
+                              </button>
+                            </span>
+                          )}
+                          {t.id && t.sessions > 0 && (
+                            <span>
+                              {t.sessions} {t.sessions === 1 ? "session" : "sessions"}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-fit"
+                  disabled={tracks.length >= EVENT_LIMITS.tracks}
+                  onClick={() => setTracks((list) => [...list, newTrack(list)])}
+                >
+                  <Plus />
+                  Add track
+                </Button>
+                {datesError && (
+                  <p role="alert" className="text-sm text-destructive">
+                    {datesError}
+                  </p>
+                )}
+              </motion.div>
+            )}
+
+            {tab === "info" && (
+              <motion.div variants={riseChild} className="grid gap-2">
+                <p className="text-sm font-medium">Additional Staff (optional)</p>
+                {managesStaff && (
+                  <div>
+                    <EmployeePicker
+                      id="ev-staff"
+                      label="Add someone"
+                      placeholder="Name, or any email address"
+                      busy={false}
+                      allowAnyEmail
+                      onAdd={async (email, fullName) => {
+                        const address = email.trim().toLowerCase();
+                        if (staff.some((a) => a.email === address)) return true;
+                        setStaff((list) => [...list, { email: address, name: fullName ?? null, level: "view" }]);
+                        return true;
+                      }}
+                    />
+                  </div>
+                )}
+                {staff.length === 0 && !managesStaff && <p className="text-xs text-muted-foreground">Nobody yet.</p>}
+                {staff.length > 0 && (
+                  // One person needs no box of their own; a list of them does.
+                  <ul className={cn("max-h-56 overflow-y-auto", staff.length > 1 && "divide-y rounded-2xl border")}>
+                    {staff.map((a) => {
+                      const fixed = !managesStaff || (a.level === "admin" && !grantsAdmin);
+                      return (
+                        <li key={a.email} className={cn("flex items-center gap-3 text-sm", staff.length > 1 ? "px-5 py-2" : "py-1")}>
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate font-medium">{a.name || a.email}</div>
+                            {a.name && <div className="truncate text-xs text-muted-foreground">{a.email}</div>}
+                          </div>
+                          <Select
+                            aria-label={`${a.name || a.email}'s level`}
+                            value={a.level}
+                            disabled={fixed}
+                            onChange={(e) =>
+                              setStaff((list) =>
+                                list.map((x) => (x.email === a.email ? { ...x, level: e.target.value as EventAccessLevel } : x)),
+                              )
+                            }
+                            className="h-8 w-24 rounded-md border bg-field px-2 text-sm disabled:opacity-60"
+                          >
+                            {(fixed ? EVENT_ACCESS_LEVELS : levels).map((l) => (
+                              <option key={l} value={l}>
+                                {ACCESS_LEVEL_LABELS[l]}
+                              </option>
+                            ))}
+                          </Select>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`Remove ${a.name || a.email}`}
+                            disabled={fixed}
+                            className="size-7 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                            onClick={() => setStaff((list) => list.filter((x) => x.email !== a.email))}
+                          >
+                            <X className="size-3.5" />
+                          </Button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </motion.div>
+            )}
           </DialogBody>
 
           {error && (
@@ -663,20 +691,7 @@ function EventForm({
             <Button type="button" variant="ghost" disabled={pending} onClick={onClose}>
               Cancel
             </Button>
-            <Button
-              type="submit"
-              variant="brand"
-              disabled={
-                pending ||
-                !name.trim() ||
-                !location ||
-                !zonesReady ||
-                !hotelReady ||
-                !counted ||
-                datesError !== null ||
-                tracks.some((t) => !t.name.trim())
-              }
-            >
+            <Button type="submit" variant="brand" disabled={pending}>
               {pending && <Loader2 className="animate-spin" />}
               {eventId ? "Save" : "Create event"}
             </Button>

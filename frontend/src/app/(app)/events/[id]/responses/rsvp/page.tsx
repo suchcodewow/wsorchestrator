@@ -40,7 +40,7 @@ export default async function EventResponsesPage({
       page={page}
       questions={visibleQuestions(withRsvpDietary(event.rsvpQuestions), seesSensitive)}
       hidesSensitive={!seesSensitive && event.rsvpQuestions.some((q) => q.sensitive)}
-      hotel={event.hotelFrom !== null}
+      hotel={event.tracks.some((t) => t.hotel)}
     />
   );
 }

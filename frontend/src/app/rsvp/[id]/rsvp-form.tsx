@@ -2,27 +2,26 @@
 
 /**
  * An RSVP as someone on the roster answers it, laid out as the bootcamp
- * registration forms are: the event's instructions first, then "Yes, I will
- * attend" or "No, I can't attend", with the tracks they are on and their
- * dates always shown. Either is saved the moment it is pressed; someone coming
- * then picks the days they check in and out when Harness books the hotel, and
+ * registration forms are: the event's instructions first, then the tracks they
+ * are on with their dates and whether each is required of them, each answered
+ * yes or no, or one button for yes to all of them. Someone attending a track Harness books a hotel for may say they
+ * are local and need none; the days are the tracks'. Whoever attends any then
  * answers the dietary checklist every RSVP asks and the event's questions,
  * starting from what they last saved. Each save is kept; the latest is their
- * answer. Someone required who can't attend says why before it is saved.
+ * answer. Someone who declines a required track says why.
  */
 
 import { useState } from "react";
 import { motion } from "framer-motion";
 import { CheckCircle2, Loader2, Lock, Save, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { FloatingField, FloatingTextarea } from "@/components/ui/floating-field";
+import { FloatingTextarea } from "@/components/ui/floating-field";
 import { EVENT_LIMITS, type EventQuestion } from "@/db/schema";
 import { DIETARY_KEYS, HAS_OPTIONS, isDietaryQuestion, type IntakeAnswers } from "@/lib/logistics/intake-values";
 import { riseChild, staggerParent } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { Answer, DietaryChecklist, OTHER, Rich, unwrittenOther } from "../../intake/registration/intake-form";
 import { formatWhen } from "@/lib/format-values";
-import { shiftDay } from "@/lib/events/track-dates";
 import { formatDays } from "../../(app)/events/format";
 
 export type RsvpView = {
@@ -31,11 +30,14 @@ export type RsvpView = {
   location: string;
   startDate: string;
   endDate: string;
-  tracks: { name: string; startDate: string; endDate: string }[];
-  /** The first check-in and last check-out of the hotel Harness books, or null if it books none. */
-  hotel: { from: string; to: string } | null;
+  tracks: { id: string; name: string; startDate: string; endDate: string; hotel: boolean; attendance: "required" | "optional" }[];
+  /** Whether Harness books a hotel for any of them. */
+  hotel: boolean;
+  /** The tracks they will attend, as last saved. */
+  trackIds: string[];
+  local: boolean;
   form: { introduction: string; questions: EventQuestion[] };
-  /** Whether they are required, and so say why if they can't attend. */
+  /** Whether they are required, and so say why if they decline a required track. */
   required: boolean;
   attending: boolean | null;
   declineReason: string;
@@ -47,16 +49,14 @@ export type RsvpView = {
   submittedAt: string | null;
 };
 
-/** The hotel's place in `missing`, alongside the questions'. */
-const HOTEL = "hotel";
-
 const ERRORS: Record<string, string> = {
   required: "Answer every question marked with *.",
   not_an_option: "One of your answers is not one the form offers. The form may have changed: reload the page.",
   not_a_name: "Give a first name only: letters, with no spaces.",
   not_on_roster: "You are no longer on this event's list.",
-  hotel_dates: "Pick both hotel dates, checking out after you check in, or neither.",
+  unknown_track: "A track was removed. Reload the page.",
   reason_required: "Say why you can't attend.",
+  unanswered: "Answer yes or no for each track.",
 };
 
 /** Saved answers as the inputs hold them: one a list question does not offer is its "Other". */
@@ -85,21 +85,28 @@ function startingFrom(rsvp: RsvpView) {
 
 export function RsvpFiller({ rsvp }: { rsvp: RsvpView }) {
   const [start] = useState(() => startingFrom(rsvp));
-  const [attending, setAttending] = useState<boolean | null>(rsvp.attending);
+  /** Each track they said yes (true) or no (false) to; absent until answered. */
+  const [said, setSaid] = useState<Record<string, boolean>>(() =>
+    rsvp.attending === null ? {} : Object.fromEntries(rsvp.tracks.map((t) => [t.id, rsvp.trackIds.includes(t.id)])),
+  );
+  const [local, setLocal] = useState(rsvp.local);
   const [answers, setAnswers] = useState<IntakeAnswers>(start.answers);
   const [others, setOthers] = useState<Record<string, string>>(start.others);
-  const [arrival, setArrival] = useState(rsvp.hotelArrival ?? "");
-  const [departure, setDeparture] = useState(rsvp.hotelDeparture ?? "");
   const [missing, setMissing] = useState<Set<string>>(new Set());
-  const [busy, setBusy] = useState<"yes" | "no" | "save" | null>(null);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState(rsvp.submittedAt);
   const [justSaved, setJustSaved] = useState(false);
-  /** Someone required writing why they can't attend, before it is saved. */
-  const [declining, setDeclining] = useState(false);
+  /** Why someone can't attend a track required of them. */
   const [reason, setReason] = useState(rsvp.declineReason);
-  const [savedReason, setSavedReason] = useState(rsvp.declineReason);
   const questions = rsvp.form.questions;
+  /** With no tracks to pick from, they are attending or not by answering at all. */
+  const picked = rsvp.tracks.filter((t) => said[t.id] === true).map((t) => t.id);
+  const attending = rsvp.tracks.length === 0 || picked.length > 0;
+  const allPicked = rsvp.tracks.length > 0 && picked.length === rsvp.tracks.length;
+  const unanswered = rsvp.tracks.some((t) => said[t.id] === undefined);
+  const needsHotel = rsvp.tracks.some((t) => t.hotel && said[t.id] === true);
+  const mustSayWhy = rsvp.tracks.some((t) => t.attendance === "required" && said[t.id] === false);
 
   function payload(): IntakeAnswers {
     const out: IntakeAnswers = {};
@@ -116,81 +123,48 @@ export function RsvpFiller({ rsvp }: { rsvp: RsvpView }) {
     return out;
   }
 
-  /** "No, I can't attend": saved at once, or first asks why of someone required. */
-  function decline() {
-    setError(null);
-    if (rsvp.required) setDeclining(true);
-    else void answer(false);
-  }
-
-  /** Saves only whether they are coming, the moment they say, with why not from someone required. */
-  async function answer(coming: boolean) {
-    const why = !coming && rsvp.required ? reason.trim() : "";
-    if (!coming && rsvp.required && !why) {
-      setError(ERRORS.reason_required!);
-      return;
-    }
-    setBusy(coming ? "yes" : "no");
-    setError(null);
-    setJustSaved(false);
-    try {
-      const res = await fetch(`/api/events/${rsvp.eventId}/rsvp/me`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ attending: coming, ...(why && { declineReason: why }) }),
-      });
-      const body = await res.json().catch(() => null);
-      if (!res.ok) {
-        setError(ERRORS[body?.error ?? ""] ?? `Could not save (${res.status}).`);
-        return;
-      }
-      setAttending(coming);
-      setDeclining(false);
-      setSavedReason(why);
-      setSavedAt(new Date().toISOString());
-    } catch {
-      setError("Could not reach the server.");
-    } finally {
-      setBusy(null);
-    }
-  }
-
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setJustSaved(false);
-    const out = payload();
-    const unanswered = questions.filter((q) => {
-      const a = out[q.id];
-      return q.required && (a === undefined || (Array.isArray(a) ? a.length === 0 : a.trim() === ""));
-    });
-    const unwritten = questions.filter((q) => unwrittenOther(q, out));
-    const wrong = [...unanswered, ...unwritten];
-    const hotelWrong = Boolean(rsvp.hotel) && !rsvp.hotelSet && (!arrival !== !departure || (arrival !== "" && departure <= arrival));
-    setMissing(new Set([...wrong.map((q) => q.id), ...(hotelWrong ? [HOTEL] : [])]));
+    if (unanswered) {
+      setError(ERRORS.unanswered!);
+      return;
+    }
+    const out = attending ? payload() : {};
+    const blank = attending
+      ? questions.filter((q) => {
+          const a = out[q.id];
+          return q.required && (a === undefined || (Array.isArray(a) ? a.length === 0 : a.trim() === ""));
+        })
+      : [];
+    const unwritten = attending ? questions.filter((q) => unwrittenOther(q, out)) : [];
+    const wrong = [...blank, ...unwritten];
+    setMissing(new Set(wrong.map((q) => q.id)));
     if (wrong.length > 0) {
       setError(ERRORS.required!);
       return;
     }
-    if (hotelWrong) {
-      setError(ERRORS.hotel_dates!);
+    if (mustSayWhy && reason.trim() === "") {
+      setError(ERRORS.reason_required!);
       return;
     }
-    const hotelDates =
-      rsvp.hotel && !rsvp.hotelSet && arrival
-        ? { hotelArrival: arrival, hotelDeparture: departure }
-        : { hotelArrival: null, hotelDeparture: null };
-    setBusy("save");
+    setBusy(true);
     setError(null);
     try {
       const res = await fetch(`/api/events/${rsvp.eventId}/rsvp/me`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ attending: true, answers: out, ...hotelDates }),
+        body: JSON.stringify({
+          attending,
+          ...(rsvp.tracks.length > 0 && { tracks: picked }),
+          local: needsHotel && local,
+          answers: out,
+          ...(mustSayWhy && { declineReason: reason.trim() }),
+        }),
       });
       const body = await res.json().catch(() => null);
       if (!res.ok) {
         if (body?.questionId) setMissing(new Set([body.questionId]));
-        if (body?.error === "hotel_dates") setMissing(new Set([HOTEL]));
         setError(ERRORS[body?.error ?? ""] ?? `Could not save (${res.status}).`);
         return;
       }
@@ -199,45 +173,9 @@ export function RsvpFiller({ rsvp }: { rsvp: RsvpView }) {
     } catch {
       setError("Could not reach the server.");
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   }
-
-  const choice = (
-    <div className="flex flex-wrap items-center gap-3 px-5 py-4">
-      <Button type="button" variant="brand" disabled={busy !== null} onClick={() => void answer(true)}>
-        {busy === "yes" && <Loader2 className="animate-spin" />}
-        Yes, I will attend
-      </Button>
-      <Button type="button" variant="outline" disabled={busy !== null} onClick={decline}>
-        {busy === "no" && <Loader2 className="animate-spin" />}
-        No, I can&apos;t attend
-      </Button>
-    </div>
-  );
-
-  const why = (
-    <div className="space-y-3 px-5 py-4">
-      <FloatingTextarea
-        id="rsvp-reason"
-        label="Why can't you attend? *"
-        value={reason}
-        maxLength={EVENT_LIMITS.declineReason}
-        onChange={(e) => setReason(e.target.value)}
-        aria-invalid={error === ERRORS.reason_required}
-        autoFocus
-      />
-      <div className="flex flex-wrap gap-3">
-        <Button type="button" variant="brand" disabled={busy !== null || reason.trim() === ""} onClick={() => void answer(false)}>
-          {busy === "no" ? <Loader2 className="animate-spin" /> : <Send />}
-          Send
-        </Button>
-        <Button type="button" variant="ghost" disabled={busy !== null} onClick={() => setDeclining(false)}>
-          Back
-        </Button>
-      </div>
-    </div>
-  );
 
   return (
     <motion.form variants={staggerParent(0.05)} initial="hidden" animate="show" onSubmit={submit} noValidate className="space-y-6">
@@ -248,7 +186,7 @@ export function RsvpFiller({ rsvp }: { rsvp: RsvpView }) {
         </p>
       </motion.div>
 
-      <fieldset disabled={busy !== null} className="min-w-0 space-y-6">
+      <fieldset disabled={busy} className="min-w-0 space-y-6">
         <motion.div variants={riseChild} className="divide-y overflow-hidden rounded-2xl border bg-card shadow-sm">
           {(rsvp.form.introduction || savedAt) && (
             <div className="space-y-3 px-5 py-4 text-sm leading-relaxed">
@@ -262,78 +200,85 @@ export function RsvpFiller({ rsvp }: { rsvp: RsvpView }) {
           )}
 
           {rsvp.tracks.length > 0 && (
-            <div className="space-y-1.5 px-5 py-4 text-sm">
-              <p className="font-medium">{rsvp.tracks.length === 1 ? "Your track" : "Your tracks"}</p>
-              <ul className="space-y-1">
-                {rsvp.tracks.map((t, i) => (
-                  <li key={i} className="flex flex-wrap justify-between gap-x-4">
-                    <span>{t.name}</span>
-                    <span className="text-muted-foreground tabular-nums">{formatDays(t.startDate, t.endDate)}</span>
+            <fieldset className="space-y-3 px-5 py-4 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <legend className="font-medium">
+                  Please RSVP for each track. If you decline a required track, please provide your reason.
+                </legend>
+                {rsvp.tracks.length > 1 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={allPicked ? "brand" : "outline"}
+                    onClick={() => setSaid(Object.fromEntries(rsvp.tracks.map((t) => [t.id, true])))}
+                  >
+                    {allPicked && <CheckCircle2 />}
+                    I&apos;ll attend all events
+                  </Button>
+                )}
+              </div>
+              <ul className="space-y-3">
+                {rsvp.tracks.map((t) => (
+                  <li key={t.id}>
+                    <fieldset className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                      <legend className="sr-only">{t.name}</legend>
+                      <span className="flex flex-wrap items-baseline gap-x-2">
+                        {t.name}
+                        {t.attendance === "required" ? (
+                          <span className="text-xs font-medium text-orange-600 dark:text-orange-400">Required</span>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">Optional</span>
+                        )}
+                        <span className="text-muted-foreground tabular-nums">{formatDays(t.startDate, t.endDate)}</span>
+                      </span>
+                      <span className="flex items-center gap-4">
+                        {([true, false] as const).map((yes) => (
+                          <label key={String(yes)} className="flex cursor-pointer items-center gap-1.5">
+                            <input
+                              type="radio"
+                              name={`track-${t.id}`}
+                              checked={said[t.id] === yes}
+                              onChange={() => setSaid((s) => ({ ...s, [t.id]: yes }))}
+                              className="size-4 accent-brand"
+                            />
+                            {yes ? "Yes" : "No"}
+                          </label>
+                        ))}
+                      </span>
+                    </fieldset>
                   </li>
                 ))}
               </ul>
-            </div>
-          )}
-
-          {declining && why}
-
-          {attending === null && !declining && choice}
-
-          {attending === false && !declining && (
-            <div className="space-y-3 px-5 py-4">
-              <p role="status" className="flex items-center gap-2 text-sm font-medium">
-                <CheckCircle2 className="size-4 text-brand" />
-                You can&apos;t attend
-              </p>
-              {savedReason && <p className="text-sm whitespace-pre-line text-muted-foreground">{savedReason}</p>}
-              <Button type="button" variant="outline" disabled={busy !== null} onClick={() => void answer(true)}>
-                {busy === "yes" && <Loader2 className="animate-spin" />}
-                Yes, I will attend after all
-              </Button>
-            </div>
-          )}
-
-          {attending && rsvp.hotel && (
-            <fieldset className={cn("space-y-3 px-5 py-4", missing.has(HOTEL) && "bg-destructive/5")}>
-              <legend className="sr-only">Hotel</legend>
-              <p className="text-sm font-medium">
-                Harness will book the hotel, from the day before your first session to the day after your last.
-              </p>
-              {rsvp.hotelSet ? (
-                <p className="text-sm">
-                  Your hotel is booked from {formatDays(rsvp.hotelSet.arrival, rsvp.hotelSet.departure).replace(" – ", " to ")}. Ask the
-                  organizers to change it.
-                </p>
-              ) : (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <FloatingField
-                    id="rsvp-arrival"
-                    label="Arrival"
-                    type="date"
-                    value={arrival}
-                    min={rsvp.hotel.from}
-                    max={shiftDay(rsvp.hotel.to, -1)}
-                    onChange={(e) => {
-                      setArrival(e.target.value);
-                      if (departure && e.target.value && departure <= e.target.value) setDeparture("");
-                    }}
-                    className="datetime-field tabular-nums"
-                  />
-                  <FloatingField
-                    id="rsvp-departure"
-                    label="Departure"
-                    type="date"
-                    value={departure}
-                    min={arrival ? shiftDay(arrival, 1) : shiftDay(rsvp.hotel.from, 1)}
-                    max={rsvp.hotel.to}
-                    onChange={(e) => setDeparture(e.target.value)}
-                    className="datetime-field tabular-nums"
-                  />
-                </div>
-              )}
-              {missing.has(HOTEL) && <p className="text-xs text-destructive">{ERRORS.hotel_dates}</p>}
             </fieldset>
           )}
+
+          {mustSayWhy && (
+            <div className="px-5 py-4">
+              <FloatingTextarea
+                id="rsvp-reason"
+                label="Why can't you attend? *"
+                value={reason}
+                maxLength={EVENT_LIMITS.declineReason}
+                onChange={(e) => setReason(e.target.value)}
+                aria-invalid={error === ERRORS.reason_required}
+              />
+            </div>
+          )}
+
+          {needsHotel &&
+            (rsvp.hotelSet ? (
+              <p className="px-5 py-4 text-sm">
+                Your hotel is booked from {formatDays(rsvp.hotelSet.arrival, rsvp.hotelSet.departure).replace(" – ", " to ")}. Ask the
+                organizers to change it.
+              </p>
+            ) : (
+              <div className="px-5 py-4">
+                <label className="flex cursor-pointer items-center gap-2 text-sm">
+                  <input type="checkbox" checked={local} onChange={(e) => setLocal(e.target.checked)} className="size-4 accent-brand" />
+                  I&apos;m local for this event - no hotel needed
+                </label>
+              </div>
+            ))}
 
           {attending &&
             questions.map((q) => (
@@ -378,23 +323,18 @@ export function RsvpFiller({ rsvp }: { rsvp: RsvpView }) {
           </motion.p>
         )}
 
-        {attending && (
-          <motion.div variants={riseChild} className="flex flex-wrap items-center gap-3">
-            <Button type="submit" variant="brand" disabled={busy !== null}>
-              {busy === "save" ? <Loader2 className="animate-spin" /> : savedAt ? <Save /> : <Send />}
-              {savedAt ? "Save changes" : "Submit"}
-            </Button>
-            <Button type="button" variant="ghost" disabled={busy !== null || declining} onClick={decline}>
-              {busy === "no" && <Loader2 className="animate-spin" />}I can&apos;t attend
-            </Button>
-            {justSaved && (
-              <span role="status" className="flex items-center gap-1.5 text-sm text-muted-foreground">
-                <CheckCircle2 className="size-4 text-brand" />
-                Your answers are saved.
-              </span>
-            )}
-          </motion.div>
-        )}
+        <motion.div variants={riseChild} className="flex flex-wrap items-center gap-3">
+          <Button type="submit" variant="brand" disabled={busy}>
+            {busy ? <Loader2 className="animate-spin" /> : savedAt ? <Save /> : <Send />}
+            {savedAt ? "Save changes" : "Submit"}
+          </Button>
+          {justSaved && (
+            <span role="status" className="flex items-center gap-1.5 text-sm text-muted-foreground">
+              <CheckCircle2 className="size-4 text-brand" />
+              Your answers are saved.
+            </span>
+          )}
+        </motion.div>
       </fieldset>
     </motion.form>
   );

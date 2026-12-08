@@ -1,6 +1,6 @@
 /**
  * The caller's own RSVP to an event they are on the roster of: reading it, saving it whole, and saving only
- * whether they are coming, as "Yes, I will attend" does before they answer the rest.
+ * which tracks they will attend, before they answer the rest.
  */
 
 import { NextResponse } from "next/server";
@@ -50,9 +50,9 @@ export const PATCH = audited(async function PATCH(req: Request, { params }: IdPa
   const parsed = attendanceSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "invalid" }, { status: 400 });
 
-  const result = await saveAttendance(id.data, user.email, parsed.data.attending, parsed.data.declineReason);
+  const result = await saveAttendance(id.data, user.email, parsed.data);
   if (!result.ok) {
-    const status = result.error.problem === "not_on_roster" ? 404 : result.error.problem === "reason_required" ? 400 : 409;
+    const status = result.error.problem === "not_on_roster" ? 404 : 400;
     return NextResponse.json({ error: result.error.problem }, { status });
   }
   return NextResponse.json({ ok: true });

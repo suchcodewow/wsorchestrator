@@ -37,7 +37,7 @@ export function ResponsesView({
   page: Page<RsvpRow>;
   questions: EventQuestion[];
   hidesSensitive: boolean;
-  /** Whether Harness books the event's hotel, so each RSVP may pick its nights. */
+  /** Whether Harness books a hotel for any track, so each RSVP shows its nights. */
   hotel: boolean;
 }) {
   const { set } = useListParams();
@@ -158,7 +158,7 @@ export function ResponsesView({
                         {r.hotelArrival && r.hotelDeparture ? (
                           formatDays(r.hotelArrival, r.hotelDeparture)
                         ) : (
-                          <span className="text-muted-foreground">—</span>
+                          <span className="text-muted-foreground">{r.local ? "Local" : "—"}</span>
                         )}
                       </td>
                     )}

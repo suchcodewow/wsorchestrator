@@ -1,7 +1,7 @@
 /**
  * An event's tracks by date and by day of the event, as the event dialog and
  * the server both count them: day 1 is the earliest track's first date. And
- * the event's hotel dates, a first check-in and a last check-out.
+ * a person's hotel days, a check-in and a check-out.
  */
 
 import { describe, test } from "node:test";
@@ -87,36 +87,23 @@ describe("hotelDatesError", () => {
 });
 
 describe("hotelWindow", () => {
-  const hotel = { from: "2027-02-06", to: "2027-02-13" };
   const track = (startDate: string, endDate: string) => ({ startDate, endDate });
 
   test("runs from the day before the first track to the day after the last", () => {
-    assert.deepEqual(hotelWindow(hotel, [track("2027-02-08", "2027-02-10"), track("2027-02-11", "2027-02-12")]), {
+    assert.deepEqual(hotelWindow([track("2027-02-08", "2027-02-10"), track("2027-02-11", "2027-02-12")]), {
       from: "2027-02-07",
       to: "2027-02-13",
     });
-    assert.deepEqual(hotelWindow(hotel, [track("2027-02-09", "2027-02-10")]), { from: "2027-02-08", to: "2027-02-11" });
+    assert.deepEqual(hotelWindow([track("2027-02-09", "2027-02-10")]), { from: "2027-02-08", to: "2027-02-11" });
   });
 
-  test("never leaves the event's hotel", () => {
-    assert.deepEqual(hotelWindow(hotel, [track("2027-02-06", "2027-02-13")]), hotel);
-  });
-
-  test("is the whole hotel with no track, and nothing without a hotel or a night", () => {
-    assert.deepEqual(hotelWindow(hotel, []), hotel);
-    assert.equal(hotelWindow(null, [track("2027-02-08", "2027-02-09")]), null);
-    assert.equal(hotelWindow(hotel, [track("2027-03-01", "2027-03-02")]), null);
+  test("is nothing with no track", () => {
+    assert.equal(hotelWindow([]), null);
   });
 });
 
 describe("hotelWindow for someone international", () => {
-  const hotel = { from: "2027-02-06", to: "2027-02-13" };
-
   test("opens two days before the first track, and still ends a day after the last", () => {
-    assert.deepEqual(hotelWindow(hotel, [{ startDate: "2027-02-09", endDate: "2027-02-10" }], 2), { from: "2027-02-07", to: "2027-02-11" });
-  });
-
-  test("never leaves the event's hotel", () => {
-    assert.deepEqual(hotelWindow(hotel, [{ startDate: "2027-02-07", endDate: "2027-02-10" }], 2), { from: "2027-02-06", to: "2027-02-11" });
+    assert.deepEqual(hotelWindow([{ startDate: "2027-02-09", endDate: "2027-02-10" }], 2), { from: "2027-02-07", to: "2027-02-11" });
   });
 });

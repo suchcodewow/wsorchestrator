@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * One person on the roster: whether they are on it, their type (required or optional), their tracks, notes,
+ * One person on the roster: each track as required, optional or no (with no track they are off the roster), notes,
  * why they cannot attend if they are required and declined, and a guest's own details.
  */
 
@@ -10,19 +10,27 @@ import { useRouter } from "next/navigation";
 import { Loader2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { confirmDialog } from "@/components/ui/confirm";
-import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { FloatingField, FloatingTextarea } from "@/components/ui/floating-field";
 import { EVENT_LIMITS, ROSTER_ATTENDANCE, type RosterAttendance } from "@/db/schema";
+import { Select } from "@/components/ui/select";
 import type { RosterRow } from "@/lib/events/roster";
-import { shiftDay } from "@/lib/events/track-dates";
-import { formatDays } from "../../format";
+import { hotelWindow, shiftDay } from "@/lib/events/track-dates";
 import { SPACE_LABELS } from "../../roster-spaces-rows";
+
+/** One track as someone has it. */
+type Choice = RosterAttendance | "no";
+
+/** A track as the dialog needs it: its days, and whether Harness books a hotel for it. */
+type DialogTrack = { id: string; name: string; startDate: string; endDate: string; hotel: boolean };
+
+const dayDiff = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
 
 const ERRORS: Record<string, string> = {
   invalid: "Check the details: a guest needs a first name, a last name and a role.",
   unknown_track: "A track was removed; reload the page.",
   exists: "Someone else on the roster has that email.",
-  hotel_dates: "Give both hotel dates, checking out after checking in, within the hotel's dates, or neither.",
+  hotel_dates: "Give both hotel dates, checking out after checking in, or neither.",
   not_found: "They are no longer on the roster.",
   from_rules: "The rules put them on; take them off instead.",
 };
@@ -37,8 +45,8 @@ export function PersonDialog({
 }: {
   eventId: string;
   person: RosterRow | null;
-  tracks: { id: string; name: string }[];
-  hotel: { from: string; to: string } | null;
+  tracks: DialogTrack[];
+  hotel: boolean;
   canEdit: boolean;
   onClose: () => void;
 }) {
@@ -61,35 +69,61 @@ function PersonForm({
 }: {
   eventId: string;
   person: RosterRow;
-  tracks: { id: string; name: string }[];
-  hotel: { from: string; to: string } | null;
+  tracks: DialogTrack[];
+  hotel: boolean;
   canEdit: boolean;
   onClose: () => void;
 }) {
   const router = useRouter();
-  const [excluded, setExcluded] = useState(p.excluded);
-  /** Their type, required or optional, as picked by hand, or null to follow the rules. */
-  const [space, setSpace] = useState<RosterAttendance | null>(p.attendancePinned ? p.attendance : null);
-  const [picked, setPicked] = useState<string[] | null>(p.tracksPinned ? p.tracks : null);
+  /** Each track as they have it: required, optional, or no. Someone taken off the roster has none. */
+  const [choices, setChoices] = useState<Record<string, Choice>>(() =>
+    Object.fromEntries(
+      tracks.map((t) => [t.id, !p.excluded && p.tracks.includes(t.id) ? (p.trackAttendance[t.id] ?? p.attendance) : "no"]),
+    ),
+  );
+  const [touched, setTouched] = useState(false);
+  /** Asked to go back to what the rules give them, tracks and types both. */
+  const [toRules, setToRules] = useState(false);
   const [notes, setNotes] = useState(p.notes);
   const [firstName, setFirstName] = useState(p.firstName);
   const [lastName, setLastName] = useState(p.lastName);
   const [role, setRole] = useState(p.role);
   const [email, setEmail] = useState(p.email ?? "");
   /** The days they check in and out as shown: what an organizer set, or else what they picked. Editing either sets both by hand. */
-  const [arrival, setArrival] = useState(p.hotelArrival ?? "");
-  const [departure, setDeparture] = useState(p.hotelDeparture ?? "");
+  const shownArrival = p.hotelArrival ?? p.hotelWindow?.from ?? "";
+  const shownDeparture = p.hotelDeparture ?? p.hotelWindow?.to ?? "";
+  const [arrival, setArrival] = useState(shownArrival);
+  const [departure, setDeparture] = useState(shownDeparture);
   const [hotelTouched, setHotelTouched] = useState(false);
+  /** The days they may check in and out for the tracks as they stand now: they follow each track added or taken off. */
+  const earlyDays = (() => {
+    const own = tracks.filter((t) => t.hotel && !p.excluded && p.tracks.includes(t.id));
+    if (!p.hotelWindow || own.length === 0) return 1;
+    return Math.max(1, dayDiff(p.hotelWindow.from, own.map((t) => t.startDate).sort()[0]!));
+  })();
+  const windowFor = (c: Record<string, Choice>) =>
+    hotelWindow(
+      tracks.filter((t) => t.hotel && c[t.id] !== "no"),
+      earlyDays,
+    );
+  const liveWindow = windowFor(choices);
   const [pending, setPending] = useState<"save" | "delete" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const shownTracks = picked ?? p.tracks;
 
   async function save() {
     setPending("save");
     setError(null);
-    const patch: Record<string, unknown> = { excluded, notes };
-    if (picked !== null || p.tracksPinned) patch.tracks = picked;
-    if (space !== (p.attendancePinned ? p.attendance : null)) patch.attendance = space;
+    const patch: Record<string, unknown> = { notes };
+    if (toRules) Object.assign(patch, { excluded: false, tracks: null, attendance: null });
+    else if (touched) {
+      const on = tracks.filter((t) => choices[t.id] !== "no");
+      // With no track they are off the roster, and the rules do not put them back.
+      Object.assign(patch, {
+        excluded: on.length === 0,
+        tracks: on.map((t) => t.id),
+        trackAttendance: Object.fromEntries(on.map((t) => [t.id, choices[t.id]])),
+      });
+    }
     if (hotelTouched) Object.assign(patch, { hotelArrival: arrival || null, hotelDeparture: departure || null });
     if (p.external) Object.assign(patch, { firstName, lastName, role, email: email.trim() || null });
     try {
@@ -139,17 +173,6 @@ function PersonForm({
     <DialogContent className="sm:max-w-lg">
       <DialogHeader>
         <DialogTitle>{p.name || p.email}</DialogTitle>
-        <DialogDescription>
-          {[
-            p.role,
-            p.department,
-            p.site,
-            p.external ? "Guest" : null,
-            { rule: "From the rules", leader: "A leader's choice", added: "Added by hand" }[p.source],
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </DialogDescription>
       </DialogHeader>
       <form
         onSubmit={(e) => {
@@ -167,35 +190,6 @@ function PersonForm({
               </p>
             </Labeled>
           )}
-          <fieldset className="grid gap-1.5">
-            <legend className="mb-1.5 flex w-full items-center justify-between text-sm font-medium">
-              Type
-              {space !== null && canEdit && p.source !== "added" && (
-                <button
-                  type="button"
-                  className="text-xs font-normal text-muted-foreground underline underline-offset-2"
-                  onClick={() => setSpace(null)}
-                >
-                  Go back to the rules
-                </button>
-              )}
-            </legend>
-            <div className="flex gap-4">
-              {ROSTER_ATTENDANCE.map((a) => (
-                <label key={a} className="flex items-center gap-2 text-sm">
-                  <input
-                    type="radio"
-                    name="pd-space"
-                    disabled={readOnly}
-                    checked={(space ?? p.attendance) === a}
-                    onChange={() => setSpace(a)}
-                    className="size-3.5 accent-brand"
-                  />
-                  {SPACE_LABELS[a]}
-                </label>
-              ))}
-            </div>
-          </fieldset>
           {p.external && (
             <div className="grid gap-3 sm:grid-cols-2">
               <FloatingField
@@ -240,31 +234,55 @@ function PersonForm({
             <fieldset className="grid gap-1.5">
               <legend className="mb-1.5 flex w-full items-center justify-between text-sm font-medium">
                 Tracks
-                {picked !== null && canEdit && (
+                {(p.tracksPinned || p.attendancePinned || touched) && !toRules && canEdit && p.source !== "added" && (
                   <button
                     type="button"
                     className="text-xs font-normal text-muted-foreground underline underline-offset-2"
-                    onClick={() => setPicked(null)}
+                    onClick={() => setToRules(true)}
                   >
                     Go back to the rules
                   </button>
                 )}
+                {toRules && <span className="text-xs font-normal text-muted-foreground">Follows the rules once saved</span>}
               </legend>
               {tracks.map((t) => (
-                <label key={t.id} className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
+                <div key={t.id} className="flex items-center justify-between gap-3 text-sm">
+                  <span className="min-w-0 truncate">{t.name}</span>
+                  <Select
+                    aria-label={`${t.name}`}
+                    value={choices[t.id]}
                     disabled={readOnly}
-                    checked={shownTracks.includes(t.id)}
-                    onChange={(e) => setPicked(e.target.checked ? [...shownTracks, t.id] : shownTracks.filter((x) => x !== t.id))}
-                    className="size-3.5 accent-brand"
-                  />
-                  {t.name}
-                </label>
+                    onChange={(e) => {
+                      const next = { ...choices, [t.id]: e.target.value as Choice };
+                      setChoices(next);
+                      if (!p.hotelSet && !hotelTouched) {
+                        // Unless an organizer set the days by hand, they move with the window: what sat on its edge follows it, and nothing stays outside.
+                        const was = windowFor(choices);
+                        const now = windowFor(next);
+                        if (now) {
+                          const follow = (day: string, edge: "from" | "to") =>
+                            !day || day === was?.[edge] ? now[edge] : day < now.from ? now.from : day > now.to ? now.to : day;
+                          setArrival(follow(arrival, "from"));
+                          setDeparture(follow(departure, "to"));
+                        }
+                      }
+                      setTouched(true);
+                      setToRules(false);
+                    }}
+                    className="h-8 w-32 bg-transparent px-2"
+                  >
+                    {ROSTER_ATTENDANCE.map((a) => (
+                      <option key={a} value={a}>
+                        {SPACE_LABELS[a]}
+                      </option>
+                    ))}
+                    <option value="no">No</option>
+                  </Select>
+                </div>
               ))}
             </fieldset>
           )}
-          {hotel && (
+          {hotel && (liveWindow || p.hotelSet) && (
             <fieldset className="grid gap-1.5">
               <legend className="mb-1.5 flex w-full items-center justify-between text-sm font-medium">
                 Hotel
@@ -273,8 +291,8 @@ function PersonForm({
                     type="button"
                     className="text-xs font-normal text-muted-foreground underline underline-offset-2"
                     onClick={() => {
-                      setArrival(p.hotelSet ? "" : (p.hotelArrival ?? ""));
-                      setDeparture(p.hotelSet ? "" : (p.hotelDeparture ?? ""));
+                      setArrival(p.hotelSet ? (p.hotelWindow?.from ?? "") : shownArrival);
+                      setDeparture(p.hotelSet ? (p.hotelWindow?.to ?? "") : shownDeparture);
                       setHotelTouched(p.hotelSet);
                     }}
                   >
@@ -282,21 +300,14 @@ function PersonForm({
                   </button>
                 )}
               </legend>
-              {p.hotelWindow ? (
-                <p className="text-xs text-muted-foreground">
-                  May check in and out {formatDays(p.hotelWindow.from, p.hotelWindow.to).replace(" – ", " to ")}; you may set any days
-                  within the hotel&apos;s {formatDays(hotel.from, hotel.to).replace(" – ", " to ")}.
-                </p>
-              ) : null}
               <div className="grid gap-3 sm:grid-cols-2">
                 <FloatingField
                   id="pd-arrival"
-                  label="Check-in"
+                  label="Allowed check-in"
                   type="date"
                   value={arrival}
                   disabled={readOnly}
-                  min={hotel.from}
-                  max={shiftDay(hotel.to, -1)}
+                  max={liveWindow?.from}
                   onChange={(e) => {
                     setArrival(e.target.value);
                     if (departure && e.target.value && departure <= e.target.value) setDeparture("");
@@ -306,12 +317,11 @@ function PersonForm({
                 />
                 <FloatingField
                   id="pd-departure"
-                  label="Check-out"
+                  label="Allowed check-out"
                   type="date"
                   value={departure}
                   disabled={readOnly}
-                  min={arrival ? shiftDay(arrival, 1) : shiftDay(hotel.from, 1)}
-                  max={hotel.to}
+                  min={liveWindow?.to ?? (arrival ? shiftDay(arrival, 1) : undefined)}
                   onChange={(e) => {
                     setDeparture(e.target.value);
                     setHotelTouched(true);
@@ -329,12 +339,6 @@ function PersonForm({
             maxLength={EVENT_LIMITS.notes}
             onChange={(e) => setNotes(e.target.value)}
           />
-          {canEdit && (
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={excluded} onChange={(e) => setExcluded(e.target.checked)} className="size-4 accent-brand" />
-              Take them off the roster; the rules will not put them back
-            </label>
-          )}
         </DialogBody>
 
         {error && (
