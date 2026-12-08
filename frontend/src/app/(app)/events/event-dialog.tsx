@@ -24,6 +24,7 @@ import { ACCESS_LEVEL_LABELS } from "@/lib/events/levels";
 import { INTERNATIONAL_EARLY_DAYS, MAX_EARLY_ARRIVAL_ZONES } from "@/lib/events/regions";
 import { timeZoneChoices } from "@/lib/timezones";
 import { daysFrom, shiftDay, trackDaysOf } from "@/lib/events/track-dates";
+import { useRequiredCheck } from "@/components/use-required-check";
 import { riseChild, staggerParent } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { EVENT_STATUS_LABELS, formatDays } from "./format";
@@ -193,9 +194,6 @@ function EventForm({
   const [tab, setTab] = useState<"info" | "tracks">("info");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** Save was clicked with something required missing: those fields and their tabs show red, and shake once. */
-  const [tried, setTried] = useState(false);
-  const [shaking, setShaking] = useState(false);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -318,15 +316,9 @@ function EventForm({
     if (!t.endDate || datesError) missing.add(`tr-end-${t.key}`);
   }
   const tracksBad = missing.size > 0 && [...missing].some((id) => id.startsWith("tr-"));
-  /** Props that mark a field red, and shake it on the click that found it so. */
-  const flag = (id: string) => ({ "aria-invalid": tried && missing.has(id) ? (true as const) : undefined });
-  const shake = (id: string) => (shaking && tried && missing.has(id) ? "shake" : undefined);
-  const refuse = () => {
-    setTried(true);
-    setShaking(false);
-    requestAnimationFrame(() => setShaking(true));
-    setTimeout(() => setShaking(false), 600);
-  };
+  /** Save was clicked with something required missing: those fields and their tabs show red, and shake once. */
+  const check = useRequiredCheck(missing);
+  const { flag, shake } = check;
 
   return (
     <DialogContent className="sm:max-w-4xl">
@@ -348,11 +340,7 @@ function EventForm({
           variants={staggerParent(0.04, 0.08)}
           initial="hidden"
           animate="show"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (missing.size > 0) refuse();
-            else void save();
-          }}
+          onSubmit={check.submit(save)}
           className="contents"
         >
           <DialogBody className="grid gap-6">
@@ -372,8 +360,7 @@ function EventForm({
                   className={cn(
                     "rounded-md px-3 py-1.5 text-sm transition-colors",
                     tab === k ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
-                    tried && (k === "info" ? infoBad : tracksBad) && "text-destructive hover:text-destructive",
-                    shaking && tried && (k === "info" ? infoBad : tracksBad) && "shake",
+                    check.tab(k === "info" ? infoBad : tracksBad),
                   )}
                 >
                   {label}

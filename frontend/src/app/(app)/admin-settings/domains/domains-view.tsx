@@ -13,6 +13,7 @@ import { motion } from "framer-motion";
 import { Check, Loader2, Lock, Pencil, Plus, Trash2, X } from "lucide-react";
 import { HEADER_ROW, Pager, PlainHeader, SortHeader, TableSearch } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
+import { useRequiredCheck } from "@/components/use-required-check";
 import { Input } from "@/components/ui/input";
 import { ALLOWED_DOMAIN_LIMITS } from "@/db/schema";
 import { normalizeDomain } from "@/lib/email-domains";
@@ -20,6 +21,7 @@ import { normalizeFrameDomain } from "@/lib/frame-ancestors";
 import { FRAME_DOMAIN_PREFIX, type DomainSort, type FrameDomainSort } from "@/lib/list-specs";
 import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
+import { cn } from "@/lib/utils";
 
 export type DomainRow = {
   id: string;
@@ -322,11 +324,13 @@ function EditRow({
   const [domain, setDomain] = useState(row?.domain ?? "");
   const [note, setNote] = useState(row?.note ?? "");
 
-  const valid = normalize(domain) !== null;
+  const missing = new Set<string>();
+  if (normalize(domain) === null) missing.add("domain");
+  const check = useRequiredCheck(missing);
 
   function submit() {
-    if (!valid || busy) return;
-    onSave({ domain, note });
+    if (busy) return;
+    check.run(() => onSave({ domain, note }));
   }
 
   return (
@@ -338,8 +342,10 @@ function EditRow({
           maxLength={ALLOWED_DOMAIN_LIMITS.domain}
           placeholder={placeholder}
           aria-label="Domain"
+          required
           spellCheck={false}
-          className="font-mono"
+          {...check.flag("domain")}
+          className={cn("font-mono aria-invalid:shadow-[inset_0_-2px_0_var(--destructive)]", check.shake("domain"))}
           onChange={(e) => setDomain(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") submit();
@@ -362,7 +368,7 @@ function EditRow({
       </td>
       <td className="px-5 py-2.5">
         <div className="flex justify-end gap-1">
-          <Button variant="ghost" size="icon" aria-label="Save" disabled={!valid || busy} onClick={submit}>
+          <Button variant="ghost" size="icon" aria-label="Save" disabled={busy} onClick={submit}>
             {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
           </Button>
           <Button variant="ghost" size="icon" aria-label="Cancel" disabled={busy} onClick={onCancel}>

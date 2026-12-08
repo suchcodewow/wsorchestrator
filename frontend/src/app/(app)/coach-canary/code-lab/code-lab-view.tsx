@@ -12,6 +12,7 @@
 
 import { Button } from "@/components/ui/button";
 import { FloatingField, FloatingTextarea } from "@/components/ui/floating-field";
+import { useRequiredCheck } from "@/components/use-required-check";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { diffStats, lineDiff } from "@/lib/mimir/code-lab/diff";
 import { recordRun } from "./record-run";
@@ -314,6 +315,9 @@ export function StepCard({
 
 function BranchStep({ value, onChange, onCreate }: { value: string; onChange: (v: string) => void; onCreate: (name: string) => void }) {
   const name = cleanBranchName(value);
+  const missing = new Set<string>();
+  if (!name) missing.add("branch-name");
+  const check = useRequiredCheck(missing);
   return (
     <StepCard
       title="Create a branch"
@@ -331,23 +335,19 @@ function BranchStep({ value, onChange, onCreate }: { value: string; onChange: (v
       }
       aside={<SlidesAnalogy step="branch" />}
     >
-      <form
-        className="flex flex-wrap items-end gap-3 px-5 py-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (name) onCreate(name);
-        }}
-      >
+      <form className="flex flex-wrap items-end gap-3 px-5 py-4" onSubmit={check.submit(() => onCreate(name))}>
         <FloatingField
           id="branch-name"
           label="Branch name"
+          required
+          {...check.flag("branch-name")}
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          wrapperClassName="min-w-64 grow sm:max-w-md"
+          wrapperClassName={cn("min-w-64 grow sm:max-w-md", check.shake("branch-name"))}
           className="font-mono"
           spellCheck={false}
         />
-        <Button type="submit" variant="brand" disabled={!name}>
+        <Button type="submit" variant="brand">
           <GitBranch />
           Create branch
         </Button>
@@ -582,6 +582,9 @@ function CommitStep({
 }) {
   const [message, setMessage] = useState("");
   const trimmed = message.trim();
+  const missing = new Set<string>();
+  if (!trimmed) missing.add("commit-message");
+  const check = useRequiredCheck(missing);
   return (
     <StepCard
       title="Commit your change"
@@ -591,26 +594,22 @@ function CommitStep({
       <div className="px-5 py-4">
         <DiffView before={before} after={after} file={FILE} />
       </div>
-      <form
-        className="flex flex-wrap items-end gap-3 px-5 py-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (trimmed) onCommit(trimmed);
-        }}
-      >
+      <form className="flex flex-wrap items-end gap-3 px-5 py-4" onSubmit={check.submit(() => onCommit(trimmed))}>
         <FloatingField
           id="commit-message"
           label="Commit message"
+          required
+          {...check.flag("commit-message")}
           value={message}
           onChange={(e) => setMessage(e.target.value)}
-          wrapperClassName="min-w-64 grow"
+          wrapperClassName={cn("min-w-64 grow", check.shake("commit-message"))}
           autoFocus
         />
         <div className="flex gap-2">
           <Button type="button" variant="ghost" onClick={onBack}>
             Back to editing
           </Button>
-          <Button type="submit" variant="brand" disabled={!trimmed}>
+          <Button type="submit" variant="brand">
             <GitCommitHorizontal />
             Commit
           </Button>
@@ -680,6 +679,9 @@ function PrFormStep({
   const [title, setTitle] = useState(commits.length === 1 ? commits[0]!.message : TICKET.title);
   const [body, setBody] = useState(`Closes ${TICKET.id}.\n\nUpdates the home page banner for the spring sale.`);
   const trimmed = title.trim();
+  const missing = new Set<string>();
+  if (!trimmed) missing.add("pr-title");
+  const check = useRequiredCheck(missing);
   return (
     <StepCard
       title="Open a pull request"
@@ -701,17 +703,19 @@ function PrFormStep({
       }
       aside={<SlidesAnalogy step="pr" />}
     >
-      <form
-        className="grid gap-4 px-5 py-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (trimmed) onOpen(trimmed, body.trim());
-        }}
-      >
-        <FloatingField id="pr-title" label="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
+      <form className="grid gap-4 px-5 py-4" onSubmit={check.submit(() => onOpen(trimmed, body.trim()))}>
+        <FloatingField
+          id="pr-title"
+          label="Title"
+          required
+          {...check.flag("pr-title")}
+          wrapperClassName={check.shake("pr-title")}
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+        />
         <FloatingTextarea id="pr-description" label="Description" value={body} onChange={(e) => setBody(e.target.value)} rows={4} />
         <div className="flex flex-wrap justify-end gap-2">
-          <Button type="submit" variant="brand" disabled={!trimmed}>
+          <Button type="submit" variant="brand">
             <GitPullRequest />
             Open pull request
           </Button>

@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { EmployeeMatches, useEmployeeSearch, type EmployeeCandidate } from "@/components/employee-picker";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { FloatingField } from "@/components/ui/floating-field";
+import { useRequiredCheck } from "@/components/use-required-check";
 import { impersonate } from "@/components/user-menu";
 import { TEST_ACCOUNT_LIMITS } from "@/db/schema";
 import { cn } from "@/lib/utils";
@@ -86,6 +87,10 @@ export function CreateTestAccountDialog() {
     setRerolling(false);
     if (next) setName(next);
   }
+
+  const missing = new Set<string>();
+  if (!name.trim()) missing.add("test-account-name");
+  const check = useRequiredCheck(missing);
 
   async function submit() {
     if (!name.trim() || pending) return;
@@ -180,12 +185,14 @@ export function CreateTestAccountDialog() {
                 <FloatingField
                   id="test-account-name"
                   label="Name"
-                  wrapperClassName="min-w-0 flex-1"
+                  required
+                  {...check.flag("test-account-name")}
+                  wrapperClassName={cn("min-w-0 flex-1", check.shake("test-account-name"))}
                   value={name}
                   maxLength={TEST_ACCOUNT_LIMITS.name}
                   onChange={(e) => setName(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter") void submit();
+                    if (e.key === "Enter") check.run(submit);
                   }}
                 />
                 <Button
@@ -210,7 +217,7 @@ export function CreateTestAccountDialog() {
             <Button variant="outline" onClick={() => setOpen(false)} disabled={pending}>
               Cancel
             </Button>
-            <Button onClick={() => void submit()} disabled={pending || !name.trim()}>
+            <Button onClick={() => check.run(submit)} disabled={pending}>
               {pending && <Loader2 className="animate-spin" />}
               Create
             </Button>

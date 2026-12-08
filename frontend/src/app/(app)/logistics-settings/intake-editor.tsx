@@ -15,9 +15,11 @@ import { ExternalLink, Loader2, Save } from "lucide-react";
 import { FloatingTextarea } from "@/components/ui/floating-field";
 import { QuestionListEditor, blankQuestion, questionsComplete } from "@/components/question-list-editor";
 import { Button } from "@/components/ui/button";
+import { useRequiredCheck } from "@/components/use-required-check";
 import { INTAKE_LIMITS, type IntakeFormId, type IntakeQuestion } from "@/db/schema";
 import { INTAKE_FORM_LABELS } from "@/lib/logistics/intake-values";
 import type { IntakeFormView } from "@/lib/logistics/intake";
+import { cn } from "@/lib/utils";
 import { riseChild, staggerParent } from "@/lib/motion";
 
 const ERRORS: Record<string, string> = {
@@ -33,7 +35,9 @@ export function IntakeEditor({ id, form }: { id: IntakeFormId; form: IntakeFormV
   const [error, setError] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState(form.updatedAt);
 
-  const canSave = questionsComplete(questions);
+  const missing = new Set<string>();
+  if (!questionsComplete(questions)) missing.add("questions");
+  const check = useRequiredCheck(missing);
 
   async function save() {
     setBusy(true);
@@ -111,6 +115,12 @@ export function IntakeEditor({ id, form }: { id: IntakeFormId; form: IntakeFormV
         <QuestionListEditor questions={questions} setQuestions={setQuestions} make={blankQuestion} />
       </motion.div>
 
+      {check.tried && missing.has("questions") && (
+        <motion.p variants={riseChild} role="alert" className={cn("text-sm text-destructive", check.shake("questions"))}>
+          {ERRORS.invalid}
+        </motion.p>
+      )}
+
       {error && (
         <motion.p variants={riseChild} role="alert" className="text-sm text-destructive">
           {error}
@@ -118,7 +128,7 @@ export function IntakeEditor({ id, form }: { id: IntakeFormId; form: IntakeFormV
       )}
 
       <motion.div variants={riseChild}>
-        <Button variant="brand" disabled={!canSave || busy} onClick={save}>
+        <Button variant="brand" disabled={busy} onClick={() => check.run(save)}>
           {busy ? <Loader2 className="animate-spin" /> : <Save />}
           Save
         </Button>

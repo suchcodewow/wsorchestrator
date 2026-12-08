@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { FloatingField } from "@/components/ui/floating-field";
 import { useAnchoredToParent } from "@/components/use-anchored";
 import { SEARCH_DEBOUNCE_MS } from "@/components/use-debounced-search";
+import { useRequiredCheck } from "@/components/use-required-check";
 import { EVALS_SLACK_CONTACT_LIMITS } from "@/db/schema";
 
 /** An employee as a picker offers them. */
@@ -178,14 +179,20 @@ export function EmployeePicker({
     setOpen(false);
   }
 
-  async function submit() {
-    if (!email || busy) return;
+  const missing = new Set<string>();
+  if (!email) missing.add(id);
+  const check = useRequiredCheck(missing);
+
+  async function add() {
     if (await onAdd(email, selected?.fullName)) {
       setQuery("");
       setSelected(null);
       clear();
     }
   }
+  const submit = () => {
+    if (!busy) check.run(add);
+  };
 
   return (
     <div className="max-w-md space-y-1.5">
@@ -194,6 +201,9 @@ export function EmployeePicker({
           <FloatingField
             id={id}
             label={label}
+            required
+            {...check.flag(id)}
+            wrapperClassName={check.shake(id)}
             value={query}
             maxLength={EVALS_SLACK_CONTACT_LIMITS.email}
             autoComplete="off"
@@ -217,7 +227,7 @@ export function EmployeePicker({
             <EmployeeMatches matches={matches} testAccounts={includeTestAccounts ? testAccounts : []} onChoose={choose} />
           )}
         </div>
-        <Button type="button" variant="brand" disabled={!email || busy} onClick={submit}>
+        <Button type="button" variant="brand" disabled={busy} onClick={submit}>
           {busy ? <Loader2 className="animate-spin" /> : <Plus />}
           Add
         </Button>

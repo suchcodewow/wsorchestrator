@@ -15,6 +15,8 @@ import { motion } from "framer-motion";
 import { ArrowDown, ArrowUp, Loader2, Plus, Save, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useRequiredCheck } from "@/components/use-required-check";
+import { cn } from "@/lib/utils";
 import { SUPERLATIVE_LIMITS, type Superlative } from "@/db/schema";
 import { riseChild, staggerParent } from "@/lib/motion";
 import type { SuperlativeStatus } from "@/lib/surveys/superlative-values";
@@ -50,7 +52,9 @@ export function SuperlativesTab({
   const [notice, setNotice] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState(list.updatedAt);
 
-  const canSave = superlatives.every((x) => x.title.trim().length > 0);
+  const missing = new Set<string>();
+  for (const x of superlatives) if (!x.title.trim()) missing.add(x.id);
+  const check = useRequiredCheck(missing);
   const full = superlatives.length >= SUPERLATIVE_LIMITS.superlatives;
 
   function change(id: string, title: string) {
@@ -132,7 +136,9 @@ export function SuperlativesTab({
                 value={x.title}
                 maxLength={SUPERLATIVE_LIMITS.title}
                 onChange={(e) => change(x.id, e.target.value)}
-                className="flex-1"
+                required
+                {...check.flag(x.id)}
+                className={cn("flex-1 aria-invalid:shadow-[inset_0_-2px_0_var(--destructive)]", check.shake(x.id))}
               />
               <div className="flex shrink-0 gap-1">
                 <Button
@@ -191,7 +197,7 @@ export function SuperlativesTab({
 
       {canEdit && (
         <motion.div variants={riseChild}>
-          <Button variant="brand" disabled={!canSave || busy} onClick={save}>
+          <Button variant="brand" disabled={busy} onClick={() => check.run(save)}>
             {busy ? <Loader2 className="animate-spin" /> : <Save />}
             Save
           </Button>

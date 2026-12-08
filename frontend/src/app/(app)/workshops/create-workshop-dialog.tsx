@@ -16,6 +16,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { FloatingField } from "@/components/ui/floating-field";
+import { useRequiredCheck } from "@/components/use-required-check";
 import {
   CLOUDS,
   CLOUD_LABELS,
@@ -258,6 +259,21 @@ export function CreateWorkshopDialog({
 
   const choices = tokenChoices?.choices ?? null;
 
+  /** What is missing or out of range; Schedule also needs a start, Start now does not. */
+  const missingNow = new Set<string>();
+  if (name.trim().length === 0) missingNow.add("ws-name");
+  const countNum = Number(userCount);
+  if (!Number.isInteger(countNum) || countNum < 1 || countNum > limits.maxUsers) missingNow.add("ws-users");
+  const daysNum = Number(ttlDays);
+  if (!Number.isInteger(daysNum) || daysNum < 1 || daysNum > MAX_TTL_DAYS) missingNow.add("ws-days");
+  const missingSchedule = new Set(missingNow);
+  if (!start) missingSchedule.add("ws-start");
+  const checkNow = useRequiredCheck(missingNow);
+  const checkSchedule = useRequiredCheck(missingSchedule);
+  /** Either button's refusal marks a field red and shakes it. */
+  const flag = (id: string) => ({ "aria-invalid": checkNow.flag(id)["aria-invalid"] ?? checkSchedule.flag(id)["aria-invalid"] });
+  const shake = (id: string) => cn(checkNow.shake(id), checkSchedule.shake(id));
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-5xl">
@@ -270,10 +286,8 @@ export function CreateWorkshopDialog({
           variants={staggerParent(0.04, 0.08)}
           initial="hidden"
           animate="show"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void createRun(false);
-          }}
+          noValidate
+          onSubmit={checkSchedule.submit(() => createRun(false))}
           className="contents"
         >
           <DialogBody className="grid gap-6">
@@ -283,6 +297,8 @@ export function CreateWorkshopDialog({
                 <motion.div variants={riseChild} className="grid gap-1.5">
                   <FloatingField
                     id="ws-name"
+                    {...flag("ws-name")}
+                    wrapperClassName={shake("ws-name")}
                     label={mode === "challenge" ? "Challenge name" : "Workshop name"}
                     value={name}
                     onChange={(e) => setName(e.target.value)}
@@ -294,6 +310,8 @@ export function CreateWorkshopDialog({
                 <motion.div variants={riseChild} className="grid grid-cols-2 gap-3">
                   <FloatingField
                     id="ws-users"
+                    {...flag("ws-users")}
+                    wrapperClassName={shake("ws-users")}
                     label={`How many ${copy.who}s? (1–${limits.maxUsers})`}
                     type="number"
                     inputMode="numeric"
@@ -307,6 +325,8 @@ export function CreateWorkshopDialog({
                   />
                   <FloatingField
                     id="ws-days"
+                    {...flag("ws-days")}
+                    wrapperClassName={shake("ws-days")}
                     label={`Days to run (1–${MAX_TTL_DAYS})`}
                     type="number"
                     inputMode="numeric"
@@ -437,13 +457,21 @@ export function CreateWorkshopDialog({
 
             {/* When it runs. */}
             <motion.div variants={riseChild} className="grid items-end gap-3 border-t pt-5 sm:grid-cols-[13rem_1fr_13rem]">
-              <Button type="button" variant="secondary" className="h-14 w-full" disabled={pending !== null} onClick={() => createRun(true)}>
+              <Button
+                type="button"
+                variant="secondary"
+                className="h-14 w-full"
+                disabled={pending !== null}
+                onClick={() => checkNow.run(() => createRun(true))}
+              >
                 {pending === "now" ? <Loader2 className="animate-spin" /> : <Zap />}
                 {pending === "now" ? "Starting…" : "Start now"}
               </Button>
               <div className="min-w-0">
                 <FloatingField
                   id="ws-start"
+                  {...flag("ws-start")}
+                  wrapperClassName={shake("ws-start")}
                   label="Start date & time"
                   type="datetime-local"
                   className="datetime-field"
