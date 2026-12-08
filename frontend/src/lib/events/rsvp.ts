@@ -215,11 +215,6 @@ async function earlyDaysFor(email: string, event: EarlyArrival & { location: str
   return isInternational(await timezoneOnRecord(email), event.location, event, event.startDate) ? INTERNATIONAL_EARLY_DAYS : 1;
 }
 
-/** How many days before their first track `email` may check in: more for someone outside the event's region's time zones. */
-async function earlyDaysFor(email: string, event: EarlyArrival & { location: string; startDate: string }): Promise<number> {
-  return isInternational(await timezoneOnRecord(email), event.location, event, event.startDate) ? INTERNATIONAL_EARLY_DAYS : 1;
-}
-
 /** Someone's RSVP as they would see it, or null if they are not on the roster. */
 export async function myRsvp(eventId: string, email: string): Promise<MyRsvp | null> {
   const entry = await rosterEntryOf(eventId, email);
