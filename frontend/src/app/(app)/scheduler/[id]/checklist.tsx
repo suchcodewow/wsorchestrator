@@ -50,6 +50,7 @@ import { Select } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { MentionText } from "@/components/mention-text";
 import { MentionTextarea } from "@/components/mention-textarea";
+import { useRequiredCheck } from "@/components/use-required-check";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { CHECKLIST_LIMITS, CHECKLIST_PERIODS, CHECKLIST_PREP_DAY, type ChecklistPeriod, type ChecklistTrack } from "@/db/schema";
 import { mentionsIn, type MentionPick } from "@/lib/mentions";
@@ -1273,6 +1274,9 @@ function ItemForm({
   // Someone who owns it but is no longer an administrator or on the Additional Staff here stays pickable, as they are.
   const formerOwner = owner && !instructors.some((i) => i.email === owner) ? owner : null;
   const adding = !onDelete;
+  const missing = new Set<string>();
+  if (!name.trim()) missing.add("item-name");
+  const check = useRequiredCheck(missing);
 
   async function submit() {
     if (!name.trim() || pending) return;
@@ -1294,15 +1298,12 @@ function ItemForm({
   }
 
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        void submit();
-      }}
-      className="space-y-2"
-    >
+    <form noValidate onSubmit={check.submit(submit)} className="space-y-2">
       <MentionTextarea
         singleLine
+        required
+        {...check.flag("item-name")}
+        className={cn("aria-invalid:border-destructive", check.shake("item-name"))}
         value={name}
         onChange={setName}
         people={instructors}
@@ -1361,7 +1362,7 @@ function ItemForm({
         <Button type="button" variant="ghost" size="sm" className="ml-auto" disabled={pending} onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit" variant="brand" size="sm" disabled={pending || !name.trim() || full}>
+        <Button type="submit" variant="brand" size="sm" disabled={pending || full}>
           {pending && <Loader2 className="animate-spin" />}
           {submitLabel}
         </Button>

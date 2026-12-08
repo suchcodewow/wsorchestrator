@@ -14,6 +14,7 @@ import { motion } from "framer-motion";
 import { ArrowDown, ArrowLeft, ArrowUp, Loader2, Plus, Save, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FloatingField, FloatingSelect, FloatingTextarea } from "@/components/ui/floating-field";
+import { useRequiredCheck } from "@/components/use-required-check";
 import {
   EVALS_ASSESSMENT_AUDIENCES,
   EVALS_ASSESSMENT_LIMITS,
@@ -57,11 +58,10 @@ export function AssessmentEditor({ assessment }: { assessment: Detail | null }) 
   const [busy, setBusy] = useState<"save" | "delete" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const canSave =
-    name.trim().length > 0 &&
-    criteria.length > 0 &&
-    criteria.length <= EVALS_ASSESSMENT_LIMITS.criteria &&
-    criteria.every((c) => c.name.trim().length > 0);
+  const missing = new Set<string>();
+  if (!name.trim()) missing.add("assessment-name");
+  for (const c of criteria) if (!c.name.trim()) missing.add(`criterion-name-${c.key}`);
+  const check = useRequiredCheck(missing);
 
   function change(key: string, patch: Partial<Draft>) {
     setCriteria((list) => list.map((c) => (c.key === key ? { ...c, ...patch } : c)));
@@ -155,6 +155,9 @@ export function AssessmentEditor({ assessment }: { assessment: Detail | null }) 
           <FloatingField
             id="assessment-name"
             label="Name"
+            required
+            {...check.flag("assessment-name")}
+            wrapperClassName={check.shake("assessment-name")}
             value={name}
             maxLength={EVALS_ASSESSMENT_LIMITS.name}
             onChange={(e) => setName(e.target.value)}
@@ -206,6 +209,9 @@ export function AssessmentEditor({ assessment }: { assessment: Detail | null }) 
                 <FloatingField
                   id={`criterion-name-${c.key}`}
                   label={`Criterion ${i + 1}`}
+                  required
+                  {...check.flag(`criterion-name-${c.key}`)}
+                  wrapperClassName={check.shake(`criterion-name-${c.key}`)}
                   value={c.name}
                   maxLength={EVALS_ASSESSMENT_LIMITS.criterionName}
                   onChange={(e) => change(c.key, { name: e.target.value })}
@@ -278,7 +284,11 @@ export function AssessmentEditor({ assessment }: { assessment: Detail | null }) 
       )}
 
       <motion.div variants={riseChild} className="flex flex-wrap items-center justify-between gap-3">
-        <Button variant="brand" disabled={!canSave || busy !== null} onClick={save}>
+        <Button
+          variant="brand"
+          disabled={busy !== null || criteria.length > EVALS_ASSESSMENT_LIMITS.criteria}
+          onClick={() => check.run(save)}
+        >
           {busy === "save" ? <Loader2 className="animate-spin" /> : <Save />}
           {assessment ? "Save" : "Create"}
         </Button>

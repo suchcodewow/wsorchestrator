@@ -10,6 +10,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { FloatingField } from "@/components/ui/floating-field";
 import { MAX_TOKENS_PER_USER, TOKEN_NAME_MAX } from "@/db/schema";
 import type { TokenSummary } from "@/lib/api-tokens";
+import { useRequiredCheck } from "@/components/use-required-check";
 import { cn } from "@/lib/utils";
 
 const TOKEN_TINT: Record<TokenSummary["status"], string> = {
@@ -65,8 +66,12 @@ export function ApiTokensCard({
     }
   }
 
+  const missing = new Set<string>();
+  if (name.trim().length === 0) missing.add("api-token-name");
+  const check = useRequiredCheck(missing);
+
   async function create() {
-    if (name.trim().length === 0) return;
+    if (atLimit) return;
     const body = (await call("mint", "/api/tokens", {
       method: "POST",
       body: JSON.stringify({ name: name.trim() }),
@@ -128,11 +133,13 @@ export function ApiTokensCard({
             value={name}
             maxLength={TOKEN_NAME_MAX}
             onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && create()}
-            wrapperClassName="w-64 max-w-full"
+            onKeyDown={(e) => e.key === "Enter" && check.run(create)}
+            required
+            {...check.flag("api-token-name")}
+            wrapperClassName={cn("w-64 max-w-full", check.shake("api-token-name"))}
             disabled={atLimit}
           />
-          <Button onClick={create} disabled={busy === "mint" || name.trim().length === 0 || atLimit}>
+          <Button onClick={() => check.run(create)} disabled={busy === "mint" || atLimit}>
             {busy === "mint" ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
             Create
           </Button>

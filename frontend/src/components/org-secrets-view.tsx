@@ -12,6 +12,7 @@ import { AlertTriangle, Check, FileText, Loader2, Pencil, Plus, Trash2, Type, X 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { FloatingField } from "@/components/ui/floating-field";
+import { useRequiredCheck } from "@/components/use-required-check";
 import { ORG_SECRET_LIMITS, type OrgSecretKind } from "@/db/schema";
 import { HEADER_ROW, Pager, PlainHeader, SortHeader, TableSearch } from "@/components/data-table";
 import type { OrgSecretRow } from "@/lib/harness-org-secrets";
@@ -294,16 +295,21 @@ function SecretForm({
   const [file, setFile] = useState<File | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  const ready = identifierValid(identifier) && (kind === "text" ? value.length > 0 : file !== null);
+  const missing = new Set<string>();
+  if (!identifierValid(identifier)) missing.add("org-secret-id");
+  if (kind === "text" ? value.length === 0 : file === null) missing.add(kind === "text" ? "org-secret-value" : "org-secret-file");
+  const check = useRequiredCheck(missing);
 
   function submit() {
-    if (!ready || busy || disabled) return;
-    const form = new FormData();
-    form.set("identifier", identifier.trim());
-    form.set("kind", kind);
-    if (kind === "text") form.set("value", value);
-    else form.set("file", file!);
-    onSave(form);
+    if (busy || disabled) return;
+    check.run(() => {
+      const form = new FormData();
+      form.set("identifier", identifier.trim());
+      form.set("kind", kind);
+      if (kind === "text") form.set("value", value);
+      else form.set("file", file!);
+      onSave(form);
+    });
   }
 
   return (
@@ -312,11 +318,13 @@ function SecretForm({
         <FloatingField
           id="org-secret-id"
           label="Secret id"
+          required
+          {...check.flag("org-secret-id")}
           autoFocus
           value={identifier}
           maxLength={ORG_SECRET_LIMITS.identifier}
           spellCheck={false}
-          wrapperClassName="w-56"
+          wrapperClassName={cn("w-56", check.shake("org-secret-id"))}
           className="font-mono"
           onChange={(e) => setIdentifier(e.target.value)}
           onKeyDown={(e) => {
@@ -350,10 +358,12 @@ function SecretForm({
             id="org-secret-value"
             type="password"
             label={row ? "New value" : "Value"}
+            required
+            {...check.flag("org-secret-value")}
             value={value}
             autoComplete="off"
             spellCheck={false}
-            wrapperClassName="min-w-64 flex-1"
+            wrapperClassName={cn("min-w-64 flex-1", check.shake("org-secret-value"))}
             onChange={(e) => setValue(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") submit();
@@ -372,12 +382,17 @@ function SecretForm({
             <Button variant="outline" size="sm" onClick={() => fileInput.current?.click()}>
               Choose file
             </Button>
-            <span className="truncate text-sm text-muted-foreground">{file ? `${file.name} (${size(file.size)})` : "No file chosen"}</span>
+            <span
+              {...check.flag("org-secret-file")}
+              className={cn("truncate text-sm text-muted-foreground aria-invalid:text-destructive", check.shake("org-secret-file"))}
+            >
+              {file ? `${file.name} (${size(file.size)})` : "No file chosen"}
+            </span>
           </div>
         )}
 
         <div className="flex gap-1">
-          <Button variant="ghost" size="icon" aria-label="Save" disabled={!ready || busy || disabled} onClick={submit}>
+          <Button variant="ghost" size="icon" aria-label="Save" disabled={busy || disabled} onClick={submit}>
             {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
           </Button>
           <Button variant="ghost" size="icon" aria-label="Cancel" disabled={busy} onClick={onCancel}>

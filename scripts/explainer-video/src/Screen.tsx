@@ -73,7 +73,7 @@ const SceneScreen: React.FC<{ id: string; scene: number; steps: Shown[]; from: P
       c.frames.forEach((src, j) => pictures.push({ from: t + AFTER_CLICK + Math.round(j * per), src, cut: true }));
       pictures.push({ from: t + AFTER_CLICK + Math.round(c.frames.length * per), src: c.after, cut: true });
     } else {
-      pictures.push({ from: s.do === "click" || s.do === "press" ? t + AFTER_CLICK : t, src: c.after });
+      pictures.push({ from: s.do === "click" || s.do === "rightclick" || s.do === "press" ? t + AFTER_CLICK : t, src: c.after });
     }
   });
   const current = pictures.reduce((n, p, i) => (p.from <= frame ? i : n), 0);
@@ -129,7 +129,7 @@ const SceneScreen: React.FC<{ id: string; scene: number; steps: Shown[]; from: P
         })}
 
         {steps.map((s, k) => {
-          if (s.do !== "click" && s.do !== "type") return null;
+          if (s.do !== "click" && s.do !== "rightclick" && s.do !== "type") return null;
           const p = interpolate(frame, [times[k], times[k] + 14], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
           if (p <= 0 || p >= 1) return null;
           const r = 10 + 34 * p;

@@ -4534,7 +4534,7 @@ export const events = pgTable(
     status: text("status").$type<EventStatus>().notNull().default("active"),
     /** No longer read or written; `20261204135644_event_hotel_regions.sql` unlocked every roster. */
     rosterLocked: boolean("roster_locked").notNull().default(false),
-    /** The first date anyone may check in to the hotel Harness books, and the last they may check out. */
+    /** No longer read or written: a track says whether Harness books its hotel (`eventTracks.hotel`). */
     hotelFrom: date("hotel_from", { mode: "string" }),
     hotelTo: date("hotel_to", { mode: "string" }),
     rsvpOpen: boolean("rsvp_open").notNull().default(false),
@@ -4607,6 +4607,8 @@ export const eventTracks = pgTable(
     days: integer("days").notNull().default(1),
     hotelFrom: integer("hotel_from"),
     hotelTo: integer("hotel_to"),
+    /** Whether Harness books a hotel for it: nights from the day before its first day to its last. */
+    hotel: boolean("hotel").notNull().default(false),
     /** Its Google meetings' title; blank for the track's name. */
     meetingTitle: text("meeting_title").notNull().default(""),
     /** Its Google meetings' description; blank for none. */
@@ -4897,12 +4899,17 @@ export const eventRsvpResponses = pgTable(
       .references(() => events.id, { onDelete: "cascade" }),
     /** Lowercased. */
     email: text("email").notNull(),
+    /** Whether they will attend any track: true when `trackIds` names one, or is null. */
     attending: boolean("attending").notNull(),
+    /** The tracks they will attend; null for every track they are on. */
+    trackIds: uuid("track_ids").array().$type<string[]>(),
+    /** "I'm local for this event: no hotel needed". */
+    local: boolean("local").notNull().default(false),
     declineReason: text("decline_reason").notNull().default(""),
     answers: jsonb("answers").$type<Record<string, string | string[]>>().notNull().default({}),
     /** Who saved it, when someone with edit access answered for them. */
     savedBy: text("saved_by").references(() => users.id, { onDelete: "set null" }),
-    /** The days they check in to and out of the hotel Harness books, within the event's; null for no room. */
+    /** The days they check in to and out of the hotel Harness books: the days of the hotel tracks they attend; null for no room. */
     hotelArrival: date("hotel_arrival", { mode: "string" }),
     hotelDeparture: date("hotel_departure", { mode: "string" }),
     submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull().defaultNow(),

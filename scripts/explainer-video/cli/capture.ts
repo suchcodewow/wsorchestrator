@@ -75,12 +75,14 @@ const centre = (b: Box) => ({ x: (b.x + b.w / 2) / scale, y: (b.y + b.h / 2) / s
 async function perform(step: Exclude<Step, { do: "goto" }>): Promise<CapturedStep> {
   switch (step.do) {
     case "click":
+    case "rightclick":
     case "hover":
     case "point": {
       const box = await boxOf(step.target);
       const c = centre(box);
       await page.mouse.move(c.x, c.y, { steps: 8 });
       if (step.do === "click") await page.mouse.click(c.x, c.y);
+      if (step.do === "rightclick") await page.mouse.click(c.x, c.y, { button: "right" });
       await settle(page);
       return { box, after: await shoot() };
     }

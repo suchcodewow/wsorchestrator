@@ -12,6 +12,8 @@ import { motion } from "framer-motion";
 import { ArrowDown, ArrowUp, Loader2, Plus, Save, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useRequiredCheck } from "@/components/use-required-check";
+import { cn } from "@/lib/utils";
 import { PARTICIPATION_LIMITS, type ParticipationPolarity } from "@/db/schema";
 import type { ParticipationSettings } from "@/lib/evals/participation";
 import { riseChild, staggerParent } from "@/lib/motion";
@@ -37,7 +39,9 @@ export function ParticipationView({ settings }: { settings: ParticipationSetting
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
-  const canSave = rows.every((r) => r.name.trim()) && rows.length <= PARTICIPATION_LIMITS.descriptors;
+  const missing = new Set<string>();
+  for (const r of rows) if (!r.name.trim()) missing.add(r.key);
+  const check = useRequiredCheck(missing);
 
   function change(next: Row[]) {
     setRows(next);
@@ -99,6 +103,9 @@ export function ParticipationView({ settings }: { settings: ParticipationSetting
                   <li key={row.key} className="flex items-center gap-1">
                     <Input
                       aria-label={`${label}: name`}
+                      required
+                      {...check.flag(row.key)}
+                      className={cn("aria-invalid:shadow-[inset_0_-2px_0_var(--destructive)]", check.shake(row.key))}
                       value={row.name}
                       maxLength={PARTICIPATION_LIMITS.name}
                       onChange={(e) => change(rows.map((r) => (r === row ? { ...r, name: e.target.value } : r)))}
@@ -147,7 +154,7 @@ export function ParticipationView({ settings }: { settings: ParticipationSetting
       )}
 
       <motion.div variants={riseChild} className="flex items-center gap-3">
-        <Button variant="brand" disabled={!canSave || pending} onClick={save}>
+        <Button variant="brand" disabled={pending || rows.length > PARTICIPATION_LIMITS.descriptors} onClick={() => check.run(save)}>
           {pending ? <Loader2 className="animate-spin" /> : <Save />}
           Save
         </Button>

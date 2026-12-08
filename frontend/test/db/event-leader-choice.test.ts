@@ -35,6 +35,7 @@ let mgr: string;
 let ic1: string;
 let ic2: string;
 let ruled: string;
+let ic3: string;
 let eventId: string;
 let mainId: string;
 
@@ -163,7 +164,7 @@ describe("Leader Choice", () => {
   });
 
   test("starts again for someone new in the org, and leaves anyone staff picked for to staff", async () => {
-    const ic3 = await scope.createEmployee("ic3");
+    ic3 = await scope.createEmployee("ic3");
     await reportsTo(ic3, boss, [boss, top]);
     assert.equal((await leaderSummary(eventId, boss))!.pending, 1);
     assert.ok((await leadersAwaiting(eventId)).some((l) => l.email === boss));
@@ -205,6 +206,59 @@ describe("Leader Choice", () => {
     });
     assert.ok(own.ok && own.people === 1 && own.pending === 0, JSON.stringify(own));
     assert.deepEqual(await rosterRow(ic2), { source: "leader", attendance: "optional" });
+  });
+
+  test("leaves whom a track ignores off it, uninvited, and lists a nearer leader's undecided branch", async () => {
+    const ignoring = await createRuleGroup(
+      admin.id,
+      ruleGroupInputSchema.parse({ name: `${scope}-ignored`, rules: [{ id: "r1", field: "email", operator: "is", values: [ic1] }] }),
+    );
+    assert.ok(ignoring.ok, JSON.stringify(ignoring));
+    const created = await createEvent(
+      admin.id,
+      eventInputSchema.parse({
+        name: "evleader Offsite",
+        tracks: [{ name: "Day", startDate: "2027-07-07", endDate: "2027-07-07", spaces: { ignored: [ignoring.id] }, leaders: [boss, mgr] }],
+      }),
+    );
+    assert.ok(created.ok, JSON.stringify(created));
+    const dayId = (await eventTracksOf(created.id))[0]!.id;
+    const onRoster = (email: string) =>
+      db
+        .select({ email: eventRoster.email })
+        .from(eventRoster)
+        .where(and(eq(eventRoster.eventId, created.id), eq(eventRoster.email, email)))
+        .then((r) => r.length > 0);
+
+    const org = await leaderOrg(created.id, boss, boss, true, 1);
+    assert.ok(org.ok);
+    assert.deepEqual(org.page.rows.map((r) => r.email).sort(), [ic3, mgr, ruled].sort(), "ic1 is decided, by not being invited");
+    const everyone = await leaderOrg(created.id, boss, boss, false, 1);
+    assert.ok(everyone.ok);
+    const { invited, decides } = everyone.page.rows.find((r) => r.email === ic1)!.slots[0]!;
+    assert.deepEqual({ invited, decides }, { invited: false, decides: false });
+    const mgrSlot = everyone.page.rows.find((r) => r.email === mgr)!.slots[0]!;
+    assert.deepEqual([mgrSlot.decides, mgrSlot.decidesBelow], [true, false], "boss sets mgr, but mgr's team is mgr's");
+
+    const underMgr = await leaderOrg(created.id, boss, mgr, true, 1);
+    assert.ok(underMgr.ok);
+    assert.deepEqual(
+      underMgr.page.rows.map((r) => [r.email, r.slots[0]!.decides]),
+      [[ic2, false]],
+      "ic2 is mgr's still to decide, so Unselected only lists them",
+    );
+
+    const refused = await saveLeaderChoices(created.id, boss, leaderUser.id, {
+      choices: [{ email: ic1, trackId: dayId, choice: "required" }],
+    });
+    assert.deepEqual(refused, { ok: false, error: "not_yours", emails: [ic1] });
+    const all = await saveLeaderChoices(created.id, boss, leaderUser.id, {
+      below: [{ under: boss, trackId: dayId, choice: "required" }],
+      choices: [],
+    });
+    assert.ok(all.ok && all.people === 3, JSON.stringify(all));
+    assert.equal(await onRoster(ic1), false, "nobody's choice puts on whom the track ignores");
+    assert.equal(await onRoster(mgr), true);
   });
 
   test("reminds with the facts exactly, whatever Val's line says", () => {

@@ -21,7 +21,7 @@ const EVENT_ID: Field = { name: "id", type: "string", required: true, note: "the
 const SESSION_ID: Field = { name: "sessionId", type: "string", required: true, note: "the session's id" };
 
 const TRACK_SHAPE =
-  "{ id, name, startDate, endDate, startDay: number, days: number, spaces: { required: { id, name }[], optional: { id, name }[], ignored: { id, name }[] }, leaders: { email, name: string | null }[], sessions: number }";
+  "{ id, name, startDate, endDate, startDay: number, days: number, hotel: boolean, spaces: { required: { id, name }[], optional: { id, name }[], ignored: { id, name }[] }, leaders: { email, name: string | null }[], sessions: number }";
 const STAFF_SHAPE = '{ email, level: "view" | "edit" | "admin", name: string | null }';
 const QUESTION_SHAPE =
   '{ id, kind: "short" | "paragraph" | "choice" | "checkboxes" | "dropdown", title, description, required: boolean, options: string[], other: boolean, sensitive: boolean }';
@@ -61,25 +61,15 @@ const EVENT_BODY: Field[] = [
   { name: "status", type: '"active" | "complete"', note: "set by hand, any number active at once; default active" },
   { name: "facilityId", type: "string | null", note: "a Scheduler settings facility, whose rooms its sessions use" },
   {
-    name: "hotelFrom",
-    type: "string | null",
-    note: "YYYY-MM-DD, the first day anyone may check in to the hotel Harness books for everyone on the roster; with hotelTo, or both null for no hotel. Each attendee picks their own days within it on the RSVP",
-  },
-  {
-    name: "hotelTo",
-    type: "string | null",
-    note: "YYYY-MM-DD, the last day anyone may check out, after hotelFrom and at most 90 nights from it",
-  },
-  {
     name: "tracks",
-    type: "{ id?, name, startDate, endDate, spaces?: { required?: string[], optional?: string[], ignored?: string[] }, leaders?: string[], copyFrom? }[]",
+    type: "{ id?, name, startDate, endDate, hotel?: boolean, spaces?: { required?: string[], optional?: string[], ignored?: string[] }, leaders?: string[], copyFrom? }[]",
     required: true,
     note:
       `1 to ${EVENT_LIMITS.tracks}, in order. Give a track's id to keep it, its schedule and who is on it; a track left out is removed with its schedule. ` +
       `startDate and endDate are YYYY-MM-DD, its first and last days, at most ${EVENT_LIMITS.trackDays} days apart; the event has no dates of its own and runs from its earliest track's first day, which every track starts within ${EVENT_LIMITS.trackStart} days of. ` +
       "A track's sessions keep their day of the track, so moving its dates moves its schedule; days a shorter track no longer has lose their sessions. " +
       `spaces are the rule groups in each of the track's spaces, up to ${EVENT_LIMITS.spaceGroups} each, a group in one space of a track at most: whom an Ignored group matches is left off the track, whatever else matches them; of the rest, anyone a Required group matches is required on it, and anyone only an Optional one matches is optional. The roster is everyone some track puts on, required if any track requires them; a track with no Required or Optional group and no leaders takes the whole roster. Left out, a track has no groups. ` +
-      `leaders is the track's Leader Choice, up to ${EVENT_LIMITS.trackLeaders} emails, each someone newly named must have someone still at the company reporting to them: each decides on the track, through GET and PUT /api/events/{id}/leader-choice, for everyone in their org the nearest leader above is them, and their choice beats the track's rules. Left out, a track keeps its leaders, and a new one has none. copyFrom, on a new track, is another event's track whose sessions it starts with.`,
+      `leaders is the track's Leader Choice, up to ${EVENT_LIMITS.trackLeaders} emails, each someone newly named must have someone still at the company reporting to them: each decides on the track, through GET and PUT /api/events/{id}/leader-choice, for everyone in their org the nearest leader above is them, and their choice beats the track's Required and Optional rules; whom its Ignored rules match is not invited to it, and no leader chooses for them there. Left out, a track keeps its leaders, and a new one has none. copyFrom, on a new track, is another event's track whose sessions it starts with. hotel is whether Harness books a hotel for everyone attending the track, on its days: from the day before it starts (two for someone far from the event's time zone, if it allows) to the day after it ends. Left out, a track keeps its own, and a new one has none.`,
   },
   {
     name: "staff",
@@ -166,7 +156,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         access: "eventReader",
         token: true,
         params: [EVENT_ID],
-        returns: `{ id, name, location, startDate, endDate, status: "active" | "complete", earlyArrival, earlyArrivalZones, facilityId, facilityName, hotelFrom: string | null, hotelTo: string | null, rosterRefreshedAt, rsvpIntroduction, rsvpQuestions: ${QUESTION_SHAPE}[], rsvpTemplateId, tracks: ${TRACK_SHAPE}[], staff: ${STAFF_SHAPE}[], level }`,
+        returns: `{ id, name, location, startDate, endDate, status: "active" | "complete", earlyArrival, earlyArrivalZones, facilityId, facilityName, rosterRefreshedAt, rsvpIntroduction, rsvpQuestions: ${QUESTION_SHAPE}[], rsvpTemplateId, tracks: ${TRACK_SHAPE}[], staff: ${STAFF_SHAPE}[], level }`,
         errors: [{ status: 404, error: "not_found", when: "no such event, or one you cannot open" }],
       },
       {
@@ -176,7 +166,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         access: "eventEditor",
         token: true,
         notes:
-          "Changing its tracks refreshes the roster. Give hotelFrom and hotelTo together. Someone at Edit changes everything but staff, its Additional Staff, which is an admin's on the event.",
+          "Changing its tracks refreshes the roster. Someone at Edit changes everything but staff, its Additional Staff, which is an admin's on the event.",
         params: [EVENT_ID],
         body: { kind: "json", fields: EVENT_BODY.map((f) => ({ ...f, required: false })) },
         returns: "{ ok: true }",
@@ -442,7 +432,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           {
             name: "filter",
             type: '"in" | "required" | "optional" | "declined" | "excluded" | "left" | "all"',
-            note: "default in: neither taken off nor left. required and optional narrow in to that type; declined is the required who said they cannot attend",
+            note: "default in: neither taken off nor left. required and optional narrow in to that type; declined is the required who said they cannot attend; excluded is everyone taken off or who has left the company (the Removed list, whose counts.excluded counts them), left only those who have left, and all is everyone",
           },
           { name: "track", type: "string", note: "only those on this track" },
           { name: "changed", type: '"today"', note: "only those whose entry changed since midnight today, Eastern" },
@@ -452,7 +442,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
             note: "a CSV download instead of JSON: everyone the filter, track and search match, not a page, one row each with their type, tracks, RSVP, hotel days, notes and dates",
           },
         ],
-        returns: `{ people: ${ROSTER_SHAPE}[], ${PAGE_FIELDS}, counts: { in, required, optional, excluded, left, attending, declined, requiredDeclined, tracks: Record<trackId, number> }, nights: { night, rooms, confirmed }[], awaitingLeaders: { email, fullName, people: number }[] }; text/csv with format=csv`,
+        returns: `{ people: ${ROSTER_SHAPE}[], ${PAGE_FIELDS}, counts: { in, required, optional, excluded, left, attending, declined, requiredDeclined, tracks: Record<trackId, number> (every track) }; the counts but tracks are of only the track asked for, if any, nights: { night, rooms, confirmed }[], awaitingLeaders: { email, fullName, people: number }[] }; text/csv with format=csv`,
         errors: [{ status: 400, error: "invalid_format", when: "format is set to anything but csv" }],
       },
       {
@@ -528,6 +518,11 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
               name: "attendance",
               type: '"required" | "optional" | null',
               note: "their type, picked by hand and kept through refreshes; null goes back to what the rules give them",
+            },
+            {
+              name: "trackAttendance",
+              type: 'Record<trackId, "required" | "optional">',
+              note: "send with tracks: whether each is required or only optional for them; a track left out keeps what it was. Their type becomes required if any is",
             },
             { name: "notes", type: "string" },
             { name: "firstName", type: "string", note: "a guest's only" },
@@ -609,7 +604,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         notes: "Answers to sensitive questions are left out below admin.",
         params: [EVENT_ID],
         query: [...listQuery(EVENT_RSVP_LIST.sorts, "the name or email", "desc"), { name: "attending", type: '"yes" | "no"' }],
-        returns: `{ responses: { email, name, attending: boolean, declineReason, answers: Record<questionId, string | string[]>, hotelArrival: string | null, hotelDeparture: string | null, submittedAt }[], ${PAGE_FIELDS} }`,
+        returns: `{ responses: { email, name, attending: boolean, declineReason, answers: Record<questionId, string | string[]>, hotelArrival: string | null, hotelDeparture: string | null, local: boolean (they said they need no hotel), submittedAt }[], ${PAGE_FIELDS} }`,
       },
       {
         method: "PUT",
@@ -622,35 +617,31 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           kind: "json",
           fields: [
             { name: "email", type: "string", required: true },
-            { name: "attending", type: "boolean", required: true },
+            {
+              name: "tracks",
+              type: "string[]",
+              note: "the ids of the tracks they will attend, among the ones they are on; none to decline. Left out, attending says whether it is all of theirs or none",
+            },
+            { name: "attending", type: "boolean", note: "all of their tracks, or none, when tracks is left out; one of them is required" },
+            {
+              name: "local",
+              type: "boolean",
+              note: "they are local and need no hotel; default false. Their hotel days are those of the tracks Harness books one for that they attend",
+            },
             {
               name: "declineReason",
               type: "string",
-              note: `why they cannot attend, up to ${EVENT_LIMITS.declineReason} characters; needed when someone required is not attending, and kept for no one else`,
+              note: `why they cannot attend, up to ${EVENT_LIMITS.declineReason} characters; needed when someone declines a required track (with no tracks, the event), and kept for no one else`,
             },
-            { name: "answers", type: "Record<questionId, string | string[]>", required: true, note: "ignored when not attending" },
-            {
-              name: "hotelArrival",
-              type: "string | null",
-              note: "YYYY-MM-DD, the day they check in to the hotel Harness books, on or after the day before their first track (two days for someone far from the event's time zone, if it allows) and the event's hotelFrom; with hotelDeparture, or both null or left out for no room. Ignored when not attending",
-            },
-            {
-              name: "hotelDeparture",
-              type: "string | null",
-              note: "YYYY-MM-DD, the day they check out, after hotelArrival and on or before the day after their last track and the event's hotelTo",
-            },
+            { name: "answers", type: "Record<questionId, string | string[]>", required: true, note: "ignored when attending no track" },
           ],
         },
         returns: "{ ok: true }",
         errors: [
           { status: 400, error: "required", when: "a required question is unanswered; questionId names it" },
           { status: 400, error: "not_an_option", when: "an answer is not one of its question's options" },
-          {
-            status: 400,
-            error: "hotel_dates",
-            when: "only one hotel date is given, check-out is not after check-in, either is outside the days their tracks allow (the day before the first, two for someone far from the event's time zone, if it allows, to the day after the last, within the event's hotel), or the event has no hotel",
-          },
-          { status: 400, error: "reason_required", when: "someone required is not attending and gave no declineReason" },
+          { status: 400, error: "unknown_track", when: "tracks names one they are not on" },
+          { status: 400, error: "reason_required", when: "someone declined a required track and gave no declineReason" },
           { status: 404, error: "not_on_roster", when: "they are not on the roster" },
         ],
       },
@@ -674,8 +665,8 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         token: true,
         params: [EVENT_ID],
         notes:
-          "tracks are the tracks you are on, in the event's order. hotel is the hotel Harness books, from its first check-in to its last check-out, or null for none. required is whether your type is required, and so whether you give a declineReason if you cannot attend.",
-        returns: `{ eventId, name, location, startDate, endDate, open, tracks: { name, startDate, endDate }[], hotel: { from, to } | null (the days they may pick), form: { introduction, questions: ${QUESTION_SHAPE}[] }, required: boolean, attending: boolean | null, declineReason, answers, hotelArrival: string | null, hotelDeparture: string | null, submittedAt }`,
+          "tracks are the tracks you are on, in the event's order, each with its dates, hotel (whether Harness books one for it) and attendance. trackIds are those you will attend, none until you answer; local is that you need no hotel. required is whether your type is required, and so whether you give a declineReason if you decline a required track.",
+        returns: `{ eventId, name, location, startDate, endDate, open, tracks: { id, name, startDate, endDate, hotel: boolean, attendance: "required" | "optional" }[], hotel: boolean (any track has one), trackIds: string[], local: boolean, form: { introduction, questions: ${QUESTION_SHAPE}[] }, required: boolean, attending: boolean | null, declineReason, answers, hotelArrival: string | null, hotelDeparture: string | null, submittedAt }`,
         errors: [{ status: 404, error: "not_found", when: "no such event, or you are not on its roster" }],
       },
       {
@@ -688,62 +679,61 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         body: {
           kind: "json",
           fields: [
-            { name: "attending", type: "boolean", required: true },
+            {
+              name: "tracks",
+              type: "string[]",
+              note: "the ids of the tracks they will attend, among the ones they are on; none to decline. Left out, attending says whether it is all of theirs or none",
+            },
+            { name: "attending", type: "boolean", note: "all of their tracks, or none, when tracks is left out; one of them is required" },
+            {
+              name: "local",
+              type: "boolean",
+              note: "they are local and need no hotel; default false. Their hotel days are those of the tracks Harness books one for that they attend",
+            },
             {
               name: "declineReason",
               type: "string",
-              note: `why they cannot attend, up to ${EVENT_LIMITS.declineReason} characters; needed when someone required is not attending, and kept for no one else`,
+              note: `why they cannot attend, up to ${EVENT_LIMITS.declineReason} characters; needed when someone declines a required track (with no tracks, the event), and kept for no one else`,
             },
-            { name: "answers", type: "Record<questionId, string | string[]>", required: true, note: "ignored when not attending" },
-            {
-              name: "hotelArrival",
-              type: "string | null",
-              note: "YYYY-MM-DD, the day they check in to the hotel Harness books, on or after the day before their first track (two days for someone far from the event's time zone, if it allows) and the event's hotelFrom; with hotelDeparture, or both null or left out for no room. Ignored when not attending",
-            },
-            {
-              name: "hotelDeparture",
-              type: "string | null",
-              note: "YYYY-MM-DD, the day they check out, after hotelArrival and on or before the day after their last track and the event's hotelTo",
-            },
+            { name: "answers", type: "Record<questionId, string | string[]>", required: true, note: "ignored when attending no track" },
           ],
         },
         returns: "{ ok: true }",
         errors: [
           { status: 400, error: "required", when: "a required question is unanswered; questionId names it" },
           { status: 400, error: "not_an_option", when: "an answer is not one of its question's options" },
-          {
-            status: 400,
-            error: "hotel_dates",
-            when: "only one hotel date is given, check-out is not after check-in, either is outside the days their tracks allow (the day before the first, two for someone far from the event's time zone, if it allows, to the day after the last, within the event's hotel), or the event has no hotel",
-          },
-          { status: 400, error: "reason_required", when: "someone required is not attending and gave no declineReason" },
+          { status: 400, error: "unknown_track", when: "tracks names one they are not on" },
+          { status: 400, error: "reason_required", when: "someone declined a required track and gave no declineReason" },
           { status: 404, error: "not_on_roster", when: "you are not on the roster" },
         ],
       },
       {
         method: "PATCH",
         path: "/api/events/{id}/rsvp/me",
-        summary: "Saves only whether you are coming, as the form's Yes, I will attend and No, I can't attend buttons do before the rest.",
+        summary: "Saves only which tracks you will attend, before the rest of the form.",
         access: "rosterMember",
         token: true,
         notes:
-          "A new row like PUT's, with no answers checked. Coming keeps the answers and hotel dates you last saved, for the form to start from; not coming keeps none. Answer the rest with PUT.",
+          "A new row like PUT's, with no answers checked. Attending any keeps the answers you last saved, for the form to start from; attending none keeps none. Answer the rest with PUT.",
         params: [EVENT_ID],
         body: {
           kind: "json",
           fields: [
-            { name: "attending", type: "boolean", required: true },
+            { name: "tracks", type: "string[]", note: "the ids of the tracks they will attend; none to decline" },
+            { name: "attending", type: "boolean", note: "all of their tracks, or none, when tracks is left out; one of them is required" },
+            { name: "local", type: "boolean", note: "they are local and need no hotel; default false" },
             {
               name: "declineReason",
               type: "string",
-              note: `why they cannot attend, up to ${EVENT_LIMITS.declineReason} characters; needed when someone required is not attending, and kept for no one else`,
+              note: `why they cannot attend, up to ${EVENT_LIMITS.declineReason} characters; needed when someone declines a required track (with no tracks, the event), and kept for no one else`,
             },
           ],
         },
         returns: "{ ok: true }",
         errors: [
           { status: 400, error: "invalid", when: "the body is not that shape" },
-          { status: 400, error: "reason_required", when: "someone required is not attending and gave no declineReason" },
+          { status: 400, error: "unknown_track", when: "tracks names one you are not on" },
+          { status: 400, error: "reason_required", when: "someone declined a required track and gave no declineReason" },
           { status: 404, error: "not_on_roster", when: "no such event, or you are not on its roster" },
         ],
       },
@@ -762,11 +752,12 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
             note: "1 lists only those with, or with anyone below them with, a track you still have to decide. Default 1",
           },
           { name: "page", type: "number", note: "1-based, 100 a page" },
+          { name: "as", type: "email", note: "a leader to read it as: only for someone with Edit on the event. Default you" },
         ],
         notes:
-          "You decide, on each track you are a leader on, for everyone in your org whose nearest leader above on that track is you; a nearer leader's branch is listed with decides false and decidedBy naming them. In each slot, choice is what a leader saved, rule is where the track's rules alone put them (null for nowhere), and a slot is still to decide while both are null, setByStaff is false and you decide it. pending counts the people in your org with one; pendingBelow, those below each person. setByStaff is someone event staff picked for by hand on the roster, which no leader's choice changes. Being a leader opens nothing else of the event.",
+          "You decide, on each track you are a leader on, for everyone in your org whose nearest leader above on that track is you; a nearer leader's branch is listed with decides false and decidedBy naming them, and with unselected it is listed while still to decide. invited is false where the track's Ignored rules match them: they are not invited to it, decides is false, and nobody chooses for them there. decidesBelow is whether you decide for anyone below them on the track, invited there: whom a below choice for them reaches. In each slot, choice is what a leader saved, rule is where the track's rules alone put them (null for nowhere), and a slot is still to decide while both are null, setByStaff is false and you decide it. pending counts the people in your org with one; pendingBelow, those below each person. setByStaff is someone event staff picked for by hand on the roster, which no leader's choice changes. Being a leader opens nothing else of the event.",
         returns:
-          '{ eventId, eventName, status, startDate, leader: { email, fullName, title }, tracks: { id, name }[], pending: number, people: { email, fullName, title, reports: number, pending: boolean, pendingBelow: number, setByStaff: boolean, slots: { trackId, choice: "required" | "optional" | "no" | null, rule: "required" | "optional" | "ignored" | null, decides: boolean, decidedBy: string | null }[] }[], page: number, hasMore: boolean }',
+          '{ eventId, eventName, status, startDate, leader: { email, fullName, title }, tracks: { id, name }[], pending: number, people: { email, fullName, title, reports: number, pending: boolean, pendingBelow: number, setByStaff: boolean, slots: { trackId, choice: "required" | "optional" | "no" | null, rule: "required" | "optional" | "ignored" | null, decides: boolean, invited: boolean, decidesBelow: boolean, decidedBy: string | null }[] }[], page: number, hasMore: boolean }',
         errors: [
           { status: 400, error: "invalid", when: "under, unselected or page is not that shape" },
           { status: 404, error: "not_found", when: "no such event, or you are not a leader on any of its tracks" },
@@ -780,8 +771,15 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         access: "eventLeader",
         token: true,
         params: [EVENT_ID],
+        query: [
+          {
+            name: "as",
+            type: "email",
+            note: "a leader to save for: only for someone with Edit on the event, so staff can choose for a leader who has not; the save is recorded as theirs. Default you",
+          },
+        ],
         notes:
-          "Each choice puts someone on a track as required or optional, or keeps them off it, whatever the track's rules say, as a pick made by hand would; null takes a choice back to the rules. below comes first, in order, each for everyone below under on its track whom you decide there and event staff did not pick for by hand (under as you is everyone you decide on it); then choices, each for one person, which beat it. A choice for someone who is not yours to make refuses the whole save. people is how many people end up with a choice saved or taken back; pending is how many in your org still have a track to decide afterwards. With dryRun, nothing is saved and pending is as things stand.",
+          "Each choice puts someone on a track as required or optional, or keeps them off it, whatever the track's Required and Optional rules say, as a pick made by hand would; nobody is put on a track whose Ignored rules match them, and a choice for them there is not yours to make; null takes a choice back to the rules. below comes first, in order, each for everyone below under on its track whom you decide there, the track invites, and event staff did not pick for by hand (under as you is everyone you decide on it); then choices, each for one person, which beat it. A choice for someone who is not yours to make refuses the whole save. people is how many people end up with a choice saved or taken back; pending is how many in your org still have a track to decide afterwards. With dryRun, nothing is saved and pending is as things stand.",
         body: {
           kind: "json",
           fields: [

@@ -9,6 +9,7 @@ import { Check, ExternalLink, FolderKanban, Layers, Loader2, Pencil, Plus, Trash
 import { HEADER_ROW, Pager, PlainHeader, SortHeader, TableSearch } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { useRequiredCheck } from "@/components/use-required-check";
 import { Input } from "@/components/ui/input";
 import { REPO_LIMITS, type RepoScope } from "@/db/schema";
 import { parseGithubUrl, repoIdentifierValid, suggestedIdentifier, type RepoRow } from "@/lib/github-repos";
@@ -118,7 +119,10 @@ export function ReposView({ query, page }: { query: ListQuery<RepoSort>; page: P
                     busy={busy === row.id}
                     onCancel={() => setEditing(null)}
                     onSave={async (values) => {
-                      const ok = await send(row.id, `/api/workshop-settings/repos/${row.id}`, { method: "PATCH", body: JSON.stringify(values) });
+                      const ok = await send(row.id, `/api/workshop-settings/repos/${row.id}`, {
+                        method: "PATCH",
+                        body: JSON.stringify(values),
+                      });
                       if (ok) setEditing(null);
                     }}
                   />
@@ -262,11 +266,14 @@ function EditRow({
   const [named, setNamed] = useState(row !== undefined);
 
   const github = parseGithubUrl(url);
-  const valid = github !== null && repoIdentifierValid(identifier);
+  const missing = new Set<string>();
+  if (github === null) missing.add("url");
+  if (!repoIdentifierValid(identifier)) missing.add("identifier");
+  const check = useRequiredCheck(missing);
 
   function submit() {
-    if (!valid || busy) return;
-    onSave({ url, identifier, scope });
+    if (busy) return;
+    check.run(() => onSave({ url, identifier, scope }));
   }
 
   const keys = (e: React.KeyboardEvent) => {
@@ -284,7 +291,9 @@ function EditRow({
           placeholder="https://github.com/owner/name"
           aria-label="GitHub repository URL"
           spellCheck={false}
-          className="font-mono"
+          required
+          {...check.flag("url")}
+          className={cn("font-mono aria-invalid:shadow-[inset_0_-2px_0_var(--destructive)]", check.shake("url"))}
           onChange={(e) => {
             setUrl(e.target.value);
             // The GitHub name is almost always the right answer, so it is
@@ -305,7 +314,9 @@ function EditRow({
           placeholder="name-in-harness"
           aria-label="Name in Harness"
           spellCheck={false}
-          className="font-mono"
+          required
+          {...check.flag("identifier")}
+          className={cn("font-mono aria-invalid:shadow-[inset_0_-2px_0_var(--destructive)]", check.shake("identifier"))}
           onChange={(e) => {
             setNamed(true);
             setIdentifier(e.target.value);
@@ -337,7 +348,7 @@ function EditRow({
       </td>
       <td className="px-5 py-2.5">
         <div className="flex justify-end gap-1">
-          <Button variant="ghost" size="icon" aria-label="Save" disabled={!valid || busy} onClick={submit}>
+          <Button variant="ghost" size="icon" aria-label="Save" disabled={busy} onClick={submit}>
             {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
           </Button>
           <Button variant="ghost" size="icon" aria-label="Cancel" disabled={busy} onClick={onCancel}>

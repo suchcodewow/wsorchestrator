@@ -17,6 +17,7 @@ import { MEETING_STAGES, MEETING_TRACKS, type MeetingStage, type MeetingTrack } 
 import { MEETING_STAGE_LABELS, MEETING_TRACK_LABELS, meetingKey } from "@/lib/evals/meeting-plan";
 import { riseChild, staggerParent } from "@/lib/motion";
 import { cn } from "@/lib/utils";
+import { useRequiredCheck } from "@/components/use-required-check";
 import { formatWhen } from "@/lib/format-values";
 import { TimezoneMap, type TimezoneCoverage } from "./timezone-map";
 import { confirmDialog } from "@/components/ui/confirm";
@@ -188,6 +189,10 @@ export function MeetingDialog({
   // A meeting picked earlier keeps its name in the list, even once it is off the calendar.
   const listed = editing && !options.some((n) => meetingKey(n.name) === meetingKey(editing.name));
 
+  const missing = new Set<string>();
+  if (!name) missing.add("gm-name");
+  const check = useRequiredCheck(missing);
+
   async function save() {
     if (!name) {
       setError(ERRORS.invalid!);
@@ -251,10 +256,8 @@ export function MeetingDialog({
           variants={staggerParent(0.04, 0.08)}
           initial="hidden"
           animate="show"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void save();
-          }}
+          noValidate
+          onSubmit={check.submit(save)}
           className="contents"
         >
           <DialogBody className="grid gap-5">
@@ -262,6 +265,8 @@ export function MeetingDialog({
               <div className="relative">
                 <FloatingSelect
                   id="gm-name"
+                  {...check.flag("gm-name")}
+                  wrapperClassName={check.shake("gm-name")}
                   label="Meeting"
                   value={name}
                   disabled={names === null || pending}
@@ -354,7 +359,7 @@ export function MeetingDialog({
             <Button type="button" variant="ghost" disabled={pending} onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" variant="brand" disabled={pending || !name}>
+            <Button type="submit" variant="brand" disabled={pending}>
               {pending && <Loader2 className="animate-spin" />}
               {editing ? "Save" : "Add meeting"}
             </Button>

@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0a2a24"/><stop offset="1" stop-color="#04110f"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.42" r="0.55">
+      <stop offset="0" stop-color="#10b981" stop-opacity="0.45"/><stop offset="1" stop-color="#10b981" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="skin" x1="0.15" y1="0.05" x2="0.85" y2="0.95">
+      <stop offset="0" stop-color="#d1fae5"/><stop offset="0.45" stop-color="#6ee7b7"/><stop offset="1" stop-color="#0d9466"/>
+    </linearGradient>
+    <linearGradient id="neck" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#34d399"/><stop offset="1" stop-color="#047857"/>
+    </linearGradient>
+    <linearGradient id="hair" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2dd4bf"/><stop offset="0.35" stop-color="#0f766e"/><stop offset="1" stop-color="#062e2a"/>
+    </linearGradient>
+    <linearGradient id="hairBack" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0b4f48"/><stop offset="1" stop-color="#03211e"/>
+    </linearGradient>
+    <radialGradient id="shine" cx="0.35" cy="0.3" r="0.5">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.55"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="face"><ellipse cx="512" cy="480" rx="168" ry="212"/></clipPath>
+    <clipPath id="tile"><rect width="1024" height="1024" rx="228"/></clipPath>
+  </defs>
+
+  <g clip-path="url(#tile)">
+    <rect width="1024" height="1024" fill="url(#bg)"/>
+    <rect width="1024" height="1024" fill="url(#glow)"/>
+
+    <!-- shoulders / neck -->
+    <path d="M452 640 L572 640 L600 840 L424 840 Z" fill="url(#neck)"/>
+    <path d="M300 1024 C310 850 400 800 452 760 L572 760 C624 800 714 850 724 1024 Z" fill="url(#neck)"/>
+
+    <!-- back hair -->
+    <path d="M512 190 C340 190 300 340 316 520 C324 610 306 690 270 740 C350 760 420 720 440 650 L584 650 C604 720 674 760 754 740 C718 690 700 610 708 520 C724 340 684 190 512 190 Z" fill="url(#hairBack)"/>
+
+    <!-- face -->
+    <ellipse cx="512" cy="480" rx="168" ry="212" fill="url(#skin)"/>
+
+    <!-- faceted shading + wireframe, clipped to face -->
+    <g clip-path="url(#face)">
+      <polygon points="512,268 680,420 600,470" fill="#ffffff" opacity="0.10"/>
+      <polygon points="512,268 344,420 424,470" fill="#064e3b" opacity="0.10"/>
+      <polygon points="600,470 680,420 690,560 640,640" fill="#064e3b" opacity="0.22"/>
+      <polygon points="424,470 344,420 334,560 384,640" fill="#ffffff" opacity="0.08"/>
+      <polygon points="424,470 600,470 512,600" fill="#ffffff" opacity="0.07"/>
+      <polygon points="384,640 512,600 640,640 512,692" fill="#064e3b" opacity="0.2"/>
+      <g fill="none" stroke="#ecfdf5" stroke-width="2.5" opacity="0.38" stroke-linecap="round">
+        <ellipse cx="512" cy="480" rx="168" ry="212" transform="scale(1)" />
+        <ellipse cx="512" cy="480" rx="110" ry="212"/>
+        <ellipse cx="512" cy="480" rx="48" ry="212"/>
+        <path d="M344 400 Q512 440 680 400"/>
+        <path d="M338 480 Q512 530 686 480"/>
+        <path d="M352 565 Q512 622 672 565"/>
+        <path d="M388 645 Q512 700 636 645"/>
+      </g>
+      <g fill="#ecfdf5" opacity="0.85">
+        <circle cx="512" cy="268" r="6"/><circle cx="458" cy="272" r="5"/><circle cx="566" cy="272" r="5"/>
+        <circle cx="402" cy="420" r="6"/><circle cx="622" cy="420" r="6"/>
+        <circle cx="512" cy="448" r="6"/>
+        <circle cx="395" cy="560" r="5"/><circle cx="629" cy="560" r="5"/>
+        <circle cx="440" cy="640" r="5"/><circle cx="584" cy="640" r="5"/>
+      </g>
+    </g>
+    <ellipse cx="512" cy="480" rx="168" ry="212" fill="url(#shine)"/>
+
+    
+    <!-- facial features -->
+    <g>
+      <path d="M418 478 Q446 466 478 476" fill="none" stroke="#04382c" stroke-width="9" stroke-linecap="round" opacity="0.75"/>
+      <path d="M546 476 Q578 466 606 478" fill="none" stroke="#04382c" stroke-width="9" stroke-linecap="round" opacity="0.75"/>
+      <path d="M424 512 Q448 492 476 512 Q448 528 424 512 Z" fill="#f0fdfa"/>
+      <path d="M548 512 Q576 492 600 512 Q576 528 548 512 Z" fill="#f0fdfa"/>
+      <circle cx="450" cy="510" r="13" fill="#0f766e"/><circle cx="574" cy="510" r="13" fill="#0f766e"/>
+      <circle cx="450" cy="510" r="6" fill="#022c22"/><circle cx="574" cy="510" r="6" fill="#022c22"/>
+      <circle cx="455" cy="505" r="3.5" fill="#fff"/><circle cx="579" cy="505" r="3.5" fill="#fff"/>
+      <path d="M422 510 Q448 490 478 510" fill="none" stroke="#022c22" stroke-width="5" stroke-linecap="round"/>
+      <path d="M546 510 Q576 490 602 510" fill="none" stroke="#022c22" stroke-width="5" stroke-linecap="round"/>
+      <path d="M512 520 Q500 566 494 574 Q512 584 534 574" fill="none" stroke="#065f46" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" opacity="0.55"/>
+      <path d="M470 626 Q494 610 512 618 Q530 610 554 626 Q512 656 470 626 Z" fill="#e5546f"/>
+      <path d="M470 626 Q512 640 554 626 Q512 656 470 626 Z" fill="#be3a56"/>
+      <path d="M470 626 Q512 634 554 626" fill="none" stroke="#7f1d3a" stroke-width="3" stroke-linecap="round"/>
+      <path d="M492 622 Q512 614 532 622" fill="none" stroke="#fff" stroke-width="3" opacity="0.4" stroke-linecap="round"/>
+    </g>
+
+    <!-- front hair: side-swept fringe + framing locks -->
+    <path d="M512 176 C350 176 296 320 312 520 C318 590 306 650 274 700 C330 700 380 660 392 600 C396 520 380 440 440 392 C520 340 600 320 640 250 C660 330 640 420 632 500 C628 560 640 610 662 640 C700 660 730 690 752 700 C730 650 716 590 712 520 C726 320 674 176 512 176 Z" fill="url(#hair)"/>
+    <path d="M440 392 C520 340 600 320 640 250 C650 290 648 330 640 372 C590 360 520 380 470 430 Z" fill="#5eead4" opacity="0.38"/>
+    <path d="M312 520 C318 590 306 650 274 700 C300 690 330 660 340 620 C330 580 326 540 330 500 Z" fill="#02130f" opacity="0.35"/>
+    <path d="M512 176 C430 176 372 214 340 280 C390 230 450 206 512 206 C560 206 604 220 640 250 C610 200 570 176 512 176 Z" fill="#99f6e4" opacity="0.5"/>
+  </g>
+</svg>

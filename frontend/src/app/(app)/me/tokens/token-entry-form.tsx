@@ -2,11 +2,12 @@
 
 /** Paste a Harness token to save it; the account comes from the token itself. */
 
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { Eye, EyeOff, Loader2, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { FloatingField } from "@/components/ui/floating-field";
+import { useRequiredCheck } from "@/components/use-required-check";
 import { MAX_HARNESS_TOKENS_PER_USER } from "@/db/schema";
 
 export function TokenEntryForm({
@@ -27,10 +28,12 @@ export function TokenEntryForm({
   const [reveal, setReveal] = useState(false);
   const trimmed = token.trim();
   const closed = disabled || full;
+  const missing = new Set<string>();
+  if (trimmed.length === 0) missing.add("token-entry");
+  const check = useRequiredCheck(missing);
 
-  async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (trimmed.length === 0 || closed || saving) return;
+  async function save() {
+    if (closed || saving) return;
     if (await onSave(trimmed)) {
       setToken("");
       setReveal(false);
@@ -40,7 +43,7 @@ export function TokenEntryForm({
   return (
     <Card>
       <CardContent className="py-5">
-        <form onSubmit={submit} className="space-y-3">
+        <form noValidate onSubmit={check.submit(save)} className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative min-w-64 flex-1">
               <FloatingField
@@ -51,6 +54,9 @@ export function TokenEntryForm({
                 autoComplete="off"
                 spellCheck={false}
                 disabled={closed}
+                required
+                {...check.flag("token-entry")}
+                wrapperClassName={check.shake("token-entry")}
                 className="pr-12 font-mono"
                 onChange={(e) => setToken(e.target.value)}
               />
@@ -64,7 +70,7 @@ export function TokenEntryForm({
               </button>
             </div>
 
-            <Button type="submit" disabled={closed || saving || trimmed.length === 0}>
+            <Button type="submit" disabled={closed || saving}>
               {saving ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
               Save
             </Button>

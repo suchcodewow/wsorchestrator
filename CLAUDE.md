@@ -330,6 +330,19 @@ a dialog still counts it as inside. `frontend/src/components/employee-picker.tsx
 is the shape to copy for a list, and `frontend/src/app/(app)/coach-canary/map/map-view.tsx`
 for a hover popup.
 
+**A Save / OK / Create button is never greyed out for a missing field.** Leave
+it enabled. Clicking it with something required missing or invalid does not
+submit: every such field goes red (`aria-invalid`) and shakes once, and so does
+any tab that holds one. This is `useRequiredCheck`
+(`frontend/src/components/use-required-check.ts`): build a `Set` of the missing
+field ids, then `check.flag(id)` and `wrapperClassName={check.shake(id)}` on
+each field, `check.tab(bad)` on a tab, and `onSubmit={check.submit(save)}` (or
+`onClick={() => check.run(save)}`) on the form. Keep `disabled` only for
+`pending`/`busy` and reasons that are not a field (a limit reached, nothing
+changed). A free-text send box (chat, comment) may still disable on empty.
+`frontend/src/app/(app)/events/event-dialog.tsx` is the shape to copy. Mark
+required fields `required`, so the label shows its asterisk.
+
 **A dropdown is `Select`, never a native `<select>`.** `Select`
 (`frontend/src/components/ui/select.tsx`) takes the same props and `<option>` /
 `<optgroup>` children as a native select, so it drops in, but opens a themed list

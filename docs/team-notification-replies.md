@@ -1,8 +1,9 @@
 # Replies to Team Notifications
 
 The daily Team Notifications message (`lib/cohorts/team-notifications.ts`)
-names people who need a track and people who have ignored three or more RSVP
-reminders. A Training administrator can act on it from Slack: a reply in the
+names people who need a track and people who have just been sent their 5th,
+10th, ... RSVP reminder without answering, and goes out at most once a day
+(20 hours between scheduled posts; Sync Now sends another). A Training administrator can act on it from Slack: a reply in the
 message's thread that tags the app, such as "@Val Stephen should be on the
 engineer track", sets Stephen's track, and the app answers in the thread at
 once, tagging whoever asked: "<@them> You bet. It's done: Stephen Cihak →
@@ -28,7 +29,8 @@ Engineer (Intermediate)."
   retry finds the reply claimed.
 - **Only the people that message showed.** The model picks from that list by
   number, so it cannot reach anyone else.
-- **Only Sales, Engineer or Deferred.** Several people in one reply are fine.
+- **Any track the Cohort tab offers:** Sales, Engineer, Undecided, Deferred,
+  Ignored, Exempt or Automatic. Several people in one reply are fine.
 - **Only that person.** On the Cohort tab, Sales and Engineer put the person's
   title on a list, which retracks everyone with that title. Here,
   `setTrack(..., { personOnly: true })` pins just them, as Deferred already

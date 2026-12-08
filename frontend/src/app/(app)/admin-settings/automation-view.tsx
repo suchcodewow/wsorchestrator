@@ -13,6 +13,7 @@ import { Check, Loader2, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { HEADER_ROW, Pager, PlainHeader, SortHeader, useListParams } from "@/components/data-table";
 import { EmployeeMatches, useEmployeeSearch, type EmployeeCandidate } from "@/components/employee-picker";
 import { useAnchoredToParent } from "@/components/use-anchored";
+import { useRequiredCheck } from "@/components/use-required-check";
 import { useDebouncedSearch } from "@/components/use-debounced-search";
 import { Button } from "@/components/ui/button";
 import { FloatingField } from "@/components/ui/floating-field";
@@ -24,6 +25,7 @@ import type { TitleSort } from "@/lib/list-specs";
 import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
 import { formatDate } from "@/lib/format-values";
+import { cn } from "@/lib/utils";
 import { Select } from "@/components/ui/select";
 
 export type ListedTitle = {
@@ -107,6 +109,9 @@ export function AutomationView({
   const [notice, setNotice] = useState<string | null>(null);
 
   const q = query.trim().toLowerCase();
+  const missing = new Set<string>();
+  if (q.length === 0) missing.add("title-search");
+  const check = useRequiredCheck(missing);
   const shownSuggestions = useMemo(() => suggestions.filter((s) => s.title.toLowerCase().includes(q)), [suggestions, q]);
   const suggestionsRef = useAnchoredToParent<HTMLDivElement>(searchOpen && q.length > 0 && shownSuggestions.length > 0);
 
@@ -208,7 +213,7 @@ export function AutomationView({
       </motion.div>
 
       <motion.div variants={riseChild} className="space-y-3">
-        <div className="relative max-w-sm">
+        <div className={cn("relative max-w-sm", check.shake("title-search"))}>
           <Search className="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             type="search"
@@ -219,7 +224,8 @@ export function AutomationView({
             onBlur={() => setSearchOpen(false)}
             placeholder="Search titles, or type one to add"
             aria-label="Search titles"
-            className="pl-9 pr-9"
+            {...check.flag("title-search")}
+            className="pl-9 pr-9 aria-invalid:shadow-[inset_0_-2px_0_var(--destructive)]"
           />
           {searching && <Loader2 className="absolute right-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted-foreground" />}
           {searchOpen && q.length > 0 && shownSuggestions.length > 0 && (
@@ -252,10 +258,12 @@ export function AutomationView({
             <Button
               key={list}
               variant="brand"
-              disabled={q.length === 0 || busy !== null}
-              onClick={async () => {
-                if (await addTo(list, query)) setQuery("");
-              }}
+              disabled={busy !== null}
+              onClick={() =>
+                check.run(async () => {
+                  if (await addTo(list, query)) setQuery("");
+                })
+              }
             >
               {busy === `add:${list}` ? <Loader2 className="animate-spin" /> : <Plus />}
               {INTRO[list].button}
@@ -516,11 +524,13 @@ function EditRow({
   const [title, setTitle] = useState(row.title);
   const [target, setTarget] = useState<EvalsTitleList>(list);
 
-  const valid = cleanTitle(title) !== "";
+  const missing = new Set<string>();
+  if (cleanTitle(title) === "") missing.add("title");
+  const check = useRequiredCheck(missing);
 
   function submit() {
-    if (!valid || busy) return;
-    onSave({ title, list: target });
+    if (busy) return;
+    check.run(() => onSave({ title, list: target }));
   }
 
   const keys = (e: React.KeyboardEvent) => {
@@ -536,6 +546,9 @@ function EditRow({
           value={title}
           maxLength={EVALS_TITLE_LIMITS.title}
           aria-label="Title"
+          required
+          {...check.flag("title")}
+          className={cn("aria-invalid:shadow-[inset_0_-2px_0_var(--destructive)]", check.shake("title"))}
           onChange={(e) => setTitle(e.target.value)}
           onKeyDown={keys}
         />
@@ -559,7 +572,7 @@ function EditRow({
       </td>
       <td className="px-5 py-2">
         <div className="flex justify-end gap-1">
-          <Button variant="ghost" size="icon" aria-label="Save" disabled={!valid || busy} onClick={submit}>
+          <Button variant="ghost" size="icon" aria-label="Save" disabled={busy} onClick={submit}>
             {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
           </Button>
           <Button variant="ghost" size="icon" aria-label="Cancel" disabled={busy} onClick={onCancel}>

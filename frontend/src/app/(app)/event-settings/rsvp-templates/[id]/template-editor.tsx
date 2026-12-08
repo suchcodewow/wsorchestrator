@@ -11,8 +11,10 @@ import { QuestionListEditor, blankQuestion, questionsComplete } from "@/componen
 import { Button } from "@/components/ui/button";
 import { confirmDialog } from "@/components/ui/confirm";
 import { FloatingField, FloatingTextarea } from "@/components/ui/floating-field";
+import { useRequiredCheck } from "@/components/use-required-check";
 import { EVENT_LIMITS, INTAKE_LIMITS, type EventQuestion } from "@/db/schema";
 import { riseChild, staggerParent } from "@/lib/motion";
+import { cn } from "@/lib/utils";
 import { formatWhen } from "@/lib/format-values";
 
 const ERRORS: Record<string, string> = {
@@ -34,7 +36,10 @@ export function TemplateEditor({ template }: { template: EditableTemplate | null
   const [busy, setBusy] = useState<"save" | "delete" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const canSave = name.trim().length > 0 && questionsComplete(questions);
+  const missing = new Set<string>();
+  if (!name.trim()) missing.add("template-name");
+  if (!questionsComplete(questions)) missing.add("questions");
+  const check = useRequiredCheck(missing);
 
   async function save() {
     setBusy("save");
@@ -122,6 +127,9 @@ export function TemplateEditor({ template }: { template: EditableTemplate | null
           <FloatingField
             id="template-name"
             label="Name"
+            required
+            {...check.flag("template-name")}
+            wrapperClassName={check.shake("template-name")}
             value={name}
             maxLength={EVENT_LIMITS.name}
             onChange={(e) => setName(e.target.value)}
@@ -139,6 +147,12 @@ export function TemplateEditor({ template }: { template: EditableTemplate | null
         <QuestionListEditor questions={questions} setQuestions={setQuestions} make={blank} sensitive />
       </motion.div>
 
+      {check.tried && missing.has("questions") && (
+        <motion.p variants={riseChild} role="alert" className={cn("text-sm text-destructive", check.shake("questions"))}>
+          {ERRORS.invalid}
+        </motion.p>
+      )}
+
       {error && (
         <motion.p variants={riseChild} role="alert" className="text-sm text-destructive">
           {error}
@@ -146,7 +160,7 @@ export function TemplateEditor({ template }: { template: EditableTemplate | null
       )}
 
       <motion.div variants={riseChild}>
-        <Button variant="brand" disabled={!canSave || busy !== null} onClick={save}>
+        <Button variant="brand" disabled={busy !== null} onClick={() => check.run(save)}>
           {busy === "save" ? <Loader2 className="animate-spin" /> : <Save />}
           {template ? "Save" : "Create template"}
         </Button>

@@ -33,6 +33,7 @@ import { TOUR_UI, TourPicker } from "@/components/tour/tour-picker";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { FloatingField, FloatingSelect, FloatingTextarea } from "@/components/ui/floating-field";
+import { useRequiredCheck } from "@/components/use-required-check";
 import { TOUR_LIMITS, TOUR_PLACEMENTS, type TourPlacement } from "@/db/schema";
 import { cn } from "@/lib/utils";
 import { tourLink } from "@/lib/tours/link";
@@ -97,6 +98,9 @@ export function TourEditor({
 
   const dirty = JSON.stringify(drafts) !== JSON.stringify(initial);
   const patternOk = isTourPattern(pattern);
+  const missing = new Set<string>();
+  if (!patternOk) missing.add("tour-pattern");
+  const check = useRequiredCheck(missing);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -237,7 +241,9 @@ export function TourEditor({
                 label="Plays on"
                 value={pattern}
                 onChange={(e) => setPattern(e.target.value.trim())}
+                required
                 aria-invalid={!patternOk}
+                wrapperClassName={check.shake("tour-pattern")}
                 className="font-mono text-xs"
               />
               <span className={cn("text-xs", patternOk ? "text-muted-foreground" : "text-destructive")}>
@@ -303,7 +309,7 @@ export function TourEditor({
               <Button variant="outline" size="sm" disabled={drafts.length === 0} onClick={() => onPreview(stepsOf(drafts), 0)}>
                 <Play /> Preview
               </Button>
-              <Button size="sm" disabled={busy || !dirty || drafts.length === 0 || !patternOk} onClick={() => void save()}>
+              <Button size="sm" disabled={busy || !dirty || drafts.length === 0} onClick={() => check.run(save)}>
                 Save
               </Button>
             </div>

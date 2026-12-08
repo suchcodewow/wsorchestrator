@@ -141,6 +141,28 @@ describe("required or optional on each track", () => {
     assert.deepEqual((await perTrack(ana)).tracks, ["SKO: optional", "SL2: optional"]);
     assert.ok((await updateRosterEntry(created.id, ana1.id, { attendance: null })).ok);
     assert.deepEqual((await perTrack(ana)).tracks, ["SKO: required", "SL2: optional"]);
+
+    // Picked track by track, each holds through a refresh, and their own space follows: required if any is.
+    const [sko, sl2] = [...names].map(([id]) => id);
+    assert.ok(
+      (await updateRosterEntry(created.id, ana1.id, { tracks: [sko!, sl2!], trackAttendance: { [sko!]: "optional", [sl2!]: "required" } }))
+        .ok,
+    );
+    assert.ok((await refreshRoster(created.id)).ok);
+    const picked = await perTrack(ana);
+    assert.deepEqual([picked.overall, picked.tracks], ["required", ["SKO: optional", "SL2: required"]]);
+    // A pick for a track they are not given is refused.
+    assert.deepEqual(await updateRosterEntry(created.id, ana1.id, { tracks: [sko!], trackAttendance: { [sl2!]: "optional" } }), {
+      ok: false,
+      error: "invalid",
+    });
+    assert.deepEqual(await updateRosterEntry(created.id, ana1.id, { trackAttendance: { [sko!]: "optional" } }), {
+      ok: false,
+      error: "invalid",
+    });
+    // Back to the rules.
+    assert.ok((await updateRosterEntry(created.id, ana1.id, { tracks: null, attendance: null })).ok);
+    assert.deepEqual((await perTrack(ana)).tracks, ["SKO: required", "SL2: optional"]);
   });
 });
 

@@ -6,13 +6,14 @@
  * loyalty number, a passport name) is read only at the Admin level: by an
  * Events Administrator, or someone they named at Admin on that event.
  *
- * Every RSVP shows its reader the tracks they are on, with their dates. When
- * Harness books the event's hotel, someone coming may pick the days they
- * check in and out, within the event's hotel dates.
+ * Every RSVP shows its reader the tracks they are on, with their dates, and
+ * they say which they will attend. Harness books a hotel for some tracks: the
+ * days of the ones they attend, from the day before the first to the day
+ * after the last, are theirs unless they say they are local.
  *
- * Someone required who says they cannot attend gives a reason, whether they
- * say so themselves or someone with Edit records it for them; someone optional
- * gives none.
+ * Someone who declines a track required of them gives a reason, whether they
+ * say so themselves or someone with Edit records it for them; declining only
+ * optional tracks takes none.
  */
 
 import "server-only";
@@ -91,6 +92,9 @@ export async function applyTemplate(
 
 // ─── Answering ──────────────────────────────────────────────────────────────
 
+/** A track someone is on: its dates, whether Harness books a hotel for it, and whether it is required of them. */
+export type PersonTrack = { id: string; name: string; startDate: string; endDate: string; hotel: boolean; attendance: RosterAttendance };
+
 export type MyRsvp = {
   eventId: string;
   name: string;
@@ -98,14 +102,15 @@ export type MyRsvp = {
   startDate: string;
   endDate: string;
   /** The tracks they are on, in the event's order. */
-  tracks: { name: string; startDate: string; endDate: string }[];
-  /**
-   * The first check-in and last check-out they may pick: the day before their first track (two for someone
-   * international) to the day after their last, within the hotel Harness books; null if it books none, or none of it suits their tracks.
-   */
-  hotel: { from: string; to: string } | null;
+  tracks: PersonTrack[];
+  /** Whether Harness books a hotel for any of them. */
+  hotel: boolean;
+  /** The ids of the tracks they will attend: none until they answer, and none once they decline. */
+  trackIds: string[];
+  /** "I'm local for this event: no hotel needed". */
+  local: boolean;
   form: RsvpForm;
-  /** Whether they are required, and so give a reason if they cannot attend. */
+  /** Whether they are required, and so give a reason if they decline a required track. */
   required: boolean;
   attending: boolean | null;
   /** Why they cannot attend, as they last said; blank unless they declined. */
@@ -148,21 +153,61 @@ async function touch(rosterId: string) {
     .where(eq(eventRoster.id, rosterId));
 }
 
-/** A reason as saved: trimmed, and only from someone required who is not coming. */
-function reasonFor(attendance: RosterAttendance, attending: boolean, reason: string | undefined): string {
-  return attendance === "required" && !attending ? (reason ?? "").trim() : "";
+/** Whether they turn down something required of them: a required track they do not attend, or, with no tracks, the event. */
+function declinesRequired(
+  tracks: PersonTrack[],
+  chosen: { picked: string[] | null; attending: boolean },
+  attendance: RosterAttendance,
+): boolean {
+  if (tracks.length === 0) return attendance === "required" && !chosen.attending;
+  const attended = chosen.attending ? attendedOf(tracks, chosen.picked) : [];
+  return tracks.some((t) => t.attendance === "required" && !attended.includes(t));
 }
 
-/** The tracks one person on the roster is on, with their dates. */
-async function tracksOfPerson(rosterId: string, eventStart: string): Promise<MyRsvp["tracks"]> {
+/** A reason as saved: trimmed, and only from someone who turns down something required. */
+function reasonFor(declines: boolean, reason: string | undefined): string {
+  return declines ? (reason ?? "").trim() : "";
+}
+
+/** The tracks one person on the roster is on, with their dates; all optional for someone whose own type is optional. */
+async function tracksOfPerson(rosterId: string, eventStart: string, person: RosterAttendance): Promise<PersonTrack[]> {
   const rows = await db
-    .select({ name: eventTracks.name, startDay: eventTracks.startDay, days: eventTracks.days })
+    .select({
+      id: eventTracks.id,
+      name: eventTracks.name,
+      startDay: eventTracks.startDay,
+      days: eventTracks.days,
+      hotel: eventTracks.hotel,
+      attendance: eventRosterTracks.attendance,
+    })
     .from(eventRosterTracks)
     .innerJoin(eventTracks, eq(eventTracks.id, eventRosterTracks.trackId))
     .where(eq(eventRosterTracks.rosterId, rosterId))
     .orderBy(eventTracks.position, eventTracks.createdAt)
     .limit(EVENT_LIMITS.tracks);
-  return rows.map((t) => ({ name: t.name, ...trackDatesOf(eventStart, t) }));
+  return rows.map((t) => ({
+    id: t.id,
+    name: t.name,
+    hotel: t.hotel,
+    attendance: person === "optional" ? "optional" : t.attendance,
+    ...trackDatesOf(eventStart, t),
+  }));
+}
+
+/** Which of `tracks` they attend: those `picked` names, or all of them when it is null. */
+function attendedOf(tracks: PersonTrack[], picked: string[] | null): PersonTrack[] {
+  return picked === null ? tracks : tracks.filter((t) => picked.includes(t.id));
+}
+
+/** The days to check in and out of the hotel for the tracks attended, unless local; null for no room. */
+function stayOf(attended: PersonTrack[], local: boolean, early: number): { arrival: string; departure: string } | null {
+  const window = local
+    ? null
+    : hotelWindow(
+        attended.filter((t) => t.hotel),
+        early,
+      );
+  return window && { arrival: window.from, departure: window.to };
 }
 
 /** How many days before their first track `email` may check in: more for someone outside the event's region's time zones. */
@@ -185,16 +230,16 @@ export async function myRsvp(eventId: string, email: string): Promise<MyRsvp | n
       endDate,
       introduction: events.rsvpIntroduction,
       questions: events.rsvpQuestions,
-      hotelFrom: events.hotelFrom,
-      hotelTo: events.hotelTo,
     })
     .from(events)
     .where(eq(events.id, eventId));
   if (!event) return null;
-  const tracks = await tracksOfPerson(rosterId, event.startDate);
+  const tracks = await tracksOfPerson(rosterId, event.startDate, entry.attendance);
   const [latest] = await db
     .select({
       attending: eventRsvpResponses.attending,
+      trackIds: eventRsvpResponses.trackIds,
+      local: eventRsvpResponses.local,
       declineReason: eventRsvpResponses.declineReason,
       answers: eventRsvpResponses.answers,
       hotelArrival: eventRsvpResponses.hotelArrival,
@@ -212,15 +257,13 @@ export async function myRsvp(eventId: string, email: string): Promise<MyRsvp | n
     startDate: event.startDate,
     endDate: event.endDate,
     tracks,
-    hotel: hotelWindow(
-      event.hotelFrom && event.hotelTo ? { from: event.hotelFrom, to: event.hotelTo } : null,
-      tracks,
-      await earlyDaysFor(email, event),
-    ),
+    hotel: tracks.some((t) => t.hotel),
+    trackIds: !latest || !latest.attending ? [] : attendedOf(tracks, latest.trackIds).map((t) => t.id),
+    local: latest?.local ?? false,
     form: { introduction: event.introduction, questions: withRsvpDietary(event.questions) },
     required: entry.attendance === "required",
     attending: latest?.attending ?? null,
-    declineReason: latest?.attending === false ? latest.declineReason : "",
+    declineReason: latest?.declineReason ?? "",
     answers: latest?.answers ?? {},
     hotelArrival: latest?.hotelArrival ?? null,
     hotelDeparture: latest?.hotelDeparture ?? null,
@@ -229,33 +272,45 @@ export async function myRsvp(eventId: string, email: string): Promise<MyRsvp | n
   };
 }
 
-const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-
-/** Why someone required cannot attend; asked of them only, and only when they are not coming. */
+/** Why someone required cannot attend a required track; asked of them only, and only when they decline one. */
 const declineReason = z.string().max(EVENT_LIMITS.declineReason).optional();
 
-export const rsvpSubmissionSchema = intakeSubmissionSchema
-  .extend({
-    attending: z.boolean(),
-    declineReason,
-    /** The days they check in to and out of the hotel Harness books; both null, or left out, for no room. */
-    hotelArrival: isoDay.nullable().default(null),
-    hotelDeparture: isoDay.nullable().default(null),
-  })
-  .strict();
+/**
+ * Which tracks they will attend: `tracks` by id, none of them to decline, or `attending` alone for all of theirs or none.
+ * `local` is that they need no hotel.
+ */
+const selectionFields = {
+  attending: z.boolean().optional(),
+  tracks: z.array(z.string().uuid()).max(EVENT_LIMITS.tracks).optional(),
+  local: z.boolean().default(false),
+  declineReason,
+};
+export const hasSelection = (b: { attending?: boolean; tracks?: string[] }) => b.attending !== undefined || b.tracks !== undefined;
+
+/** The fields of an RSVP, for a caller that adds its own. */
+export const rsvpSubmissionFields = intakeSubmissionSchema.extend(selectionFields).strict();
+
+export const rsvpSubmissionSchema = rsvpSubmissionFields.refine(hasSelection, {
+  message: "Say which tracks, or whether, they will attend",
+});
 
 export type RsvpError =
   | AnswerProblem
   | { problem: "not_on_roster" }
-  | { problem: "hotel_dates" }
+  | { problem: "unknown_track" }
   /** Someone required said they cannot attend without saying why. */
   | { problem: "reason_required" };
 
-/** Whether picked hotel dates fit the person's window (`hotelWindow`): both or neither, checking out after checking in. */
-function hotelDatesFit(arrival: string | null, departure: string | null, window: { from: string; to: string } | null): boolean {
-  if (arrival === null && departure === null) return true;
-  if (arrival === null || departure === null || !window) return false;
-  return window.from <= arrival && arrival < departure && departure <= window.to;
+/** What someone said about attending: the tracks (null for all of theirs), and whether any. */
+function selectionOf(
+  input: { attending?: boolean; tracks?: string[] },
+  tracks: PersonTrack[],
+): { ok: true; picked: string[] | null; attending: boolean } | { ok: false } {
+  if (input.tracks === undefined) return { ok: true, picked: null, attending: input.attending === true };
+  const known = new Set(tracks.map((t) => t.id));
+  if (input.tracks.some((id) => !known.has(id))) return { ok: false };
+  const picked = [...new Set(input.tracks)];
+  return { ok: true, picked, attending: picked.length > 0 || (tracks.length === 0 && input.attending === true) };
 }
 
 /**
@@ -270,11 +325,9 @@ export async function saveRsvp(
   savedBy: string | null = null,
 ): Promise<{ ok: true } | { ok: false; error: RsvpError }> {
   const address = email.toLowerCase();
-  noteAudit({ target: eventId, targetLabel: `RSVP of ${address}`, detail: { attending: input.attending } });
+  noteAudit({ target: eventId, targetLabel: `RSVP of ${address}`, detail: { attending: input.attending, tracks: input.tracks?.length } });
   const entry = await rosterEntryOf(eventId, address);
   if (!entry) return { ok: false, error: { problem: "not_on_roster" } };
-  const reason = reasonFor(entry.attendance, input.attending, input.declineReason);
-  if (entry.attendance === "required" && !input.attending && !reason) return { ok: false, error: { problem: "reason_required" } };
   const [event] = await db
     .select({
       questions: events.rsvpQuestions,
@@ -282,72 +335,99 @@ export async function saveRsvp(
       earlyArrival: events.earlyArrival,
       earlyArrivalZones: events.earlyArrivalZones,
       startDate: events.startDate,
-      hotelFrom: events.hotelFrom,
-      hotelTo: events.hotelTo,
     })
     .from(events)
     .where(eq(events.id, eventId));
   if (!event) return { ok: false, error: { problem: "not_on_roster" } };
+  const tracks = await tracksOfPerson(entry.id, event.startDate, entry.attendance);
+  const chosen = selectionOf(input, tracks);
+  if (!chosen.ok) return { ok: false, error: { problem: "unknown_track" } };
+  const declines = declinesRequired(tracks, chosen, entry.attendance);
+  const reason = reasonFor(declines, input.declineReason);
+  if (declines && !reason) return { ok: false, error: { problem: "reason_required" } };
   let answers: IntakeAnswers = {};
-  let hotel = { hotelArrival: null as string | null, hotelDeparture: null as string | null };
-  if (input.attending) {
-    const checked = checkAnswers({ introduction: "", questions: withRsvpDietary(event.questions) }, input.answers);
+  let stay: ReturnType<typeof stayOf> = null;
+  const local = chosen.attending && (input.local ?? false);
+  if (chosen.attending) {
+    const checked = checkAnswers({ introduction: "", questions: withRsvpDietary(event.questions) }, input.answers ?? {});
     if (!checked.ok) return { ok: false, error: checked.error };
     answers = checked.answers;
-    hotel = { hotelArrival: input.hotelArrival ?? null, hotelDeparture: input.hotelDeparture ?? null };
-    const window = hotelWindow(
-      event.hotelFrom && event.hotelTo ? { from: event.hotelFrom, to: event.hotelTo } : null,
-      await tracksOfPerson(entry.id, event.startDate),
-      await earlyDaysFor(address, event),
-    );
-    if (!hotelDatesFit(hotel.hotelArrival, hotel.hotelDeparture, window)) return { ok: false, error: { problem: "hotel_dates" } };
+    stay = stayOf(attendedOf(tracks, chosen.picked), local, await earlyDaysFor(address, event));
   }
-  await db
-    .insert(eventRsvpResponses)
-    .values({ eventId, email: address, attending: input.attending, declineReason: reason, answers, ...hotel, savedBy });
+  await db.insert(eventRsvpResponses).values({
+    eventId,
+    email: address,
+    attending: chosen.attending,
+    trackIds: chosen.attending ? chosen.picked : [],
+    local,
+    declineReason: reason,
+    answers,
+    hotelArrival: stay?.arrival ?? null,
+    hotelDeparture: stay?.departure ?? null,
+    savedBy,
+  });
   await touch(entry.id);
   return { ok: true };
 }
 
-export const attendanceSchema = z.object({ attending: z.boolean(), declineReason }).strict();
+export const attendanceSchema = z
+  .object(selectionFields)
+  .strict()
+  .refine(hasSelection, { message: "Say which tracks, or whether, they will attend" });
 
 /**
- * Saves only whether `email` is coming, the moment they say so on the form, before they answer the rest:
- * a new row keeping the answers they last saved, which the form then goes on to fill in. Someone not
- * coming keeps none, and gives `declineReason` if they are required.
+ * Saves only which tracks `email` will attend (or, as a bare yes or no, all of them or none), with whether they are local: a new row keeping the answers they
+ * last saved, which the form then goes on to fill in. Someone attending none keeps no answers, and gives
+ * `declineReason` if they are required.
  */
 export async function saveAttendance(
   eventId: string,
   email: string,
-  attending: boolean,
-  declineReason?: string,
-): Promise<{ ok: true } | { ok: false; error: { problem: "not_on_roster" } | { problem: "reason_required" } }> {
+  saying: z.input<typeof attendanceSchema> | boolean,
+  why?: string,
+): Promise<
+  { ok: true } | { ok: false; error: { problem: "not_on_roster" } | { problem: "reason_required" } | { problem: "unknown_track" } }
+> {
+  // A bare yes or no is all of their tracks or none.
+  const input = typeof saying === "boolean" ? { attending: saying, declineReason: why } : saying;
   const address = email.toLowerCase();
-  noteAudit({ target: eventId, targetLabel: `RSVP of ${address}`, detail: { attending, answersKept: attending } });
+  noteAudit({ target: eventId, targetLabel: `RSVP of ${address}`, detail: { attending: input.attending, tracks: input.tracks?.length } });
   const entry = await rosterEntryOf(eventId, address);
   if (!entry) return { ok: false, error: { problem: "not_on_roster" } };
-  const reason = reasonFor(entry.attendance, attending, declineReason);
-  if (entry.attendance === "required" && !attending && !reason) return { ok: false, error: { problem: "reason_required" } };
-  const [event] = await db.select({ id: events.id }).from(events).where(eq(events.id, eventId));
-  if (!event) return { ok: false, error: { problem: "not_on_roster" } };
-  const [latest] = await db
+  const [event] = await db
     .select({
-      answers: eventRsvpResponses.answers,
-      hotelArrival: eventRsvpResponses.hotelArrival,
-      hotelDeparture: eventRsvpResponses.hotelDeparture,
+      location: events.location,
+      earlyArrival: events.earlyArrival,
+      earlyArrivalZones: events.earlyArrivalZones,
+      startDate: events.startDate,
     })
+    .from(events)
+    .where(eq(events.id, eventId));
+  if (!event) return { ok: false, error: { problem: "not_on_roster" } };
+  const tracks = await tracksOfPerson(entry.id, event.startDate, entry.attendance);
+  const chosen = selectionOf(input, tracks);
+  if (!chosen.ok) return { ok: false, error: { problem: "unknown_track" } };
+  const declines = declinesRequired(tracks, chosen, entry.attendance);
+  const reason = reasonFor(declines, input.declineReason);
+  if (declines && !reason) return { ok: false, error: { problem: "reason_required" } };
+  const [latest] = await db
+    .select({ answers: eventRsvpResponses.answers })
     .from(eventRsvpResponses)
     .where(and(eq(eventRsvpResponses.eventId, eventId), eq(eventRsvpResponses.email, address)))
     .orderBy(sql`${eventRsvpResponses.submittedAt} desc`)
     .limit(1);
+  const local = chosen.attending && (input.local ?? false);
+  const stay = chosen.attending ? stayOf(attendedOf(tracks, chosen.picked), local, await earlyDaysFor(address, event)) : null;
   await db.insert(eventRsvpResponses).values({
     eventId,
     email: address,
-    attending,
+    attending: chosen.attending,
+    trackIds: chosen.attending ? chosen.picked : [],
+    local,
     declineReason: reason,
-    answers: attending ? (latest?.answers ?? {}) : {},
-    hotelArrival: attending ? (latest?.hotelArrival ?? null) : null,
-    hotelDeparture: attending ? (latest?.hotelDeparture ?? null) : null,
+    answers: chosen.attending ? (latest?.answers ?? {}) : {},
+    hotelArrival: stay?.arrival ?? null,
+    hotelDeparture: stay?.departure ?? null,
   });
   await touch(entry.id);
   return { ok: true };
@@ -363,9 +443,11 @@ export type RsvpRow = {
   declineReason: string;
   /** Only the answers the reader may see. */
   answers: IntakeAnswers;
-  /** The days they check in to and out of the hotel; null for no room picked. */
+  /** The days they check in to and out of the hotel; null for no room. */
   hotelArrival: string | null;
   hotelDeparture: string | null;
+  /** They said they are local, and need no hotel. */
+  local: boolean;
   submittedAt: Date;
 };
 
@@ -377,7 +459,7 @@ const SORT = {
 
 /** Each person's latest RSVP and who they are, as SQL rows `x`. */
 const latestRsvps = (eventId: string) => sql`
-  select distinct on (v.email) v.email, v.attending, v.decline_reason, v.answers, v.hotel_arrival::text as hotel_arrival, v.hotel_departure::text as hotel_departure, v.submitted_at,
+  select distinct on (v.email) v.email, v.attending, v.local, v.decline_reason, v.answers, v.hotel_arrival::text as hotel_arrival, v.hotel_departure::text as hotel_departure, v.submitted_at,
          coalesce(
            (select nullif(e.full_name, '') from ${employees} e where e.email = v.email order by e.active desc limit 1),
            (select nullif(trim(r.first_name || ' ' || r.last_name), '') from ${eventRoster} r where r.event_id = v.event_id and r.email = v.email),
@@ -410,6 +492,7 @@ export async function listRsvps(
     answers: IntakeAnswers;
     hotel_arrival: string | null;
     hotel_departure: string | null;
+    local: boolean;
     submitted_at: string | Date;
   }>(sql`
     select * from (${latestRsvps(eventId)}) x
@@ -423,10 +506,11 @@ export async function listRsvps(
       email: r.email,
       name: r.name,
       attending: r.attending,
-      declineReason: r.attending ? "" : r.decline_reason,
+      declineReason: r.decline_reason,
       answers: keepVisible(r.answers, questions),
       hotelArrival: r.hotel_arrival,
       hotelDeparture: r.hotel_departure,
+      local: r.local,
       submittedAt: new Date(r.submitted_at),
     })),
     query.page,

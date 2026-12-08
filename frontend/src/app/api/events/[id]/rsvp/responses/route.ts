@@ -5,7 +5,7 @@ import { z } from "zod";
 import { audited } from "@/lib/audit";
 import { atLeast } from "@/lib/events/levels";
 import { requireEventLevel, type IdParams } from "@/lib/events/route-gate";
-import { listRsvps, rsvpSubmissionSchema, saveRsvp } from "@/lib/events/rsvp";
+import { listRsvps, rsvpSubmissionFields, hasSelection, saveRsvp } from "@/lib/events/rsvp";
 import { EVENT_RSVP_LIST } from "@/lib/list-specs";
 import { parseListQuery } from "@/lib/paging";
 
@@ -24,7 +24,7 @@ export async function GET(req: Request, { params }: IdParams) {
   return NextResponse.json({ responses: page.rows, page: page.page, hasMore: page.hasMore });
 }
 
-const putSchema = rsvpSubmissionSchema.extend({ email: z.string().trim().email().max(320) });
+const putSchema = rsvpSubmissionFields.extend({ email: z.string().trim().email().max(320) }).refine(hasSelection);
 
 export const PUT = audited(async function PUT(req: Request, { params }: IdParams) {
   const gate = await requireEventLevel(req, (await params).id, "edit");

@@ -36,7 +36,7 @@ import { refreshRoster } from "@/lib/events/roster";
 import { NO_SPACES, rosterSpacesSchema, setTrackSpaces, trackSpacesOf, type RosterSpaceGroups } from "@/lib/events/roster-spaces";
 import { MAX_EARLY_ARRIVAL_ZONES } from "@/lib/events/regions";
 import { isTimeZone } from "@/lib/timezones";
-import { hotelDatesError, trackDatesOf, trackDaysOf, type TrackDays } from "@/lib/events/track-dates";
+import { trackDatesOf, trackDaysOf, type TrackDays } from "@/lib/events/track-dates";
 import type { EventSort } from "@/lib/list-specs";
 import { pageWindow, toPage, type ListQuery, type Page } from "@/lib/paging";
 import { orderFor, searchAny } from "@/lib/paging-sql";
@@ -118,6 +118,8 @@ export type TrackRow = {
   endDate: string;
   startDay: number;
   days: number;
+  /** Whether Harness books a hotel for it. */
+  hotel: boolean;
   /** The rule groups in each of its spaces; with no Required or Optional group, it takes the whole roster. */
   spaces: RosterSpaceGroups;
   /** Its Leader Choice: who decides for their own org on it, in name order. */
@@ -140,9 +142,6 @@ export type EventDetail = {
   status: EventStatus;
   facilityId: string | null;
   facilityName: string | null;
-  /** The first check-in and last check-out of the hotel Harness books; both null for none. */
-  hotelFrom: string | null;
-  hotelTo: string | null;
   rosterRefreshedAt: Date | null;
   rsvpIntroduction: string;
   rsvpQuestions: EventQuestion[];
@@ -160,6 +159,7 @@ export async function eventTracksOf(eventId: string): Promise<TrackRow[]> {
       name: eventTracks.name,
       startDay: eventTracks.startDay,
       days: eventTracks.days,
+      hotel: eventTracks.hotel,
       sessions: sql<number>`(select count(*)::int from ${scheduleSessions} s where s.event_track_id = ${eventTracks}.id)`,
     })
     .from(eventTracks)
@@ -206,8 +206,6 @@ export async function getEvent(id: string): Promise<EventDetail | null> {
       status: events.status,
       facilityId: events.facilityId,
       facilityName: sql<string | null>`(select f.name from ${facilities} f where f.id = ${events}.facility_id)`,
-      hotelFrom: events.hotelFrom,
-      hotelTo: events.hotelTo,
       rosterRefreshedAt: events.rosterRefreshedAt,
       rsvpIntroduction: events.rsvpIntroduction,
       rsvpQuestions: events.rsvpQuestions,
@@ -239,6 +237,8 @@ export const trackInputSchema = z.object({
   name: z.string().trim().min(1).max(EVENT_LIMITS.name),
   startDate: isoDay,
   endDate: isoDay,
+  /** Whether Harness books a hotel for it, for everyone who attends it, on its days. Left out, a track it has keeps its own, and a new one has none. */
+  hotel: z.boolean().optional(),
   /** The rule groups in each of its spaces; with no Required or Optional group, it takes the whole roster. */
   spaces: rosterSpacesSchema.default(NO_SPACES),
   /** Its Leader Choice, by email: each must manage someone. Left out, a track it has keeps its own, and a new one has none. */
@@ -273,27 +273,16 @@ function staffNamedAccess(raw: unknown): unknown {
 const zoneSchema = z.union([z.string().refine(isTimeZone, "not a time zone"), z.literal("")]);
 const earlyZonesSchema = z.number().int().min(0).max(MAX_EARLY_ARRIVAL_ZONES);
 
-/** The hotel's dates, when a body gives either, must be a pair `hotelDatesError` accepts. */
-function checkHotel(body: { hotelFrom?: string | null; hotelTo?: string | null }, ctx: z.RefinementCtx) {
-  if (body.hotelFrom === undefined && body.hotelTo === undefined) return;
-  const error = hotelDatesError(body.hotelFrom ?? null, body.hotelTo ?? null);
-  if (error) ctx.addIssue({ code: "custom", message: error, path: ["hotelTo"] });
-}
-
-const eventFields = z
-  .object({
-    name: z.string().trim().min(1).max(EVENT_LIMITS.name),
-    location: zoneSchema.default(""),
-    earlyArrival: z.boolean().default(false),
-    earlyArrivalZones: earlyZonesSchema.default(3),
-    status: z.enum(EVENT_STATUSES).default("active"),
-    facilityId: z.string().uuid().nullable().default(null),
-    hotelFrom: isoDay.nullable().default(null),
-    hotelTo: isoDay.nullable().default(null),
-    tracks: tracksSchema,
-    staff: z.array(staffInputSchema).max(EVENT_LIMITS.staff).default([]),
-  })
-  .superRefine(checkHotel);
+const eventFields = z.object({
+  name: z.string().trim().min(1).max(EVENT_LIMITS.name),
+  location: zoneSchema.default(""),
+  earlyArrival: z.boolean().default(false),
+  earlyArrivalZones: earlyZonesSchema.default(3),
+  status: z.enum(EVENT_STATUSES).default("active"),
+  facilityId: z.string().uuid().nullable().default(null),
+  tracks: tracksSchema,
+  staff: z.array(staffInputSchema).max(EVENT_LIMITS.staff).default([]),
+});
 
 export const eventInputSchema = z.preprocess(staffNamedAccess, eventFields);
 
@@ -307,13 +296,10 @@ export const eventPatchSchema = z.preprocess(
       earlyArrivalZones: earlyZonesSchema,
       status: z.enum(EVENT_STATUSES),
       facilityId: z.string().uuid().nullable(),
-      hotelFrom: isoDay.nullable(),
-      hotelTo: isoDay.nullable(),
       tracks: tracksSchema,
       staff: z.array(staffInputSchema).max(EVENT_LIMITS.staff),
     })
-    .partial()
-    .superRefine(checkHotel),
+    .partial(),
 );
 
 export type EventInput = z.infer<typeof eventInputSchema>;
@@ -375,6 +361,7 @@ async function setTracks(tx: Tx, eventId: string, actorId: string, input: z.infe
       position,
       startDay: t.startDay,
       days: t.days,
+      ...(t.hotel !== undefined && { hotel: t.hotel }),
     };
     if (t.id) {
       await tx.update(eventTracks).set(values).where(eq(eventTracks.id, t.id));
@@ -464,8 +451,6 @@ export async function createEvent(actorId: string, input: EventInput): Promise<{
           // Day 1 until its tracks are saved, which set it.
           startDate: input.tracks[0]!.startDate,
           facilityId: input.facilityId,
-          hotelFrom: input.hotelFrom,
-          hotelTo: input.hotelTo,
           createdBy: actorId,
         })
         .returning({ id: events.id });

@@ -31,7 +31,7 @@ import { HEADER_ROW, LINK_ROW, Pager, PlainHeader, SortHeader, TableSearch, useR
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { INTAKE_FORM_IDS, type SlackSyncScope, type SlackSyncStatus, type SlackSyncTrigger } from "@/db/schema";
-import { STALLED_AFTER_REMINDERS, TEAM_CHANNEL } from "@/lib/cohorts/team-notifications-values";
+import { STALLED_EVERY_REMINDERS, TEAM_CHANNEL } from "@/lib/cohorts/team-notifications-values";
 import type { IntakeCounts } from "@/lib/logistics/intake-reminders";
 import { INTAKE_FORM_LABELS } from "@/lib/logistics/intake-values";
 import type { SlackSyncSort } from "@/lib/list-specs";
@@ -240,7 +240,7 @@ export function SlackSyncView({
       !(await confirmDialog({
         title: "Turn Team Notifications on?",
         description: live
-          ? `From the next sync, one message a day goes to #${TEAM_CHANNEL} naming who needs a track and has none, and who has ignored ${STALLED_AFTER_REMINDERS}+ RSVP reminders. A Training administrator's reply in its thread that tags the app can set a listed person's track.`
+          ? `From the next sync, one message a day goes to #${TEAM_CHANNEL} naming who needs a track and has none, and who has just been sent their ${STALLED_EVERY_REMINDERS}th, 10th, ... RSVP reminder without answering. A Training administrator's reply in its thread that tags the app can set a listed person's track.`
           : "The sync is in dry run, so the message is logged, not posted, until it goes live.",
         confirmLabel: "Turn on",
       }))
@@ -400,8 +400,8 @@ export function SlackSyncView({
               {!team.on
                 ? `Nothing is posted to #${TEAM_CHANNEL}, on the schedule or by Sync Now.`
                 : team.sentToday
-                  ? `Today's message has gone to #${TEAM_CHANNEL}; the next goes tomorrow, if anyone still needs a track or has ignored ${STALLED_AFTER_REMINDERS}+ reminders.`
-                  : `Once a day, after the reminders, and with Sync Now, #${TEAM_CHANNEL} is told who needs a track and has none, and who has ignored ${STALLED_AFTER_REMINDERS}+ RSVP reminders. Nothing is posted on a day with no one to name. A Training administrator's reply in the thread that tags the app, such as "@Val Stephen should be on Engineer", sets that person's track at once.`}
+                  ? `Today's message has gone to #${TEAM_CHANNEL}; the next goes tomorrow, if anyone still needs a track or has just reached their ${STALLED_EVERY_REMINDERS}th, 10th, ... reminder.`
+                  : `Once a day, after the reminders, and with Sync Now, #${TEAM_CHANNEL} is told who needs a track and has none, and who has just been sent their ${STALLED_EVERY_REMINDERS}th, 10th, ... RSVP reminder without answering. Nothing is posted on a day with no one to name. A Training administrator's reply in the thread that tags the app, such as "@Val Stephen should be on Engineer", sets that person's track at once.`}
             </p>
           </div>
           <Button variant="outline" className="shrink-0" disabled={busy === "team"} onClick={() => setTeam(!team.on)}>

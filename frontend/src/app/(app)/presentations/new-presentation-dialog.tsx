@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { FloatingField } from "@/components/ui/floating-field";
+import { useRequiredCheck } from "@/components/use-required-check";
 import { PRESENTATION_LIMITS } from "@/db/schema";
 import { slidesFileId } from "@/lib/presentations/link";
 
@@ -18,7 +19,10 @@ export function NewPresentationDialog({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState<string | null>(null);
 
   const linkOk = slidesFileId(link) !== null;
-  const ready = name.trim().length > 0 && linkOk;
+  const missing = new Set<string>();
+  if (!linkOk) missing.add("presentation-link");
+  if (!name.trim()) missing.add("presentation-name");
+  const check = useRequiredCheck(missing);
 
   async function save() {
     setBusy(true);
@@ -51,31 +55,29 @@ export function NewPresentationDialog({ onClose }: { onClose: () => void }) {
           <DialogTitle>New presentation</DialogTitle>
         </DialogHeader>
 
-        <form
-          id="new-presentation"
-          className="grid gap-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (ready && !busy) void save();
-          }}
-        >
+        <form id="new-presentation" className="grid gap-4" noValidate onSubmit={check.submit(() => (busy ? undefined : save()))}>
           <div className="space-y-1.5">
             <FloatingField
               id="presentation-link"
               label="Google Slides link"
+              required
+              wrapperClassName={check.shake("presentation-link")}
               value={link}
               disabled={busy}
               autoFocus
               spellCheck={false}
               autoComplete="off"
               onChange={(e) => setLink(e.target.value)}
-              aria-invalid={link.trim() !== "" && !linkOk}
+              aria-invalid={(link.trim() !== "" && !linkOk) || check.flag("presentation-link")["aria-invalid"] === true}
             />
             {link.trim() !== "" && !linkOk && <p className="text-sm text-destructive">That is not a Google Slides link.</p>}
           </div>
           <FloatingField
             id="presentation-name"
             label="Name"
+            required
+            {...check.flag("presentation-name")}
+            wrapperClassName={check.shake("presentation-name")}
             value={name}
             disabled={busy}
             maxLength={PRESENTATION_LIMITS.name}
@@ -93,7 +95,7 @@ export function NewPresentationDialog({ onClose }: { onClose: () => void }) {
           <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" form="new-presentation" disabled={busy || !ready}>
+          <Button type="submit" form="new-presentation" disabled={busy}>
             {busy ? "Reading the deck…" : "Add"}
           </Button>
         </DialogFooter>

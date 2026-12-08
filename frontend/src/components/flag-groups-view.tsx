@@ -14,12 +14,14 @@ import { confirmDialog } from "@/components/ui/confirm";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { FloatingField, FloatingTextarea } from "@/components/ui/floating-field";
+import { useRequiredCheck } from "@/components/use-required-check";
 import { FEATURE_FLAG_LIMITS } from "@/db/schema";
 import { HEADER_ROW, LINK_ROW, Pager, PlainHeader, SortHeader, TableSearch, useRowLink } from "@/components/data-table";
 import type { FlagGroupRow } from "@/lib/feature-flag-groups";
 import type { FlagGroupSort } from "@/lib/list-specs";
 import type { ListQuery, Page } from "@/lib/paging";
 import { riseChild, staggerParent } from "@/lib/motion";
+import { cn } from "@/lib/utils";
 
 const ERRORS: Record<string, string> = {
   invalid_name: `Give the group a name of up to ${FEATURE_FLAG_LIMITS.name} characters.`,
@@ -236,12 +238,19 @@ function FlagGroupDialog({
 
   const filled = flags.map((f) => f.trim()).filter((f) => f.length > 0);
   const badFlag = filled.find((f) => !FLAG.test(f) || f.length > FEATURE_FLAG_LIMITS.flag);
-  const ready = name.trim().length > 0 && !badFlag && filled.length <= FEATURE_FLAG_LIMITS.flags;
+  const flagBad = (flag: string) => flag.trim().length > 0 && !FLAG.test(flag.trim());
+  const missing = new Set<string>();
+  if (name.trim().length === 0) missing.add("ffg-name");
+  flags.forEach((flag, i) => {
+    if (flagBad(flag) || flag.trim().length > FEATURE_FLAG_LIMITS.flag) missing.add(`ffg-flag-${i}`);
+  });
+  if (filled.length > FEATURE_FLAG_LIMITS.flags) missing.add("ffg-flags");
+  const check = useRequiredCheck(missing);
 
   const setFlag = (i: number, value: string) => setFlags((prev) => prev.map((f, j) => (j === i ? value : f)));
 
   async function submit() {
-    if (!ready || busy) return;
+    if (busy) return;
     setError(await onSave({ name: name.trim(), description: description.trim(), flags: filled }));
   }
 
@@ -252,18 +261,15 @@ function FlagGroupDialog({
           <DialogTitle>{row ? `Edit ${row.name}` : "Add a feature flag group"}</DialogTitle>
         </DialogHeader>
 
-        <form
-          className="contents"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void submit();
-          }}
-        >
+        <form className="contents" onSubmit={check.submit(submit)}>
           <DialogBody className="grid gap-4">
             <div className="grid gap-1.5">
               <FloatingField
                 id="ffg-name"
                 label="Name"
+                required
+                {...check.flag("ffg-name")}
+                wrapperClassName={check.shake("ffg-name")}
                 autoFocus
                 value={name}
                 maxLength={FEATURE_FLAG_LIMITS.name}
@@ -291,9 +297,9 @@ function FlagGroupDialog({
                     maxLength={FEATURE_FLAG_LIMITS.flag}
                     placeholder="FLAG_IDENTIFIER"
                     aria-label={`Feature flag ${i + 1}`}
-                    aria-invalid={flag.trim().length > 0 && !FLAG.test(flag.trim())}
+                    {...check.flag(`ffg-flag-${i}`)}
                     spellCheck={false}
-                    className="font-mono"
+                    className={cn("font-mono aria-invalid:shadow-[inset_0_-2px_0_var(--destructive)]", check.shake(`ffg-flag-${i}`))}
                     onChange={(e) => setFlag(i, e.target.value)}
                     onPaste={(e) => {
                       // A pasted list becomes one row per flag.
@@ -344,7 +350,7 @@ function FlagGroupDialog({
             <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" variant="brand" disabled={!ready || busy}>
+            <Button type="submit" variant="brand" disabled={busy}>
               {busy && <Loader2 className="animate-spin" />}
               Save
             </Button>

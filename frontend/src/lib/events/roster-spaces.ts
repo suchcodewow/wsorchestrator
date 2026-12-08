@@ -12,9 +12,11 @@
  *
  * Beside the three spaces, a track's Leader Choice names people who manage
  * someone; each decides for their own org on that track (`leader-choice.ts`).
- * A leader's choice beats the track's rules: Required or Optional puts the
- * person on the track as that, and No keeps them off it. A track with a Leader
- * Choice puts on only whom its groups or its leaders do.
+ * A leader's choice beats the track's Required and Optional groups: Required or
+ * Optional puts the person on the track as that, and No keeps them off it. Its
+ * Ignored groups beat a choice: whom they match is not invited to the track,
+ * and no leader can put them on it. A track with a Leader Choice puts on only
+ * whom its groups or its leaders do.
  *
  * Someone added by hand is in the space picked for them, and neither the rules
  * nor a leader moves or removes them (`roster.ts`).
@@ -181,14 +183,17 @@ function requiredOnTrack(rules: SpaceRules): SQL {
 export const choiceOn = (trackId: string, email: SQL): SQL =>
   sql`(select c.choice from ${eventLeaderChoices} c where c.track_id = ${trackId}::uuid and c.email = ${email})`;
 
-/** An employee row a track puts on now: by a leader's choice where there is one, by its rules otherwise. */
+/** An employee row a track's Ignored group matches: not invited to it, whatever a leader chose. */
+export const ignoredOn = (rules: SpaceRules): SQL => sql`coalesce(${anyOf(rules.ignored)}, false)`;
+
+/** An employee row a track puts on now: by a leader's choice where there is one, by its rules otherwise; never someone it ignores. */
 function onTrackNow(t: TrackRules): SQL {
-  return sql`coalesce(${choiceOn(t.trackId, sql`${employees.email}`)} <> 'no', ${onTrack(t.rules)})`;
+  return sql`(${notIgnored(t.rules)} and coalesce(${choiceOn(t.trackId, sql`${employees.email}`)} <> 'no', ${onTrack(t.rules)}))`;
 }
 
-/** An employee row a track requires now: by a leader's choice where there is one, by its rules otherwise. */
+/** An employee row a track requires now: by a leader's choice where there is one, by its rules otherwise; never someone it ignores. */
 function requiredNow(t: TrackRules): SQL {
-  return sql`coalesce(${choiceOn(t.trackId, sql`${employees.email}`)} = 'required', ${requiredOnTrack(t.rules)})`;
+  return sql`(${notIgnored(t.rules)} and coalesce(${choiceOn(t.trackId, sql`${employees.email}`)} = 'required', ${requiredOnTrack(t.rules)}))`;
 }
 
 /**

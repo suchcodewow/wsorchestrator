@@ -4,8 +4,7 @@
  * Each track is given a first and last date. The event has no start of its
  * own: its day 1 is its earliest track's first date, and the schedule, the
  * roster's hotel nights and the conflicts with other schedules all count days
- * from there. Shared by the dialog and the server, so both agree, as is the
- * check on the event's hotel dates.
+ * from there. Shared by the dialog and the server, so both agree.
  */
 
 import { EVENT_LIMITS } from "@/db/schema";
@@ -26,41 +25,32 @@ export function shiftDay(iso: string, n: number): string {
 export type TrackDates = { startDate: string; endDate: string };
 export type TrackDays = { startDay: number; days: number };
 
-/** The most nights the event's hotel may run. */
+/** The most nights one person's hotel stay may run. */
 export const HOTEL_NIGHTS = 90;
 
 /**
- * Why the event's hotel dates, its first check-in and last check-out, cannot
- * be saved, as a sentence; null if they can. Both null is no hotel.
+ * Why someone's hotel days, a check-in and a check-out an organizer sets, cannot
+ * be saved, as a sentence; null if they can. Both null is none set.
  */
 export function hotelDatesError(hotelFrom: string | null, hotelTo: string | null): string | null {
   if (hotelFrom === null && hotelTo === null) return null;
-  if (hotelFrom === null || hotelTo === null) return "The hotel needs a first and a last date.";
+  if (hotelFrom === null || hotelTo === null) return "A stay needs a check-in and a check-out.";
   const nights = daysFrom(hotelFrom, hotelTo);
-  if (nights < 1) return "The hotel's last date must be after its first.";
-  if (nights > HOTEL_NIGHTS) return `The hotel runs at most ${HOTEL_NIGHTS} nights.`;
+  if (nights < 1) return "A check-out must be after the check-in.";
+  if (nights > HOTEL_NIGHTS) return `A stay runs at most ${HOTEL_NIGHTS} nights.`;
   return null;
 }
 
 /**
- * The days someone may check in and out of the hotel: from `earlyDays` before the first day of their tracks (one
- * day, or two for someone international: `lib/events/regions.ts`) to the day after the last, never outside the
- * event's hotel. Null if that leaves no night, or the hotel is not booked. `tracks` empty means they may book
- * across the whole hotel. `hotelNights` applies the same rule in SQL.
+ * The days someone books a hotel for `tracks`, the ones with a hotel that they attend: from `earlyDays` before the
+ * first day of them (one day, or two for someone international: `lib/events/regions.ts`) to the day after the last.
+ * Null if there is none. `hotelNights` applies the same rule in SQL.
  */
-export function hotelWindow(
-  hotel: { from: string; to: string } | null,
-  tracks: TrackDates[],
-  earlyDays = 1,
-): { from: string; to: string } | null {
-  if (!hotel) return null;
-  if (tracks.length === 0) return hotel;
+export function hotelWindow(tracks: TrackDates[], earlyDays = 1): { from: string; to: string } | null {
+  if (tracks.length === 0) return null;
   const first = tracks.map((t) => t.startDate).reduce((a, b) => (b < a ? b : a));
   const last = tracks.map((t) => t.endDate).reduce((a, b) => (b > a ? b : a));
-  const from = shiftDay(first, -earlyDays);
-  const to = shiftDay(last, 1);
-  const window = { from: from > hotel.from ? from : hotel.from, to: to < hotel.to ? to : hotel.to };
-  return window.from < window.to ? window : null;
+  return { from: shiftDay(first, -earlyDays), to: shiftDay(last, 1) };
 }
 
 /**

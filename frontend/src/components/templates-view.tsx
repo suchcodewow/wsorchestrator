@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { FloatingSelect } from "@/components/ui/floating-field";
 import { Input } from "@/components/ui/input";
+import { useRequiredCheck } from "@/components/use-required-check";
 import { MAX_TEMPLATE_SOURCES } from "@/db/schema";
 import type { HarnessScope } from "@/lib/harness-platform";
 import { messageFor } from "@/lib/harness-template-errors";
@@ -54,6 +55,9 @@ export function TemplatesView({
   const [saved, setSaved] = useState<string | null>(null);
 
   const full = sources.length >= MAX_TEMPLATE_SOURCES;
+  const missing = new Set<string>();
+  if (org.length === 0) missing.add("org");
+  const check = useRequiredCheck(missing);
 
   async function call(key: string, path: string, init: RequestInit): Promise<Record<string, unknown> | null> {
     setBusy(key);
@@ -224,6 +228,9 @@ export function TemplatesView({
                   scopes={orgs}
                   busy={busy === "projects"}
                   onChange={pickOrg}
+                  required
+                  {...check.flag("org")}
+                  wrapperClassName={check.shake("org")}
                 />
 
                 {org.length > 0 && (
@@ -243,7 +250,7 @@ export function TemplatesView({
                   />
                 )}
 
-                <Button variant="brand" disabled={org.length === 0 || busy !== null} onClick={save}>
+                <Button variant="brand" disabled={busy !== null} onClick={() => check.run(save)}>
                   {busy === "save" ? <Loader2 className="size-4 animate-spin" /> : null}
                   Save
                 </Button>
@@ -328,6 +335,9 @@ function ScopePicker({
   scopes,
   busy,
   onChange,
+  required,
+  wrapperClassName,
+  "aria-invalid": invalid,
 }: {
   label: string;
   value: string;
@@ -335,11 +345,23 @@ function ScopePicker({
   scopes: HarnessScope[];
   busy: boolean;
   onChange: (identifier: string) => void;
+  required?: boolean;
+  wrapperClassName?: string;
+  "aria-invalid"?: boolean;
 }) {
   const selectId = useId();
   return (
     <div className="relative min-w-56 flex-1">
-      <FloatingSelect id={selectId} label={label} value={value} disabled={scopes.length === 0} onChange={(e) => onChange(e.target.value)}>
+      <FloatingSelect
+        id={selectId}
+        label={label}
+        value={value}
+        required={required}
+        aria-invalid={invalid}
+        wrapperClassName={wrapperClassName}
+        disabled={scopes.length === 0}
+        onChange={(e) => onChange(e.target.value)}
+      >
         <option value="">{placeholder}</option>
         {scopes.map((scope) => (
           <option key={scope.identifier} value={scope.identifier}>

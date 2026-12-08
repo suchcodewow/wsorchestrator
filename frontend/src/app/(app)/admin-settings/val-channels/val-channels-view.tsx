@@ -12,10 +12,12 @@ import { Check, Hash, Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
 import { HEADER_ROW, Pager, PlainHeader, SortHeader, TableSearch } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
 import { confirmDialog } from "@/components/ui/confirm";
+import { useRequiredCheck } from "@/components/use-required-check";
 import { Input } from "@/components/ui/input";
 import { VAL_CHANNEL_LIMITS } from "@/db/schema";
 import type { ValChannelSort } from "@/lib/list-specs";
 import type { ListQuery, Page } from "@/lib/paging";
+import { cn } from "@/lib/utils";
 import { normalizeChannelName } from "@/lib/val/channel-values";
 
 export type ValChannelRow = { id: string; name: string; note: string; createdAt: string; addedBy: string | null };
@@ -192,10 +194,12 @@ function EditRow({
 }) {
   const [name, setName] = useState(row?.name ?? "");
   const [note, setNote] = useState(row?.note ?? "");
-  const valid = normalizeChannelName(name) !== null;
+  const missing = new Set<string>();
+  if (normalizeChannelName(name) === null) missing.add("name");
+  const check = useRequiredCheck(missing);
 
   function submit() {
-    if (valid && !busy) onSave({ name, note });
+    if (!busy) check.run(() => onSave({ name, note }));
   }
   const keys = (e: React.KeyboardEvent) => {
     if (e.key === "Enter") submit();
@@ -211,8 +215,10 @@ function EditRow({
           maxLength={VAL_CHANNEL_LIMITS.name + 1}
           placeholder="enablement-team"
           aria-label="Channel"
+          required
           spellCheck={false}
-          className="font-mono"
+          {...check.flag("name")}
+          className={cn("font-mono aria-invalid:shadow-[inset_0_-2px_0_var(--destructive)]", check.shake("name"))}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={keys}
         />
@@ -229,7 +235,7 @@ function EditRow({
       </td>
       <td className="px-5 py-2.5">
         <div className="flex justify-end gap-1">
-          <Button variant="ghost" size="icon" aria-label="Save" disabled={!valid || busy} onClick={submit}>
+          <Button variant="ghost" size="icon" aria-label="Save" disabled={busy} onClick={submit}>
             {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
           </Button>
           <Button variant="ghost" size="icon" aria-label="Cancel" disabled={busy} onClick={onCancel}>

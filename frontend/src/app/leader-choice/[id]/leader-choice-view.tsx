@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import type { LeaderOrgRow, LeaderSlot, LeaderSummary } from "@/lib/events/leader-choice";
 import type { Page } from "@/lib/paging";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
 const CHOICES: { id: LeaderChoice; label: string }[] = [
@@ -51,11 +52,22 @@ type Below = { under: string; trackId: string; choice: LeaderChoice; path: strin
 const coveringOf = (below: Below[], trackId: string, path: string[]) =>
   [...below].reverse().find((b) => b.trackId === trackId && path.includes(b.under));
 
-/** What a slot shows before any change here: the saved choice, else where the rules put them; Ignored reads as No. */
-const savedOf = (slot: LeaderSlot): LeaderChoice | null => slot.choice ?? (slot.rule === "ignored" ? "no" : slot.rule);
+/** What a slot shows before any change here: the saved choice, else where the rules put them. */
+const savedOf = (slot: LeaderSlot): LeaderChoice | null => slot.choice ?? (slot.rule === "ignored" ? null : slot.rule);
 
-export function LeaderChoiceView({ summary, initial }: { summary: LeaderSummary; initial: Page<LeaderOrgRow> }) {
+export function LeaderChoiceView({
+  summary,
+  initial,
+  onBehalfOf = null,
+}: {
+  summary: LeaderSummary;
+  initial: Page<LeaderOrgRow>;
+  /** The leader's name when event staff are choosing for them. */
+  onBehalfOf?: string | null;
+}) {
   const root = summary.leader.email;
+  /** Added to every request while choosing for another leader. */
+  const asQuery: Record<string, string> = onBehalfOf ? { as: summary.leader.email } : {};
   const locked = summary.status !== "active";
   const [unselected, setUnselected] = useState(true);
   const [pendingCount, setPendingCount] = useState(summary.pending);
@@ -73,7 +85,7 @@ export function LeaderChoiceView({ summary, initial }: { summary: LeaderSummary;
   async function load(under: string, page: number, onlyUnselected = unselected) {
     setLevels((m) => new Map(m).set(under, { ...(m.get(under) ?? { rows: [], page: 1, hasMore: false }), loading: true }));
     try {
-      const params = new URLSearchParams({ under, unselected: onlyUnselected ? "1" : "0", page: String(page) });
+      const params = new URLSearchParams({ under, unselected: onlyUnselected ? "1" : "0", page: String(page), ...asQuery });
       const res = await fetch(`/api/events/${summary.eventId}/leader-choice?${params}`);
       const body = res.ok ? ((await res.json()) as { people: LeaderOrgRow[]; page: number; hasMore: boolean; pending: number }) : null;
       if (!body) throw new Error(String(res.status));
@@ -153,7 +165,7 @@ export function LeaderChoiceView({ summary, initial }: { summary: LeaderSummary;
     setSaving(true);
     setError(null);
     const put = (dryRun: boolean) =>
-      fetch(`/api/events/${summary.eventId}/leader-choice`, {
+      fetch(`/api/events/${summary.eventId}/leader-choice${onBehalfOf ? `?${new URLSearchParams(asQuery)}` : ""}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -204,7 +216,7 @@ export function LeaderChoiceView({ summary, initial }: { summary: LeaderSummary;
   }
 
   const tracks = summary.tracks;
-  const columns = useMemo(() => `minmax(14rem,1fr) repeat(${tracks.length}, 13.5rem)`, [tracks.length]);
+  const columns = useMemo(() => `minmax(14rem,1fr) repeat(${tracks.length}, ${TRACK_REM}rem)`, [tracks.length]);
   const rootLevel = levels.get(root);
 
   /** `under`'s direct reports and, below each one open, theirs; `path` is everyone above them, from the leader down. */
@@ -251,105 +263,125 @@ export function LeaderChoiceView({ summary, initial }: { summary: LeaderSummary;
   }
 
   return (
-    <div className="space-y-5">
-      <div className="space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight">{summary.eventName}</h1>
-        <p className="text-sm text-muted-foreground">
-          {pendingCount === 0
-            ? "Everyone in your org is decided"
-            : `${pendingCount} ${pendingCount === 1 ? "person" : "people"} in your org to decide`}
-          {" · "}
-          {summary.leader.fullName}
-        </p>
-      </div>
+    <TooltipProvider>
+      <div className="space-y-5">
+        <div className="space-y-1">
+          <h1 className="text-2xl font-semibold tracking-tight">{summary.eventName}</h1>
+          <p className="text-sm text-muted-foreground">
+            {pendingCount === 0
+              ? "Everyone in your org is decided"
+              : `${pendingCount} ${pendingCount === 1 ? "person" : "people"} in your org to decide`}
+            {" · "}
+            {summary.leader.fullName}
+            {onBehalfOf && " · choosing on their behalf"}
+          </p>
+        </div>
 
-      {error && (
-        <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-2.5 text-sm text-destructive">
-          {error}
-        </p>
-      )}
+        {error && (
+          <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-2.5 text-sm text-destructive">
+            {error}
+          </p>
+        )}
 
-      <div>
-        {/* Save and the column labels stay in view however far down the org a leader scrolls. */}
-        <div className="sticky top-14 z-30 divide-y rounded-t-2xl border bg-card">
-          <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5">
-            <label className="flex items-center gap-2.5 text-sm font-medium">
-              Unselected only
-              <PillSwitch
-                label={unselected ? "On" : "Off"}
-                on={unselected}
-                onChange={(on) => {
-                  setUnselected(on);
-                  reloadAll(on);
-                }}
-              />
-            </label>
-            <div className="flex items-center gap-2">
-              <Button type="button" variant="outline" disabled={changes === 0 || saving} onClick={() => void revert()}>
-                <Undo2 />
-                Revert
-              </Button>
-              <Button type="button" variant="brand" disabled={changes === 0 || saving || locked} onClick={() => void save()}>
-                {saving ? <Loader2 className="animate-spin" /> : <Save />}
-                Save{changes > 0 && ` (${changes})`}
-              </Button>
+        <div>
+          {/* Save and the column labels stay in view however far down the org a leader scrolls. */}
+          <div className="sticky top-14 z-30 rounded-t-2xl border bg-card">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5">
+              <label className="flex items-center gap-2.5 text-sm font-medium">
+                Unselected only
+                <PillSwitch
+                  label={unselected ? "On" : "Off"}
+                  on={unselected}
+                  onChange={(on) => {
+                    setUnselected(on);
+                    reloadAll(on);
+                  }}
+                />
+              </label>
+              <div className="flex items-center gap-2">
+                <Button type="button" variant="outline" disabled={changes === 0 || saving} onClick={() => void revert()}>
+                  <Undo2 />
+                  Revert
+                </Button>
+                <Button type="button" variant="brand" disabled={changes === 0 || saving || locked} onClick={() => void save()}>
+                  {saving ? <Loader2 className="animate-spin" /> : <Save />}
+                  Save{changes > 0 && ` (${changes})`}
+                </Button>
+              </div>
+            </div>
+            <div
+              className="relative grid items-end gap-3 px-5 py-2.5 text-xs font-medium text-muted-foreground"
+              style={{ gridTemplateColumns: columns }}
+            >
+              <TrackDividers count={tracks.length} />
+              <span>{summary.leader.fullName}&apos;s org</span>
+              {tracks.map((t) => (
+                <div key={t.id} className="grid gap-1">
+                  {tracks.length > 1 && <span className="truncate text-center text-foreground">{t.name}</span>}
+                  <div className="grid grid-cols-3 text-center">
+                    {CHOICES.map((c) => (
+                      <span key={c.id}>{c.label}</span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+              <span className="self-center">Everyone</span>
+              {tracks.map((t) => {
+                const picked = [...below].reverse().find((b) => b.trackId === t.id && b.under === root)?.choice;
+                return (
+                  <div key={t.id} className="grid grid-cols-3 justify-items-center">
+                    {CHOICES.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        disabled={locked}
+                        aria-pressed={picked === c.id}
+                        aria-label={`Set everyone${tracks.length > 1 ? ` on ${t.name}` : ""} to ${c.label}`}
+                        onClick={() => chooseBelow(root, [], t.id, c.id)}
+                        className={cn(
+                          "rounded-md border px-2 py-0.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50",
+                          picked === c.id && "border-amber-500/60 bg-amber-500/15 text-amber-700 dark:text-amber-300",
+                        )}
+                      >
+                        All
+                      </button>
+                    ))}
+                  </div>
+                );
+              })}
             </div>
           </div>
-          <div
-            className="grid items-end gap-3 px-5 py-2.5 text-xs font-medium text-muted-foreground"
-            style={{ gridTemplateColumns: columns }}
-          >
-            <span>{summary.leader.fullName}&apos;s org</span>
-            {tracks.map((t) => (
-              <div key={t.id} className="grid gap-1">
-                {tracks.length > 1 && <span className="truncate text-foreground">{t.name}</span>}
-                <div className="grid grid-cols-3 text-center">
-                  {CHOICES.map((c) => (
-                    <span key={c.id}>{c.label}</span>
-                  ))}
+          <div className="relative rounded-b-2xl border border-t-0 bg-card shadow-sm">
+            <TrackDividers count={tracks.length} />
+            <div>
+              {rootLevel && rootLevel.rows.length === 0 && !rootLevel.loading ? (
+                <div className="px-5 py-8 text-center text-sm text-muted-foreground">
+                  {unselected ? "Nobody in your org is waiting on you." : "Nobody reports to you."}
                 </div>
-              </div>
-            ))}
-            <span className="self-center">Everyone</span>
-            {tracks.map((t) => {
-              const picked = [...below].reverse().find((b) => b.trackId === t.id && b.under === root)?.choice;
-              return (
-                <div key={t.id} className="grid grid-cols-3 justify-items-center">
-                  {CHOICES.map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      disabled={locked}
-                      aria-pressed={picked === c.id}
-                      aria-label={`Set everyone${tracks.length > 1 ? ` on ${t.name}` : ""} to ${c.label}`}
-                      onClick={() => chooseBelow(root, [], t.id, c.id)}
-                      className={cn(
-                        "rounded-md border px-2 py-0.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50",
-                        picked === c.id && "border-amber-500/60 bg-amber-500/15 text-amber-700 dark:text-amber-300",
-                      )}
-                    >
-                      All
-                    </button>
-                  ))}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-        <div className="rounded-b-2xl border border-t-0 bg-card shadow-sm">
-          <div className="divide-y">
-            {rootLevel && rootLevel.rows.length === 0 && !rootLevel.loading ? (
-              <div className="px-5 py-8 text-center text-sm text-muted-foreground">
-                {unselected ? "Nobody in your org is waiting on you." : "Nobody reports to you."}
-              </div>
-            ) : (
-              renderLevel(root, 0, [root])
-            )}
+              ) : (
+                renderLevel(root, 0, [root])
+              )}
+            </div>
           </div>
         </div>
       </div>
-    </div>
+    </TooltipProvider>
   );
+}
+
+/** Each track's column is 13.5rem wide, with the rows' 0.75rem gap between columns and 1.25rem padding at the right. */
+const TRACK_REM = 13.5;
+const GAP_REM = 0.75;
+const PAD_REM = 1.25;
+
+/** A vertical line between each two tracks' columns, the full height of what it sits in, which must be `relative`. */
+function TrackDividers({ count }: { count: number }) {
+  return Array.from({ length: count - 1 }, (_, i) => {
+    // From the right edge to the middle of the gap before the (i + 1)th track from the right.
+    const after = i + 1;
+    const right = PAD_REM + after * TRACK_REM + (after - 1) * GAP_REM + GAP_REM / 2;
+    return <span key={i} aria-hidden className="pointer-events-none absolute inset-y-0 w-px bg-border" style={{ right: `${right}rem` }} />;
+  });
 }
 
 function LoadingRow({ depth, columns }: { depth: number; columns: string }) {
@@ -388,8 +420,8 @@ function PersonRow({
   onChoose: (row: LeaderOrgRow, slot: LeaderSlot, choice: LeaderChoice, path: string[]) => void;
   onChooseBelow: (under: string, path: string[], trackId: string, choice: LeaderChoice) => void;
 }) {
-  // Teams below a nearer leader are theirs to set, so only tracks where this leader decides for this manager.
-  const teamTracks = tracks.filter((t) => row.slots.find((s) => s.trackId === t.id)?.decides);
+  // Only tracks where setting the whole team reaches someone: not a nearer leader's branch, nor anyone uninvited.
+  const teamTracks = tracks.filter((t) => row.slots.find((s) => s.trackId === t.id)?.decidesBelow);
   return (
     <div className="grid items-center gap-3 px-5 py-2" style={{ gridTemplateColumns: columns }}>
       <div className="flex min-w-0 items-center gap-1.5" style={{ paddingLeft: `${depth * 1.5}rem` }}>
@@ -406,7 +438,7 @@ function PersonRow({
         ) : (
           <span className="w-5 shrink-0" />
         )}
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span className="truncate text-sm font-medium">{row.fullName}</span>
             {row.pendingBelow > 0 && (
@@ -414,73 +446,85 @@ function PersonRow({
                 {row.pendingBelow} to decide
               </span>
             )}
-            {row.reports > 0 && teamTracks.length > 0 && !locked && (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <button
-                    type="button"
-                    className="inline-flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
-                  >
-                    Set team
-                    <ChevronDown className="size-3" />
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start">
-                  {teamTracks.map((t, i) => (
-                    <Fragment key={t.id}>
-                      {i > 0 && <DropdownMenuSeparator />}
-                      <DropdownMenuLabel>
-                        Everyone below {row.fullName.split(" ")[0]}
-                        {tracks.length > 1 && ` · ${t.name}`}
-                      </DropdownMenuLabel>
-                      {CHOICES.map((c) => (
-                        <DropdownMenuItem key={c.id} onSelect={() => onChooseBelow(row.email, path, t.id, c.id)}>
-                          {c.label}
-                        </DropdownMenuItem>
-                      ))}
-                    </Fragment>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
           </div>
           {row.title && <div className="truncate text-xs text-muted-foreground">{row.title}</div>}
         </div>
+        {/* Beside the choices, where it is seen: it sets everyone below them at once. */}
+        {row.reports > 0 && teamTracks.length > 0 && !locked && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                className="inline-flex shrink-0 items-center gap-0.5 rounded-md border px-2 py-0.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+              >
+                Set team
+                <ChevronDown className="size-3" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {teamTracks.map((t, i) => (
+                <Fragment key={t.id}>
+                  {i > 0 && <DropdownMenuSeparator />}
+                  <DropdownMenuLabel>
+                    Everyone below {row.fullName.split(" ")[0]}
+                    {tracks.length > 1 && ` · ${t.name}`}
+                  </DropdownMenuLabel>
+                  {CHOICES.map((c) => (
+                    <DropdownMenuItem key={c.id} onSelect={() => onChooseBelow(row.email, path, t.id, c.id)}>
+                      {c.label}
+                    </DropdownMenuItem>
+                  ))}
+                </Fragment>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </div>
       {row.slots.map((slot) => {
+        // Not invited to this track: nothing to choose, so the cell stays empty.
+        if (!slot.invited) return <span key={slot.trackId} aria-label="Not invited" />;
         const readOnly = locked || !slot.decides || row.setByStaff;
         const edit = edits.get(keyOf(slot.trackId, row.email));
         // Everyone below someone above them reaches them only where this leader may choose for them.
         const covering = readOnly ? undefined : coveringOf(below, slot.trackId, path);
         const changed = edit?.choice ?? covering?.choice;
         const shown = changed ?? savedOf(slot);
-        const byRules = !changed && slot.choice === null && slot.rule !== null;
-        const why = row.setByStaff ? "Set by event staff" : !slot.decides && slot.decidedBy ? `${slot.decidedBy} decides` : null;
-        return (
-          <div key={slot.trackId} className="grid gap-0.5">
-            <div role="radiogroup" aria-label={`${row.fullName}`} className="grid grid-cols-3 justify-items-center">
-              {CHOICES.map((c) => (
-                <input
-                  key={c.id}
-                  type="radio"
-                  name={keyOf(slot.trackId, row.email)}
-                  aria-label={c.label}
-                  checked={shown === c.id}
-                  disabled={readOnly}
-                  onChange={() => onChoose(row, slot, c.id, path)}
-                  className={cn(
-                    "size-4 cursor-pointer accent-primary disabled:cursor-default disabled:opacity-50",
-                    changed && "accent-amber-500",
-                  )}
-                />
-              ))}
-            </div>
-            {(why || byRules) && (
-              <span className="truncate text-center text-[0.7rem] text-muted-foreground" title={why ?? undefined}>
-                {why ?? "By the event's rules"}
-              </span>
-            )}
+        // Why the choices are greyed out, shown on hover.
+        const why = !readOnly
+          ? null
+          : row.setByStaff
+            ? "Set by event staff, so it can't be changed here."
+            : !slot.decides
+              ? slot.decidedBy
+                ? `${slot.decidedBy} decides for them.`
+                : "Not yours to decide."
+              : "This event is complete, so choices can no longer change.";
+        const group = (
+          <div role="radiogroup" aria-label={`${row.fullName}`} className="grid grid-cols-3 justify-items-center">
+            {CHOICES.map((c) => (
+              <input
+                key={c.id}
+                type="radio"
+                name={keyOf(slot.trackId, row.email)}
+                aria-label={c.label}
+                checked={shown === c.id}
+                disabled={readOnly}
+                onChange={() => onChoose(row, slot, c.id, path)}
+                className={cn(
+                  // A greyed-out choice lets the pointer through, so hovering it reaches the popup saying why.
+                  "size-4 cursor-pointer accent-primary disabled:pointer-events-none disabled:opacity-50",
+                  changed && "accent-amber-500",
+                )}
+              />
+            ))}
           </div>
+        );
+        if (!why) return <Fragment key={slot.trackId}>{group}</Fragment>;
+        return (
+          <Tooltip key={slot.trackId}>
+            <TooltipTrigger asChild>{group}</TooltipTrigger>
+            <TooltipContent>{why}</TooltipContent>
+          </Tooltip>
         );
       })}
     </div>

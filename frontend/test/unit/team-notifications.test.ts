@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { teamNotificationText } from "../../src/lib/cohorts/team-notifications-values";
+import { isStalledMilestone, teamNotificationText } from "../../src/lib/cohorts/team-notifications-values";
 
 const LINK = "https://example.test/scheduler/active/cohort";
 
@@ -15,15 +15,12 @@ describe("teamNotificationText", () => {
     assert.match(text, /• Ada Lovelace \(Bootcamp\)/);
     assert.doesNotMatch(text, /RSVP/);
     assert.ok(text.endsWith(`<${LINK}|Open the Cohort tab>`));
-    assert.match(
-      text,
-      /\n_Want me to change someone's track\? Please tag me in this thread, like @Val Stephen should be on Engineer, and I'll take it from there!_\n</,
-    );
+    assert.match(text, /\n_If I can make a change, tag me in a reply on this thread!_\n</);
+    assert.doesNotMatch(text, /Stephen/);
   });
 
-  it("asks to be tagged by the app's own mention when it knows it", () => {
-    const text = teamNotificationText([{ fullName: "Ada Lovelace", stage: "bootcamp" }], [], LINK, "UVAL")!;
-    assert.match(text, /Please tag me in this thread, like <@UVAL> Stephen should be on Engineer/);
+  it("names someone only as their 5th, 10th, ... reminder goes out", () => {
+    assert.deepEqual([1, 3, 4, 5, 6, 9, 10, 15].filter(isStalledMilestone), [5, 10, 15]);
   });
 
   it("lists who ignored the reminders, with how many", () => {

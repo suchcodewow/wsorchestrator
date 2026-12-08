@@ -3,8 +3,9 @@
  * people who manage someone, each of whom decides on that track for everyone
  * in their org. Their page (`/leader-choice/[eventId]`) is their org chart
  * from them down, with Required, Optional and No for each person on each of
- * their tracks; saving refreshes the roster, where a choice beats the rules
- * (`roster-spaces.ts`).
+ * their tracks; saving refreshes the roster, where a choice beats the
+ * Required and Optional rules (`roster-spaces.ts`). Whom a track's Ignored
+ * rules match is not invited to it: no leader chooses for them there.
  *
  * Each person is decided by the nearest leader above them on that track, read
  * from their `company_chain`, so a leader under another leader owns their own
@@ -15,8 +16,9 @@
  * track's rules place them (Required, Optional or Ignored), or event staff
  * picked for the whole person on the roster (added by hand, a space or tracks
  * picked, or taken off), which nobody's choice beats. Anything else is still
- * to decide: what the daily reminders count (`leader-reminders.ts`), and what
- * the page's Unselected only shows. Someone who joins a leader's org later is
+ * to decide: what the daily reminders count (`leader-reminders.ts`), for
+ * whoever decides it. The page's Unselected only shows anyone in a leader's
+ * org still to decide by anyone, a nearer leader's branch included. Someone who joins a leader's org later is
  * to decide at once, since none of this is stored but the choices.
  */
 
@@ -39,8 +41,10 @@ import {
   type RosterSpace,
 } from "@/db/schema";
 import { noteAudit } from "@/lib/audit-context";
+import { eventLevelFor } from "@/lib/events/access";
+import { atLeast } from "@/lib/events/levels";
 import { refreshRoster } from "@/lib/events/roster";
-import { choiceOn, eventTrackRules, ruleStatus, type TrackRules } from "@/lib/events/roster-spaces";
+import { choiceOn, eventTrackRules, ignoredOn, ruleStatus, type TrackRules } from "@/lib/events/roster-spaces";
 import { PAGE_SIZE, pageWindow, toPage, type Page } from "@/lib/paging";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -135,6 +139,24 @@ async function leaderTracks(eventId: string, email: string): Promise<(TrackRules
   return (await eventTrackRules(eventId)).filter((t) => names.has(t.trackId)).map((t) => ({ ...t, name: names.get(t.trackId)! }));
 }
 
+/**
+ * Whose Leader Choice the caller works in: their own, or the leader's named by `as` when the caller has Edit on the
+ * event, so staff can choose for a leader who has not. Null when `as` is named and the caller may not, or the
+ * caller is not a leader on it.
+ */
+export async function actingLeader(
+  caller: { access: Parameters<typeof eventLevelFor>[0]["access"]; email: string | null },
+  eventId: string,
+  as: string | null | undefined,
+): Promise<string | null> {
+  const asked = as?.trim().toLowerCase();
+  if (asked && asked !== caller.email?.toLowerCase()) {
+    const level = await eventLevelFor(caller, eventId);
+    return level && atLeast(level, "edit") ? asked : null;
+  }
+  return caller.email ? lower(caller.email) : null;
+}
+
 /** Whether `email` is a leader on any track of the event: who may open its Leader Choice page. */
 export async function isEventLeader(eventId: string, email: string | null | undefined): Promise<boolean> {
   if (!email) return false;
@@ -198,8 +220,12 @@ export type LeaderSlot = {
   choice: LeaderChoice | null;
   /** Where the track's rules alone put them; null when they say nothing. */
   rule: RosterSpace | null;
-  /** Whether this leader decides it: the nearest leader above them. */
+  /** Whether this leader decides it: the nearest leader above them, on a track that invites them. */
   decides: boolean;
+  /** False when the track's Ignored rules match them: they are not invited to it, and nobody chooses for them there. */
+  invited: boolean;
+  /** Whether this leader decides for anyone below them on it: whom choosing for their whole team reaches. */
+  decidesBelow: boolean;
   /** The nearer leader who decides it instead, by name; null when this leader does. */
   decidedBy: string | null;
 };
@@ -223,8 +249,8 @@ export type LeaderOrgError = "not_leader" | "not_in_org";
 
 /**
  * One level of a leader's org chart: the direct reports of `under`, the leader or anyone in their org, in name
- * order, a page at a time. With `unselected`, only those who have, or have anyone below them with, a track the
- * leader still has to decide.
+ * order, a page at a time. With `unselected`, only those who have, or have anyone below them with, a track still
+ * to decide, by this leader or a nearer one.
  */
 export async function leaderOrg(
   eventId: string,
@@ -248,16 +274,29 @@ export async function leaderOrg(
 
   const { limit, offset } = pageWindow(page);
   const pendingMine = either(tracks.map((t) => undecidedOn(eventId, t, me)));
+  // Everyone here is in this leader's org, so anyone some leader still has to decide is theirs or a nearer leader's.
+  const pendingAny = either(tracks.map((t) => undecidedOn(eventId, t)));
   const slots = tracks.map(
     (t, i) => sql`jsonb_build_object('choice', ${choiceOn(t.trackId, sql`${employees.email}`)}, 'rule', ${ruleStatus(t.rules)},
-                                     'owner', ${ownerOn(t.trackId)}) as ${sql.raw(`slot_${i}`)}`,
+                                     'owner', ${ownerOn(t.trackId)},
+                                     'below', exists (select 1 from ${sql.raw(`mine_${i}`)} m where ${placeIn(sql`${employees.email}`, sql`m.chain`)} > 0))
+              as ${sql.raw(`slot_${i}`)}`,
+  );
+  // Per track, whom this leader decides there and the track invites: what choosing for a whole team can reach.
+  const mine = tracks.map(
+    (t, i) => sql`, ${sql.raw(`mine_${i}`)} as (
+      select ${employees.companyChain} as chain from ${employees}
+       where ${employees.active} and ${ownerOn(t.trackId)} = ${me} and not ${ignoredOn(t.rules)})`,
   );
   const below = placeIn(sql`${employees.email}`, sql`p.chain`);
   const { rows } = await db.execute<Record<string, unknown>>(sql`
     with pending as (
       select ${employees.email} as email, ${employees.companyChain} as chain from ${employees}
        where ${employees.active} and ${pendingMine}
-    )
+    ), waiting as (
+      select ${employees.email} as email, ${employees.companyChain} as chain from ${employees}
+       where ${employees.active} and ${pendingAny}
+    )${sql.join(mine, sql``)}
     select ${employees.email} as email, ${employees.fullName} as full_name, ${employees.title} as title,
            (select count(*)::int from ${employees} d where d.reports_to_email = ${employees.email} and d.active) as reports,
            exists (select 1 from pending p where p.email = ${employees.email}) as pending,
@@ -268,7 +307,7 @@ export async function leaderOrg(
      where ${employees.active} and ${employees.reportsToEmail} = ${root}
        ${
          unselected
-           ? sql`and (exists (select 1 from pending p where p.email = ${employees.email}) or exists (select 1 from pending p where ${below} > 0))`
+           ? sql`and (exists (select 1 from waiting p where p.email = ${employees.email}) or exists (select 1 from waiting p where ${below} > 0))`
            : sql``
        }
      order by lower(${employees.fullName}), ${employees.email}
@@ -298,14 +337,17 @@ export async function leaderOrg(
     pendingBelow: r.pending_below as number,
     setByStaff: r.set_by_staff as boolean,
     slots: tracks.map((t, i) => {
-      const slot = r[`slot_${i}`] as { choice: LeaderChoice | null; rule: RosterSpace | null; owner: string | null };
-      const decides = slot.owner === me;
+      const slot = r[`slot_${i}`] as { choice: LeaderChoice | null; rule: RosterSpace | null; owner: string | null; below: boolean };
+      const invited = slot.rule !== "ignored";
+      const decides = invited && slot.owner === me;
       return {
         trackId: t.trackId,
         choice: slot.choice,
         rule: slot.rule,
         decides,
-        decidedBy: decides ? null : slot.owner ? (ownerNames.get(slot.owner) ?? slot.owner) : null,
+        invited,
+        decidesBelow: slot.below,
+        decidedBy: slot.owner && slot.owner !== me ? (ownerNames.get(slot.owner) ?? slot.owner) : null,
       };
     }),
   }));
@@ -374,7 +416,8 @@ const INSERT_CHUNK = 1_000;
 
 /**
  * Saves a leader's choices, then refreshes the roster so they take effect. `below` comes first, each for everyone
- * below someone on a track whom the leader decides there and event staff did not pick for by hand; then `choices`,
+ * below someone on a track whom the leader decides there, the track invites and event staff did not pick for by
+ * hand; then `choices`,
  * each for one person, which beat it. Nothing is saved if any of `choices` is not theirs to make: `emails` names
  * those.
  */
@@ -402,14 +445,14 @@ export async function saveLeaderChoices(
     const t = tracks[index.get(op.trackId)!]!;
     const { rows } = await db.execute<{ email: string }>(sql`
       select ${employees.email} as email from ${employees}
-       where ${employees.active} and ${ownerOn(t.trackId)} = ${me} and not ${setByStaff(eventId)}
+       where ${employees.active} and ${ownerOn(t.trackId)} = ${me} and not ${ignoredOn(t.rules)} and not ${setByStaff(eventId)}
          and ${placeIn(sql`${op.under}`, sql`${employees.companyChain}`)} > 0`);
     for (const r of rows) final.set(`${op.trackId} ${r.email}`, { email: r.email, trackId: op.trackId, choice: op.choice });
   }
 
   const people = [...new Set(input.choices.map((c) => c.email))];
   if (people.length > 0) {
-    const owned = tracks.map((t, i) => sql`${ownerOn(t.trackId)} = ${me} as ${sql.raw(`mine_${i}`)}`);
+    const owned = tracks.map((t, i) => sql`(${ownerOn(t.trackId)} = ${me} and not ${ignoredOn(t.rules)}) as ${sql.raw(`mine_${i}`)}`);
     const { rows } = await db.execute<Record<string, unknown>>(sql`
       select ${employees.email} as email, ${setByStaff(eventId)} as set_by_staff, ${sql.join(owned, sql`, `)}
         from ${employees}

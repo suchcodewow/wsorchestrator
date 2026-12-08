@@ -16,6 +16,8 @@ import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { confirmDialog } from "@/components/ui/confirm";
 import { FloatingField } from "@/components/ui/floating-field";
+import { useRequiredCheck } from "@/components/use-required-check";
+import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { EVENT_LIMITS, RULE_MATCHES, type EventRule, type RuleMatch } from "@/db/schema";
 import { EVENT_FIELDS, FIELD_IDS, fieldOf, operatorsFor } from "@/lib/events/fields";
@@ -46,7 +48,10 @@ export function RuleGroupEditor({ group }: { group: EditableRuleGroup | null }) 
   const [notice, setNotice] = useState<string | null>(null);
 
   const complete = rules.every((r) => r.values.length > 0);
-  const canSave = name.trim().length > 0 && complete;
+  const missing = new Set<string>();
+  if (!name.trim()) missing.add("group-name");
+  for (const r of rules) if (r.values.length === 0) missing.add(`rule-${r.id}`);
+  const check = useRequiredCheck(missing);
 
   function change(id: string, patch: Partial<EventRule>) {
     setRules((list) => list.map((r) => (r.id === id ? { ...r, ...patch } : r)));
@@ -151,6 +156,9 @@ export function RuleGroupEditor({ group }: { group: EditableRuleGroup | null }) 
               <FloatingField
                 id="group-name"
                 label="Name"
+                required
+                {...check.flag("group-name")}
+                wrapperClassName={check.shake("group-name")}
                 value={name}
                 maxLength={EVENT_LIMITS.name}
                 onChange={(e) => setName(e.target.value)}
@@ -172,9 +180,14 @@ export function RuleGroupEditor({ group }: { group: EditableRuleGroup | null }) 
               </Select>
             </section>
             {rules.map((rule, i) => (
-              <section key={rule.id} className="space-y-2 px-5 py-3">
+              <section key={rule.id} className={cn("space-y-2 px-5 py-3", check.shake(`rule-${rule.id}`))}>
                 <div className="flex items-start gap-2">
-                  <span className="mt-2 w-12 shrink-0 text-sm text-muted-foreground">
+                  <span
+                    className={cn(
+                      "mt-2 w-12 shrink-0 text-sm text-muted-foreground",
+                      check.tried && missing.has(`rule-${rule.id}`) && "text-destructive",
+                    )}
+                  >
                     {i === 0 ? "Where" : match === "all" ? "and" : "or"}
                   </span>
                   <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-2">
@@ -237,7 +250,7 @@ export function RuleGroupEditor({ group }: { group: EditableRuleGroup | null }) 
           )}
           {notice && <p className="text-sm text-muted-foreground">{notice}</p>}
 
-          <Button variant="brand" disabled={!canSave || busy !== null} onClick={save}>
+          <Button variant="brand" disabled={busy !== null} onClick={() => check.run(save)}>
             {busy === "save" ? <Loader2 className="animate-spin" /> : <Save />}
             {group ? "Save" : "Create rule group"}
           </Button>

@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { FloatingField } from "@/components/ui/floating-field";
+import { useRequiredCheck } from "@/components/use-required-check";
 import { PRESENTATION_LIMITS } from "@/db/schema";
 
 export function RenameDialog({ id, name, onClose }: { id: string; name: string; onClose: () => void }) {
@@ -14,6 +15,10 @@ export function RenameDialog({ id, name, onClose }: { id: string; name: string; 
   const [value, setValue] = useState(name);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const missing = new Set<string>();
+  if (!value.trim()) missing.add("presentation-rename");
+  const check = useRequiredCheck(missing);
 
   async function save() {
     setBusy(true);
@@ -43,17 +48,13 @@ export function RenameDialog({ id, name, onClose }: { id: string; name: string; 
         <DialogHeader>
           <DialogTitle>Rename presentation</DialogTitle>
         </DialogHeader>
-        <form
-          id="rename-presentation"
-          className="grid gap-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (value.trim() && !busy) void save();
-          }}
-        >
+        <form id="rename-presentation" className="grid gap-3" noValidate onSubmit={check.submit(() => (busy ? undefined : save()))}>
           <FloatingField
             id="presentation-rename"
             label="Name"
+            required
+            {...check.flag("presentation-rename")}
+            wrapperClassName={check.shake("presentation-rename")}
             value={value}
             autoFocus
             disabled={busy}
@@ -70,7 +71,7 @@ export function RenameDialog({ id, name, onClose }: { id: string; name: string; 
           <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" form="rename-presentation" disabled={busy || !value.trim()}>
+          <Button type="submit" form="rename-presentation" disabled={busy}>
             Save
           </Button>
         </DialogFooter>
