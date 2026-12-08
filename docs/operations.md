@@ -3,23 +3,23 @@
 The deployed environment, the parts of it that are not guessable from the code,
 and the outages currently in force.
 
-[DEPLOY.md](../DEPLOY.md) covers *how* to deploy. This covers what you are
+[DEPLOY.md](../DEPLOY.md) covers _how_ to deploy. This covers what you are
 deploying into, and the things that have each cost a debugging round.
 
 ---
 
 ## The environment
 
-| | |
-| --- | --- |
-| **GCP admin project** | `administration-459416` |
-| **GCP org** | `harnessevents.io` (`805624170808`) |
-| **Billing account** | `0175E2-FBAB8D-653C7C` |
-| **Region** | `us-central1` (workshops build in `workshop_region`, default `us-west1`) |
-| **App** | https://workshop-orchestrator-huwxhhkega-uc.a.run.app |
-| **Harness account** | `8mh-FIIHQUapLuB6K0Cd-w`, org `operations`, project `orchestrator` |
-| **AWS org** | `o-dkapjlbqe5`, management account `654129064688` (admin@harnessevents.io) |
-| **AWS member accounts** | under OU `ou-soom-m1awl627` ("Workshops") |
+|                         |                                                                            |
+| ----------------------- | -------------------------------------------------------------------------- |
+| **GCP admin project**   | `administration-459416`                                                    |
+| **GCP org**             | `harnessevents.io` (`805624170808`)                                        |
+| **Billing account**     | `0175E2-FBAB8D-653C7C`                                                     |
+| **Region**              | `us-central1` (workshops build in `workshop_region`, default `us-west1`)   |
+| **App**                 | https://workshop-orchestrator-huwxhhkega-uc.a.run.app                      |
+| **Harness account**     | `8mh-FIIHQUapLuB6K0Cd-w`, org `operations`, project `orchestrator`         |
+| **AWS org**             | `o-dkapjlbqe5`, management account `654129064688` (admin@harnessevents.io) |
+| **AWS member accounts** | under OU `ou-soom-m1awl627` ("Workshops")                                  |
 
 Two state buckets, and they must stay distinct:
 
@@ -79,8 +79,8 @@ a bootcamp is active, `lib/cohorts/slack-sync.ts` keeps
 in step with the active bootcamp's Cohort and Additional Channel Contacts
 tabs. It removes only people it invited itself (`slack_channel_members`),
 never anyone added by hand. Every run is a dry run until a platform
-administrator sets Slack to *Live* on Admin Settings → External Connectors. The bot is the Slack app's: *Add to
-Slack* on that tab runs Slack's OAuth install with `SLACK_APP_CLIENT_ID` and
+administrator sets Slack to _Live_ on Admin Settings → External Connectors. The bot is the Slack app's: _Add to
+Slack_ on that tab runs Slack's OAuth install with `SLACK_APP_CLIENT_ID` and
 `SLACK_APP_CLIENT_SECRET` (from `slack_app_client_id` /
 `tf_slack_app_client_secret`, set on production's workspace only; see
 [What the two share](environments.md#what-the-two-share-and-why-that-matters))
@@ -93,7 +93,7 @@ The install asks for `users:read`, `users:read.email`, `channels:read`,
 `channels:manage` and `channels:join`, and for the intake reminders' direct
 messages `chat:write` and `im:write`; the tab lists any Slack did not grant.
 An app installed before the last two were asked for keeps syncing channels,
-but cannot send the reminders until a platform administrator presses *Add to Slack* again on Admin Settings → External Connectors.
+but cannot send the reminders until a platform administrator presses _Add to Slack_ again on Admin Settings → External Connectors.
 The Sheet's old bot
 (`sheets_to_slack_conne`) has only the first two and `channels:manage`, so on
 that token a run fails with `conversations.list answered missing_scope (needs
@@ -107,13 +107,13 @@ the bot does: the channels above, and a direct message to everyone in the
 current cohort (the active bootcamp's Cohort tab, Sales and Engineer tracks) who has not
 saved answers to their stage's form at /intake. The run that follows the
 3 AM HiBob sync does both, the channels and then the reminders, and so does
-*Sync Now* on Scheduler → Active bootcamp → Slack. A run whose channels use up its time
+_Sync Now_ on Scheduler → Active bootcamp → Slack. A run whose channels use up its time
 stops there, and that day's reminders wait for the next run. Reminders go out only once a
-Training Administrator turns the *Daily reminder* on, under *Mode* on
+Training Administrator turns the _Daily reminder_ on, under _Mode_ on
 Scheduler → Active bootcamp → Slack, which also shows how many have answered each form,
 at most once per Eastern day however many runs there are, and never for a
 form with no questions. In dry run they are logged, each with its text and
-recipient, not sent; *Preview* on the Slack tab makes any run a dry run, and
+recipient, not sent; _Preview_ on the Slack tab makes any run a dry run, and
 every run's page lists what it did and sent, channel by channel and person
 by person. A dry run works even with Slack not connected, as on QA or a
 developer's machine: it cannot see who is already in a channel or has an
@@ -129,10 +129,10 @@ Every account the app connects returns to one redirect URI,
 `{app_url}/api/auth/callback/google`, which is also Google sign-in's. Register
 it once with each provider and no new connection needs another:
 
-| Provider | Where | Status |
-| --- | --- | --- |
-| Google (sign-in, Google Meetings) | OAuth client in `AUTH_GOOGLE_ID` → Authorized redirect URIs | Already there for every environment |
-| Slack (Add to Slack) | api.slack.com → the app → OAuth & Permissions → Redirect URLs | Add it, replacing the old `/api/cohorts/slack/oauth/callback` |
+| Provider                          | Where                                                         | Status                                                        |
+| --------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------- |
+| Google (sign-in, Google Meetings) | OAuth client in `AUTH_GOOGLE_ID` → Authorized redirect URIs   | Already there for every environment                           |
+| Slack (Add to Slack)              | api.slack.com → the app → OAuth & Permissions → Redirect URLs | Add it, replacing the old `/api/cohorts/slack/oauth/callback` |
 
 Auth.js owns that path and cannot be moved off it, so the other flows come to
 it. Their state starts `wo.<purpose>.`; the Auth.js route hands those to
@@ -304,6 +304,18 @@ distinctive prefix and keep a ledger of what you made, so cleanup deletes only
 those. Wait about 20 seconds after creating an OU before the first
 `users.insert` into it, or it returns a 403.
 
+### Guest sign-in links
+
+Someone named on an event (Additional Staff or roster) whose address is not on
+an allowed domain and has no Google account can sign in from an emailed link:
+the email form on `/signin` (`src/lib/guest-sign-in.ts`). The link is sent
+through Gmail by the Google account connected under Admin Settings → External
+Connectors, so that account must be **reconnected once** after this shipped, to
+grant `gmail.send`; until then the form is hidden. A link works once, lasts an
+hour, is sent at most once every two minutes per address, and stops working the
+moment the address leaves every event. Anyone with a Google-linked account, or
+on an allowed domain, still signs in with Google.
+
 ### Google Meetings
 
 eVals Settings → Google Meetings invites the cohort to meetings that already
@@ -315,8 +327,8 @@ and Sales, Engineers or both. A candidate counts as Intermediate once
 they have attended a released BTC class (`lib/evals/attendance.ts`).
 
 The sync runs every day at 4:00 AM Eastern, started by the
-[timed jobs](#timed-jobs) dispatcher, and whenever someone presses *Sync
-Now*. Admin Settings → Timed Jobs can switch the daily run off or change when
+[timed jobs](#timed-jobs) dispatcher, and whenever someone presses _Sync
+Now_. Admin Settings → Timed Jobs can switch the daily run off or change when
 it runs.
 Each run does the following for each picked meeting
 (`lib/evals/meeting-sync.ts`, with the rules in `lib/evals/meeting-plan.ts`):
@@ -360,12 +372,12 @@ Each run does the following for each picked meeting
 
 The Cohort tab shows one icon per picked meeting beside each name:
 
-| Icon                   | Meaning                                         |
-| ---------------------- | ----------------------------------------------- |
-| green check            | attended                                        |
-| grey check             | accepted                                        |
-| grey question mark     | not accepted yet                                |
-| red exclamation mark   | no occurrence left before their bootcamp        |
+| Icon                 | Meaning                                  |
+| -------------------- | ---------------------------------------- |
+| green check          | attended                                 |
+| grey check           | accepted                                 |
+| grey question mark   | not accepted yet                         |
+| red exclamation mark | no occurrence left before their bootcamp |
 
 A meeting that invites to every occurrence shows one icon per occurrence
 instead, in a rounded border, and any icon opens its attendance menu. With
@@ -376,17 +388,17 @@ runs outside 9 to 5 in the person's time zone is orange.
 Slack tab.
 
 - A new environment starts in **dry run**, until a platform administrator
-  sets Google Meetings to *Live* on Admin Settings → External Connectors. The
+  sets Google Meetings to _Live_ on Admin Settings → External Connectors. The
   sync logs everything it would do, invites no one and writes nothing to
   Google or Zoom. It does store the
-  occurrences it read, so the Cohort tab can list them. *Preview* does the
+  occurrences it read, so the Cohort tab can list them. _Preview_ does the
   same whatever the setting.
 - With the Cohorts test group on, the group is invited instead of the cohort,
   and no administrators are. Turning the group off takes it back off the
   invites it was given.
 
 Every run is logged with each change it made: open a run from the tab's
-*Sync log* view. Only one sync runs at a time.
+_Sync log_ view. Only one sync runs at a time.
 
 Setting it up in an environment:
 
@@ -397,7 +409,7 @@ Setting it up in an environment:
 2. **Enable the Calendar API** (`calendar-json.googleapis.com`) on the project
    that owns that OAuth client. `infra/admin/apis.tf` does this on apply.
 3. **Connect the account.**
-   - A platform administrator presses *Connect Google account* on Admin
+   - A platform administrator presses _Connect Google account_ on Admin
      Settings → External Connectors and signs in, allowing calendar access.
    - The account must have **Make changes to events** on the Revenue
      Enablement calendar. Without it the picker still lists the meetings, but
@@ -406,12 +418,12 @@ Setting it up in an environment:
      sign-in.
    - Do it once per environment. The token is sealed with that environment's
      key and kept in its database (`google_connections`).
-   - It lasts until Google stops accepting it; *Reconnect* is the fix.
+   - It lasts until Google stops accepting it; _Reconnect_ is the fix.
    - **Publish the OAuth consent screen** (APIs & Services → OAuth consent
-     screen → *In production*). In *Testing* status Google expires a Calendar
+     screen → _In production_). In _Testing_ status Google expires a Calendar
      refresh token after 7 days.
 4. **Zoom (optional; for attendance).**
-   - Create a **General App** in the Zoom Marketplace, managed by *User*. Give
+   - Create a **General App** in the Zoom Marketplace, managed by _User_. Give
      it the user-level scopes `meeting:read:list_past_instances`,
      `meeting:read:list_past_participants`, `meeting:read:meeting`,
      `meeting:write:meeting`, `meeting:update:meeting`,
@@ -423,7 +435,7 @@ Setting it up in an environment:
      URL.
    - Set `zoom_client_id` on the workspace and `zoom_client_secret` as a
      secret (`tf_zoom_client_secret`).
-   - Press *Connect Zoom user* on Admin Settings → External Connectors, and
+   - Press _Connect Zoom user_ on Admin Settings → External Connectors, and
      sign in as **the Zoom user who will host the calendar's meetings** (a
      licensed user such as `svc_harnessevents@harness.io`). Zoom reports
      participants only for meetings that user hosts, and the sync moves each
@@ -478,10 +490,10 @@ ran a migration against a surprise database with Cloud SQL credentials in hand.
 
 Which means, on a dev laptop:
 
-| Listener | What it is |
-| --- | --- |
-| `:5432` | Your local Docker Postgres. Under Colima, `lsof` reports this as an `ssh` process — that is the VM's port-forward mux, not a foreign tunnel. |
-| `:5433`, or `6543`+ from someone else's run | A `cloud-sql-proxy`. **That one is production.** |
+| Listener                                    | What it is                                                                                                                                   |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `:5432`                                     | Your local Docker Postgres. Under Colima, `lsof` reports this as an `ssh` process — that is the VM's port-forward mux, not a foreign tunnel. |
+| `:5433`, or `6543`+ from someone else's run | A `cloud-sql-proxy`. **That one is production.**                                                                                             |
 
 Confirm which database you are actually on with a query rather than by reading
 `lsof`:
@@ -540,7 +552,7 @@ subnets and EKS cluster built.
 **Before treating it as an outage, check whether the run recovered.** Look in
 `run_logs` for the retry line followed by `Creation complete`, rather than
 reading the first red block as the outcome. Only conclude the account was never
-activated if it still refuses EC2 *minutes* later when probed directly with the
+activated if it still refuses EC2 _minutes_ later when probed directly with the
 orchestrator's keys.
 
 That did happen once. Between about 2026-09-02 and 2026-09-08 new accounts were
@@ -564,7 +576,7 @@ As of 2026-09-13 production had 27 runs, all `mode = 'workshop'`: zero
 challenges, ever. The code, the three roots under
 `runner/terraform/challenges/` and the teardown path are complete and
 internally consistent. They validate, and the tfvars the runner writes match
-every variable each root declares. *Scenarios*
+every variable each root declares. _Scenarios_
 ([runner/terraform/scenarios](../runner/terraform/scenarios)) pass the same
 static checks. None of it has met a live cloud, so treat "challenge mode works"
 as static-analysis confidence only.
@@ -602,7 +614,7 @@ change. That is the quarantine working, not a bug.
 
 "Deploy content", and workshop provisioning, report a large batch of template
 failures (64 as of 2026-09-13). They come from the site's template source, the
-**sandbox / Demo_Committee** project of the *HarnessEvents* source account, and
+**sandbox / Demo_Committee** project of the _HarnessEvents_ source account, and
 they are all v1/Agent templates. This is known, and Shawn decided on 2026-09-13
 to leave it alone. Do not re-investigate it from scratch, and do not "fix" it
 without asking.
@@ -618,7 +630,7 @@ credential — just not a native password box.
 The only password-write endpoint on NG is `PUT /ng/api/user/password`
 (operationId `changeuserpassword`), which is self-service: it takes no user id
 and acts on whoever the API key belongs to, so with the runner's admin PAT it
-would change the *admin's* password. Admin "reset password" only generates a
+would change the _admin's_ password. Admin "reset password" only generates a
 random one.
 
 Three dead ends, each checked against harness-core source so nobody re-derives
@@ -634,7 +646,7 @@ them:
 - **`InviteDTO` carries no token field**, so the invite APIs cannot hand you an
   invite link either.
 
-The one route that *would* work, if a native password is ever genuinely
+The one route that _would_ work, if a native password is ever genuinely
 required, is the public reset flow: `POST /api/users/reset-password` (no auth,
 body `{email}`) emails a signed token, and `POST
 /api/users/reset-password/{token}` (body `{password}`) sets the password with no
