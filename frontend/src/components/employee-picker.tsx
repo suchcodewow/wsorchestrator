@@ -201,7 +201,6 @@ export function EmployeePicker({
           <FloatingField
             id={id}
             label={label}
-            required
             {...check.flag(id)}
             wrapperClassName={check.shake(id)}
             value={query}
