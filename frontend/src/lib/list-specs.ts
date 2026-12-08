@@ -143,6 +143,10 @@ export type OrganizationSort = (typeof ORGANIZATION_LIST.sorts)[number];
 export const CURRENT_COHORT_LIST = spec(["fullName", "email", "title", "track", "btcDate"]);
 export type CurrentCohortSort = (typeof CURRENT_COHORT_LIST.sorts)[number];
 
+/** Logistics → Exempt: everyone an administrator exempted from Bootcamp by hand. */
+export const EXEMPT_LIST = spec(["fullName", "email", "title", "stage"]);
+export type ExemptSort = (typeof EXEMPT_LIST.sorts)[number];
+
 export const PREVIOUS_SESSION_LIST = spec(["date", "bootcamp", "intermediate"], "desc");
 export type PreviousSessionSort = (typeof PREVIOUS_SESSION_LIST.sorts)[number];
 

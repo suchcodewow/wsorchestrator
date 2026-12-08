@@ -31,11 +31,13 @@ Engineer (Intermediate)."
   number, so it cannot reach anyone else.
 - **Any track the Cohort tab offers:** Sales, Engineer, Undecided, Deferred,
   Ignored, Exempt or Automatic. Several people in one reply are fine.
-- **Only that person.** On the Cohort tab, Sales and Engineer put the person's
-  title on a list, which retracks everyone with that title. Here,
+- **Only that person, except Ignored.** On the Cohort tab, Sales and Engineer put
+  the person's title on a list, which retracks everyone with that title. Here,
   `setTrack(..., { personOnly: true })` pins just them, as Deferred already
   does. The pin lasts until someone picks Automatic on the Cohort tab, and the
-  answer says so.
+  answer says so. Ignored is the exception: it is the Ignored titles list, so
+  a reply puts the person's title on it exactly as the Cohort tab does, and the
+  answer names the title. Val never pins someone to Ignored by hand.
 - **Only Training administrators.** The Slack user is matched to an app
   account (`employees.slack_user_id`, else Slack's `users.info` email) before
   the model is asked. Anyone else who tags the app is told only administrators

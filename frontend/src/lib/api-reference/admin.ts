@@ -11,6 +11,7 @@ import {
   BOOTCAMP_LIST,
   BOOTCAMP_RECORD_LIST,
   CURRENT_COHORT_LIST,
+  EXEMPT_LIST,
   DOMAIN_LIST,
   EMPLOYEE_LIST,
   FRAME_DOMAIN_LIST,
@@ -642,6 +643,32 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         errors: [
           { status: 400, error: "invalid_stage", when: "stage is neither bootcamp nor intermediate" },
           { status: 400, error: "invalid_track", when: "track is neither sales nor engineer" },
+        ],
+      },
+      {
+        method: "GET",
+        path: "/api/cohorts/exempt",
+        summary: "Lists everyone an administrator exempted from Bootcamp by hand, a page at a time.",
+        access: "trainingViewer",
+        token: true,
+        notes:
+          "Anyone pinned to the exempt track with PUT /api/cohorts/current/track, in the org or not; GET /api/cohorts/current leaves them out. stage is the one they would be in were they not exempt: bootcamp until they have attended a released BTC class, then intermediate. total counts everyone exempt, whatever the search.",
+        query: listQuery(EXEMPT_LIST.sorts, "the name, email or title"),
+        returns: `{ people: { id, email, fullName, title, department, startDate: "YYYY-MM-DD" | null, active: boolean, stage: "bootcamp" | "intermediate" }[], ${PAGE_FIELDS}, total: number }`,
+      },
+      {
+        method: "DELETE",
+        path: "/api/cohorts/exempt",
+        summary: "Takes one person off Exempt and hands them back to the rules.",
+        access: "trainingAdmin",
+        token: true,
+        notes:
+          "Removes the pin, as automatic does on PUT /api/cohorts/current/track, but for anyone exempt, whether or not they are in the org. track is the one the rules give them now, or undecided for a title on no list.",
+        body: { kind: "json", fields: [{ name: "email", type: "string", required: true, note: "an exempt person's" }] },
+        returns: `{ email: string, track: "sales" | "engineer" | "ignored" | "deferred" | "undecided" | "other" }`,
+        errors: [
+          { status: 400, error: "invalid", when: "the body has no email" },
+          { status: 404, error: "not_exempt", when: "that person is not exempt" },
         ],
       },
       {
