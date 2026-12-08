@@ -189,7 +189,9 @@ export async function handleReply(
     const done: ReplyChange[] = [];
     const failed: ReplyChange[] = [];
     for (const change of changes) {
-      const set = await setTrack(actor.id, change.person.email, change.track, { personOnly: true });
+      // Ignored is the Ignored titles list, exactly as on the Cohort tab: the person's title goes on it.
+      // Only Sales and Engineer are held to the one person, as a reply is too short a request to move a whole title.
+      const set = await setTrack(actor.id, change.person.email, change.track, { personOnly: change.track !== "ignored" });
       await recordAudit({
         actor: { id: actor.id, email: actor.email, name: actor.name },
         via: "slack",
@@ -206,7 +208,9 @@ export async function handleReply(
           ts: m.ts,
         },
       });
-      (set.ok ? done : failed).push(change);
+      (set.ok ? done : failed).push(
+        set.ok && change.track === "ignored" && set.result.title ? { ...change, ignoredTitle: set.result.title.title } : change,
+      );
     }
     const kind: VoiceKind = failed.length === 0 ? "changed" : done.length > 0 ? "partial" : "failed";
     const facts = [...done.map((c) => `set ${changeFact(c)}`), ...failed.map((c) => `could not set ${changeFact(c)}`)];

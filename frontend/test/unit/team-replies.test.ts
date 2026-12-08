@@ -75,6 +75,20 @@ describe("the answer in the thread", () => {
     );
   });
 
+  it("names the title an Ignored change put on the list, and claims no one-person pin", () => {
+    const text = changedText(
+      "U123",
+      "Done!",
+      [{ person: PEOPLE[0]!, track: "ignored", ignoredTitle: "Senior Field Marketing Manager" }],
+      [],
+      COHORT,
+    );
+    assert.equal(
+      text,
+      "<@U123> Done!\n• Ada Lovelace → Ignored (Intermediate)\n   “Senior Field Marketing Manager” is now on the Ignored titles list, so everyone with that title is left out.\n_Need anything else? Please tag me!_",
+    );
+  });
+
   it("says which could not be set", () => {
     const text = changedText("U123", "One snag.", [], [{ person: PEOPLE[1]!, track: "sales" }], COHORT);
     assert.match(text, /• I couldn't set Grace Hopper → Sales \(Bootcamp\), so that one needs/);

@@ -55,7 +55,8 @@ export function buildReplyPrompt(people: TeamPostPerson[], reply: string): strin
   return `<people>\n${listed}\n</people>\n\n<reply>${escape(reply.trim())}</reply>\n\nWhat does the reply ask for?`;
 }
 
-export type ReplyChange = { person: TeamPostPerson; track: ReplyTrack };
+/** `ignoredTitle`: the title an Ignored change put on the Ignored list, which leaves everyone holding it out. */
+export type ReplyChange = { person: TeamPostPerson; track: ReplyTrack; ignoredTitle?: string };
 
 /** Claude's changes, kept only where the number is someone on the list, each person once. */
 export function readChanges(reading: ReplyReading, people: TeamPostPerson[]): ReplyChange[] {
@@ -161,10 +162,16 @@ const cohortTab = (cohortUrl: string) => link(cohortUrl, "the Cohort tab");
 /** The answer after setting tracks: Val's line, then each change, and any that could not be made. */
 export function changedText(slackUserId: string, voice: string, done: ReplyChange[], failed: ReplyChange[], cohortUrl: string): string {
   const lines = [`<@${slackUserId}> ${voice}`];
-  for (const c of done) lines.push(`• ${escape(changeFact(c))}`);
+  for (const c of done) {
+    lines.push(`• ${escape(changeFact(c))}`);
+    if (c.ignoredTitle)
+      lines.push(`   “${escape(c.ignoredTitle)}” is now on the Ignored titles list, so everyone with that title is left out.`);
+  }
   for (const c of failed) lines.push(`• I couldn't set ${escape(changeFact(c))}, so that one needs ${cohortTab(cohortUrl)}.`);
-  if (done.length > 0) {
-    const them = done.length === 1 ? "them" : "each of them";
+  // Ignored is a title's, not the person's: only the others were pinned to one person.
+  const pinned = done.filter((c) => c.track !== "ignored");
+  if (pinned.length > 0) {
+    const them = pinned.length === 1 ? "them" : "each of them";
     lines.push(
       `_I set that for ${them} alone, and it stays put until someone picks Automatic on ${cohortTab(cohortUrl)}. Need anything else? Please tag me!_`,
     );
