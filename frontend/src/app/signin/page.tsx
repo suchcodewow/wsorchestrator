@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { returnPath } from "@/lib/request-path";
 import { AmbientBackdrop } from "@/components/ambient-backdrop";
 import { BrandMark } from "@/components/brand-mark";
+import { FloatingField } from "@/components/ui/floating-field";
+import { guestMailReady } from "@/lib/guest-sign-in";
 import { FramedSignIn } from "./framed-sign-in";
 import { SignInHero } from "./signin-hero";
 
@@ -34,6 +36,7 @@ export default async function SignInPage({ searchParams }: { searchParams: Promi
   const params = await searchParams;
   const target = returnPath(params.callbackUrl) ?? "/workshops";
   const problem = errorMessage(params.error);
+  const guestLinks = await guestMailReady();
 
   const session = await auth();
   if (session) redirect(target);
@@ -99,6 +102,24 @@ export default async function SignInPage({ searchParams }: { searchParams: Promi
           <p data-anim className="mt-4 text-center text-xs text-muted-foreground">
             Organizers sign in with their Workspace account.
           </p>
+
+          {guestLinks && (
+            <form
+              data-anim
+              className="mt-6 space-y-3 border-t pt-5"
+              action={async (data: FormData) => {
+                "use server";
+                const email = String(data.get("email") ?? "").trim();
+                if (!email) return;
+                await signIn("guest-link", { email, redirectTo: target });
+              }}
+            >
+              <FloatingField id="guest-email" name="email" type="email" label="Event guest email" autoComplete="email" required />
+              <Button type="submit" variant="outline" size="lg" className="w-full">
+                Email me a sign-in link
+              </Button>
+            </form>
+          )}
         </div>
       </SignInHero>
     </main>

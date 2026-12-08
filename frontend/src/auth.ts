@@ -16,6 +16,7 @@ import { impersonationRefusal, impersonationTarget } from "@/lib/impersonation";
 import { REQUEST_PATH_HEADER, returnPath } from "@/lib/request-path";
 import { canImpersonate } from "@/lib/roles";
 import { isEventGuest } from "@/lib/events/access";
+import { GUEST_LINK_MAX_AGE_SECONDS, hasLinkedAccount, mayBeSentLink, sendGuestLink, sentRecently } from "@/lib/guest-sign-in";
 import { bootstrapAdminEmails, isBootstrapAdmin } from "@/lib/site-admins";
 
 /** The bootstrap administrators in SITE_ADMIN_EMAILS are platform administrators. */
@@ -49,22 +50,56 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       // Google account (src/lib/account-linking.ts).
       allowDangerousEmailAccountLinking: true,
     }),
+    // An emailed single-use link, for event guests with no Google account
+    // (src/lib/guest-sign-in.ts). Anyone may ask; only a guest is sent one,
+    // and the signIn callback checks again when the link is used.
+    {
+      id: "guest-link",
+      type: "email",
+      name: "Email",
+      from: "",
+      maxAge: GUEST_LINK_MAX_AGE_SECONDS,
+      options: {},
+      async sendVerificationRequest({ identifier, url }) {
+        const sent = (await mayBeSentLink(identifier)) && !(await sentRecently(identifier));
+        if (!sent) return;
+        const result = await sendGuestLink(identifier, url);
+        await recordAudit({
+          actor: null,
+          actorName: identifier,
+          via: "anonymous",
+          action: "auth.guest-link.send",
+          summary: result.ok ? "Was sent a sign-in link." : "Asked for a sign-in link that could not be sent.",
+          target: identifier,
+          status: result.ok ? 200 : 502,
+          outcome: result.ok ? "succeeded" : "failed",
+          ...(result.ok ? {} : { detail: { error: result.error } }),
+          ip: await requestIp(),
+        });
+        if (!result.ok) throw new Error("The sign-in link could not be sent.");
+      },
+    },
   ],
   pages: {
     signIn: "/signin",
     error: "/signin",
+    verifyRequest: "/signin/check-email",
   },
   events: {
     async signIn({ user, account, profile, isNewUser }) {
-      const photoChosen = await googlePhotoChosen(account?.access_token);
-      await syncGoogleProfile(user.id, profile, photoChosen);
+      const google = account?.provider === "google";
+      if (google) await syncGoogleProfile(user.id, profile, await googlePhotoChosen(account?.access_token));
       await applyBootstrapAdmin(user.email);
       if (user.id) {
         await recordAudit({
           actor: { id: user.id, email: user.email ?? null, name: user.name ?? null },
           via: "session",
           action: "auth.sign-in",
-          summary: isNewUser ? "Signed in for the first time, creating the account." : "Signed in with Google.",
+          summary: isNewUser
+            ? "Signed in for the first time, creating the account."
+            : google
+              ? "Signed in with Google."
+              : "Signed in with an emailed link.",
           outcome: "succeeded",
           ip: await requestIp(),
         });
@@ -84,16 +119,22 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     },
   },
   callbacks: {
-    async signIn({ user, account, profile }) {
+    async signIn({ user, account, profile, email: request }) {
       const email = user.email ?? profile?.email ?? null;
+      // Asking for a link always looks the same, so it can't tell who is a guest; sendVerificationRequest sends only to one.
+      if (account?.provider === "guest-link" && request?.verificationRequest) return true;
       const why =
-        profile && profile.email_verified === false
-          ? "unverified_email"
-          : !(await isEmailAllowed(email)) && !(await isEventGuest(email))
-            ? "domain_not_allowed"
-            : account?.provider === "google" && (await isAddressReused(email, account.providerAccountId))
-              ? "address_reused"
-              : null;
+        account?.provider === "guest-link"
+          ? (await isEventGuest(email)) && !(await isEmailAllowed(email)) && !(await hasLinkedAccount(email ?? ""))
+            ? null
+            : "domain_not_allowed"
+          : profile && profile.email_verified === false
+            ? "unverified_email"
+            : !(await isEmailAllowed(email)) && !(await isEventGuest(email))
+              ? "domain_not_allowed"
+              : account?.provider === "google" && (await isAddressReused(email, account.providerAccountId))
+                ? "address_reused"
+                : null;
       if (!why) return true;
 
       await recordAudit({

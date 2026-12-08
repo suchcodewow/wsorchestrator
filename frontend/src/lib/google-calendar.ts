@@ -25,6 +25,12 @@ export const GOOGLE_MEETING_SCOPES = [
   "https://www.googleapis.com/auth/drive",
 ];
 
+/**
+ * Sending the guest sign-in link (`lib/guest-sign-in.ts`). Asked for on the same consent screen but kept out of
+ * `GOOGLE_MEETING_SCOPES`, so an account connected before it was added still runs meetings and slides.
+ */
+export const GOOGLE_MAIL_SCOPE = "https://www.googleapis.com/auth/gmail.send";
+
 export class GoogleError extends Error {
   constructor(
     readonly status: number,
@@ -58,7 +64,7 @@ export function authorizationUrl(input: { clientId: string; redirectUri: string;
     client_id: input.clientId,
     redirect_uri: input.redirectUri,
     response_type: "code",
-    scope: GOOGLE_MEETING_SCOPES.join(" "),
+    scope: [...GOOGLE_MEETING_SCOPES, GOOGLE_MAIL_SCOPE].join(" "),
     access_type: "offline",
     prompt: "consent",
     include_granted_scopes: "false",
