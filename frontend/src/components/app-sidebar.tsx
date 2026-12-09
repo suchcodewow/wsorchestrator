@@ -22,6 +22,7 @@ export function AppSidebar({
   email,
   image,
   access,
+  hiddenPages,
   initialTheme,
   build,
   impersonator,
@@ -33,6 +34,8 @@ export function AppSidebar({
   email: string;
   image: string | null;
   access: Access;
+  /** Hrefs an administrator has hidden from the sidebar for everyone. */
+  hiddenPages: string[];
   initialTheme: ThemePreference;
   build: BuildInfo;
   impersonator: Impersonator | null;
@@ -42,7 +45,7 @@ export function AppSidebar({
 }) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
-  const sections = visibleSections(access);
+  const sections = visibleSections(access, new Set(hiddenPages));
   // Settings pages with a gear on their entry have no row of their own, except in the collapsed rail, which has no gear.
   const gearPages = new Set(sections.flatMap((sec) => sec.items.flatMap((i) => (i.settings ? [i.settings] : []))));
   // On a settings page that has a gear, its parent's row is the selected one and shows the gear.

@@ -309,6 +309,9 @@ export const canManageTimedJobs = (access: Access) => access.platform;
  */
 export const canManagePeopleSources = (access: Access) => access.platform;
 
+/** Admin Settings → Enabled Pages: hiding a page's sidebar entry changes the menu for everyone, so only a platform administrator may. */
+export const canManageEnabledPages = (access: Access) => access.platform;
+
 /** The cohort test group sends real Slack and calendar traffic, so only a platform administrator turns it on or off. */
 export const canManageTestGroup = (access: Access) => access.platform;
 

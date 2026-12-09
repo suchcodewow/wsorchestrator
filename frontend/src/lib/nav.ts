@@ -340,11 +340,40 @@ export const NAV_SECTIONS: NavSection[] = [
   },
 ];
 
-/** The sections `access` may see, each holding only the entries it may see. */
-export function visibleSections(access: Access): NavSection[] {
+/** Pages an administrator may not hide: the way back to Enabled Pages itself, and the account pages everyone needs. */
+export const UNHIDEABLE_HREFS: readonly string[] = [WELCOME_HREF, "/inbox", "/me", "/admin-settings"];
+
+/**
+ * The entries Enabled Pages lists, grouped by section: every entry but the
+ * unhideable ones and the settings pages that hang off another entry's gear,
+ * which are hidden with the entry they configure.
+ */
+export function hideableSections(): NavSection[] {
+  const gears = new Set(NAV_SECTIONS.flatMap((section) => section.items.flatMap((item) => (item.settings ? [item.settings] : []))));
   return NAV_SECTIONS.map((section) => ({
     ...section,
-    items: section.items.filter((entry) => entry.visible?.(access) ?? true),
+    items: section.items.filter((item) => !UNHIDEABLE_HREFS.includes(item.href) && !gears.has(item.href)),
+  })).filter((section) => section.items.length > 0);
+}
+
+/**
+ * The sections `access` may see, each holding only the entries it may see and
+ * that no administrator has hidden (`hidden`: hrefs; hiding an entry hides the
+ * settings page its gear leads to as well).
+ */
+export function visibleSections(access: Access, hidden: ReadonlySet<string> = new Set()): NavSection[] {
+  const gone = new Set<string>();
+  for (const section of NAV_SECTIONS) {
+    for (const item of section.items) {
+      if (hidden.has(item.href) && !UNHIDEABLE_HREFS.includes(item.href)) {
+        gone.add(item.href);
+        if (item.settings) gone.add(item.settings);
+      }
+    }
+  }
+  return NAV_SECTIONS.map((section) => ({
+    ...section,
+    items: section.items.filter((entry) => !gone.has(entry.href) && (entry.visible?.(access) ?? true)),
   })).filter((section) => section.items.length > 0);
 }
 

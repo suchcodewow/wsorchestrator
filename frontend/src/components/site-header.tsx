@@ -6,6 +6,7 @@ import { TourControls } from "@/components/tour/tour-controls";
 import { Button } from "@/components/ui/button";
 import { UserMenu } from "@/components/user-menu";
 import { buildInfo, deploymentEnvironment } from "@/lib/build-info";
+import { hiddenPageHrefs } from "@/lib/hidden-pages";
 import { getUserPreferences } from "@/lib/user-preferences";
 import { cn } from "@/lib/utils";
 import { VenetianMask } from "lucide-react";
@@ -87,6 +88,7 @@ export async function SiteHeader({
                 email={session.user.email ?? ""}
                 image={session.user.image ?? null}
                 access={session.user.access}
+                hiddenPages={[...(await hiddenPageHrefs())]}
                 initialTheme={themePreference}
                 build={buildInfo()}
                 impersonator={session.impersonator ?? null}

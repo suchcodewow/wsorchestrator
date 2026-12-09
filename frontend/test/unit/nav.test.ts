@@ -13,7 +13,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { NAV_SECTIONS, isNavItemActive, navItemAt, visibleSections, type NavItem } from "@/lib/nav";
+import { NAV_SECTIONS, UNHIDEABLE_HREFS, hideableSections, isNavItemActive, navItemAt, visibleSections, type NavItem } from "@/lib/nav";
 import { WORKSHOP_SETTINGS_TABS, visibleWorkshopSettingsTabs } from "@/app/(app)/workshop-settings/tabs";
 import { MY_SETTINGS_TABS, visibleMySettingsTabs } from "@/app/(app)/me/tabs";
 import { canUseWorkshops } from "@/lib/roles";
@@ -266,5 +266,36 @@ describe("settings gears", () => {
     for (const item of NAV_SECTIONS.flatMap((s) => s.items)) {
       if (item.settings) assert.ok(navItemAt(item.settings), `${item.label}: no entry at ${item.settings}`);
     }
+  });
+});
+
+describe("hidden pages", () => {
+  const platform = PERSONAS.platform;
+  const labels = (hidden: string[]) => visibleSections(platform, new Set(hidden)).flatMap((s) => s.items.map((i) => i.label));
+
+  test("hiding an entry takes it and the settings its gear leads to out of the sidebar", () => {
+    const shown = labels([]);
+    assert.ok(shown.includes("Presentations"));
+    assert.ok(!labels(["/presentations"]).includes("Presentations"));
+    assert.ok(shown.includes("Games") && shown.includes("Games settings"));
+    const without = labels(["/games"]);
+    assert.ok(!without.includes("Games") && !without.includes("Games settings"));
+  });
+
+  test("a heading left with nothing under it goes too", () => {
+    const events = visibleSections(platform, new Set(["/events"])).map((s) => s.heading);
+    assert.ok(!events.includes("Events"));
+  });
+
+  test("the pages everyone needs cannot be hidden", () => {
+    assert.deepEqual(labels(UNHIDEABLE_HREFS.slice()), labels([]));
+  });
+
+  test("Enabled Pages lists each hideable entry once, and never an unhideable one or a gear's settings page", () => {
+    const hrefs = hideableSections().flatMap((s) => s.items.map((i) => i.href));
+    assert.equal(new Set(hrefs).size, hrefs.length);
+    assert.ok(hrefs.includes("/presentations"));
+    for (const href of UNHIDEABLE_HREFS) assert.ok(!hrefs.includes(href), href);
+    assert.ok(!hrefs.includes("/games-settings"));
   });
 });
