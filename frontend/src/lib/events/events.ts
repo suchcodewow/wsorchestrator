@@ -183,9 +183,11 @@ export async function staffOf(eventId: string): Promise<EventStaffMember[]> {
     .select({
       email: additionalStaff.email,
       level: additionalStaff.level,
+      // `additional_staff.email` is written out: a column interpolated here prints bare, and inside the
+      // subquery a bare `email` is the employee's own, so everyone got the first employee's name.
       name: sql<string | null>`coalesce(
-        (select e.full_name from ${employees} e where e.email = ${additionalStaff.email} order by e.active desc limit 1),
-        (select nullif(u.name, '') from ${users} u where lower(u.email) = ${additionalStaff.email} limit 1))`,
+        (select e.full_name from ${employees} e where e.email = additional_staff.email order by e.active desc limit 1),
+        (select nullif(u.name, '') from ${users} u where lower(u.email) = additional_staff.email limit 1))`,
     })
     .from(additionalStaff)
     .where(eq(additionalStaff.eventId, eventId))
