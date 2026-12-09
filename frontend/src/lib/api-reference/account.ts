@@ -861,6 +861,37 @@ export const ACCOUNT_GROUPS: EndpointGroup[] = [
           { status: 409, error: "fixed_schedule", when: "the job's schedule is set in Terraform" },
         ],
       },
+      {
+        method: "GET",
+        path: "/api/settings/enabled-pages",
+        summary: "Lists the sidebar pages that can be hidden, and whether each is shown.",
+        access: "platform",
+        token: true,
+        notes:
+          "In sidebar order, one entry per page. Welcome, My inbox, My settings and Admin Settings are never listed: they cannot be hidden. A page's settings page is hidden with it and has no entry of its own. enabled is false for a page hidden from everyone's menus; its address still opens.",
+        returns: "{ pages: { href: string, label: string, section: string, enabled: boolean }[] }",
+      },
+      {
+        method: "PATCH",
+        path: "/api/settings/enabled-pages",
+        summary: "Hides a sidebar page for everyone, or shows it again.",
+        access: "platform",
+        token: true,
+        notes:
+          "Takes the page out of the sidebar and the account menu on the next page load. It does not block the page: anyone with its address can still open it.",
+        body: {
+          kind: "json",
+          fields: [
+            { name: "href", type: "string", required: true, note: "a page's href, as GET /api/settings/enabled-pages lists it" },
+            { name: "enabled", type: "boolean", required: true, note: "false hides it, true shows it" },
+          ],
+        },
+        returns: "{ ok: true }",
+        errors: [
+          { status: 400, error: "invalid_body", when: "href is not a string, or enabled is not true or false" },
+          { status: 404, error: "not_found", when: "no such page, or one that cannot be hidden" },
+        ],
+      },
     ],
   },
 ];

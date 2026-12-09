@@ -14,6 +14,8 @@ export type TabItem = {
   Icon: LucideIcon;
   /** How many the tab holds, shown after its label. */
   count?: number;
+  /** Other paths that count as this tab, for a tab that opens the first of several pages. */
+  also?: readonly string[];
 };
 
 export function TabNav({ tabs, label }: { tabs: readonly TabItem[]; label: string }) {
@@ -25,8 +27,8 @@ export function TabNav({ tabs, label }: { tabs: readonly TabItem[]; label: strin
   // the content below (mb-6); framed, the heading is hidden, so no pull-up.
   return (
     <nav className="-mt-4 mb-6 flex flex-wrap gap-1 border-b framed:mt-0" aria-label={label} data-tab-nav="">
-      {tabs.map(({ href, label: text, Icon, count }) => {
-        const active = pathname === href || pathname.startsWith(`${href}/`);
+      {tabs.map(({ href, label: text, Icon, count, also = [] }) => {
+        const active = [href, ...also].some((path) => pathname === path || pathname.startsWith(`${path}/`));
         const starred = favorites?.has(href) ?? false;
         return (
           <div

@@ -228,6 +228,7 @@ export function UserMenu({
   signOutAction,
   impersonator = null,
   accountOnly = false,
+  hiddenPages = [],
   variant = "header",
 }: {
   name: string | null;
@@ -239,6 +240,8 @@ export function UserMenu({
   signOutAction: () => Promise<void>;
   impersonator?: Impersonator | null;
   accountOnly?: boolean;
+  /** Hrefs an administrator has hidden from the menus for everyone. */
+  hiddenPages?: string[];
   variant?: MenuVariant;
 }) {
   const [theme, setTheme] = useState<ThemePreference>(initialTheme);
@@ -256,7 +259,7 @@ export function UserMenu({
   }
 
   const badges = accessBadges(access);
-  const sections = accountOnly ? [] : visibleSections(access);
+  const sections = accountOnly ? [] : visibleSections(access, new Set(hiddenPages));
 
   return (
     <DropdownMenu>

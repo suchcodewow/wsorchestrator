@@ -10,6 +10,7 @@ import { AppSidebar } from "@/components/app-sidebar";
 import { SiteHeader } from "@/components/site-header";
 import { TourProvider } from "@/components/tour/tour-provider";
 import { buildInfo } from "@/lib/build-info";
+import { hiddenPageHrefs } from "@/lib/hidden-pages";
 import { SIDEBAR_COOKIE, parseSidebarState } from "@/lib/sidebar";
 import { getUserPreferences } from "@/lib/user-preferences";
 import { cn } from "@/lib/utils";
@@ -37,7 +38,7 @@ export async function AppShell({
     );
   }
 
-  const { themePreference, favoriteTabs } = await getUserPreferences();
+  const [{ themePreference, favoriteTabs }, hiddenPages] = await Promise.all([getUserPreferences(), hiddenPageHrefs()]);
   const collapsed = parseSidebarState((await cookies()).get(SIDEBAR_COOKIE)?.value) === "collapsed";
 
   const pane = scroll === "pane";
@@ -56,6 +57,7 @@ export async function AppShell({
               email={user.email ?? ""}
               image={user.image ?? null}
               access={user.access}
+              hiddenPages={[...hiddenPages]}
               initialTheme={themePreference}
               build={buildInfo()}
               impersonator={session.impersonator ?? null}

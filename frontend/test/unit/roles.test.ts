@@ -141,6 +141,7 @@ const POLICY: Record<string, { actual: Check; expected: Check }> = {
   canManageConnectors: { actual: roles.canManageConnectors, expected: platformOnly },
   canManageTestGroup: { actual: roles.canManageTestGroup, expected: platformOnly },
   canManageTimedJobs: { actual: roles.canManageTimedJobs, expected: platformOnly },
+  canManageEnabledPages: { actual: roles.canManageEnabledPages, expected: platformOnly },
   canManagePeopleSources: { actual: roles.canManagePeopleSources, expected: platformOnly },
   canViewAuditTrail: { actual: roles.canViewAuditTrail, expected: platformOnly },
   canImpersonate: { actual: roles.canImpersonate, expected: platformOnly },

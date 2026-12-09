@@ -1,7 +1,7 @@
 /** The icon a favorite shows in the sidebar: its sidebar entry's, or the tab's own. */
 
 import type { LucideIcon } from "lucide-react";
-import { ADMIN_SETTINGS_TABS } from "@/app/(app)/admin-settings/tabs";
+import { ADMIN_SETTINGS_PAGES, ADMIN_SETTINGS_TABS } from "@/app/(app)/admin-settings/tabs";
 import { EVALS_SETTINGS_TABS } from "@/app/(app)/evals-settings/tabs";
 import { EVALS_TABS } from "@/app/(app)/evals/tabs";
 import { DIAGNOSTIC_SETTINGS_TABS } from "@/app/(app)/diagnostic-settings/tabs";
@@ -20,6 +20,7 @@ import { navItemAt } from "@/lib/nav";
 const TAB_ICONS = new Map<string, LucideIcon>(
   [
     ...ADMIN_SETTINGS_TABS,
+    ...ADMIN_SETTINGS_PAGES,
     ...ACTIVE_BOOTCAMP_TABS,
     ...EVALS_SETTINGS_TABS,
     ...EVALS_TABS,

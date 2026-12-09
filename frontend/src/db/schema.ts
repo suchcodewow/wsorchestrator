@@ -649,6 +649,17 @@ export const ALLOWED_DOMAIN_LIMITS = { domain: 253, note: 200 } as const;
 
 export type AllowedEmailDomain = typeof allowedEmailDomains.$inferSelect;
 
+/**
+ * The sidebar pages an administrator has hidden for everyone, by the href of
+ * their `nav.ts` entry; see `src/lib/hidden-pages.ts`. A page with no row is
+ * shown. Hiding only takes the entry out of the menus: the page still opens.
+ */
+export const hiddenPages = pgTable("hidden_pages", {
+  href: text("href").primaryKey(),
+  hiddenBy: text("hidden_by").references(() => users.id, { onDelete: "set null" }),
+  hiddenAt: timestamp("hidden_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** The sites allowed to show the app in a frame; see `src/lib/frame-domains.ts`. */
 export const allowedFrameDomains = pgTable(
   "allowed_frame_domains",
