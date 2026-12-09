@@ -20,10 +20,10 @@
 import "server-only";
 
 import { and, asc, desc, eq, lt, ne, sql } from "drizzle-orm";
+import { employeeName } from "@/lib/employee-name";
 import { db } from "@/db";
 import {
   IRIS_SETTINGS_KEYS,
-  employees,
   irisAttempts,
   irisReminderMessages,
   irisReminderRuns,
@@ -123,7 +123,7 @@ export async function dueParticipants(): Promise<{ assigned: SubjectKey[]; due: 
       from (${await participantEmails()}) p
       left join ${users} u on lower(u.email) = p.email
       left join lateral (
-        select e.full_name from ${employees} e where e.email = p.email order by e.active desc limit 1
+        select ${employeeName(sql`p.email`)} as full_name
       ) emp on true
       left join ${irisAttempts} a
         on a.user_id = u.id and a.mode = 'live' and a.form = 'A' and a.subject in (${inAssigned})

@@ -13,6 +13,7 @@
 
 import "server-only";
 import { eq, sql, type SQL } from "drizzle-orm";
+import { employeeName } from "@/lib/employee-name";
 import { db } from "@/db";
 import { IRIS_SETTINGS_KEYS, employees, irisAttempts, irisParticipants, irisSettings, irisTakers, users } from "@/db/schema";
 import { rsvpedForBootcamp } from "@/lib/evals/current-cohort";
@@ -141,7 +142,7 @@ export async function listParticipants(query: ListQuery<IrisParticipantSort>, fo
       from (${await participantsSql()}) p
       left join ${users} u on lower(u.email) = p.email
       left join lateral (
-        select e.full_name from ${employees} e where e.email = p.email order by e.active desc limit 1
+        select ${employeeName(sql`p.email`)} as full_name
       ) emp on true
       left join ${irisTakers} t on t.user_id = u.id
       left join lateral (
@@ -207,7 +208,7 @@ export async function listRecords(query: ListQuery<IrisRecordSort>, form: Form):
       from ${users} u
       left join (${await participantsSql()}) p on p.email = lower(u.email)
       left join lateral (
-        select e.full_name from ${employees} e where e.email = lower(u.email) order by e.active desc limit 1
+        select ${employeeName(sql`u.email`)} as full_name
       ) emp on true
       left join ${irisTakers} t on t.user_id = u.id
       left join lateral (

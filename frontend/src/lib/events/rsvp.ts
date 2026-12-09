@@ -20,10 +20,10 @@ import "server-only";
 
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
+import { employeeName } from "@/lib/employee-name";
 import { db } from "@/db";
 import {
   EVENT_LIMITS,
-  employees,
   eventRoster,
   eventRosterTracks,
   eventRsvpResponses,
@@ -461,7 +461,7 @@ const SORT = {
 const latestRsvps = (eventId: string) => sql`
   select distinct on (v.email) v.email, v.attending, v.local, v.decline_reason, v.answers, v.hotel_arrival::text as hotel_arrival, v.hotel_departure::text as hotel_departure, v.submitted_at,
          coalesce(
-           (select nullif(e.full_name, '') from ${employees} e where e.email = v.email order by e.active desc limit 1),
+           ${employeeName(sql`v.email`)},
            (select nullif(trim(r.first_name || ' ' || r.last_name), '') from ${eventRoster} r where r.event_id = v.event_id and r.email = v.email),
            v.email) as name
     from ${eventRsvpResponses} v
