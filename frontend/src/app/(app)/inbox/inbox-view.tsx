@@ -1,7 +1,8 @@
 "use client";
 
 /**
- * Two lists under one search: the checklist items this person owns, which
+ * What this person still has to do (an RSVP, a form, a survey, the
+ * Diagnostic), then two lists under one search: the checklist items this person owns, which
  * they tick here, and everywhere they are tagged — a session comment, a
  * checklist item, or an eVals score's comment. Each sorts and pages on its
  * own (`items.*` and `mentions.*` in the URL); the Open, Done and All pills
@@ -16,6 +17,7 @@ import { ChevronRight } from "lucide-react";
 import { MentionText } from "@/components/mention-text";
 import { HEADER_ROW, LINK_ROW, Pager, PlainHeader, SortHeader, TableSearch, useRowLink } from "@/components/data-table";
 import { CHECKLIST_STATUSES, type ChecklistStatus, type MyChecklistSort, type MyMentionSort } from "@/lib/list-specs";
+import { TODO_KIND_LABELS, type InboxTodo } from "@/lib/inbox-todo-values";
 import type { MyMentionRow } from "@/lib/mention-store";
 import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
@@ -68,6 +70,7 @@ function useStatusFilter() {
 }
 
 export function InboxView({
+  todos,
   itemQuery,
   mentionQuery,
   status,
@@ -79,6 +82,8 @@ export function InboxView({
   canOpenSchedules,
   scoringBootcampId,
 }: {
+  /** Everything outside a checklist this person has yet to do. */
+  todos: InboxTodo[];
   itemQuery: ListQuery<MyChecklistSort>;
   mentionQuery: ListQuery<MyMentionSort>;
   status: ChecklistStatus;
@@ -149,12 +154,44 @@ export function InboxView({
       <motion.div variants={riseChild} className="space-y-1.5">
         <h1 className="text-3xl font-medium tracking-tight">My inbox</h1>
         <p className="text-sm text-muted-foreground">
+          <span className="font-medium text-foreground tabular-nums">{todos.length.toLocaleString()}</span> to do ·{" "}
           <span className="font-medium text-foreground tabular-nums">{open.toLocaleString()}</span> checklist item
           {open === 1 ? "" : "s"} to do · <span className="font-medium text-foreground tabular-nums">{mentionTotal.toLocaleString()}</span>{" "}
           tag
           {mentionTotal === 1 ? "" : "s"} of {viewerEmail || "you"}
         </p>
       </motion.div>
+
+      <motion.section variants={riseChild} className="space-y-3">
+        <h2 className="text-lg font-medium">To do</h2>
+        <div className="overflow-hidden rounded-2xl border bg-card shadow-sm">
+          {todos.length === 0 ? (
+            <p className="px-5 py-8 text-center text-sm text-muted-foreground">Nothing to do.</p>
+          ) : (
+            <table className="w-full text-sm">
+              <tbody>
+                {todos.map((todo) => (
+                  <tr key={`${todo.kind}:${todo.id}`} className={LINK_ROW} onClick={rowLink(todo.href)}>
+                    <td className="w-36 px-5 py-2.5 align-top whitespace-nowrap text-muted-foreground">{TODO_KIND_LABELS[todo.kind]}</td>
+                    <td className="px-5 py-2.5 align-top">
+                      <Link href={todo.href} className="font-medium group-hover:underline">
+                        {todo.title}
+                      </Link>
+                      <div className="text-xs text-muted-foreground">{todo.detail}</div>
+                    </td>
+                    <td className="px-5 py-2.5 text-right align-top whitespace-nowrap text-muted-foreground tabular-nums">
+                      {todo.due ? dateLabel(todo.due) : ""}
+                    </td>
+                    <td className="w-10 px-3 py-2.5 align-top">
+                      <ChevronRight className="size-4 text-muted-foreground group-hover:text-foreground" />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </motion.section>
 
       <motion.div variants={riseChild}>
         <TableSearch value={itemQuery.q} placeholder="Search items and tags" label="Search your inbox" />

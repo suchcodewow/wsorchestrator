@@ -3,16 +3,31 @@
 /**
  * Mimir's hands-on experiences: short, pretend stretches of someone's job,
  * listed one to a row. Each opens in a window that fills the browser, the way
- * Mimir's videos do. Nothing is kept: closing the window ends the run, and
- * opening it again starts over.
+ * Mimir's videos do. Which one is open is kept in the address bar, so a
+ * refresh stays on it. The two developer experiences also keep their progress in
+ * the browser, so a refresh puts the learner back on the step they left; the
+ * others start over.
  */
 
-import { useState, type ReactNode } from "react";
-import { Building2, ChevronRight, Infinity as InfinityIcon, Laptop, Presentation, ShieldAlert, Timer, type LucideIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { confirmDialog } from "@/components/ui/confirm";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { CodeLabView } from "./code-lab-view";
-import { EnterpriseDevView } from "./enterprise-dev-view";
+import {
+  Building2,
+  ChevronRight,
+  Infinity as InfinityIcon,
+  Laptop,
+  Presentation,
+  RotateCcw,
+  ShieldAlert,
+  Timer,
+  type LucideIcon,
+} from "lucide-react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useRef, useState, type ReactNode } from "react";
+import { CodeLabView, codeLabProgressKey } from "./code-lab-view";
+import { EnterpriseDevView, enterpriseDevProgressKey } from "./enterprise-dev-view";
 import { SecurityTeamView } from "./security-team-view";
 import { SlideReviewView } from "./slide-review-view";
 
@@ -24,8 +39,10 @@ type Experience = {
   /** Drawn beside `minutes`: a clock unless the experience has no end. */
   MinutesIcon?: LucideIcon;
   Icon: LucideIcon;
+  /** Where the experience saves its progress, if it does, so a reset can clear it. */
+  progressKey?: (author: string) => string;
   /** The experience itself, for the person signed in. */
-  render: (author: string) => ReactNode;
+  render: (author: string, close: () => void) => ReactNode;
   /** Uses the window's whole width rather than the reading column, for a slide read at the largest size the screen allows. */
   wide?: boolean;
 };
@@ -38,16 +55,18 @@ const EXPERIENCES: Experience[] = [
       "Pick up a ticket at the Greenleaf Shop and take it all the way to production: change the code, commit, push, open a pull request and merge it.",
     minutes: "5–7 minutes",
     Icon: Laptop,
+    progressKey: codeLabProgressKey,
     render: (author) => <CodeLabView author={author} />,
   },
   {
     id: "enterprise-developer",
     name: "Day in the Life: Enterprise Developer",
     summary:
-      "Try the Developer experience first. Then make one small change at Globalcorp and get it to production, through a failed build, the wiki, ServiceNow, Jira and a sprint that runs out.",
+      "Switch it up to working as a developer in the massive Globalcorp company.  Make a change and experience all of the wonders and joy of getting your change built and deployed in a giant organization.",
     minutes: "10–12 minutes",
     Icon: Building2,
-    render: (author) => <EnterpriseDevView author={author} />,
+    progressKey: enterpriseDevProgressKey,
+    render: (author, close) => <EnterpriseDevView author={author} onExit={close} />,
   },
   {
     id: "security",
@@ -72,8 +91,33 @@ const EXPERIENCES: Experience[] = [
 ];
 
 export function ExperiencesView({ author }: { author: string }) {
-  const [openId, setOpenId] = useState<string | null>(null);
-  const open = EXPERIENCES.find((e) => e.id === openId);
+  // The open experience is in the address bar (?experience=id), so a refresh stays on it and its link can be shared.
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const open = EXPERIENCES.find((e) => e.id === params.get("experience"));
+  // Bumping the run remounts the experience, which starts it again from step 1.
+  const [run, setRun] = useState(0);
+  const scroller = useRef<HTMLDivElement>(null);
+  const reset = async () => {
+    if (!open) return;
+    const ok = await confirmDialog({
+      title: "Reset this experience?",
+      description: "Your progress is cleared and you start again from step 1.",
+      confirmLabel: "Reset",
+      destructive: true,
+    });
+    if (!ok) return;
+    try {
+      const key = open.progressKey?.(author);
+      if (key) localStorage.removeItem(key);
+    } catch {
+      // Storage blocked: there was nothing saved to clear.
+    }
+    setRun((r) => r + 1);
+    scroller.current?.scrollTo({ top: 0 });
+  };
+  const setOpenId = (id: string | null) => router.replace(id ? `${pathname}?experience=${id}` : pathname, { scroll: false });
 
   return (
     <>
@@ -111,9 +155,15 @@ export function ExperiencesView({ author }: { author: string }) {
             {/* Tall enough that the dialog's close button sits centred beside the title. */}
             <div className="flex min-h-16 items-center border-b px-6 pr-16">
               <DialogTitle>{open.name}</DialogTitle>
+              <Button variant="outline" size="sm" className="ml-4" onClick={reset}>
+                <RotateCcw />
+                Reset experience
+              </Button>
             </div>
-            <div className="overflow-y-auto px-6 py-6">
-              <div className={cn("mx-auto", !open.wide && "max-w-7xl")}>{open.render(author)}</div>
+            <div ref={scroller} className="overflow-y-auto px-6 py-6">
+              <div key={run} className={cn("mx-auto", !open.wide && "max-w-7xl")}>
+                {open.render(author, () => setOpenId(null))}
+              </div>
             </div>
           </DialogContent>
         </Dialog>

@@ -19,7 +19,7 @@ export const BUILD_STACK = "Node.js 20 with npm";
 export const TICKET = {
   id: "STORE-2291",
   title: "Lower the free-shipping threshold to $50",
-  from: "Priya, Product",
+  from: "Michael, Product",
   body: "Finance signed off on free shipping from $50 for the holiday push. Can we update the banner on the home page?",
 };
 
@@ -52,12 +52,13 @@ export const sprintOf = (day: number) => Math.floor((day - 1) / SPRINT_DAYS) + 1
 /** The first business day of a sprint. */
 export const sprintStart = (sprint: number) => (sprint - 1) * SPRINT_DAYS + 1;
 
-/** How the sprint's bar is coloured: on track, cutting it close, or late. */
-export function sprintHealth(day: number, sprint = 1): "on-track" | "at-risk" | "late" {
-  const into = day - sprintStart(sprint) + 1;
-  if (into > SPRINT_DAYS) return "late";
-  return into > 6 ? "at-risk" : "on-track";
+/** How the sprint's bar is coloured: on track until the work runs past the sprint's last day, then late. */
+export function sprintHealth(day: number, sprint = 1): "on-track" | "late" {
+  return day - sprintStart(sprint) + 1 > SPRINT_DAYS ? "late" : "on-track";
 }
+
+/** The first business day the bar turns orange, as trouble sets in: Wednesday, March 10. */
+export const WARNING_DAY = 8;
 
 /** The business day each part of the story happens on. */
 export const DAYS = {
@@ -479,6 +480,8 @@ export type Field = {
   guide: string | null;
   /** Whether what was entered will do. A field without one only has to be filled in. */
   ok?: (value: string) => boolean;
+  /** Left out of the guide's list beside the form, though it is still required: the learner has to work it out. */
+  unlisted?: boolean;
 };
 
 const has =
@@ -498,11 +501,18 @@ export function firstTicketFields(caller: string): Field[] {
     { id: "category", label: "Category", kind: "select", options: CATEGORIES, guide: "Software", ok: is("Software") },
     { id: "subcategory", label: "Subcategory", kind: "select", options: SUBCATEGORIES, guide: "Build failure", ok: is("Build failure") },
     { id: "ci", label: "Configuration item", kind: "text", guide: "storefront-web", ok: has("storefront") },
-    { id: "impact", label: "Impact", kind: "select", options: LEVELS, guide: "3 - Low", ok: is("3 - Low") },
-    { id: "urgency", label: "Urgency", kind: "select", options: LEVELS, guide: "2 - Medium", ok: is("2 - Medium") },
-    { id: "short", label: "Short description", kind: "text", guide: "My build failed", ok: has("build") },
-    { id: "description", label: "Description", kind: "textarea", guide: "My build is failing. Can someone help?", ok: has("build") },
-    { id: "group", label: "Assignment group", kind: "select", options: ASSIGNMENT_GROUPS, guide: null },
+    { id: "impact", unlisted: true, label: "Impact", kind: "select", options: LEVELS, guide: "3 - Low", ok: is("3 - Low") },
+    { id: "urgency", unlisted: true, label: "Urgency", kind: "select", options: LEVELS, guide: "2 - Medium", ok: is("2 - Medium") },
+    { id: "short", unlisted: true, label: "Short description", kind: "text", guide: "My build failed", ok: has("build") },
+    {
+      id: "description",
+      unlisted: true,
+      label: "Description",
+      kind: "textarea",
+      guide: "My build is failing. Can someone help?",
+      ok: has("build"),
+    },
+    { id: "group", unlisted: true, label: "Assignment group", kind: "select", options: ASSIGNMENT_GROUPS, guide: null },
   ];
 }
 
@@ -520,17 +530,26 @@ export function secondTicketFields(caller: string): Field[] {
       ok: is("Builds (Platform)"),
     },
     { id: "ci", label: "Configuration item", kind: "text", guide: "storefront-web", ok: has("storefront") },
-    { id: "impact", label: "Impact", kind: "select", options: LEVELS, guide: "3 - Low", ok: is("3 - Low") },
-    { id: "urgency", label: "Urgency", kind: "select", options: LEVELS, guide: "2 - Medium", ok: is("2 - Medium") },
-    { id: "short", label: "Short description", kind: "text", guide: `Build fails with ${ERROR_CODE}`, ok: has(ERROR_CODE) },
+    { id: "impact", unlisted: true, label: "Impact", kind: "select", options: LEVELS, guide: "3 - Low", ok: is("3 - Low") },
+    { id: "urgency", unlisted: true, label: "Urgency", kind: "select", options: LEVELS, guide: "2 - Medium", ok: is("2 - Medium") },
+    { id: "short", unlisted: true, label: "Short description", kind: "text", guide: `Build fails with ${ERROR_CODE}`, ok: has(ERROR_CODE) },
     {
       id: "description",
+      unlisted: true,
       label: "Description",
       kind: "textarea",
       guide: `Build #88412 fails at sbom-sign with ${ERROR_CODE}. Stack: ${BUILD_STACK}. Previous ticket ${FIRST_TICKET}.`,
       ok: has(ERROR_CODE, "node"),
     },
-    { id: "group", label: "Assignment group", kind: "select", options: ASSIGNMENT_GROUPS, guide: RIGHT_GROUP, ok: is(RIGHT_GROUP) },
+    {
+      id: "group",
+      unlisted: true,
+      label: "Assignment group",
+      kind: "select",
+      options: ASSIGNMENT_GROUPS,
+      guide: RIGHT_GROUP,
+      ok: is(RIGHT_GROUP),
+    },
   ];
 }
 
@@ -563,6 +582,7 @@ export function jiraFields(reporter: string): Field[] {
     { id: "reporter", label: "Reporter", kind: "text", fixed: reporter, guide: null },
     {
       id: "type",
+      unlisted: true,
       label: "Issue type",
       kind: "select",
       options: ISSUE_TYPES,
@@ -571,9 +591,10 @@ export function jiraFields(reporter: string): Field[] {
     },
     { id: "summary", label: "Summary", kind: "text", guide: `Deploy storefront-web for ${TICKET.id}`, ok: has("storefront") },
     { id: "app", label: "Application ID (CMDB)", kind: "text", guide: "APP-00417", ok: is("APP-00417") },
-    { id: "env", label: "Target environment", kind: "select", options: ENVIRONMENTS, guide: "PROD-US", ok: is("PROD-US") },
+    { id: "env", unlisted: true, label: "Target environment", kind: "select", options: ENVIRONMENTS, guide: "PROD-US", ok: is("PROD-US") },
     {
       id: "buildType",
+      unlisted: true,
       label: "Build type",
       kind: "select",
       options: BUILD_TYPES,
@@ -583,7 +604,7 @@ export function jiraFields(reporter: string): Field[] {
     { id: "artifact", label: "Artifact version", kind: "text", guide: "storefront-web:1.48.0+b88419", ok: has("1.48.0") },
     { id: "stack", label: "Build stack", kind: "text", guide: BUILD_STACK, ok: has("node") },
     { id: "snow", label: "Related ServiceNow ticket", kind: "text", guide: SECOND_TICKET, ok: has(SECOND_TICKET) },
-    { id: "window", label: "Deployment window", kind: "select", options: WINDOWS, guide: WINDOWS[0]!, ok: is(WINDOWS[0]!) },
+    { id: "window", unlisted: true, label: "Deployment window", kind: "select", options: WINDOWS, guide: WINDOWS[0]!, ok: is(WINDOWS[0]!) },
     { id: "risk", label: "Change risk", kind: "select", options: RISKS, guide: "Low-Medium", ok: is("Low-Medium") },
     { id: "rollback", label: "Rollback plan", kind: "textarea", guide: "Redeploy storefront-web:1.47.2", ok: has("1.47") },
   ];
