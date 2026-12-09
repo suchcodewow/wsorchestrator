@@ -9,8 +9,10 @@
  * others start over.
  */
 
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useRef, useState, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { confirmDialog } from "@/components/ui/confirm";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { cn } from "@/lib/utils";
 import {
   Building2,
   ChevronRight,
@@ -22,10 +24,8 @@ import {
   Timer,
   type LucideIcon,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { confirmDialog } from "@/components/ui/confirm";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { cn } from "@/lib/utils";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useRef, useState, type ReactNode } from "react";
 import { CodeLabView, codeLabProgressKey } from "./code-lab-view";
 import { EnterpriseDevView, enterpriseDevProgressKey } from "./enterprise-dev-view";
 import { SecurityTeamView } from "./security-team-view";
@@ -42,7 +42,7 @@ type Experience = {
   /** Where the experience saves its progress, if it does, so a reset can clear it. */
   progressKey?: (author: string) => string;
   /** The experience itself, for the person signed in. */
-  render: (author: string) => ReactNode;
+  render: (author: string, close: () => void) => ReactNode;
   /** Uses the window's whole width rather than the reading column, for a slide read at the largest size the screen allows. */
   wide?: boolean;
 };
@@ -62,11 +62,11 @@ const EXPERIENCES: Experience[] = [
     id: "enterprise-developer",
     name: "Day in the Life: Enterprise Developer",
     summary:
-      "Try the Developer experience first. Then make one small change at Globalcorp and get it to production, through a failed build, the wiki, ServiceNow, Jira and a sprint that runs out.",
+      "Switch it up to working as a developer in the massive Globalcorp company.  Make a change and experience all of the wonders and joy of getting your change built and deployed in a giant organization.",
     minutes: "10–12 minutes",
     Icon: Building2,
     progressKey: enterpriseDevProgressKey,
-    render: (author) => <EnterpriseDevView author={author} />,
+    render: (author, close) => <EnterpriseDevView author={author} onExit={close} />,
   },
   {
     id: "security",
@@ -162,7 +162,7 @@ export function ExperiencesView({ author }: { author: string }) {
             </div>
             <div ref={scroller} className="overflow-y-auto px-6 py-6">
               <div key={run} className={cn("mx-auto", !open.wide && "max-w-7xl")}>
-                {open.render(author)}
+                {open.render(author, () => setOpenId(null))}
               </div>
             </div>
           </DialogContent>
