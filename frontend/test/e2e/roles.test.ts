@@ -310,6 +310,7 @@ const PAGES: Record<string, PageCase> = {
     path: () => "/logistics",
     expect: (a) => (canUseTraining(a) ? { to: LOGISTICS_TABS[0]!.href } : 404),
   },
+  "/logistics/exempt": { path: () => "/logistics/exempt?q=x&sort=stage", expect: gated(canUseTraining) },
   "/logistics/dietary": { path: () => "/logistics/dietary", expect: gated(canUseTraining) },
   "/logistics/guest-judges": {
     path: () => "/logistics/guest-judges?q=x&sort=sessions&leaders.sort=tenure&leaders.group=se&leaders.page=2",
@@ -755,6 +756,8 @@ const ROUTES: RouteCase[] = [
   { method: "GET", path: "/api/cohorts/current?deferred=show", allowed: canUseTraining },
   { method: "GET", path: "/api/cohorts/current/emails?deferred=show", allowed: canUseTraining },
   { method: "GET", path: "/api/cohorts/deferred", allowed: canUseTraining },
+  { method: "GET", path: "/api/cohorts/exempt?q=x&sort=stage", allowed: canUseTraining },
+  { method: "DELETE", path: "/api/cohorts/exempt", allowed: canManageTrainingSettings, body: () => ({}) },
   { method: "POST", path: "/api/cohorts/current/attendees", allowed: canManageTrainingSettings, body: () => ({}) },
   { method: "DELETE", path: "/api/cohorts/current/attendees?email=nobody%40example.test", allowed: canManageTrainingSettings },
   { method: "POST", path: "/api/cohorts/current/registration-link", allowed: canManageTrainingSettings, body: () => ({}) },

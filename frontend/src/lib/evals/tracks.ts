@@ -249,6 +249,26 @@ export async function unpinDeferred(tx: Pick<typeof db, "update"> = db): Promise
 }
 
 /**
+ * Takes someone off Exempt and back to the rules, as `automatic` does, but for
+ * anyone pinned to it, in the org or not. Returns false when they are not
+ * exempt, so a double click or a stale page changes nothing.
+ */
+export async function removeExemption(email: string): Promise<{ ok: true; track: EmployeeTrack | null; fullName: string } | { ok: false }> {
+  const lower = email.trim().toLowerCase();
+  const [person] = await db
+    .select({ fullName: employees.fullName })
+    .from(employees)
+    .where(and(eq(employees.email, lower), eq(employees.trackPinned, true), eq(employees.trackOverride, "exempt")));
+  if (!person) return { ok: false };
+  noteAudit({ target: lower, targetLabel: person.fullName });
+  await unpin(lower);
+  await retrackEmployees([lower]);
+  const [now] = await db.select({ track: employees.track }).from(employees).where(eq(employees.email, lower));
+  noteAudit({ detail: { from: "exempt", to: now?.track ?? "undecided" } });
+  return { ok: true, track: now?.track ?? null, fullName: person.fullName };
+}
+
+/**
  * Sets one org member's track, or an added attendee's, whatever the rules say.
  *
  * Sales, Engineer and Ignored are title lists: picking one puts the person's
@@ -262,7 +282,8 @@ export async function unpinDeferred(tx: Pick<typeof db, "update"> = db): Promise
  * pins just them, and `automatic` gives them back the track they were added on.
  * `personOnly` pins just this person to Sales or Engineer too, leaving their
  * title's list alone: a reply in Slack (`lib/cohorts/team-replies.ts`) is too
- * short a request to move everyone with the title.
+ * short a request to move everyone with the title. It never applies to
+ * Ignored, which a reply sets as the Cohort tab does, on the title's list.
  */
 export async function setTrack(
   actorId: string,
