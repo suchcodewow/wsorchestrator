@@ -1001,6 +1001,7 @@ const ROUTES: RouteCase[] = [
   { method: "POST", path: "/api/intake/defer", allowed: true },
   { method: "POST", path: "/api/intake/attend", allowed: true },
   { method: "GET", path: "/api/me/forms", allowed: true },
+  { method: "GET", path: "/api/me/todos", allowed: true },
   { method: "GET", path: `/api/surveys/${MISSING}`, allowed: true },
   { method: "PUT", path: `/api/surveys/${MISSING}`, allowed: true, body: () => ({}) },
   { method: "GET", path: `/api/superlatives/${MISSING}`, allowed: true },

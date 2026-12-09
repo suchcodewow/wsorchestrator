@@ -299,7 +299,12 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     heading: "Account",
     items: [
-      { href: "/inbox", label: "My inbox", Icon: Inbox, description: "Checklist items you own, and everywhere you're tagged." },
+      {
+        href: "/inbox",
+        label: "My inbox",
+        Icon: Inbox,
+        description: "What you still have to do, checklist items you own, and everywhere you're tagged.",
+      },
       { href: "/me", hasTabs: true, label: "My settings", Icon: UserCog, description: "Your theme, API tokens, and a check of your PC." },
     ],
   },

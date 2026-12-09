@@ -108,8 +108,8 @@ export async function assignedSubjects(): Promise<SubjectKey[]> {
   return OPEN_SUBJECT_KEYS.filter((k) => isLive(approved[k]));
 }
 
-/** Every Participant with at least one assigned subject not finished, and where they stand on each. */
-export async function dueParticipants(): Promise<{ assigned: SubjectKey[]; due: DueParticipant[] }> {
+/** Every Participant with at least one assigned subject not finished, and where they stand on each; `only` narrows it to one address. */
+export async function dueParticipants(only?: string): Promise<{ assigned: SubjectKey[]; due: DueParticipant[] }> {
   const assigned = await assignedSubjects();
   if (assigned.length === 0) return { assigned, due: [] };
   const inAssigned = sql.join(
@@ -127,6 +127,7 @@ export async function dueParticipants(): Promise<{ assigned: SubjectKey[]; due: 
       ) emp on true
       left join ${irisAttempts} a
         on a.user_id = u.id and a.mode = 'live' and a.form = 'A' and a.subject in (${inAssigned})
+     ${only === undefined ? sql`` : sql`where p.email = ${only.toLowerCase()}`}
      group by p.email, u.name, emp.full_name
      order by p.email
      limit ${MAX_DUE}`);
