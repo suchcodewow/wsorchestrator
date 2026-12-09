@@ -289,7 +289,7 @@ export function StepCard({
   className,
 }: {
   title: string;
-  why: React.ReactNode;
+  why?: React.ReactNode;
   info?: React.ReactNode;
   /** Set beside the explanation: the step's `SlidesAnalogy`. */
   aside?: React.ReactNode;
@@ -302,7 +302,7 @@ export function StepCard({
         <div className="min-w-0 grow space-y-3">
           <div className="space-y-1">
             <h2 className="text-lg font-medium tracking-tight">{title}</h2>
-            <p className="max-w-3xl text-sm text-muted-foreground">{why}</p>
+            {why && <p className="max-w-3xl text-sm text-muted-foreground">{why}</p>}
           </div>
           {info}
         </div>

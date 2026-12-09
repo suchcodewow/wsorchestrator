@@ -15,7 +15,6 @@
 import { Button } from "@/components/ui/button";
 import { FloatingField, FloatingTextarea } from "@/components/ui/floating-field";
 import { useRequiredCheck } from "@/components/use-required-check";
-import { diffStats, lineDiff } from "@/lib/mimir/code-lab/diff";
 import { cleanBranchName, fakeHash } from "@/lib/mimir/code-lab/scenario";
 import {
   BUILD_LOG,
@@ -57,15 +56,15 @@ import {
   Loader2,
   Mail,
   Phone,
-  RotateCcw,
   Rocket,
+  RotateCcw,
   Ticket,
   Timer,
   UserRoundCog,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { BrowserFrame, StepCard, Terminal, type LogLine } from "./code-lab-view";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { CodeEditor } from "./code-editor";
+import { BrowserFrame, StepCard, Terminal, type LogLine } from "./code-lab-view";
 import "./code-lab.css";
 import { DiffView } from "./diff-view";
 import "./enterprise-dev.css";
@@ -136,24 +135,110 @@ function markerLabel(stage: Stage, day: number, warRoom: boolean): string {
   }
 }
 
+/** One email that has arrived, as plain data; `emailsFor` turns it into the message. */
+type MailRec = { id: "failed" | "asked" | "number" | "replied" | "wrong" | "retry"; day?: number; text?: string };
+
+/** What is saved between visits. Bump the version when the steps change, so old progress is dropped rather than misread. */
+const PROGRESS_VERSION = 1;
+type Progress = {
+  v: number;
+  stage: Stage;
+  day: number;
+  branch: string | null;
+  code: string;
+  commit: { hash: string; message: string } | null;
+  log: LogLine[];
+  mailRecs: MailRec[];
+  openEmail: string;
+  firstGroup: string;
+  warRoom: boolean;
+};
+
+const STAGES: readonly Stage[] = [
+  "branch",
+  "edit",
+  "commit",
+  "push",
+  "pr",
+  "review",
+  "queued",
+  "failed",
+  "wiki",
+  "ticket1",
+  "waiting",
+  "email-platform",
+  "ticket-number",
+  "ticket-wrong",
+  "ticket2",
+  "retry",
+  "jira",
+  "jira-wait",
+  "deployed",
+  "next-cycle",
+];
+const MAIL_IDS = ["failed", "asked", "number", "replied", "wrong", "retry"];
+
+/** The saved progress, or null if there is none or it isn't something this version wrote. */
+function loadProgress(key: string): Progress | null {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const p = JSON.parse(raw) as Partial<Progress>;
+    const ok =
+      p.v === PROGRESS_VERSION &&
+      STAGES.includes(p.stage as Stage) &&
+      p.stage !== "next-cycle" &&
+      typeof p.day === "number" &&
+      typeof p.code === "string" &&
+      (p.branch === null || typeof p.branch === "string") &&
+      (p.commit === null || (typeof p.commit?.hash === "string" && typeof p.commit.message === "string")) &&
+      Array.isArray(p.log) &&
+      p.log.every((l) => typeof l?.cmd === "string") &&
+      Array.isArray(p.mailRecs) &&
+      p.mailRecs.every((r) => MAIL_IDS.includes(r?.id)) &&
+      typeof p.openEmail === "string" &&
+      typeof p.firstGroup === "string" &&
+      typeof p.warRoom === "boolean";
+    return ok ? (p as Progress) : null;
+  } catch {
+    return null;
+  }
+}
+
+const never = () => () => {};
+
 export function EnterpriseDevView({ author }: { author: string }) {
-  const [stage, setStage] = useState<Stage>("branch");
-  const [day, setDay] = useState<number>(DAYS.code);
-  const [branch, setBranch] = useState<string | null>(null);
-  const [code, setCode] = useState(START_CODE);
-  const [commit, setCommit] = useState<{ hash: string; message: string } | null>(null);
-  const [log, setLog] = useState<LogLine[]>([]);
-  const [emails, setEmails] = useState<Email[]>([]);
-  const [openEmail, setOpenEmail] = useState("");
-  const [firstGroup, setFirstGroup] = useState("");
-  const [warRoom, setWarRoom] = useState(false);
+  // Saved progress lives in the browser, so it can only be read once the page has hydrated; until then, draw nothing
+  // rather than the first step, and the timeline doesn't play a night to catch up.
+  const hydrated = useSyncExternalStore(
+    never,
+    () => true,
+    () => false,
+  );
+  if (!hydrated) return <div className="cl" />;
+  return <EnterpriseDevSession author={author} />;
+}
+
+function EnterpriseDevSession({ author }: { author: string }) {
+  const storageKey = `enterprise-dev-progress:${author}`;
+  const [initial] = useState(() => loadProgress(storageKey));
+  const [stage, setStage] = useState<Stage>(initial?.stage ?? "branch");
+  const [day, setDay] = useState<number>(initial?.day ?? DAYS.code);
+  const [branch, setBranch] = useState<string | null>(initial?.branch ?? null);
+  const [code, setCode] = useState(initial?.code ?? START_CODE);
+  const [commit, setCommit] = useState<{ hash: string; message: string } | null>(initial?.commit ?? null);
+  const [log, setLog] = useState<LogLine[]>(initial?.log ?? []);
+  const [mailRecs, setMailRecs] = useState<MailRec[]>(initial?.mailRecs ?? []);
+  const [openEmail, setOpenEmail] = useState(initial?.openEmail ?? "");
+  const [firstGroup, setFirstGroup] = useState(initial?.firstGroup ?? "");
+  const [warRoom, setWarRoom] = useState(initial?.warRoom ?? false);
   const topRef = useRef<HTMLDivElement>(null);
 
   const nextDay = useCallback(() => setDay((d) => d + 1), []);
   const say = (...lines: LogLine[]) => setLog((l) => [...l, ...lines]);
-  const mail = (...e: Email[]) => {
-    setEmails((all) => [...all, ...e]);
-    setOpenEmail(e.at(-1)!.id);
+  const mail = (...recs: MailRec[]) => {
+    setMailRecs((all) => [...all, ...recs]);
+    setOpenEmail(recs.at(-1)!.id);
   };
   /** Moves on, and brings the new step's top into view: the steps are tall, and the last one's button is at its bottom. */
   const go = (next: Stage, nextDay?: number) => {
@@ -169,11 +254,107 @@ export function EnterpriseDevView({ author }: { author: string }) {
     setCode(START_CODE);
     setCommit(null);
     setLog([]);
-    setEmails([]);
+    setMailRecs([]);
     setOpenEmail("");
     setFirstGroup("");
     setWarRoom(false);
   };
+
+  /** The inbox, rebuilt from what has arrived: the records are plain data, so they can be saved with the rest of the progress. */
+  const emailsFor = (r: MailRec): Email[] => {
+    switch (r.id) {
+      case "failed":
+        return [
+          ...officeEmails(r.day ?? day),
+          {
+            id: "failed",
+            fromName: BOT.name,
+            from: BOT.email,
+            to: "you",
+            subject: "[FAILED] storefront-web build #88412",
+            when: `${shortDateOf(r.day ?? day)}, 4:47 PM`,
+            body: <FailureEmail onGuide={() => go("wiki")} />,
+          },
+        ];
+      case "asked":
+        return [
+          {
+            id: "asked",
+            fromName: "You",
+            from: "you@globalcorp.com",
+            to: PLATFORM.email,
+            subject: "storefront-web build failing since Wednesday",
+            when: `${shortDateOf(r.day ?? day)}, 10:02 AM`,
+            sent: true,
+            body: <p className="whitespace-pre-wrap">{r.text}</p>,
+          },
+        ];
+      case "number":
+        return [
+          {
+            id: "number",
+            fromName: PLATFORM.name,
+            from: PLATFORM.email,
+            to: "you",
+            subject: "RE: storefront-web build failing since Wednesday",
+            when: `${shortDateOf(DAYS.askedForNumber)}, 3:58 PM`,
+            body: <PlatformReply>What’s the ticket number?</PlatformReply>,
+          },
+        ];
+      case "replied":
+        return [
+          {
+            id: "replied",
+            fromName: "You",
+            from: "you@globalcorp.com",
+            to: PLATFORM.email,
+            subject: "RE: storefront-web build failing since Wednesday",
+            when: `${shortDateOf(r.day ?? day)}, 4:01 PM`,
+            sent: true,
+            body: <p className="whitespace-pre-wrap">{r.text}</p>,
+          },
+        ];
+      case "wrong":
+        return [
+          {
+            id: "wrong",
+            fromName: PLATFORM.name,
+            from: PLATFORM.email,
+            to: "you",
+            subject: `RE: storefront-web build failing since Wednesday`,
+            when: `${shortDateOf(DAYS.ticketWrong)}, 11:20 AM`,
+            body: <WrongTicketReply group={firstGroup} />,
+          },
+        ];
+      case "retry":
+        return [
+          {
+            id: "retry",
+            fromName: PLATFORM.name,
+            from: PLATFORM.email,
+            to: "you",
+            subject: `${SECOND_TICKET}: storefront-web build`,
+            when: `${shortDateOf(DAYS.retryBuild)}, 2:15 PM`,
+            body: <PlatformReply>Try your build again.</PlatformReply>,
+          },
+        ];
+    }
+  };
+  const emails = mailRecs.flatMap(emailsFor);
+
+  // Progress survives a reload: every change is saved, per person, and nothing is kept once the run is over
+  // (the last step offers a fresh start).
+  useEffect(() => {
+    try {
+      if (stage === "next-cycle") localStorage.removeItem(storageKey);
+      else {
+        const progress: Progress = { v: PROGRESS_VERSION, stage, day, branch, code, commit, log, mailRecs, openEmail, firstGroup, warRoom };
+        localStorage.setItem(storageKey, JSON.stringify(progress));
+      }
+    } catch {
+      // Storage full or blocked: the experience still works, it just won't survive a reload.
+    }
+  }, [storageKey, stage, day, branch, code, commit, log, mailRecs, openEmail, firstGroup, warRoom]);
 
   const sprint = stage === "next-cycle" ? sprintOf(NEXT_CYCLE_DAY) : 1;
   const mailbox = (children?: ReactNode) => (
@@ -184,7 +365,7 @@ export function EnterpriseDevView({ author }: { author: string }) {
 
   return (
     <div className="cl space-y-5">
-      <div className="sticky -top-6 z-20 -mx-1 bg-background/95 px-1 pt-1 pb-2 backdrop-blur-sm">
+      <div className="sticky -top-6 z-20 ml-[calc(50%-50cqw)] w-[100cqw]">
         <SprintTimeline day={day} sprint={sprint} label={markerLabel(stage, day, warRoom)} />
       </div>
       <div ref={topRef} className="scroll-mt-40" />
@@ -273,15 +454,7 @@ export function EnterpriseDevView({ author }: { author: string }) {
         <QueuedStep
           onMail={() => {
             say({ cmd: `# Build #88412 FAILED: ${ERROR_CODE}` });
-            mail({
-              id: "failed",
-              fromName: BOT.name,
-              from: BOT.email,
-              to: "you",
-              subject: "[FAILED] storefront-web build #88412",
-              when: `${shortDateOf(day)}, 4:47 PM`,
-              body: <FailureEmail onGuide={() => go("wiki")} />,
-            });
+            mail({ id: "failed", day });
             go("failed");
           }}
         />
@@ -360,27 +533,7 @@ export function EnterpriseDevView({ author }: { author: string }) {
                 subject="storefront-web build failing since Wednesday"
                 initial={`Hi Platform Team,\n\nMy storefront-web build has been failing since Wednesday and my ticket hasn’t been picked up yet. Could someone take a look?\n\nThanks,\n${author}`}
                 onSend={(text) => {
-                  mail(
-                    {
-                      id: "asked",
-                      fromName: "You",
-                      from: "you@globalcorp.com",
-                      to: PLATFORM.email,
-                      subject: "storefront-web build failing since Wednesday",
-                      when: `${shortDateOf(day)}, 10:02 AM`,
-                      sent: true,
-                      body: <p className="whitespace-pre-wrap">{text}</p>,
-                    },
-                    {
-                      id: "number",
-                      fromName: PLATFORM.name,
-                      from: PLATFORM.email,
-                      to: "you",
-                      subject: "RE: storefront-web build failing since Wednesday",
-                      when: `${shortDateOf(DAYS.askedForNumber)}, 3:58 PM`,
-                      body: <PlatformReply>What’s the ticket number?</PlatformReply>,
-                    },
-                  );
+                  mail({ id: "asked", day, text }, { id: "number" });
                   go("ticket-number", DAYS.askedForNumber);
                 }}
               />
@@ -407,27 +560,7 @@ export function EnterpriseDevView({ author }: { author: string }) {
                 placeholder="Type the ticket number"
                 ok={(t) => t.toUpperCase().includes(FIRST_TICKET)}
                 onSend={(text) => {
-                  mail(
-                    {
-                      id: "replied",
-                      fromName: "You",
-                      from: "you@globalcorp.com",
-                      to: PLATFORM.email,
-                      subject: "RE: storefront-web build failing since Wednesday",
-                      when: `${shortDateOf(day)}, 4:01 PM`,
-                      sent: true,
-                      body: <p className="whitespace-pre-wrap">{text}</p>,
-                    },
-                    {
-                      id: "wrong",
-                      fromName: PLATFORM.name,
-                      from: PLATFORM.email,
-                      to: "you",
-                      subject: `RE: storefront-web build failing since Wednesday`,
-                      when: `${shortDateOf(DAYS.ticketWrong)}, 11:20 AM`,
-                      body: <WrongTicketReply group={firstGroup} />,
-                    },
-                  );
+                  mail({ id: "replied", day, text }, { id: "wrong" });
                   go("ticket-wrong", DAYS.ticketWrong);
                 }}
               />,
@@ -468,15 +601,7 @@ export function EnterpriseDevView({ author }: { author: string }) {
               fields={secondTicketFields(author)}
               submitLabel="Submit"
               onSubmit={() => {
-                mail({
-                  id: "retry",
-                  fromName: PLATFORM.name,
-                  from: PLATFORM.email,
-                  to: "you",
-                  subject: `${SECOND_TICKET}: storefront-web build`,
-                  when: `${shortDateOf(DAYS.retryBuild)}, 2:15 PM`,
-                  body: <PlatformReply>Try your build again.</PlatformReply>,
-                });
+                mail({ id: "retry" });
                 go("retry", DAYS.retryBuild);
               }}
             />
@@ -561,22 +686,57 @@ function TicketCard() {
         <span className="text-base leading-5" aria-hidden>
           👋
         </span>
+        {/* prettier-ignore */}
         <p className="max-w-3xl">
-          <span className="font-medium">Welcome to Globalcorp!</span> You did so well at the Greenleaf Shop that a company with 40,000
-          employees hired you. Same job, bigger building. Priya from Product has a ticket for you, and it’s one line of code. Your sprint is
-          two weeks long, and the timeline at the top shows where you are in it.
+          <span className="font-medium">Welcome to Globalcorp!</span> You have been hired at a large company after your success at Greenleaf
+          Shop. But things move quickly here- everything has to be deployed to production within a 2 week cycle (or sprint).
+          <br /><br />
+          Luckily your first code change is an easy one!
         </p>
       </div>
-      <div className="space-y-3 px-5 py-4">
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          <Ticket className="size-4 text-brand" />
-          <span className="font-mono text-xs text-muted-foreground">{TICKET.id}</span>
-          <span className="font-medium">{TICKET.title}</span>
-          <span className="text-xs text-muted-foreground">· from {TICKET.from}</span>
+      <div className="bg-muted/40 px-5 py-5">
+        <div className="mx-auto max-w-3xl overflow-hidden rounded-md border border-slate-300 bg-white text-slate-800 shadow-md">
+          <div className="flex items-center gap-3 bg-slate-800 px-4 py-2 text-xs text-slate-200">
+            <Ticket className="size-4 text-emerald-400" />
+            <span className="font-semibold">Service Desk</span>
+            <span className="text-slate-400">Tasks › Change requests</span>
+            <span className="ml-auto flex items-center gap-2">
+              <span className="size-5 rounded-full bg-slate-600" aria-hidden />
+              <span className="text-slate-300">You</span>
+            </span>
+          </div>
+          <div className="flex items-center gap-3 border-b border-slate-200 bg-slate-100 px-4 py-2">
+            <span className="font-mono text-sm font-semibold">{TICKET.id}</span>
+            <span className="rounded bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-800">New</span>
+            <span className="ml-auto flex gap-1.5 text-xs" aria-hidden>
+              <span className="rounded border border-slate-300 bg-white px-2.5 py-1">Update</span>
+              <span className="rounded border border-slate-300 bg-white px-2.5 py-1">Resolve</span>
+            </span>
+          </div>
+          <dl className="grid gap-x-6 gap-y-3 px-4 py-4 text-sm sm:grid-cols-2">
+            <TicketField label="Requested by" value={TICKET.from} />
+            <TicketField label="Priority" value="3 - Moderate" />
+            <TicketField label="Assigned to" value="You" />
+            <TicketField label="Category" value="Website content" />
+            <div className="sm:col-span-2">
+              <TicketField label="Short description" value={TICKET.title} />
+            </div>
+            <div className="sm:col-span-2">
+              <TicketField label="Description" value={TICKET.body} tall />
+            </div>
+          </dl>
         </div>
-        <p className="text-sm text-muted-foreground">{TICKET.body}</p>
       </div>
     </section>
+  );
+}
+
+function TicketField({ label, value, tall }: { label: string; value: string; tall?: boolean }) {
+  return (
+    <div>
+      <dt className="mb-1 text-xs font-medium text-slate-500">{label}</dt>
+      <dd className={`rounded border border-slate-300 bg-slate-50 px-2.5 py-1.5 ${tall ? "min-h-16 leading-6" : ""}`}>{value}</dd>
+    </div>
   );
 }
 
@@ -591,7 +751,16 @@ function BranchStep({ onCreate }: { onCreate: (name: string) => void }) {
   return (
     <StepCard
       title="Create a branch"
-      why="You know this part from the Greenleaf Shop: make your own safe space off the main trunk before you change anything."
+      why={
+        <>
+          This will look familiar from the Greenleaf Shop job. The first step is creating a branch (a copy) of the code you can safely
+          update.
+          <br />
+          <br />
+          There is a default name here for your branch. It demonstrates a good practice of tying the name back to the reason for making this
+          change (the ticket number in this case).
+        </>
+      }
     >
       <form className="flex flex-wrap items-end gap-3 px-5 py-4" onSubmit={check.submit(() => onCreate(name))}>
         <FloatingField
@@ -633,7 +802,7 @@ function EditStep({
   const changed = code !== START_CODE;
   return (
     <StepCard
-      title="Make Priya’s change"
+      title="Make Michael’s change"
       why={
         <>
           One change this time: {task.label.charAt(0).toLowerCase() + task.label.slice(1)}. {task.hint}
@@ -696,16 +865,15 @@ function EditStep({
 }
 
 function CommitStep({ code, onBack, onCommit }: { code: string; onBack: () => void; onCommit: (message: string) => void }) {
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState(`${TICKET.id}: ${TICKET.title}`);
   const trimmed = message.trim();
   const missing = new Set<string>();
   if (!trimmed) missing.add("commit-message");
   const check = useRequiredCheck(missing);
-  const { added, removed } = diffStats(lineDiff(START_CODE, code));
   return (
     <StepCard
       title="Commit your change"
-      why={`One line out, one line in (${added} added, ${removed} removed). Write a commit message and click Commit.`}
+      why="A commit saves your copy of the change.  The default commit shown here shows a good example that continues tying the work back to the reason for doing it- but feel free to change if you are feeling saaaaaaucy!"
     >
       <div className="px-5 py-4">
         <DiffView before={START_CODE} after={code} file={FILE} />
@@ -738,7 +906,10 @@ function CommitStep({ code, onBack, onCommit }: { code: string; onBack: () => vo
 function PushStep({ branch, commit, onPushed }: { branch: string; commit: { hash: string; message: string }; onPushed: () => void }) {
   const [pushing, setPushing] = useState(false);
   return (
-    <StepCard title="Push your branch" why="Copy your commit up to the company’s code repository so others can see it.">
+    <StepCard
+      title="Push your branch"
+      why="This copies the update on your computer to a branch in the company repository.  Branches are just copies of code with potential changes.  They are not part of the build and deploy path heading to production yet. "
+    >
       <div className="flex items-center gap-3 px-5 py-2.5 text-sm">
         <GitCommitHorizontal className="size-4 shrink-0 text-brand" />
         <span className="min-w-0 grow truncate">{commit.message}</span>
@@ -770,7 +941,7 @@ function PrStep({ branch, defaultTitle, onOpen }: { branch: string; defaultTitle
   return (
     <StepCard
       title="Open a pull request"
-      why={`Ask for ${branch} to be pulled into main. It’s still your first morning. At this rate you’ll be done by lunch.`}
+      why={`Ask for ${branch} to be pulled into the main branch. If approved, your code will be merged with the existing code (and all updates made by other devs this sprint) into the main branch.  The main branch is typically the one going to production so testing happens here (by people, scripts, or AI).   so developers aren't off the hook until their code shows up for customers.`}
     >
       <form className="grid gap-4 px-5 py-4" onSubmit={check.submit(onOpen)}>
         <FloatingField
@@ -795,7 +966,7 @@ function PrStep({ branch, defaultTitle, onOpen }: { branch: string; defaultTitle
 }
 
 /** How long each day of waiting for the reviewers takes on screen, in milliseconds. */
-const REVIEW_DAY_MS = 1800;
+const REVIEW_DAY_MS = 5000;
 
 function ReviewStep({
   day,
@@ -829,10 +1000,10 @@ function ReviewStep({
 
   return (
     <StepCard
-      title={approved ? "Approved, two days later" : "Waiting for reviewers"}
+      title={approved ? "Approved, two days later" : "Hang tight!  Your change is waiting for approvals."}
       why={
         approved
-          ? "Globalcorp needs two approvals from the storefront-approvers group, and they were in planning meetings. The change is approved now, so merge it. Notice there are no automatic checks: builds run in the Platform Team’s pipeline after the merge."
+          ? "PHEW!  That took a while.  Company policy says two people must approve any production storefront change- but that team were in back to back planning meetings."
           : "Your pull request needs two approvals from the storefront-approvers group. Watch the timeline at the top."
       }
     >
@@ -888,10 +1059,10 @@ function ReviewStep({
 
 const QUEUE = [
   "Merged. Platform build #88412 queued, position 41.",
-  "1 hour later: position 12.",
-  "2 hours later: build #88412 started on gcb-07.",
-  "3 hours later: still on stage sbom-sign.",
-  "4 hours later: you have new mail.",
+  "1 hour later...",
+  "2 hours later...",
+  "3 hours later...",
+  "4 hours later.... you get an email...?",
 ];
 
 function QueuedStep({ onMail }: { onMail: () => void }) {
@@ -903,7 +1074,10 @@ function QueuedStep({ onMail }: { onMail: () => void }) {
   }, [shown]);
   const arrived = shown >= QUEUE.length;
   return (
-    <StepCard title="Hours go by" why="The build runs in the Platform Team’s pipeline, in a queue it shares with the rest of the company.">
+    <StepCard
+      title="Waiting for the application build pipeline"
+      why="The documentation from this team says a pipeline typically takes around 30 minutes to complete. You don’t have any visibility to what is happening - so just hang tight!"
+    >
       <ol className="divide-y text-sm">
         {QUEUE.slice(0, shown).map((line, k) => (
           <li key={k} className="flex items-center gap-3 px-5 py-2.5 animate-in fade-in">
@@ -919,11 +1093,125 @@ function QueuedStep({ onMail }: { onMail: () => void }) {
       <div className="flex justify-end px-5 py-4">
         <Button variant="brand" disabled={!arrived} onClick={onMail}>
           <Mail />
-          Open your email
+          Open the email
         </Button>
       </div>
     </StepCard>
   );
+}
+
+/** The rest of the inbox, for fun: the mail a big company sends everyone, which arrived before the build's. */
+function officeEmails(day: number): Email[] {
+  const today = shortDateOf(day);
+  return [
+    {
+      id: "welcome",
+      fromName: "Globalcorp People Team",
+      from: "people@globalcorp.example",
+      to: "you",
+      subject: "Welcome to Globalcorp!",
+      when: `${shortDateOf(DAYS.code)}, 8:30 AM`,
+      body: (
+        <>
+          <p>Welcome aboard! We’re thrilled to have you join the Globalcorp family.</p>
+          <p>
+            Your laptop is on its way, your badge will be ready in 3 to 5 business days, and your first 14 mandatory trainings are already
+            waiting in the Learning Portal. Please complete them by Friday.
+          </p>
+          <p className="text-xs text-muted-foreground">Synergy starts with you. 💙</p>
+        </>
+      ),
+    },
+    {
+      id: "prince",
+      fromName: "Prince Bartholomew of Eastern Glimmerstan",
+      from: "prince.bartholomew.urgent@royal-glimmerstan-mail.example",
+      to: "you",
+      subject: "URGENT AND CONFIDENTIAL: your humble assistance requested",
+      when: `${shortDateOf(DAYS.code + 1)}, 3:12 AM`,
+      body: (
+        <>
+          <p>Dearest Friend,</p>
+          <p>
+            I am Crown Prince Bartholomew of Eastern Glimmerstan. Due to a most unfortunate royal misunderstanding, I must urgently move my
+            family’s fortune of $47,000,000 to America, and I cannot do it alone.
+          </p>
+          <p>
+            All I need is a trustworthy person such as yourself to help me enter the country and to cover a small processing fee of $2,500.
+            In return, you will receive 30% of the fortune. Please reply with your full name, bank details and a photo of your passport.
+          </p>
+          <p>Yours in royal confidence, Prince Bartholomew</p>
+        </>
+      ),
+    },
+    {
+      id: "fridge",
+      fromName: "Facilities",
+      from: "facilities@globalcorp.example",
+      to: "all-staff",
+      subject: "Reminder: the 4th floor fridge will be cleaned out Friday",
+      when: `${shortDateOf(DAYS.approved)}, 11:05 AM`,
+      body: (
+        <>
+          <p>Hello everyone,</p>
+          <p>
+            Anything left in the 4th floor fridge after 5 PM on Friday will be thrown away. This includes the yogurt that has been there
+            since March. Labels do not make food immortal.
+          </p>
+          <p>Thank you for your cooperation.</p>
+        </>
+      ),
+    },
+    {
+      id: "survey",
+      fromName: "Employee Experience",
+      from: "engagement@globalcorp.example",
+      to: "all-staff",
+      subject: "Reminder: please complete the 87-question pulse survey (3 minutes)",
+      when: `${shortDateOf(DAYS.emailPlatform)}, 9:15 AM`,
+      body: (
+        <>
+          <p>Your voice matters! Only 12% of your department has completed this quarter’s Pulse Survey.</p>
+          <p>It takes about 3 minutes. Participation is optional but strongly encouraged, and your answers are completely anonymous.</p>
+        </>
+      ),
+    },
+    {
+      id: "meeting",
+      fromName: "Dana from Project Management",
+      from: "dana.pm@globalcorp.example",
+      to: "you",
+      subject: "Invitation: Sync on the sync about alignment (30 min)",
+      when: `${today}, 1:40 PM`,
+      body: (
+        <>
+          <p>Hi all,</p>
+          <p>
+            Let’s circle back on the alignment sync so we can align on next steps ahead of the follow-up. I’ve put 30 minutes on everyone’s
+            calendar. Please accept so I can see who’s coming.
+          </p>
+          <p>Thanks!</p>
+        </>
+      ),
+    },
+    {
+      id: "password",
+      fromName: "IT Help Desk",
+      from: "helpdesk@globalcorp.example",
+      to: "you",
+      subject: "Your password expires in 3 days",
+      when: `${today}, 2:58 PM`,
+      body: (
+        <>
+          <p>
+            Your Globalcorp password will expire in 3 days. Passwords must be changed every 60 days and must not resemble any of your
+            previous 24 passwords.
+          </p>
+          <p className="text-xs text-muted-foreground">This is an automated message. Replies to this address are not monitored.</p>
+        </>
+      ),
+    },
+  ];
 }
 
 function FailureEmail({ onGuide }: { onGuide: () => void }) {
@@ -943,7 +1231,7 @@ function FailureEmail({ onGuide }: { onGuide: () => void }) {
           go/build-errors
         </button>
       </p>
-      <p className="text-xs text-muted-foreground">Platform Engineering · Making builds boring since 2014</p>
+      <p className="text-xs text-muted-foreground">Sincerely, Platform Engineering Team</p>
     </>
   );
 }

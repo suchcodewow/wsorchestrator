@@ -19,7 +19,7 @@ export const BUILD_STACK = "Node.js 20 with npm";
 export const TICKET = {
   id: "STORE-2291",
   title: "Lower the free-shipping threshold to $50",
-  from: "Priya, Product",
+  from: "Michael, Product",
   body: "Finance signed off on free shipping from $50 for the holiday push. Can we update the banner on the home page?",
 };
 

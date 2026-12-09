@@ -9,7 +9,14 @@
  * A solid red line marks where the sprint should have ended. In the next
  * sprint, the days already lost to the last one are hatched in red before any
  * work starts, and the sprint is late from its first day of work.
+ *
+ * A small sky sits in the corner: a sun by day. When the timeline is about to
+ * move on to a later day, the sun sinks out of view, a moon rises and stays up
+ * a few seconds, then it sets and the sun comes back before the timeline moves.
  */
+
+import { Moon, Sun } from "lucide-react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { SPRINT_DAYS, shortDateOf, sprintHealth, sprintStart, weekdayOf } from "@/lib/mimir/enterprise-dev/scenario";
 import { cn } from "@/lib/utils";
@@ -26,7 +33,77 @@ const INK = {
   late: "text-red-700 dark:text-red-400",
 } as const;
 
-export function SprintTimeline({ day, sprint, label }: { day: number; sprint: number; label: string }) {
+/** How long the sun or moon takes to cross out of view or back in, in ms. */
+const SKY_SWAP_MS = 700;
+/** How long the moon stays up once it has risen, in ms. */
+const NIGHT_HOLD_MS = 5000;
+
+type Shown = { day: number; sprint: number; label: string };
+
+/**
+ * The timeline, held back while a night passes: when `day` moves later, the old
+ * day stays on screen while the sun sets and the moon rises and sets again, and
+ * only then does the marker move on. Anything else (a restart, a new label for
+ * the same day) shows at once, as does everything for a visitor who prefers
+ * reduced motion.
+ */
+export function SprintTimeline(props: Shown) {
+  const { day, sprint, label } = props;
+  const previous = useRef<Shown>(props);
+  const [held, setHeld] = useState<Shown | null>(null);
+  const [night, setNight] = useState(false);
+
+  useLayoutEffect(() => {
+    const before = previous.current;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced || day < before.day || sprint < before.sprint) {
+      setHeld(null);
+      setNight(false);
+      return;
+    }
+    if (day === before.day && sprint === before.sprint) return;
+    // Keep showing what was on screen, which is the older held value if a night is already under way.
+    setHeld((h) => h ?? before);
+    setNight(true);
+    const moonSets = setTimeout(() => setNight(false), SKY_SWAP_MS + NIGHT_HOLD_MS);
+    const sunIsBack = setTimeout(() => setHeld(null), SKY_SWAP_MS + NIGHT_HOLD_MS + SKY_SWAP_MS);
+    return () => {
+      clearTimeout(moonSets);
+      clearTimeout(sunIsBack);
+    };
+  }, [day, sprint]);
+
+  // After the effect above, so that it sees what the last render showed.
+  useLayoutEffect(() => {
+    previous.current = { day, sprint, label };
+  });
+
+  return <Timeline {...(held ?? props)} night={night} />;
+}
+
+/** A round window on the sky: the sun and the moon each slide up from below the edge and back down. */
+function Sky({ night }: { night: boolean }) {
+  const slide = "absolute inset-0 grid place-items-center transition-transform ease-in-out motion-reduce:transition-none";
+  return (
+    <span
+      className={cn(
+        "relative size-8 shrink-0 overflow-hidden rounded-full border transition-colors motion-reduce:transition-none",
+        night ? "border-indigo-900 bg-indigo-950" : "border-sky-200 bg-sky-100 dark:border-sky-900 dark:bg-sky-950",
+      )}
+      style={{ transitionDuration: `${SKY_SWAP_MS}ms` }}
+      aria-hidden
+    >
+      <span className={cn(slide, night && "translate-y-full")} style={{ transitionDuration: `${SKY_SWAP_MS}ms` }}>
+        <Sun className="size-5 animate-[spin_30s_linear_infinite] fill-amber-300 text-amber-500 motion-reduce:animate-none" />
+      </span>
+      <span className={cn(slide, !night && "translate-y-full")} style={{ transitionDuration: `${SKY_SWAP_MS}ms` }}>
+        <Moon className="size-4 fill-slate-200 text-slate-300" />
+      </span>
+    </span>
+  );
+}
+
+function Timeline({ day, sprint, label, night }: Shown & { night: boolean }) {
   const first = sprintStart(sprint);
   const last = first + SPRINT_DAYS - 1;
   const shown = Math.max(last, day) - first + 1;
@@ -40,22 +117,25 @@ export function SprintTimeline({ day, sprint, label }: { day: number; sprint: nu
   const late = day - last;
 
   return (
-    <section aria-label="Sprint timeline" className="rounded-2xl border bg-card px-5 py-3 shadow-sm">
-      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-sm">
+    <section aria-label="Sprint timeline" className="border-y bg-card px-4 py-3 sm:px-6">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
         <span className="font-medium">
           Sprint {sprint}{" "}
           <span className="font-normal text-muted-foreground">
             · {shortDateOf(first)} to {shortDateOf(last)}
           </span>
         </span>
-        <span className={cn("text-xs font-medium", INK[health])}>
-          {late > 0
-            ? `${late} business day${late === 1 ? "" : "s"} past the sprint`
-            : lostDays > 0
-              ? `${lostDays} days behind before writing a line`
-              : health === "at-risk"
-                ? `${last - day + 1} days left in the sprint`
-                : "On track"}
+        <span className="flex items-center gap-3">
+          <span className={cn("text-xs font-medium", INK[health])}>
+            {late > 0
+              ? `${late} business day${late === 1 ? "" : "s"} past the sprint`
+              : lostDays > 0
+                ? `${lostDays} days behind before writing a line`
+                : health === "at-risk"
+                  ? `${last - day + 1} days left in the sprint`
+                  : "On track"}
+          </span>
+          <Sky night={night} />
         </span>
       </div>
 
