@@ -99,7 +99,7 @@ export async function trackLeadersOf(trackIds: string[]): Promise<Map<string, { 
       email: eventTrackLeaders.email,
       name: sql<
         string | null
-      >`(select nullif(e.full_name, '') from ${employees} e where e.email = ${eventTrackLeaders.email} order by e.active desc limit 1)`,
+      >`(select nullif(e.full_name, '') from ${employees} e where e.email = event_track_leaders.email order by e.active desc limit 1)`,
     })
     .from(eventTrackLeaders)
     .where(inArray(eventTrackLeaders.trackId, trackIds))
