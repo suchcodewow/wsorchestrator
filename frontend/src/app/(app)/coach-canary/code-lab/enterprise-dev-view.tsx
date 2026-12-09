@@ -965,7 +965,7 @@ function CommitStep({ code, onBack, onCommit }: { code: string; onBack: () => vo
   return (
     <StepCard
       title="Commit your change"
-      why="A commit saves your copy of the change.  The default commit message shown here shows a good example that continues tying the work back to the reason for doing it- but feel free to change if you are feeling saaaaaaucy!"
+      why="A commit saves your copy of the change.  The default commit message here is a good example of following best practice.  It ties the code change back to the request- but feel free to change if you are feeling saaaaaaucy!"
     >
       <div className="px-5 py-4">
         <DiffView before={START_CODE} after={code} file={FILE} />
