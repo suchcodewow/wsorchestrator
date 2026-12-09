@@ -1,5 +1,6 @@
 /**
- * My inbox: the checklist items this account owns and everywhere it is
+ * My inbox: what this account still has to do (RSVPs, forms, surveys, the
+ * Diagnostic), the checklist items it owns and everywhere it is
  * tagged, across every bootcamp, each a page at a time. Open to everyone
  * signed in, since someone on Additional Staff may hold no Training role yet can own and be
  * tagged.
@@ -10,6 +11,7 @@ import { redirect } from "next/navigation";
 import { auth, signInPath } from "@/auth";
 import { MY_CHECKLIST_LIST, MY_MENTION_LIST, isChecklistStatus } from "@/lib/list-specs";
 import { listMyMentions, myMentionCount } from "@/lib/mention-store";
+import { listMyTodos } from "@/lib/inbox-todos";
 import { parseListQuery } from "@/lib/paging";
 import { canSeeEvals, canUseTraining } from "@/lib/roles";
 import { activeBootcamp } from "@/lib/scheduler/bootcamps";
@@ -30,7 +32,8 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   // A hand-typed status that isn't one shows what is still open, as the API does.
   const status = isChecklistStatus(params.status) ? params.status : "open";
   const canSeeScoring = canSeeEvals(session.user.access);
-  const [items, open, mentions, mentionTotal, active] = await Promise.all([
+  const [todos, items, open, mentions, mentionTotal, active] = await Promise.all([
+    listMyTodos(email),
     listMyChecklist(email, status, itemQuery),
     myOpenChecklistCount(email),
     listMyMentions(viewer, mentionQuery),
@@ -40,6 +43,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
 
   return (
     <InboxView
+      todos={todos}
       itemQuery={itemQuery}
       mentionQuery={mentionQuery}
       status={status}

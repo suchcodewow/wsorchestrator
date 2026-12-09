@@ -436,8 +436,19 @@ export const ACCOUNT_GROUPS: EndpointGroup[] = [
     id: "inbox",
     title: "Your inbox",
     intro:
-      "What has been put on you: the checklist items you own, and everywhere you are tagged with \"@\" — a session comment, a checklist item, or the comment on one criterion of an eVals score. Both match your account's email, so a guest judge sees theirs whatever role they hold. A token's own account's email is the one matched.",
+      "What has been put on you: what you still have to do (RSVPs, Leader Choice, forms, surveys, the Diagnostic), the checklist items you own, and everywhere you are tagged with \"@\" — a session comment, a checklist item, or the comment on one criterion of an eVals score. Both match your account's email, so a guest judge sees theirs whatever role they hold. A token's own account's email is the one matched.",
     endpoints: [
+      {
+        method: "GET",
+        path: "/api/me/todos",
+        summary: "Lists what you still have to answer or finish outside a checklist, the dated ones first.",
+        access: "signedIn",
+        token: true,
+        notes:
+          "The same conditions the Slack reminders act on, read for you: an event RSVP you are on the roster of and have not answered (until the event ends); a Leader Choice page with people in your org still to decide (until the event starts); your registration form, daily surveys and superlatives not yet answered; and Diagnostic tests not yet finished. due is the event's start day, null for the rest. Each source lists at most 100.",
+        returns:
+          '{ todos: { kind: "rsvp" | "leader-choice" | "registration" | "survey" | "superlatives" | "diagnostic", id, title, detail, href, due: string | null }[] }',
+      },
       {
         method: "GET",
         path: "/api/me/checklist",
