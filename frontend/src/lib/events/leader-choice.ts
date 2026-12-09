@@ -26,6 +26,7 @@ import "server-only";
 
 import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
+import { employeeName } from "@/lib/employee-name";
 import { db } from "@/db";
 import {
   EVENT_LIMITS,
@@ -97,9 +98,7 @@ export async function trackLeadersOf(trackIds: string[]): Promise<Map<string, { 
     .select({
       trackId: eventTrackLeaders.trackId,
       email: eventTrackLeaders.email,
-      name: sql<
-        string | null
-      >`(select nullif(e.full_name, '') from ${employees} e where e.email = ${eventTrackLeaders.email} order by e.active desc limit 1)`,
+      name: sql<string | null>`${employeeName(sql`event_track_leaders.email`)}`,
     })
     .from(eventTrackLeaders)
     .where(inArray(eventTrackLeaders.trackId, trackIds))
@@ -522,7 +521,7 @@ export async function leadersAwaiting(eventId: string): Promise<LeaderAwaiting[]
                 where ${employees.active} and ${undecidedOn(eventId, t)}`,
   );
   const { rows } = await db.execute<{ email: string; full_name: string | null; people: number }>(sql`
-    select s.leader as email, (select nullif(e.full_name, '') from ${employees} e where e.email = s.leader order by e.active desc limit 1) as full_name,
+    select s.leader as email, ${employeeName(sql`s.leader`)} as full_name,
            count(distinct s.email)::int as people
       from (${sql.join(slots, sql` union all `)}) s
      group by s.leader

@@ -601,6 +601,7 @@ function EventForm({
                     <EmployeePicker
                       id="ev-staff"
                       label="Add someone"
+                      required={false}
                       placeholder="Name, or any email address"
                       busy={false}
                       allowAnyEmail
