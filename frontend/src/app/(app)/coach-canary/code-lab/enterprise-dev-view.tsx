@@ -27,7 +27,6 @@ import {
   JIRA_KEY,
   JIRA_WAITS,
   NEXT_CYCLE_DAY,
-  REPO,
   RIGHT_GROUP,
   SECOND_TICKET,
   START_CODE,
@@ -64,7 +63,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { CodeEditor } from "./code-editor";
-import { BrowserFrame, StepCard, Terminal, type LogLine } from "./code-lab-view";
+import { BrowserFrame, StepCard } from "./code-lab-view";
 import "./code-lab.css";
 import { DiffView } from "./diff-view";
 import "./enterprise-dev.css";
@@ -144,10 +143,11 @@ type Progress = {
   v: number;
   stage: Stage;
   day: number;
+  /** Steps taken since the day began; saved progress from before this existed has none. */
+  step?: number;
   branch: string | null;
   code: string;
   commit: { hash: string; message: string } | null;
-  log: LogLine[];
   mailRecs: MailRec[];
   openEmail: string;
   firstGroup: string;
@@ -189,11 +189,10 @@ function loadProgress(key: string): Progress | null {
       STAGES.includes(p.stage as Stage) &&
       p.stage !== "next-cycle" &&
       typeof p.day === "number" &&
+      (p.step === undefined || typeof p.step === "number") &&
       typeof p.code === "string" &&
       (p.branch === null || typeof p.branch === "string") &&
       (p.commit === null || (typeof p.commit?.hash === "string" && typeof p.commit.message === "string")) &&
-      Array.isArray(p.log) &&
-      p.log.every((l) => typeof l?.cmd === "string") &&
       Array.isArray(p.mailRecs) &&
       p.mailRecs.every((r) => MAIL_IDS.includes(r?.id)) &&
       typeof p.openEmail === "string" &&
@@ -219,23 +218,29 @@ export function EnterpriseDevView({ author }: { author: string }) {
   return <EnterpriseDevSession author={author} />;
 }
 
+/** Where a person's progress is saved. */
+export const enterpriseDevProgressKey = (author: string) => `enterprise-dev-progress:${author}`;
+
 function EnterpriseDevSession({ author }: { author: string }) {
-  const storageKey = `enterprise-dev-progress:${author}`;
+  const storageKey = enterpriseDevProgressKey(author);
   const [initial] = useState(() => loadProgress(storageKey));
   const [stage, setStage] = useState<Stage>(initial?.stage ?? "branch");
   const [day, setDay] = useState<number>(initial?.day ?? DAYS.code);
   const [branch, setBranch] = useState<string | null>(initial?.branch ?? null);
   const [code, setCode] = useState(initial?.code ?? START_CODE);
   const [commit, setCommit] = useState<{ hash: string; message: string } | null>(initial?.commit ?? null);
-  const [log, setLog] = useState<LogLine[]>(initial?.log ?? []);
   const [mailRecs, setMailRecs] = useState<MailRec[]>(initial?.mailRecs ?? []);
   const [openEmail, setOpenEmail] = useState(initial?.openEmail ?? "");
   const [firstGroup, setFirstGroup] = useState(initial?.firstGroup ?? "");
   const [warRoom, setWarRoom] = useState(initial?.warRoom ?? false);
   const topRef = useRef<HTMLDivElement>(null);
 
-  const nextDay = useCallback(() => setDay((d) => d + 1), []);
-  const say = (...lines: LogLine[]) => setLog((l) => [...l, ...lines]);
+  /** Steps taken since the day began: each moves the timeline on a little, and a new day starts it again. */
+  const [step, setStep] = useState(initial?.step ?? 0);
+  const nextDay = useCallback(() => {
+    setDay((d) => d + 1);
+    setStep(0);
+  }, []);
   const mail = (...recs: MailRec[]) => {
     setMailRecs((all) => [...all, ...recs]);
     setOpenEmail(recs.at(-1)!.id);
@@ -243,17 +248,20 @@ function EnterpriseDevSession({ author }: { author: string }) {
   /** Moves on, and brings the new step's top into view: the steps are tall, and the last one's button is at its bottom. */
   const go = (next: Stage, nextDay?: number) => {
     setStage(next);
-    if (nextDay !== undefined) setDay(nextDay);
+    if (nextDay !== undefined && nextDay !== day) {
+      setDay(nextDay);
+      setStep(0);
+    } else setStep((s) => s + 1);
     requestAnimationFrame(() => topRef.current?.scrollIntoView({ block: "start", behavior: "smooth" }));
   };
 
   const restart = () => {
     setStage("branch");
     setDay(DAYS.code);
+    setStep(0);
     setBranch(null);
     setCode(START_CODE);
     setCommit(null);
-    setLog([]);
     setMailRecs([]);
     setOpenEmail("");
     setFirstGroup("");
@@ -348,13 +356,25 @@ function EnterpriseDevSession({ author }: { author: string }) {
     try {
       if (stage === "next-cycle") localStorage.removeItem(storageKey);
       else {
-        const progress: Progress = { v: PROGRESS_VERSION, stage, day, branch, code, commit, log, mailRecs, openEmail, firstGroup, warRoom };
+        const progress: Progress = {
+          v: PROGRESS_VERSION,
+          stage,
+          day,
+          step,
+          branch,
+          code,
+          commit,
+          mailRecs,
+          openEmail,
+          firstGroup,
+          warRoom,
+        };
         localStorage.setItem(storageKey, JSON.stringify(progress));
       }
     } catch {
       // Storage full or blocked: the experience still works, it just won't survive a reload.
     }
-  }, [storageKey, stage, day, branch, code, commit, log, mailRecs, openEmail, firstGroup, warRoom]);
+  }, [storageKey, stage, day, step, branch, code, commit, mailRecs, openEmail, firstGroup, warRoom]);
 
   const sprint = stage === "next-cycle" ? sprintOf(NEXT_CYCLE_DAY) : 1;
   const mailbox = (children?: ReactNode) => (
@@ -366,7 +386,7 @@ function EnterpriseDevSession({ author }: { author: string }) {
   return (
     <div className="cl space-y-5">
       <div className="sticky -top-6 z-20 ml-[calc(50%-50cqw)] w-[100cqw]">
-        <SprintTimeline day={day} sprint={sprint} label={markerLabel(stage, day, warRoom)} />
+        <SprintTimeline day={day} sprint={sprint} label={markerLabel(stage, day, warRoom)} step={step} />
       </div>
       <div ref={topRef} className="scroll-mt-40" />
 
@@ -380,7 +400,6 @@ function EnterpriseDevSession({ author }: { author: string }) {
           <BranchStep
             onCreate={(name) => {
               setBranch(name);
-              say({ cmd: `git switch -c ${name}`, out: `Switched to a new branch '${name}'` });
               go("edit");
             }}
           />
@@ -398,13 +417,6 @@ function EnterpriseDevSession({ author }: { author: string }) {
           onCommit={(message) => {
             const hash = fakeHash(`${message}:${code}`);
             setCommit({ hash, message });
-            say(
-              { cmd: `git add ${FILE}` },
-              {
-                cmd: `git commit -m "${message.replaceAll('"', '\\"')}"`,
-                out: `[${branch} ${hash}] ${message}\n 1 file changed, 1 insertion(+), 1 deletion(-)`,
-              },
-            );
             go("push");
           }}
         />
@@ -415,10 +427,6 @@ function EnterpriseDevSession({ author }: { author: string }) {
           branch={branch}
           commit={commit}
           onPushed={() => {
-            say({
-              cmd: `git push -u origin ${branch}`,
-              out: `To git.globalcorp.com/${REPO}.git\n * [new branch]      ${branch} -> ${branch}`,
-            });
             go("pr");
           }}
         />
@@ -429,7 +437,6 @@ function EnterpriseDevSession({ author }: { author: string }) {
           branch={branch}
           defaultTitle={commit.message}
           onOpen={() => {
-            say({ cmd: `# Opened pull request #${PR_NUMBER}: ${branch} → main` });
             go("review");
           }}
         />
@@ -444,7 +451,6 @@ function EnterpriseDevSession({ author }: { author: string }) {
           code={code}
           onDayPasses={nextDay}
           onMerge={() => {
-            say({ cmd: `# Merged pull request #${PR_NUMBER} into main` }, { cmd: "# Platform build #88412 queued (position 41)" });
             go("queued");
           }}
         />
@@ -453,7 +459,6 @@ function EnterpriseDevSession({ author }: { author: string }) {
       {stage === "queued" && (
         <QueuedStep
           onMail={() => {
-            say({ cmd: `# Build #88412 FAILED: ${ERROR_CODE}` });
             mail({ id: "failed", day });
             go("failed");
           }}
@@ -613,7 +618,6 @@ function EnterpriseDevSession({ author }: { author: string }) {
         <RetryStep
           mailbox={mailbox()}
           onPassed={() => {
-            say({ cmd: "# Build #88419 passed: storefront-web:1.48.0+b88419" });
             go("jira");
           }}
         />
@@ -642,7 +646,6 @@ function EnterpriseDevSession({ author }: { author: string }) {
           day={day}
           onDayPasses={nextDay}
           onDeployed={() => {
-            say({ cmd: `# ${JIRA_KEY}: deployed storefront-web:1.48.0+b88419 to PROD-US` });
             go("deployed", DAYS.deployed);
           }}
         />
@@ -659,8 +662,6 @@ function EnterpriseDevSession({ author }: { author: string }) {
       )}
 
       {stage === "next-cycle" && <NextCycleStep warRoom={warRoom} onJoin={() => setWarRoom(true)} onRestart={restart} />}
-
-      <Terminal log={log} />
     </div>
   );
 }
@@ -753,8 +754,7 @@ function BranchStep({ onCreate }: { onCreate: (name: string) => void }) {
       title="Create a branch"
       why={
         <>
-          This will look familiar from the Greenleaf Shop job. The first step is creating a branch (a copy) of the code you can safely
-          update.
+          This might look familiar! First step is to create a branch (a copy) of the code on your computer to edit.
           <br />
           <br />
           There is a default name here for your branch. It demonstrates a good practice of tying the name back to the reason for making this
@@ -803,11 +803,7 @@ function EditStep({
   return (
     <StepCard
       title="Make Michael’s change"
-      why={
-        <>
-          One change this time: {task.label.charAt(0).toLowerCase() + task.label.slice(1)}. {task.hint}
-        </>
-      }
+      why={<>One change this time: {task.label.charAt(0).toLowerCase() + task.label.slice(1)}.</>}
       info={
         <button
           type="button"
@@ -873,7 +869,7 @@ function CommitStep({ code, onBack, onCommit }: { code: string; onBack: () => vo
   return (
     <StepCard
       title="Commit your change"
-      why="A commit saves your copy of the change.  The default commit shown here shows a good example that continues tying the work back to the reason for doing it- but feel free to change if you are feeling saaaaaaucy!"
+      why="A commit saves your copy of the change.  The default commit message shown here shows a good example that continues tying the work back to the reason for doing it- but feel free to change if you are feeling saaaaaaucy!"
     >
       <div className="px-5 py-4">
         <DiffView before={START_CODE} after={code} file={FILE} />

@@ -31,7 +31,6 @@ import { cn } from "@/lib/utils";
 import {
   ArrowRight,
   Check,
-  ChevronRight,
   CloudUpload,
   Code,
   Eye,
@@ -46,12 +45,12 @@ import {
   Timer,
   type LucideIcon,
 } from "lucide-react";
-import { useDeferredValue, useEffect, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { CodeEditor } from "./code-editor";
 import "./code-lab.css";
 import { DiffView } from "./diff-view";
 import { HistoryGraph } from "./history-graph";
-import { PR_NUMBER, PullRequestPage, type Commit } from "./pull-request";
+import { PullRequestPage, type Commit } from "./pull-request";
 import { SlidesAnalogy } from "./slides-analogy";
 
 type Stage = "branch" | "edit" | "commit" | "push" | "pr" | "review" | "merged";
@@ -69,23 +68,85 @@ const STEPS: { label: string; Icon: LucideIcon; stages: Stage[] }[] = [
   { label: "Review & merge", Icon: GitMerge, stages: ["review", "merged"] },
 ];
 
-/** A command in the "behind the scenes" terminal, and what git would print. */
-export type LogLine = { cmd: string; out?: string };
+/** What is saved between visits. Bump the version when the steps change, so old progress is dropped rather than misread. */
+const PROGRESS_VERSION = 1;
+type Progress = {
+  v: number;
+  stage: Stage;
+  branchInput: string;
+  branch: string | null;
+  code: string;
+  commits: Commit[];
+  pushed: number;
+  pr: { title: string; body: string } | null;
+};
 
-const MAIN_HASH = fakeHash(START_CODE);
+/** The saved progress, or null if there is none or it isn't something this version wrote. */
+function loadProgress(key: string): Progress | null {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const p = JSON.parse(raw) as Partial<Progress>;
+    const ok =
+      p.v === PROGRESS_VERSION &&
+      ORDER.includes(p.stage as Stage) &&
+      p.stage !== "merged" &&
+      typeof p.branchInput === "string" &&
+      (p.branch === null || typeof p.branch === "string") &&
+      typeof p.code === "string" &&
+      Array.isArray(p.commits) &&
+      p.commits.every((c) => typeof c?.hash === "string" && typeof c.message === "string" && typeof c.code === "string") &&
+      typeof p.pushed === "number" &&
+      (p.pr === null || (typeof p.pr?.title === "string" && typeof p.pr.body === "string"));
+    return ok ? (p as Progress) : null;
+  } catch {
+    return null;
+  }
+}
+
+const never = () => () => {};
 
 export function CodeLabView({ author }: { author: string }) {
-  const [stage, setStage] = useState<Stage>("branch");
-  const [branchInput, setBranchInput] = useState(SUGGESTED_BRANCH);
-  const [branch, setBranch] = useState<string | null>(null);
-  const [code, setCode] = useState(START_CODE);
-  const [commits, setCommits] = useState<Commit[]>([]);
-  const [pushed, setPushed] = useState(0);
-  const [log, setLog] = useState<LogLine[]>([]);
-  const [pr, setPr] = useState<{ title: string; body: string } | null>(null);
+  // Saved progress lives in the browser, so it can only be read once the page has hydrated; until then, draw nothing
+  // rather than the first step.
+  const hydrated = useSyncExternalStore(
+    never,
+    () => true,
+    () => false,
+  );
+  if (!hydrated) return <div className="cl" />;
+  return <CodeLabSession author={author} />;
+}
+
+/** Where a person's progress is saved. */
+export const codeLabProgressKey = (author: string) => `code-lab-progress:${author}`;
+
+function CodeLabSession({ author }: { author: string }) {
+  const storageKey = codeLabProgressKey(author);
+  const [initial] = useState(() => loadProgress(storageKey));
+  const [stage, setStage] = useState<Stage>(initial?.stage ?? "branch");
+  const [branchInput, setBranchInput] = useState(initial?.branchInput ?? SUGGESTED_BRANCH);
+  const [branch, setBranch] = useState<string | null>(initial?.branch ?? null);
+  const [code, setCode] = useState(initial?.code ?? START_CODE);
+  const [commits, setCommits] = useState<Commit[]>(initial?.commits ?? []);
+  const [pushed, setPushed] = useState(initial?.pushed ?? 0);
+  const [pr, setPr] = useState<{ title: string; body: string } | null>(initial?.pr ?? null);
+
+  // Progress survives a reload: every change is saved, per person, and nothing is kept once the run is over
+  // (the last step offers a fresh start).
+  useEffect(() => {
+    try {
+      if (stage === "merged") localStorage.removeItem(storageKey);
+      else {
+        const progress: Progress = { v: PROGRESS_VERSION, stage, branchInput, branch, code, commits, pushed, pr };
+        localStorage.setItem(storageKey, JSON.stringify(progress));
+      }
+    } catch {
+      // Storage full or blocked: the experience still works, it just won't survive a reload.
+    }
+  }, [storageKey, stage, branchInput, branch, code, commits, pushed, pr]);
 
   const committed = commits.at(-1)?.code ?? START_CODE;
-  const say = (...lines: LogLine[]) => setLog((l) => [...l, ...lines]);
 
   const restart = () => {
     setStage("branch");
@@ -94,7 +155,6 @@ export function CodeLabView({ author }: { author: string }) {
     setCode(START_CODE);
     setCommits([]);
     setPushed(0);
-    setLog([]);
     setPr(null);
   };
 
@@ -115,7 +175,6 @@ export function CodeLabView({ author }: { author: string }) {
             onChange={setBranchInput}
             onCreate={(name) => {
               setBranch(name);
-              say({ cmd: `git switch -c ${name}`, out: `Switched to a new branch '${name}'` });
               setStage("edit");
             }}
           />
@@ -130,7 +189,6 @@ export function CodeLabView({ author }: { author: string }) {
           onChange={setCode}
           onReset={() => setCode(committed)}
           onReview={() => {
-            say({ cmd: `git add ${FILE}` });
             setStage("commit");
           }}
           next={commits.length === 0 ? null : commits.length > pushed ? "push" : "pr"}
@@ -145,12 +203,7 @@ export function CodeLabView({ author }: { author: string }) {
           onBack={() => setStage("edit")}
           onCommit={(message) => {
             const hash = fakeHash(`${commits.length}:${message}:${code}`);
-            const { added, removed } = diffStats(lineDiff(committed, code));
             setCommits((c) => [...c, { hash, message, code }]);
-            say({
-              cmd: `git commit -m "${message.replaceAll('"', '\\"')}"`,
-              out: `[${branch} ${hash}] ${message}\n 1 file changed, ${added} insertion${added === 1 ? "" : "s"}(+), ${removed} deletion${removed === 1 ? "" : "s"}(-)`,
-            });
             setStage("push");
           }}
         />
@@ -162,13 +215,6 @@ export function CodeLabView({ author }: { author: string }) {
           commits={commits}
           pushed={pushed}
           onPushed={() => {
-            say({
-              cmd: pushed === 0 ? `git push -u origin ${branch}` : "git push",
-              out:
-                pushed === 0
-                  ? `To code.harness.io/${REPO}.git\n * [new branch]      ${branch} -> ${branch}`
-                  : `To code.harness.io/${REPO}.git\n   ${commits[pushed - 1]!.hash}..${commits.at(-1)!.hash}  ${branch} -> ${branch}`,
-            });
             setPushed(commits.length);
             setStage("pr");
           }}
@@ -182,7 +228,6 @@ export function CodeLabView({ author }: { author: string }) {
           pushed={pushed}
           onOpen={(title, body) => {
             setPr({ title, body });
-            say({ cmd: `# Opened pull request #${PR_NUMBER} in Harness Code: ${branch} → main` });
             setStage("review");
           }}
         />
@@ -197,13 +242,6 @@ export function CodeLabView({ author }: { author: string }) {
           commits={commits}
           baseCode={START_CODE}
           onMerge={() => {
-            say(
-              { cmd: `# Merged pull request #${PR_NUMBER} into main` },
-              {
-                cmd: "git switch main && git pull",
-                out: `Updating ${MAIN_HASH}..${fakeHash(`merge:${commits.at(-1)!.hash}`)}\nFast-forward\n ${FILE} | changed`,
-              },
-            );
             setStage("merged");
             recordRun({ experience: "developer" });
           }}
@@ -211,8 +249,6 @@ export function CodeLabView({ author }: { author: string }) {
       )}
 
       {stage === "merged" && <MergedStep code={committed} onRestart={restart} />}
-
-      <Terminal log={log} />
     </div>
   );
 }
@@ -769,43 +805,5 @@ function MergedStep({ code, onRestart }: { code: string; onRestart: () => void }
         </StepCard>
       )}
     </>
-  );
-}
-
-export function Terminal({ log }: { log: LogLine[] }) {
-  const [open, setOpen] = useState(false);
-  if (log.length === 0) return null;
-  return (
-    <section className="overflow-hidden rounded-2xl border bg-zinc-950 text-zinc-100 shadow-sm" aria-label="Behind the scenes">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-        className={cn(
-          "flex w-full cursor-pointer items-center gap-1.5 px-5 py-2 text-left text-xs font-medium text-zinc-400 transition-colors hover:text-zinc-200",
-          open && "border-b border-white/10",
-        )}
-      >
-        <ChevronRight className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />
-        Behind the scenes: the git commands each step stands for
-      </button>
-      {open && (
-        <pre className="max-h-64 overflow-auto px-5 py-3 font-mono text-xs leading-relaxed">
-          {log.map((l, k) => (
-            <span key={k} className="block">
-              {l.cmd.startsWith("#") ? (
-                <span className="text-zinc-500">{l.cmd}</span>
-              ) : (
-                <>
-                  <span className="text-emerald-400">$ </span>
-                  {l.cmd}
-                </>
-              )}
-              {l.out && <span className="block text-zinc-400">{l.out}</span>}
-            </span>
-          ))}
-        </pre>
-      )}
-    </section>
   );
 }
