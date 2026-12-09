@@ -146,6 +146,7 @@ export function EmployeePicker({
   busy,
   allowAnyEmail = false,
   includeTestAccounts = false,
+  required = true,
   onAdd,
 }: {
   id: string;
@@ -156,6 +157,8 @@ export function EmployeePicker({
   allowAnyEmail?: boolean;
   /** Lists test accounts too, after the employees; outside production only. */
   includeTestAccounts?: boolean;
+  /** Shows the asterisk. False where adding someone is optional; Add still flags an empty field. */
+  required?: boolean;
   /** `fullName` is set when they were picked from the list. */
   onAdd: (email: string, fullName?: string) => Promise<boolean>;
 }) {
@@ -201,7 +204,7 @@ export function EmployeePicker({
           <FloatingField
             id={id}
             label={label}
-            required
+            required={required}
             {...check.flag(id)}
             wrapperClassName={check.shake(id)}
             value={query}
