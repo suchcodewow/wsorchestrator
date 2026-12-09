@@ -17,8 +17,9 @@
 import "server-only";
 
 import { and, eq, isNull, ne, or, sql } from "drizzle-orm";
+import { employeeName } from "@/lib/employee-name";
 import { db } from "@/db";
-import { employees, eventRoster, eventRsvpResponses, events } from "@/db/schema";
+import { eventRoster, eventRsvpResponses, events } from "@/db/schema";
 import { getSlackSyncLive, isFatal, resolveSlackUsers } from "@/lib/cohorts/slack-sync";
 import { SlackError, SlackOutOfTime, slackClient, slackToken } from "@/lib/slack";
 import { SLACK_DM_SCOPES, getSlackInstallation } from "@/lib/slack-app";
@@ -48,7 +49,7 @@ export async function rsvpOutstanding(eventId: string): Promise<RsvpDue[]> {
   const rows = await db
     .select({
       email: eventRoster.email,
-      fullName: sql<string>`coalesce(nullif((select e.full_name from ${employees} e where e.email = ${eventRoster.email} order by e.active desc limit 1), ''), nullif(btrim(${eventRoster.firstName} || ' ' || ${eventRoster.lastName}), ''), '')`,
+      fullName: sql<string>`coalesce(${employeeName(sql`event_roster.email`)}, nullif(btrim(${eventRoster.firstName} || ' ' || ${eventRoster.lastName}), ''), '')`,
     })
     .from(eventRoster)
     .where(

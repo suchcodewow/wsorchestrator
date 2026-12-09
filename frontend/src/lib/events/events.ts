@@ -14,7 +14,6 @@ import {
   EVENT_ACCESS_LEVELS,
   EVENT_LIMITS,
   EVENT_STATUSES,
-  employees,
   additionalStaff,
   eventRoster,
   eventRuleGroups,
@@ -30,6 +29,7 @@ import {
   type EventStatus,
 } from "@/db/schema";
 import { noteAudit } from "@/lib/audit-context";
+import { employeeName } from "@/lib/employee-name";
 import { namedOn } from "@/lib/events/access";
 import { managersAmong, setTrackLeaders, trackLeadersOf } from "@/lib/events/leader-choice";
 import { refreshRoster } from "@/lib/events/roster";
@@ -186,7 +186,7 @@ export async function staffOf(eventId: string): Promise<EventStaffMember[]> {
       // `additional_staff.email` is written out: a column interpolated here prints bare, and inside the
       // subquery a bare `email` is the employee's own, so everyone got the first employee's name.
       name: sql<string | null>`coalesce(
-        (select e.full_name from ${employees} e where e.email = additional_staff.email order by e.active desc limit 1),
+        ${employeeName(sql`additional_staff.email`)},
         (select nullif(u.name, '') from ${users} u where lower(u.email) = additional_staff.email limit 1))`,
     })
     .from(additionalStaff)
