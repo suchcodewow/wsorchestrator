@@ -11,6 +11,7 @@ import "server-only";
 
 import { and, desc, eq, gt, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
+import { employeeName } from "@/lib/employee-name";
 import { db } from "@/db";
 import {
   bootcamps,
@@ -945,8 +946,7 @@ export async function listMeetingSyncChanges(
   kind: MeetingChangeKind | null = null,
 ): Promise<Page<MeetingSyncChangeRow>> {
   const { limit, offset } = pageWindow(query.page);
-  // Qualified by hand: with no join, Drizzle writes a bare `"email"`, which inside the subquery would mean `e.email`.
-  const fullName = sql<string | null>`(select e.full_name from employees e where lower(e.email) = "meeting_sync_changes"."email" limit 1)`;
+  const fullName = employeeName(sql`meeting_sync_changes.email`);
   const rows = await db
     .select({
       id: c.id,

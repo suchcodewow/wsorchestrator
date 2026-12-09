@@ -28,6 +28,7 @@
 import "server-only";
 
 import { and, desc, eq, inArray, isNull, lt, ne, or, sql, type SQL } from "drizzle-orm";
+import { employeeName } from "@/lib/employee-name";
 import { db } from "@/db";
 import {
   EVALS_SETTINGS_KEYS,
@@ -1190,9 +1191,7 @@ export async function listSlackSyncChanges(
 ): Promise<Page<SlackSyncChangeRow>> {
   const { limit, offset } = pageWindow(query.page);
   // A sync replaces `employees` wholesale, so the name is looked up now rather than kept.
-  // Qualified by hand: with no join, Drizzle writes a bare `"email"`, which inside
-  // the subquery would mean `e.email` and match every row.
-  const fullName = sql<string | null>`(select e.full_name from employees e where lower(e.email) = "slack_sync_changes"."email" limit 1)`;
+  const fullName = employeeName(sql`slack_sync_changes.email`);
   const rows = await db
     .select({
       id: slackSyncChanges.id,
