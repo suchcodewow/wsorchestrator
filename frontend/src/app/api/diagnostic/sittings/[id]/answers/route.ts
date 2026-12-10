@@ -4,10 +4,11 @@
  * typed one, which Claude grades before anything is recorded.
  */
 
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { z } from "zod";
 import { requireCaller } from "@/lib/api-auth";
 import { audited } from "@/lib/audit";
+import { assignForPlacement } from "@/lib/iris/automation";
 import { answer, sittingModes, type AnswerError } from "@/lib/iris/attempts";
 import { TEXT_ANSWER_LIMITS } from "@/lib/iris/text-answer";
 import { canSitIris } from "@/lib/roles";
@@ -46,6 +47,8 @@ export const POST = audited(async function POST(req: Request, { params }: { para
     });
   }
   if (result.done) {
+    // After the answer is sent, so the taker never waits on Mindtickle. Previews place nobody.
+    if (result.mode === "live") after(() => assignForPlacement(user.id, result.subject, result.placement));
     const finished = {
       done: true,
       subject: result.subject,

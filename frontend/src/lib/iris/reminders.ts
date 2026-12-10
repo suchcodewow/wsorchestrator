@@ -19,7 +19,7 @@
 
 import "server-only";
 
-import { and, asc, desc, eq, lt, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, lt, ne, sql, type SQL } from "drizzle-orm";
 import { employeeName } from "@/lib/employee-name";
 import { db } from "@/db";
 import {
@@ -34,7 +34,7 @@ import {
   type IrisReminderTrigger,
 } from "@/db/schema";
 import { isFatal, resolveSlackUsers } from "@/lib/cohorts/slack-sync";
-import { participantEmails } from "@/lib/iris/participants";
+import { entryParticipantEmails, retakeParticipantEmails } from "@/lib/iris/participants";
 import { reminderText, type ReminderStatus } from "@/lib/iris/reminder-values";
 import { approvedCounts, isLive } from "@/lib/iris/reviews";
 import { OPEN_SUBJECT_KEYS, isSubjectKey, type SubjectKey } from "@/lib/iris/subjects";
@@ -100,18 +100,30 @@ async function claimToday(): Promise<boolean> {
 /* Who is due                                                          */
 /* ------------------------------------------------------------------ */
 
-export type DueParticipant = { email: string; fullName: string; status: ReminderStatus };
+/** `form` is A for the test before the Bootcamp, C for the retake after Intermediate. */
+export type DueParticipant = { email: string; fullName: string; status: ReminderStatus; form: "A" | "C" };
 
-/** The subjects a Participant is asked to take: those open, with enough approved questions on form A. */
-export async function assignedSubjects(): Promise<SubjectKey[]> {
-  const approved = await approvedCounts("A");
+/** The subjects a Participant is asked to take: those open, with enough approved questions on `form` (C asks A's). */
+export async function assignedSubjects(form: "A" | "C" = "A"): Promise<SubjectKey[]> {
+  const approved = await approvedCounts(form);
   return OPEN_SUBJECT_KEYS.filter((k) => isLive(approved[k]));
 }
 
-/** Every Participant with at least one assigned subject not finished, and where they stand on each; `only` narrows it to one address. */
+/**
+ * Every Participant with at least one assigned subject not finished, and where they stand on each; `only` narrows it to one address.
+ * Someone with tests left on both the first sitting and the retake is listed once for each. `assigned` is the first sitting's subjects.
+ */
 export async function dueParticipants(only?: string): Promise<{ assigned: SubjectKey[]; due: DueParticipant[] }> {
-  const assigned = await assignedSubjects();
-  if (assigned.length === 0) return { assigned, due: [] };
+  const assigned = await assignedSubjects("A");
+  const [entry, retake] = await Promise.all([
+    dueOn("A", assigned, await entryParticipantEmails(), only),
+    dueOn("C", await assignedSubjects("C"), await retakeParticipantEmails(), only),
+  ]);
+  return { assigned, due: [...entry, ...retake] };
+}
+
+async function dueOn(form: "A" | "C", assigned: SubjectKey[], emails: SQL, only?: string): Promise<DueParticipant[]> {
+  if (assigned.length === 0) return [];
   const inAssigned = sql.join(
     assigned.map((k) => sql`${k}`),
     sql`, `,
@@ -120,13 +132,13 @@ export async function dueParticipants(only?: string): Promise<{ assigned: Subjec
     select p.email, coalesce(nullif(u.name, ''), emp.full_name, '') as "fullName",
            coalesce(array_agg(a.subject) filter (where a.finished_at is not null), '{}') as done,
            coalesce(array_agg(a.subject) filter (where a.id is not null and a.finished_at is null), '{}') as started
-      from (${await participantEmails()}) p
+      from (${emails}) p
       left join ${users} u on lower(u.email) = p.email
       left join lateral (
         select ${employeeName(sql`p.email`)} as full_name
       ) emp on true
       left join ${irisAttempts} a
-        on a.user_id = u.id and a.mode = 'live' and a.form = 'A' and a.subject in (${inAssigned})
+        on a.user_id = u.id and a.mode = 'live' and a.form = ${form} and a.subject in (${inAssigned})
      ${only === undefined ? sql`` : sql`where p.email = ${only.toLowerCase()}`}
      group by p.email, u.name, emp.full_name
      order by p.email
@@ -140,6 +152,7 @@ export async function dueParticipants(only?: string): Promise<{ assigned: Subjec
     due.push({
       email: r.email,
       fullName: r.fullName,
+      form,
       status: {
         done: assigned.filter((k) => done.has(k)),
         started: assigned.filter((k) => !done.has(k) && started.has(k)),
@@ -147,7 +160,7 @@ export async function dueParticipants(only?: string): Promise<{ assigned: Subjec
       },
     });
   }
-  return { assigned, due };
+  return due;
 }
 
 /* ------------------------------------------------------------------ */
@@ -287,7 +300,7 @@ export async function runDiagnosticReminders(
           record(person.email, person.fullName, "not_in_slack", "No Slack account found for this address");
           continue;
         }
-        const text = reminderText(person.fullName, person.status, link);
+        const text = reminderText(person.fullName, person.status, link, person.form === "C");
         if (dryRun || !slack) {
           record(person.email, person.fullName, "messaged", text);
           continue;

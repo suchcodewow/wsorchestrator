@@ -13,6 +13,7 @@ import { Loader2, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { confirmDialog } from "@/components/ui/confirm";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { PillSwitch } from "@/components/pill-switch";
 import { Input } from "@/components/ui/input";
 import { MAX_MODULES_PER_CELL, type AutomationModule, type MindtickleModuleOption } from "@/lib/iris/automation-values";
 import { LEVEL_LABELS, OPEN_SUBJECT_KEYS, SUBJECTS, TRACKS, TRACK_LABELS, type SubjectKey, type Track } from "@/lib/iris/subjects";
@@ -32,10 +33,30 @@ const ERRORS: Record<string, string> = {
 
 type Cell = { track: Track; level: Level };
 
-export function AutomationView({ subject, modules }: { subject: SubjectKey; modules: AutomationModule[] }) {
+export function AutomationView({ subject, enabled, modules }: { subject: SubjectKey; enabled: boolean; modules: AutomationModule[] }) {
   const router = useRouter();
   const [cell, setCell] = useState<Cell | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  async function toggle(on: boolean) {
+    if (
+      on &&
+      !(await confirmDialog({
+        title: `Assign ${SUBJECTS[subject].short} modules automatically?`,
+        description: `From now on, whoever finishes the ${SUBJECTS[subject].short} test is assigned the Mindtickle modules listed for their track and the level they placed at. Tests finished earlier are not assigned.`,
+        confirmLabel: "Turn on",
+      }))
+    )
+      return;
+    setError(null);
+    const res = await fetch("/api/diagnostic/automation/settings", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ subject, enabled: on }),
+    });
+    if (!res.ok) setError(`It could not be changed (${res.status}).`);
+    router.refresh();
+  }
 
   const inCell = (track: Track, level: Level) => modules.filter((m) => m.track === track && m.level === level);
 
@@ -72,6 +93,8 @@ export function AutomationView({ subject, modules }: { subject: SubjectKey; modu
           </Link>
         ))}
       </nav>
+
+      <PillSwitch label="Enabled" on={enabled} onChange={toggle} />
 
       {error && <p className="text-sm text-destructive">{error}</p>}
 

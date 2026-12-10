@@ -1,7 +1,9 @@
 /**
  * Which Mindtickle modules a Diagnostic placement assigns, as set on
- * Diagnostic Settings → Automation: per subject, track and level. This is the
- * mapping only; nothing here assigns anyone.
+ * Diagnostic Settings → Automation: per subject, track and level.
+ *
+ * With a subject's switch on, finishing its test assigns that placement's modules
+ * (`assignForPlacement`); the switch is off until an administrator turns it on.
  *
  * The picker's choices come from Mindtickle (`lib/canary-wire/mindtickle.ts`),
  * which takes a minute-budget of calls to list, so the answer is kept for a
@@ -13,10 +15,12 @@ import "server-only";
 
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { irisAutomationModules, type IrisAutomationModule } from "@/db/schema";
+import { IRIS_SETTINGS_KEYS, irisAutomationModules, irisSettings, users, type IrisAutomationModule } from "@/db/schema";
+import { recordAudit } from "@/lib/audit-record";
+import { trackOf } from "@/lib/iris/attempts";
 import { Mindtickle, MindtickleError, mindtickleConfig } from "@/lib/canary-wire/mindtickle";
 import { MAX_MODULES_PER_CELL, type MindtickleModuleOption } from "@/lib/iris/automation-values";
-import type { SubjectKey, Track } from "@/lib/iris/subjects";
+import { SUBJECTS, type SubjectKey, type Track } from "@/lib/iris/subjects";
 import type { Level } from "@/lib/iris/engine";
 
 const CACHE_MS = 5 * 60_000;
@@ -129,4 +133,81 @@ export async function getAutomationModule(id: string): Promise<IrisAutomationMod
 
 export async function removeAutomationModule(id: string): Promise<void> {
   await db.delete(irisAutomationModules).where(eq(irisAutomationModules.id, id));
+}
+
+const enabledKey = (subject: SubjectKey) => `${IRIS_SETTINGS_KEYS.automationEnabledPrefix}${subject}`;
+
+/** Whether a subject's switch is on; off until set. */
+export async function automationEnabled(subject: SubjectKey): Promise<boolean> {
+  const [row] = await db
+    .select({ value: irisSettings.value })
+    .from(irisSettings)
+    .where(eq(irisSettings.key, enabledKey(subject)));
+  return row?.value === "true";
+}
+
+export async function setAutomationEnabled(actorId: string, subject: SubjectKey, enabled: boolean): Promise<void> {
+  const value = enabled ? "true" : "false";
+  await db
+    .insert(irisSettings)
+    .values({ key: enabledKey(subject), value, updatedBy: actorId })
+    .onConflictDoUpdate({ target: irisSettings.key, set: { value, updatedBy: actorId, updatedAt: new Date() } });
+}
+
+/**
+ * Assigns someone the modules for the level a test just placed them at, if
+ * the test's subject has its switch on. It never throws: finishing a test must not fail
+ * because Mindtickle did, so every outcome is written to the audit trail
+ * instead, one entry per test. Test accounts and previews are never assigned.
+ * Assigning only adds; nothing is taken away, and a retake adds what its own
+ * level lists. Mindtickle matches the person by work email.
+ */
+export async function assignForPlacement(userId: string, subject: SubjectKey, level: Level): Promise<void> {
+  try {
+    const [person] = await db
+      .select({ email: users.email, name: users.name, test: users.isTestAccount })
+      .from(users)
+      .where(eq(users.id, userId));
+    if (!person?.email || person.test) return;
+    if (!(await automationEnabled(subject))) return;
+    const track = await trackOf(userId);
+    if (!track) return;
+    const rows = await db
+      .select()
+      .from(irisAutomationModules)
+      .where(
+        and(eq(irisAutomationModules.subject, subject), eq(irisAutomationModules.track, track), eq(irisAutomationModules.level, level)),
+      )
+      .orderBy(asc(irisAutomationModules.addedAt))
+      .limit(MAX_MODULES_PER_CELL);
+    if (!rows.length) return;
+
+    const outcomes: { module: string; ok: boolean; error?: string }[] = [];
+    const config = mindtickleConfig();
+    const mt = config ? new Mindtickle(config) : null;
+    for (const row of rows) {
+      try {
+        if (!mt) throw new MindtickleError("Mindtickle is not configured.");
+        await mt.assignModule(row.seriesId, row.moduleId, [person.email]);
+        outcomes.push({ module: row.moduleName, ok: true });
+      } catch (err) {
+        outcomes.push({ module: row.moduleName, ok: false, error: err instanceof Error ? err.message.slice(0, 300) : "failed" });
+      }
+    }
+    const failed = outcomes.filter((o) => !o.ok).length;
+    await recordAudit({
+      actor: null,
+      // SYSTEM_ACTORS.system, which lives beside the sign-in code this file stays clear of.
+      actorName: "System",
+      via: "system",
+      action: "diagnostic.automation.assign",
+      summary: `Assigned ${outcomes.length - failed} of ${outcomes.length} Mindtickle modules for ${SUBJECTS[subject].short} ${track} ${level}01.`,
+      target: userId,
+      targetLabel: person.name ? `${person.name} (${person.email})` : person.email,
+      outcome: failed ? "failed" : "succeeded",
+      detail: { subject, track, level, outcomes },
+    });
+  } catch (err) {
+    console.error("diagnostic automation: could not assign modules", err);
+  }
 }

@@ -114,7 +114,8 @@ export class Mindtickle {
     this.tokenExpires = Date.now() + (Number(payload.expires_in) || 3600) * 1000 - 60_000;
   }
 
-  private async call(method: "GET" | "POST", path: string, body?: unknown): Promise<MtRecord> {
+  /** `lenient` accepts an answer with no JSON body, as a write that only says "done" gives. */
+  private async call(method: "GET" | "POST", path: string, body?: unknown, lenient = false): Promise<MtRecord> {
     const url = path.startsWith("http") ? path : `${this.host}${path}`;
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       if (!this.token || Date.now() >= this.tokenExpires) await this.authenticate();
@@ -156,6 +157,7 @@ export class Mindtickle {
       try {
         return (await res.json()) as MtRecord;
       } catch {
+        if (lenient) return {};
         throw new MindtickleError(`${new URL(url).pathname}: the answer wasn't JSON`);
       }
     }
@@ -202,6 +204,21 @@ export class Mindtickle {
       if (payload.done || !next || !batch.length) return users;
       payload = await this.call("GET", this.sameHost(String(next)));
     }
+  }
+
+  /**
+   * Assigns a module to learners by work email, as required. Repeating it is
+   * harmless: an assigned module keeps its progress. Someone not yet in the
+   * series is added to it with only this module. At most 500 emails a call.
+   */
+  async assignModule(seriesId: string, moduleId: string, emails: string[]): Promise<void> {
+    const path = `/services/data/v4.0/mtobjects/Series/${encodeURIComponent(seriesId)}/Module/${encodeURIComponent(moduleId)}`;
+    await this.call(
+      "POST",
+      path,
+      emails.map((username) => ({ username, module_relevance: "required" })),
+      true,
+    );
   }
 
   /** Every statement for one learner — their whole history; xAPI can't scope it to a module. */

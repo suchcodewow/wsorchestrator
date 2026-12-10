@@ -76,23 +76,21 @@ async function leaderTodos(email: string, today: string): Promise<InboxTodo[]> {
   );
 }
 
-/** The Diagnostic tests `email` has yet to finish, if they are a Participant. */
+/** The Diagnostic tests `email` has yet to finish, if they are a Participant: the first sitting, and the retake after Intermediate. */
 async function diagnosticTodos(email: string): Promise<InboxTodo[]> {
   const { due } = await dueParticipants(email);
-  const mine = due[0];
-  if (!mine) return [];
-  const left = [...mine.status.started, ...mine.status.notStarted];
-  const names = left.map((k) => SUBJECTS[k].name).join(", ");
-  return [
-    {
-      kind: "diagnostic",
-      id: "diagnostic",
-      title: "Finish your Diagnostic tests",
+  return due.map((mine) => {
+    const left = [...mine.status.started, ...mine.status.notStarted];
+    const names = left.map((k) => SUBJECTS[k].name).join(", ");
+    return {
+      kind: "diagnostic" as const,
+      id: mine.form === "C" ? "diagnostic-retake" : "diagnostic",
+      title: mine.form === "C" ? "Retake your Diagnostic tests" : "Finish your Diagnostic tests",
       detail: `${left.length} still to take: ${names}`,
       href: "/diagnostic",
       due: null,
-    },
-  ];
+    };
+  });
 }
 
 /** Registration forms, daily surveys and superlatives `email` has not answered. */

@@ -84,7 +84,9 @@ describe("Diagnostic reminders", () => {
     await approveDrafts(admin.id, "sdlc", "A");
     const { assigned, due } = await dueParticipants();
     assert.deepEqual(assigned, ["sdlc"]);
-    assert.deepEqual(mine(due), [{ email: taker.email, fullName: "taker", status: { done: [], started: [], notStarted: ["sdlc"] } }]);
+    assert.deepEqual(mine(due), [
+      { email: taker.email, fullName: "taker", form: "A", status: { done: [], started: [], notStarted: ["sdlc"] } },
+    ]);
   });
 
   test("not live, a run is a dry run that logs the message it would send", async () => {

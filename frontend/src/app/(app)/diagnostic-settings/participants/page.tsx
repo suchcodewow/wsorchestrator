@@ -5,7 +5,7 @@
 
 import { notFound, redirect } from "next/navigation";
 import { auth, signInPath } from "@/auth";
-import { getAutoEnroll, listParticipants, participantCounts } from "@/lib/iris/participants";
+import { getAutoEnroll, getPostIntermediateEnroll, listParticipants, participantCounts } from "@/lib/iris/participants";
 import { IRIS_PARTICIPANT_LIST } from "@/lib/list-specs";
 import { parseListQuery } from "@/lib/paging";
 import { canManageIris } from "@/lib/roles";
@@ -22,12 +22,18 @@ export default async function DiagnosticParticipantsPage({
 
   const params = await searchParams;
   const query = parseListQuery(params, IRIS_PARTICIPANT_LIST);
-  const [page, counts, autoEnroll] = await Promise.all([listParticipants(query, "A"), participantCounts(), getAutoEnroll()]);
+  const [page, counts, autoEnroll, postIntermediate] = await Promise.all([
+    listParticipants(query, "A"),
+    participantCounts(),
+    getAutoEnroll(),
+    getPostIntermediateEnroll(),
+  ]);
   return (
     <ParticipantsView
       query={query}
       counts={counts}
       autoEnroll={{ ...autoEnroll, changedAt: autoEnroll.changedAt?.toISOString() ?? null }}
+      postIntermediate={{ ...postIntermediate, changedAt: postIntermediate.changedAt?.toISOString() ?? null }}
       page={{
         ...page,
         rows: page.rows.map((r) => ({

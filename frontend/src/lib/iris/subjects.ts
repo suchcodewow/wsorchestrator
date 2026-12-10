@@ -81,8 +81,12 @@ export function isSubjectKey(value: unknown): value is SubjectKey {
 
 export const LEVEL_LABELS: Record<Level, string> = { 1: "101", 2: "201", 3: "301" };
 
-export const FORM_LABELS: Record<Form, string> = { A: "Form A", B: "Form B" };
-export const FORM_USES: Record<Form, string> = { A: "entry and day 90 recheck", B: "day 30 checkpoint" };
+export const FORM_LABELS: Record<Form, string> = { A: "Form A", B: "Form B", C: "Post-Intermediate" };
+export const FORM_USES: Record<Form, string> = {
+  A: "entry and day 90 recheck",
+  B: "day 30 checkpoint",
+  C: "retake after Intermediate, on Form A's questions",
+};
 
 export const TRACKS = ["AE", "SE", "SDR"] as const;
 export type Track = (typeof TRACKS)[number];

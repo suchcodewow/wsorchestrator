@@ -21,7 +21,7 @@ const STATUS_ICON: Record<SubjectStatus, React.ReactNode> = {
   unavailable: <Lock className="size-4.5 text-muted-foreground/50" />,
 };
 
-export function TestsView({ mine, selfId }: { mine: MyIris; selfId: string | null }) {
+export function TestsView({ mine, retake, selfId }: { mine: MyIris; retake: MyIris | null; selfId: string | null }) {
   return (
     <motion.div variants={staggerParent(0.05)} initial="hidden" animate="show" className="space-y-6">
       <motion.div variants={riseChild} className="space-y-1.5">
@@ -72,11 +72,44 @@ export function TestsView({ mine, selfId }: { mine: MyIris; selfId: string | nul
           </div>
         ))}
       </motion.div>
+
+      {retake && (
+        <>
+          <motion.div variants={riseChild} className="space-y-1.5">
+            <h2 className="text-xl font-medium tracking-tight">After Intermediate</h2>
+            <p className="text-sm text-muted-foreground tnum">
+              {retake.completed} of {retake.open} done
+            </p>
+          </motion.div>
+          <motion.div variants={riseChild} className="divide-y overflow-hidden rounded-2xl border bg-card text-sm shadow-sm">
+            {retake.subjects.map((s) => (
+              <div key={s.key} className="flex items-center gap-4 px-5 py-4">
+                <span className="flex size-5 shrink-0 items-center justify-center">{STATUS_ICON[s.status]}</span>
+                <div className="min-w-0 flex-1">
+                  <p className="font-medium">{s.name}</p>
+                  {s.blurb && <p className="text-muted-foreground">{s.blurb}</p>}
+                </div>
+                <SubjectAction subject={s.key} status={s.status} selfId={selfId} form="C" />
+              </div>
+            ))}
+          </motion.div>
+        </>
+      )}
     </motion.div>
   );
 }
 
-function SubjectAction({ subject, status, selfId }: { subject: string; status: SubjectStatus; selfId: string | null }) {
+function SubjectAction({
+  subject,
+  status,
+  selfId,
+  form = "A",
+}: {
+  subject: string;
+  status: SubjectStatus;
+  selfId: string | null;
+  form?: "A" | "C";
+}) {
   if (status === "completed") {
     return <span className="text-muted-foreground">Done</span>;
   }
@@ -95,18 +128,18 @@ function SubjectAction({ subject, status, selfId }: { subject: string; status: S
   if (status === "in_progress") {
     return (
       <Button asChild variant="brand" size="sm">
-        <Link href={`/diagnostic/tests/${subject}`}>
+        <Link href={`/diagnostic/tests/${subject}${form === "C" ? "?form=C" : ""}`}>
           Continue
           <ArrowRight />
         </Link>
       </Button>
     );
   }
-  return <StartButton subject={subject} />;
+  return <StartButton subject={subject} form={form} />;
 }
 
 /** Start opens a must-read on answering honestly, and the test begins only once the taker ticks that they have read it. */
-function StartButton({ subject }: { subject: string }) {
+function StartButton({ subject, form }: { subject: string; form: "A" | "C" }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [agreed, setAgreed] = useState(false);
@@ -152,7 +185,11 @@ function StartButton({ subject }: { subject: string }) {
             <Button variant="ghost" onClick={() => setOpen(false)}>
               Cancel
             </Button>
-            <Button variant="brand" disabled={!agreed} onClick={() => router.push(`/diagnostic/tests/${subject}`)}>
+            <Button
+              variant="brand"
+              disabled={!agreed}
+              onClick={() => router.push(`/diagnostic/tests/${subject}${form === "C" ? "?form=C" : ""}`)}
+            >
               Start the test
               <ArrowRight />
             </Button>

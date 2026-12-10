@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireCaller } from "@/lib/api-auth";
 import { audited, noteAudit } from "@/lib/audit";
-import { addAutomationModule, listAutomation } from "@/lib/iris/automation";
+import { addAutomationModule, automationEnabled, listAutomation } from "@/lib/iris/automation";
 import { SUBJECT_KEYS, SUBJECTS, TRACKS, isSubjectKey } from "@/lib/iris/subjects";
 import { canManageIris } from "@/lib/roles";
 
@@ -31,7 +31,7 @@ export async function GET(req: Request) {
   if (error) return error;
   const subject = new URL(req.url).searchParams.get("subject");
   if (!isSubjectKey(subject)) return NextResponse.json({ error: "invalid_subject" }, { status: 400 });
-  return NextResponse.json({ subject, modules: await listAutomation(subject) });
+  return NextResponse.json({ subject, enabled: await automationEnabled(subject), modules: await listAutomation(subject) });
 }
 
 export const POST = audited(async function POST(req: Request) {
