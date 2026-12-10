@@ -337,8 +337,8 @@ export function StepCard({
       <div className="flex gap-5 bg-brand-subtle/50 px-5 py-4 max-lg:flex-col">
         <div className="min-w-0 grow space-y-3">
           <div className="space-y-1">
-            <h2 className="text-lg font-medium tracking-tight">{title}</h2>
-            {why && <p className="max-w-3xl text-sm text-muted-foreground">{why}</p>}
+            <h2 className="text-xl font-medium tracking-tight">{title}</h2>
+            {why && <p className="max-w-3xl text-base">{why}</p>}
           </div>
           {info}
         </div>
