@@ -29,9 +29,7 @@ export function RepBoard({ initial }: { initial: SharedGame | null }) {
   const team: Team | null = saved === "red" || saved === "blue" ? saved : null;
 
   if (!game) {
-    return (
-      <Notice title="No game right now">This page picks the game up as soon as the facilitator starts one. Keep it open.</Notice>
-    );
+    return <Notice title="No game right now">This page picks the game up as soon as the facilitator starts one. Keep it open.</Notice>;
   }
   if (!team) return <TeamPicker onPick={pick} />;
   return <TeamView game={game} team={team} send={send} onSwitch={() => pick(null)} />;
