@@ -27,20 +27,23 @@ export default async function DiagnosticRecordsPage({
   const query = parseListQuery(params, IRIS_RECORD_LIST);
   const view = params.view === "charts" ? "charts" : "table";
   const person = typeof params.person === "string" ? params.person : null;
+  // The retake after Intermediate is Form C; anything else is the first sitting.
+  const form = params.form === "C" ? "C" : "A";
   const [page, total, summary, detail] = await Promise.all([
-    listRecords(query, "A"),
-    recordCount("A"),
+    listRecords(query, form),
+    recordCount(form),
     // The charts follow the search; the open person is drawn against every Participant.
-    cohortSummary("A", view === "charts" ? query.q : ""),
-    person ? personDetail(person, "A") : null,
+    cohortSummary(form, view === "charts" ? query.q : ""),
+    person ? personDetail(person, form) : null,
   ]);
-  const everyone = view === "charts" && query.q && detail ? await cohortSummary("A") : summary;
+  const everyone = view === "charts" && query.q && detail ? await cohortSummary(form) : summary;
   // A column per subject: the table needs the browser's width, not the reading column's.
   return (
     <WideView>
       <RecordsView
         query={query}
         view={view}
+        form={form}
         summary={summary}
         total={total}
         page={{

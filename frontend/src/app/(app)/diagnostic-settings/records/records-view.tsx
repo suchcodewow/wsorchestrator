@@ -3,13 +3,13 @@
 /**
  * The Records: a row per person with a sitting, their level in each subject,
  * or a radar per person against every Participant. Choosing someone opens
- * their sittings in a pane below; choosing them again closes it.
+ * their sittings in a window over the page, closed with its X.
  */
 
-import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
+import { Dialog, DialogBody, DialogContent } from "@/components/ui/dialog";
 import { HEADER_ROW, LINK_ROW, Pager, PlainHeader, SortHeader, TableSearch, useRowLink } from "@/components/data-table";
 import type { CohortSummary } from "@/lib/iris/cohort";
 import type { RecordRow } from "@/lib/iris/participants";
@@ -47,6 +47,7 @@ function usePersonHref() {
 export function RecordsView({
   query,
   view,
+  form,
   summary,
   total,
   page,
@@ -55,6 +56,7 @@ export function RecordsView({
 }: {
   query: ListQuery<IrisRecordSort>;
   view: "table" | "charts";
+  form: "A" | "C";
   summary: CohortSummary;
   total: number;
   page: Page<Row>;
@@ -65,14 +67,8 @@ export function RecordsView({
   const sortProps = { sort: query.sort, dir: query.dir };
   const rowLink = useRowLink();
   const personHref = usePersonHref();
-  const pane = useRef<HTMLDivElement>(null);
   const open = detail?.userId ?? null;
-  // Choosing someone again closes them.
-  const hrefFor = (userId: string) => personHref(open === userId ? null : userId);
-
-  useEffect(() => {
-    if (open) pane.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [open]);
+  const hrefFor = personHref;
 
   return (
     <motion.div variants={staggerParent(0.05)} initial="hidden" animate="show" className="space-y-6">
@@ -80,6 +76,7 @@ export function RecordsView({
         <div className="min-w-0 flex-1">
           <TableSearch value={query.q} placeholder="Search by name or email" label="Search the Records" />
         </div>
+        <FormSwitch form={form} />
         <ViewSwitch view={view} />
       </motion.div>
 
@@ -179,14 +176,44 @@ export function RecordsView({
         </motion.div>
       )}
 
-      <div ref={pane} className="scroll-mt-6">
-        {detail && (
-          <div className="rounded-2xl border bg-muted/20 p-5">
-            <PersonView detail={detail} summary={detailSummary} closeHref={personHref(null)} />
-          </div>
-        )}
-      </div>
+      <Dialog open={detail !== null} onOpenChange={(isOpen) => !isOpen && router.push(personHref(null), { scroll: false })}>
+        <DialogContent className="max-w-5xl" aria-describedby={undefined}>
+          <DialogBody>{detail && <PersonView detail={detail} summary={detailSummary} />}</DialogBody>
+        </DialogContent>
+      </Dialog>
     </motion.div>
+  );
+}
+
+/** The first sitting or the retake after Intermediate, kept in the URL; changing it closes whoever is open and goes back to page one. */
+function FormSwitch({ form }: { form: "A" | "C" }) {
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const href = (f: "A" | "C") => {
+    const next = new URLSearchParams(params);
+    if (f === "C") next.set("form", "C");
+    else next.delete("form");
+    next.delete("person");
+    next.delete("page");
+    const qs = next.toString();
+    return qs ? `${pathname}?${qs}` : pathname;
+  };
+  return (
+    <div className="flex rounded-lg border p-0.5 text-sm" role="group" aria-label="Show the sitting">
+      {(["A", "C"] as const).map((f) => (
+        <Link
+          key={f}
+          href={href(f)}
+          aria-current={form === f ? "true" : undefined}
+          className={cn(
+            "rounded-md px-3 py-1 transition-colors",
+            form === f ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          {f === "A" ? "Entry" : "After Intermediate"}
+        </Link>
+      ))}
+    </div>
   );
 }
 

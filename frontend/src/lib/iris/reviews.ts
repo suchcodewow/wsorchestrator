@@ -8,7 +8,7 @@ import "server-only";
 import { eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { irisItemReviews, users, type IrisReviewStatus } from "@/db/schema";
-import { ENGINE, reviewVersionOf, type Form, type IrisItem } from "@/lib/iris/engine";
+import { ENGINE, questionFormOf, reviewVersionOf, type Form, type IrisItem } from "@/lib/iris/engine";
 import { IRIS_ITEMS } from "@/lib/iris/items";
 import { SUBJECT_KEYS, type SubjectKey } from "@/lib/iris/subjects";
 
@@ -24,7 +24,8 @@ const DRAFT: Review = { status: "draft", note: "", reviewer: null, updatedAt: nu
 export const ITEMS_BY_ID = new Map(IRIS_ITEMS.map((i) => [i.id, i]));
 
 /** The questions one subject has on one form: at most 38, so one query reads all their reviews. */
-export const itemsOf = (subject: SubjectKey, form: Form) => IRIS_ITEMS.filter((i) => i.subject === subject && i.form === form);
+export const itemsOf = (subject: SubjectKey, form: Form) =>
+  IRIS_ITEMS.filter((i) => i.subject === subject && i.form === questionFormOf(form));
 
 /** The current review of each of `items`, by id. */
 export async function reviewsOf(items: readonly IrisItem[]): Promise<Map<string, Review>> {
@@ -75,7 +76,7 @@ export async function poolFor(subject: SubjectKey, form: Form, mode: "live" | "p
 /** How many approved questions each subject has on `form`, from one query of at most eight rows. */
 export async function approvedCounts(form: Form): Promise<Record<SubjectKey, number>> {
   const counts = Object.fromEntries(SUBJECT_KEYS.map((k) => [k, 0])) as Record<SubjectKey, number>;
-  const items = IRIS_ITEMS.filter((i) => i.form === form);
+  const items = IRIS_ITEMS.filter((i) => i.form === questionFormOf(form));
   if (items.length === 0) return counts;
   const current = sql.join(
     items.map((i) => sql`(${i.id}, ${reviewVersionOf(i)}, ${i.subject})`),

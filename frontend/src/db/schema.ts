@@ -3071,7 +3071,7 @@ export const irisAttempts = pgTable(
       .on(t.userId, t.subject, t.form)
       .where(sql`${t.mode} = 'live'`),
     index("iris_attempts_finished_idx").on(t.form, t.finishedAt),
-    check("iris_attempts_form_check", sql`${t.form} in ('A', 'B')`),
+    check("iris_attempts_form_check", sql`${t.form} in ('A', 'B', 'C')`),
     check("iris_attempts_mode_check", sql`${t.mode} in ('live', 'preview')`),
     check("iris_attempts_level_check", sql`${t.level} between 1 and 3`),
     check("iris_attempts_phase_check", sql`${t.phase} in ('main', 'tiebreak')`),
@@ -3228,6 +3228,10 @@ export const IRIS_SETTINGS_KEYS = {
   remindersLive: "reminders_live",
   /** The America/New_York day the schedule last sent reminders, so it sends once a day. */
   remindersSentOn: "reminders_sent_on",
+  /** "true" while anyone who graduated Intermediate and sat the Diagnostic before the Bootcamp is a Participant for Form C, the retake. */
+  postIntermediateAutoEnroll: "post_intermediate_auto_enroll",
+  /** Followed by a subject: "true" while finishing that subject's test assigns Mindtickle modules (Diagnostic Settings → Automation). */
+  automationEnabledPrefix: "automation_enabled_",
 } as const;
 
 /**

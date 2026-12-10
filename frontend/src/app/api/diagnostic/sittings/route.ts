@@ -15,7 +15,7 @@ const bodySchema = z.object({
   mode: z.enum(["live", "preview"]).default("live"),
 });
 
-const STATUS: Record<StartError, number> = { no_track: 409, already_taken: 409, not_ready: 409 };
+const STATUS: Record<StartError, number> = { no_track: 409, already_taken: 409, not_ready: 409, not_enrolled: 409 };
 
 export const POST = audited(async function POST(req: Request) {
   const { error, user } = await requireCaller(req, canSitIris);

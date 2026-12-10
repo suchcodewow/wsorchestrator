@@ -1,14 +1,15 @@
 "use client";
 
 /**
- * One person's sittings, opened below the Records: the path each took through
- * the levels, how each level did against the bar, and every answer.
+ * One person's sittings, opened over the Records: the path each took through
+ * the levels, how each level did against the bar, and every answer. Each
+ * subject is an accordion, closed until chosen, and only one is open at a time.
  */
 
-import Link from "next/link";
+import { useState } from "react";
 import { motion } from "framer-motion";
-import { X } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { ChevronDown } from "lucide-react";
+import { DialogTitle } from "@/components/ui/dialog";
 import { HEADER_ROW, PlainHeader } from "@/components/data-table";
 import type { CohortSummary, DetailAnswer, DetailSitting, PersonDetail } from "@/lib/iris/cohort";
 import { ENGINE, LEVELS, type Form, type Level } from "@/lib/iris/engine";
@@ -24,15 +25,16 @@ export type Detail = Omit<PersonDetail, "sittings"> & { sittings: Sitting[] };
 
 const LETTERS = "ABCD";
 
-export function PersonView({ detail, summary, closeHref }: { detail: Detail; summary: CohortSummary; closeHref: string }) {
+export function PersonView({ detail, summary }: { detail: Detail; summary: CohortSummary }) {
   const who = detail.name || detail.email || "This person";
   const finished = detail.sittings.filter((s) => s.finishedAt).length;
+  const [openSubject, setOpenSubject] = useState<SubjectKey | null>(null);
 
   return (
     <motion.div key={detail.userId} variants={staggerParent(0.05)} initial="hidden" animate="show" className="space-y-6">
-      <motion.div variants={riseChild} className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+      <motion.div variants={riseChild} className="flex flex-col gap-4 pr-8 sm:flex-row sm:items-start sm:justify-between">
         <div className="space-y-1.5">
-          <h2 className="text-xl font-medium tracking-tight">{who}</h2>
+          <DialogTitle className="text-xl">{who}</DialogTitle>
           <p className="text-sm text-muted-foreground tnum">
             {detail.name && detail.email && <>{detail.email} · </>}
             {detail.track ? TRACK_LABELS[detail.track] : "No track"} · {finished} of {OPEN_SUBJECT_KEYS.length} done
@@ -46,11 +48,6 @@ export function PersonView({ detail, summary, closeHref }: { detail: Detail; sum
         </div>
         <div className="flex items-center gap-2">
           <ClearResultsButton userId={detail.userId} who={who} sittings={detail.sittings.length} />
-          <Button variant="ghost" size="icon" asChild>
-            <Link href={closeHref} scroll={false} aria-label={`Close ${who}'s Record`} title="Close">
-              <X />
-            </Link>
-          </Button>
         </div>
       </motion.div>
 
@@ -68,7 +65,15 @@ export function PersonView({ detail, summary, closeHref }: { detail: Detail; sum
 
       {detail.sittings.map((s) => (
         <motion.div key={s.subject} variants={riseChild}>
-          <SittingCard sitting={s} userId={detail.userId} form={detail.form} who={who} />
+          <SittingCard
+            sitting={s}
+            userId={detail.userId}
+            form={detail.form}
+            who={who}
+            entry={detail.entry[s.subject] ?? null}
+            open={openSubject === s.subject}
+            onToggle={() => setOpenSubject(openSubject === s.subject ? null : s.subject)}
+          />
         </motion.div>
       ))}
     </motion.div>
@@ -132,39 +137,73 @@ export function ShapeCard({
   );
 }
 
-function SittingCard({ sitting, userId, form, who }: { sitting: Sitting; userId: string; form: Form; who: string }) {
+function SittingCard({
+  sitting,
+  userId,
+  form,
+  who,
+  entry,
+  open,
+  onToggle,
+}: {
+  sitting: Sitting;
+  userId: string;
+  form: Form;
+  who: string;
+  /** The level they placed at on the first sitting, shown beside this one on the retake; null on any other form. */
+  entry: Level | null;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const panel = `sitting-${sitting.subject}`;
   return (
     <div className="divide-y overflow-hidden rounded-2xl border bg-card text-sm shadow-sm">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-4">
-        <p className="font-medium">{SUBJECTS[sitting.subject].name}</p>
-        {sitting.placement && sitting.finishedAt ? (
-          <LevelBadge level={sitting.placement as Level} />
-        ) : (
-          <span className="text-xs text-muted-foreground">In progress</span>
-        )}
-        <span className="text-muted-foreground tnum">
-          {sitting.answers.length} questions
-          {sitting.confidence && <> · {sitting.confidence} confidence</>}
-          {sitting.finishedAt && <> · {new Date(sitting.finishedAt).toLocaleDateString()}</>}
-        </span>
+      <div className="flex items-center gap-2 pr-5">
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={open}
+          aria-controls={panel}
+          className="flex min-w-0 flex-1 cursor-pointer flex-wrap items-center gap-x-4 gap-y-2 px-5 py-4 text-left outline-none transition-colors hover:bg-accent/40 focus-visible:bg-accent/40"
+        >
+          <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", !open && "-rotate-90")} />
+          <span className="font-medium">{SUBJECTS[sitting.subject].name}</span>
+          {entry && <span className="text-xs text-muted-foreground">Entry</span>}
+          {entry && <LevelBadge level={entry} />}
+          {entry && <span className="text-xs text-muted-foreground">Now</span>}
+          {sitting.placement && sitting.finishedAt ? (
+            <LevelBadge level={sitting.placement as Level} />
+          ) : (
+            <span className="text-xs text-muted-foreground">In progress</span>
+          )}
+          <span className="text-muted-foreground tnum">
+            {sitting.answers.length} questions
+            {sitting.confidence && <> · {sitting.confidence} confidence</>}
+            {sitting.finishedAt && <> · {new Date(sitting.finishedAt).toLocaleDateString()}</>}
+          </span>
+        </button>
         <ResetTestButton userId={userId} subject={sitting.subject} form={form} who={who} />
       </div>
 
-      {sitting.answers.length > 0 && (
-        <div className="space-y-4 px-5 py-4">
-          <PathChart answers={sitting.answers} />
-          <Tally answers={sitting.answers} placement={sitting.finishedAt ? (sitting.placement as Level | null) : null} />
+      {open && (
+        <div id={panel} className="divide-y">
+          {sitting.answers.length > 0 && (
+            <div className="space-y-4 px-5 py-4">
+              <PathChart answers={sitting.answers} />
+              <Tally answers={sitting.answers} placement={sitting.finishedAt ? (sitting.placement as Level | null) : null} />
+            </div>
+          )}
+
+          {sitting.placement && sitting.finishedAt && TRAINING[sitting.subject] && (
+            <div className="px-5 py-4">
+              <p className="text-xs font-medium text-muted-foreground">Routes to · {LEVEL_LABELS[sitting.placement as Level]} tier</p>
+              <p className="mt-1">{TRAINING[sitting.subject]![sitting.placement as Level]}</p>
+            </div>
+          )}
+
+          {sitting.answers.length > 0 && <AnswerTable answers={sitting.answers} />}
         </div>
       )}
-
-      {sitting.placement && sitting.finishedAt && TRAINING[sitting.subject] && (
-        <div className="px-5 py-4">
-          <p className="text-xs font-medium text-muted-foreground">Routes to · {LEVEL_LABELS[sitting.placement as Level]} tier</p>
-          <p className="mt-1">{TRAINING[sitting.subject]![sitting.placement as Level]}</p>
-        </div>
-      )}
-
-      {sitting.answers.length > 0 && <AnswerTable answers={sitting.answers} />}
     </div>
   );
 }

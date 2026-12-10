@@ -30,6 +30,7 @@ import {
   type Phase,
 } from "@/lib/iris/engine";
 import { gradeTextAnswer, type GradeError, type Grader } from "@/lib/iris/grade";
+import { canSitPostIntermediate } from "@/lib/iris/participants";
 import { ITEMS_BY_ID, approvedCounts, isLive, poolFor } from "@/lib/iris/reviews";
 import { textAnswerProblem } from "@/lib/iris/text-answer";
 import { OPEN_SUBJECT_KEYS, SUBJECTS, type SubjectKey, type Track } from "@/lib/iris/subjects";
@@ -170,8 +171,9 @@ export async function setTrack(userId: string, track: Track): Promise<void> {
  * - `no_track`      — the taker has not said which track they are in.
  * - `already_taken` — a live sitting of this subject and form is finished.
  * - `not_ready`     — too few approved questions to run it.
+ * - `not_enrolled`  — Form C, the retake after Intermediate, for someone Post-Intermediate Auto-Enroll does not cover.
  */
-export type StartError = "no_track" | "already_taken" | "not_ready";
+export type StartError = "no_track" | "already_taken" | "not_ready" | "not_enrolled";
 
 /** Starts a sitting, or picks up the one in progress. */
 export async function startSitting(
@@ -182,6 +184,7 @@ export async function startSitting(
   random: () => number = Math.random,
 ): Promise<{ ok: true; sitting: SittingView; resumed: boolean } | { ok: false; error: StartError }> {
   if (mode === "live" && !(await trackOf(userId))) return { ok: false, error: "no_track" };
+  if (mode === "live" && form === "C" && !(await canSitPostIntermediate(userId))) return { ok: false, error: "not_enrolled" };
 
   const [open] = await db
     .select()

@@ -42,11 +42,13 @@ export function ParticipantsView({
   query,
   counts,
   autoEnroll,
+  postIntermediate,
   page,
 }: {
   query: ListQuery<IrisParticipantSort>;
   counts: ParticipantCounts;
   autoEnroll: AutoEnrollState;
+  postIntermediate: AutoEnrollState;
   page: Page<Row>;
 }) {
   const router = useRouter();
@@ -103,6 +105,35 @@ export function ParticipantsView({
     }
   }
 
+  async function togglePostIntermediate() {
+    const on = !postIntermediate.on;
+    const ok = await confirmDialog(
+      on
+        ? {
+            title: "Are you sure?",
+            description:
+              "This will enroll everyone who graduated Intermediate after taking the Diagnostic before the Bootcamp, give them the tests again, and start reminding them to take them.",
+            confirmLabel: "Auto-Enroll",
+          }
+        : {
+            title: "Are you sure?",
+            description: "This will prevent them from starting the tests again. Anything they have started or finished is kept.",
+            confirmLabel: "Stop Auto-Enroll",
+            destructive: true,
+          },
+    );
+    if (!ok) return;
+    const body = await send("post", "/api/diagnostic/auto-enroll/post-intermediate", { method: "PUT", body: JSON.stringify({ on }) });
+    if (body) {
+      const n = (body.counts as ParticipantCounts | undefined)?.postIntermediate ?? 0;
+      setNotice(
+        on
+          ? `Post-Intermediate Auto-Enroll is on: ${n} ${n === 1 ? "graduate" : "graduates"} enrolled.`
+          : "Post-Intermediate Auto-Enroll is off.",
+      );
+    }
+  }
+
   async function remove(r: Row) {
     const who = r.name || r.email;
     const ok = await confirmDialog({
@@ -123,7 +154,7 @@ export function ParticipantsView({
 
   return (
     <motion.div variants={staggerParent(0.05)} initial="hidden" animate="show" className="space-y-6">
-      <motion.div variants={riseChild} className="overflow-hidden rounded-2xl border bg-card shadow-sm">
+      <motion.div variants={riseChild} className="divide-y overflow-hidden rounded-2xl border bg-card shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5">
           <p className="text-sm text-muted-foreground tnum">
             {autoEnroll.on ? (
@@ -161,6 +192,45 @@ export function ParticipantsView({
           >
             {busy === "auto" && <Loader2 className="animate-spin" />}
             {autoEnroll.on ? "Stop Bootcamp Auto-Enroll" : "Auto-Enroll Bootcamp Cohort"}
+          </Button>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5">
+          <p className="text-sm text-muted-foreground tnum">
+            {postIntermediate.on ? (
+              <>
+                <span className="font-medium text-foreground">{counts.postIntermediate.toLocaleString()}</span> Intermediate{" "}
+                {counts.postIntermediate === 1 ? "graduate" : "graduates"} enrolled
+                {postIntermediate.changedAt && (
+                  <>
+                    {" "}
+                    · on since {day(postIntermediate.changedAt)}
+                    {postIntermediate.changedBy && <> by {postIntermediate.changedBy}</>}
+                  </>
+                )}
+              </>
+            ) : (
+              <>
+                Post-Intermediate Auto-Enroll is off
+                {postIntermediate.changedAt && (
+                  <>
+                    {" "}
+                    · since {day(postIntermediate.changedAt)}
+                    {postIntermediate.changedBy && <> by {postIntermediate.changedBy}</>}
+                  </>
+                )}
+              </>
+            )}
+          </p>
+          <Button
+            variant={postIntermediate.on ? "outline" : "brand"}
+            size="sm"
+            role="switch"
+            aria-checked={postIntermediate.on}
+            disabled={busy === "post"}
+            onClick={() => void togglePostIntermediate()}
+          >
+            {busy === "post" && <Loader2 className="animate-spin" />}
+            {postIntermediate.on ? "Stop Post-Intermediate Auto-Enroll" : "Auto-Enroll Post Intermediate"}
           </Button>
         </div>
       </motion.div>

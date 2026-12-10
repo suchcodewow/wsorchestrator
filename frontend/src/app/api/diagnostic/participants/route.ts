@@ -10,6 +10,7 @@ import {
   ADD_PARTICIPANT_STATUS,
   addParticipant,
   getAutoEnroll,
+  getPostIntermediateEnroll,
   listParticipants,
   participantCounts,
   removeParticipant,
@@ -27,12 +28,13 @@ export async function GET(req: Request) {
   const params = new URL(req.url).searchParams;
   const form = params.get("form") ?? "A";
   if (!isForm(form)) return NextResponse.json({ error: "invalid_form" }, { status: 400 });
-  const [{ rows, page, hasMore }, counts, autoEnroll] = await Promise.all([
+  const [{ rows, page, hasMore }, counts, autoEnroll, postIntermediate] = await Promise.all([
     listParticipants(parseListQuery(params, IRIS_PARTICIPANT_LIST), form),
     participantCounts(),
     getAutoEnroll(),
+    getPostIntermediateEnroll(),
   ]);
-  return NextResponse.json({ people: rows, page, hasMore, counts, autoEnroll });
+  return NextResponse.json({ people: rows, page, hasMore, counts, autoEnroll, postIntermediate });
 }
 
 export const POST = audited(async function POST(req: Request) {

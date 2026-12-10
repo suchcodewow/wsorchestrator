@@ -5,7 +5,7 @@
 
 import { notFound, redirect } from "next/navigation";
 import { auth, signInPath } from "@/auth";
-import { listAutomation } from "@/lib/iris/automation";
+import { automationEnabled, listAutomation } from "@/lib/iris/automation";
 import { OPEN_SUBJECT_KEYS, isSubjectKey } from "@/lib/iris/subjects";
 import { canManageIris } from "@/lib/roles";
 import { AutomationView } from "./automation-view";
@@ -21,11 +21,12 @@ export default async function DiagnosticAutomationPage({
 
   const asked = (await searchParams).subject;
   const subject = isSubjectKey(asked) && OPEN_SUBJECT_KEYS.includes(asked) ? asked : OPEN_SUBJECT_KEYS[0];
-  const modules = await listAutomation(subject);
+  const [modules, enabled] = await Promise.all([listAutomation(subject), automationEnabled(subject)]);
 
   return (
     <AutomationView
       subject={subject}
+      enabled={enabled}
       modules={modules.map((m) => ({
         id: m.id,
         track: m.track,
