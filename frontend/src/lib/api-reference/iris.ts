@@ -266,6 +266,72 @@ export const IRIS_GROUPS: EndpointGroup[] = [
       },
       {
         method: "GET",
+        path: "/api/diagnostic/automation",
+        summary: "Lists the Mindtickle modules one subject's placements assign, by track and level.",
+        access: "assessmentsAdmin",
+        token: true,
+        notes:
+          "Set on Diagnostic Settings → Automation. This is the mapping only: nothing is assigned to anyone by it. level is 1 for 101, 2 for 201, 3 for 301. seriesName and moduleName are as they were when the module was added.",
+        query: [{ name: "subject", type: SUBJECT_TYPE, required: true }],
+        returns:
+          '{ subject, modules: { id, subject, track: "AE" | "SE" | "SDR", level: 1 | 2 | 3, seriesId, moduleId, seriesName, moduleName, addedBy: string | null, addedAt }[] }',
+        errors: [{ status: 400, error: "invalid_subject", when: "subject is not one of the Diagnostic's subjects" }],
+      },
+      {
+        method: "POST",
+        path: "/api/diagnostic/automation",
+        summary: "Adds a Mindtickle module to a subject, track and level.",
+        access: "assessmentsAdmin",
+        token: true,
+        notes:
+          "The module is looked up in Mindtickle's published modules, and its names are taken from there, so the ids must be a pair returned by /api/diagnostic/automation/modules. A cell holds at most 10 modules.",
+        body: {
+          kind: "json",
+          fields: [
+            { name: "subject", type: SUBJECT_TYPE, required: true },
+            { name: "track", type: `"AE" | "SE" | "SDR"`, required: true },
+            { name: "level", type: "1 | 2 | 3", required: true },
+            { name: "seriesId", type: "string", required: true },
+            { name: "moduleId", type: "string", required: true },
+          ],
+        },
+        returns: "201 { module }",
+        errors: [
+          { status: 400, error: "invalid_body", when: "a field is missing, or not one of its values" },
+          { status: 400, error: "unknown_module", when: "Mindtickle has no published module with that series and module id" },
+          { status: 409, error: "already_added", when: "the cell already has that module" },
+          { status: 409, error: "cell_full", when: "the cell already has 10 modules" },
+          { status: 502, error: "mindtickle_error", when: "Mindtickle could not be asked; detail says why" },
+          { status: 503, error: "not_configured", when: "the Mindtickle key pair is not set" },
+        ],
+      },
+      {
+        method: "DELETE",
+        path: "/api/diagnostic/automation/{id}",
+        summary: "Takes a Mindtickle module out of a subject, track and level.",
+        access: "assessmentsAdmin",
+        token: true,
+        notes: "Only the mapping changes; anyone already assigned the module keeps it.",
+        params: [{ name: "id", type: "string", required: true, note: "the module row's id" }],
+        returns: "{ ok: true }",
+        errors: [{ status: 404, error: "not_found", when: "no row has that id" }],
+      },
+      {
+        method: "GET",
+        path: "/api/diagnostic/automation/modules",
+        summary: "Lists the published Mindtickle modules a cell can assign.",
+        access: "assessmentsAdmin",
+        token: true,
+        notes:
+          "Every module in every series, once, by name, through the series it appears in first. Modules at version 0 are left out as unpublished. Mindtickle takes about a quarter of a minute to list them, so the answer is kept for five minutes.",
+        returns: "{ modules: { seriesId, seriesName, moduleId, moduleName, moduleType }[] }",
+        errors: [
+          { status: 502, error: "mindtickle_error", when: "Mindtickle could not be asked; detail says why" },
+          { status: 503, error: "not_configured", when: "the Mindtickle key pair is not set" },
+        ],
+      },
+      {
+        method: "GET",
         path: "/api/diagnostic/records",
         summary: "Lists everyone with a sitting on one form, Participant or not, with their placements, a page at a time.",
         access: "assessmentsAdmin",

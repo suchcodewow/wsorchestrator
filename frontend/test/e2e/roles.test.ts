@@ -445,6 +445,7 @@ const PAGES: Record<string, PageCase> = {
     path: () => "/diagnostic-settings/questions?subject=champion&level=3&status=draft",
     expect: gated(canManageIris),
   },
+  "/diagnostic-settings/automation": { path: () => "/diagnostic-settings/automation", expect: gated(canManageIris) },
   "/diagnostic-settings/slack": { path: () => "/diagnostic-settings/slack", expect: gated(canManageIris) },
   "/diagnostic-settings/slack/<unknown run>": { path: () => `/diagnostic-settings/slack/${MISSING}`, expect: () => 404 },
   "/diagnostic-settings/preview/<a subject>": { path: () => "/diagnostic-settings/preview/sdlc", expect: gated(canManageIris) },
@@ -750,6 +751,11 @@ const ROUTES: RouteCase[] = [
   { method: "GET", path: `/api/diagnostic/results/${MISSING}`, allowed: canManageIris },
   { method: "DELETE", path: `/api/diagnostic/results/${MISSING}`, allowed: canManageIris },
   { method: "DELETE", path: `/api/diagnostic/results/${MISSING}/sdlc`, allowed: canManageIris },
+  { method: "GET", path: "/api/diagnostic/automation?subject=sdlc", allowed: canManageIris },
+  // A body it refuses, so the matrix never touches Mindtickle.
+  { method: "POST", path: "/api/diagnostic/automation", allowed: canManageIris, body: () => ({ nonsense: true }) },
+  { method: "DELETE", path: `/api/diagnostic/automation/${MISSING}`, allowed: canManageIris },
+  { method: "GET", path: "/api/diagnostic/automation/modules", allowed: canManageIris, unconfigured: true },
   { method: "GET", path: "/api/diagnostic/reminders", allowed: canManageIris },
   // A body it refuses, so the matrix never starts a run.
   { method: "POST", path: "/api/diagnostic/reminders", allowed: canManageIris, body: () => ({ nonsense: true }) },
