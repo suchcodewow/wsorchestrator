@@ -133,7 +133,10 @@ export function GuessWhoGame({ config: settingsConfig, version }: { config: Gues
   });
   useEffect(() => {
     if (!pending) return;
-    const timer = window.setTimeout(() => resolveRef.current({ type: "resolveGuess" }), pending.correct ? VERDICT_MS.right : VERDICT_MS.wrong);
+    const timer = window.setTimeout(
+      () => resolveRef.current({ type: "resolveGuess" }),
+      pending.correct ? VERDICT_MS.right : VERDICT_MS.wrong,
+    );
     return () => window.clearTimeout(timer);
   }, [pending]);
 
@@ -679,8 +682,8 @@ function InviteDialog({ open, onOpenChange, onStop }: { open: boolean; onOpenCha
         <DialogHeader>
           <DialogTitle>Invite reps</DialogTitle>
           <DialogDescription>
-            Reps open the link, pick Red or Blue, and knock down their team&apos;s cards from their own laptops. Their flips show here within a
-            second. The link is the same for every game, so it can stay pinned in Slack.
+            Reps open the link, pick Red or Blue, and knock down their team&apos;s cards from their own laptops. Their flips show here
+            within a second. The link is the same for every game, so it can stay pinned in Slack.
           </DialogDescription>
         </DialogHeader>
         <div className="flex min-w-0 items-center gap-3 rounded-2xl border px-5 py-2.5">
