@@ -7,6 +7,7 @@
 import { notFound, redirect } from "next/navigation";
 import { auth, signInPath } from "@/auth";
 import { myIris } from "@/lib/iris/attempts";
+import { canSitPostIntermediate } from "@/lib/iris/participants";
 import { canManageIris, canSeeIris, canTakeIris } from "@/lib/roles";
 import { TestsView } from "./tests-view";
 
@@ -24,5 +25,9 @@ export default async function IrisTestsPage() {
   }
 
   const admin = canManageIris(session.user.access);
-  return <TestsView mine={await myIris(session.user.id, "A")} selfId={admin ? session.user.id : null} />;
+  const [mine, retake] = await Promise.all([
+    myIris(session.user.id, "A"),
+    (await canSitPostIntermediate(session.user.id)) ? myIris(session.user.id, "C") : null,
+  ]);
+  return <TestsView mine={mine} retake={retake} selfId={admin ? session.user.id : null} />;
 }

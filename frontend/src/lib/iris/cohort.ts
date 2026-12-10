@@ -123,6 +123,8 @@ export type PersonDetail = {
   email: string | null;
   track: Track | null;
   form: Form;
+  /** For the retake (Form C), the level each subject placed at on the first sitting (Form A); empty on any other form. */
+  entry: Partial<Record<SubjectKey, Level>>;
   composite: number | null;
   sittings: DetailSitting[];
 };
@@ -187,6 +189,17 @@ export async function personDetail(userId: string, form: Form): Promise<PersonDe
 
   const placements: Partial<Record<SubjectKey, Level>> = {};
   for (const s of sittings) if (s.placement && s.finishedAt) placements[s.subject] = s.placement;
+  const entry: Partial<Record<SubjectKey, Level>> = {};
+  if (form === "C") {
+    const first = await db
+      .select({ subject: irisAttempts.subject, placement: irisAttempts.placement })
+      .from(irisAttempts)
+      .where(
+        and(eq(irisAttempts.userId, userId), eq(irisAttempts.form, "A"), eq(irisAttempts.mode, "live"), isNotNull(irisAttempts.finishedAt)),
+      )
+      .limit(SUBJECT_KEYS.length);
+    for (const f of first) if (isSubjectKey(f.subject) && f.placement) entry[f.subject] = f.placement as Level;
+  }
   const track = (who.track as Track | null) ?? null;
   return {
     userId,
@@ -194,6 +207,7 @@ export async function personDetail(userId: string, form: Form): Promise<PersonDe
     email: who.email,
     track,
     form,
+    entry,
     composite: track ? compositeOf(placements, track) : null,
     sittings,
   };

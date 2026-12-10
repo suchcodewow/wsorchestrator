@@ -3071,7 +3071,7 @@ export const irisAttempts = pgTable(
       .on(t.userId, t.subject, t.form)
       .where(sql`${t.mode} = 'live'`),
     index("iris_attempts_finished_idx").on(t.form, t.finishedAt),
-    check("iris_attempts_form_check", sql`${t.form} in ('A', 'B')`),
+    check("iris_attempts_form_check", sql`${t.form} in ('A', 'B', 'C')`),
     check("iris_attempts_mode_check", sql`${t.mode} in ('live', 'preview')`),
     check("iris_attempts_level_check", sql`${t.level} between 1 and 3`),
     check("iris_attempts_phase_check", sql`${t.phase} in ('main', 'tiebreak')`),
@@ -3228,7 +3228,41 @@ export const IRIS_SETTINGS_KEYS = {
   remindersLive: "reminders_live",
   /** The America/New_York day the schedule last sent reminders, so it sends once a day. */
   remindersSentOn: "reminders_sent_on",
+  /** "true" while anyone who graduated Intermediate and sat the Diagnostic before the Bootcamp is a Participant for Form C, the retake. */
+  postIntermediateAutoEnroll: "post_intermediate_auto_enroll",
+  /** Followed by a subject: "true" while finishing that subject's test assigns Mindtickle modules (Diagnostic Settings → Automation). */
+  automationEnabledPrefix: "automation_enabled_",
 } as const;
+
+/**
+ * The Mindtickle modules a Diagnostic placement assigns, set on Diagnostic
+ * Settings → Automation: one row per (subject, track, level, module). A module
+ * is named by its series too, since Mindtickle assigns a module within one.
+ * The names are kept as they were when chosen, so the page reads without
+ * calling Mindtickle.
+ */
+export const irisAutomationModules = pgTable(
+  "iris_automation_modules",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    subject: text("subject").notNull(),
+    track: text("track").notNull(),
+    level: integer("level").notNull(),
+    seriesId: text("series_id").notNull(),
+    moduleId: text("module_id").notNull(),
+    seriesName: text("series_name").notNull(),
+    moduleName: text("module_name").notNull(),
+    addedBy: text("added_by").references(() => users.id, { onDelete: "set null" }),
+    addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("iris_automation_modules_cell_module_idx").on(t.subject, t.track, t.level, t.seriesId, t.moduleId),
+    check("iris_automation_modules_track_check", sql`${t.track} in ('AE', 'SE', 'SDR')`),
+    check("iris_automation_modules_level_check", sql`${t.level} between 1 and 3`),
+  ],
+);
+
+export type IrisAutomationModule = typeof irisAutomationModules.$inferSelect;
 
 export const IRIS_REMINDER_TRIGGERS = ["schedule", "manual"] as const;
 export type IrisReminderTrigger = (typeof IRIS_REMINDER_TRIGGERS)[number];

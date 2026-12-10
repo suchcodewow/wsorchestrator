@@ -15,9 +15,9 @@ import { PAGE_FIELDS, listQuery } from "./paging";
 import type { EndpointGroup, Field } from "./types";
 
 const SUBJECT_TYPE = SUBJECT_KEYS.map((k) => `"${k}"`).join(" | ");
-const FORM_QUERY: Field = { name: "form", type: `"A" | "B"`, note: "Default A." };
+const FORM_QUERY: Field = { name: "form", type: `"A" | "B" | "C"`, note: "Default A. C is the retake after Intermediate." };
 const FORM_ERROR = { status: 400, error: "invalid_form", when: "form is neither A nor B" };
-const SITTING_SHAPE = `{ attemptId, subject, form: "A" | "B", mode: "live" | "preview", number, progress, question: { kind: "choice" | "text", stem, options: string[] } }`;
+const SITTING_SHAPE = `{ attemptId, subject, form: "A" | "B" | "C", mode: "live" | "preview", number, progress, question: { kind: "choice" | "text", stem, options: string[] } }`;
 const FEEDBACK_SHAPE = `{ id, attemptId: string | null, subject: ${SUBJECT_TYPE}, mode: "live" | "preview", number, itemId, stem, rating: "up" | "down", comment: string | null, createdAt, user: { name, email } | null, closedAt: string | null, closedBy: { name, email } | null, answers: { options: string[], correct: -1 | 0 | 1 | 2 | 3, chosen: -2 | -1 | 0 | 1 | 2 | 3 | null, typed: { expected, answer: string | null, correct: boolean | null } | null, reworded: boolean } | null }`;
 const GRADE_SHAPE = `{ attemptId, seq, subject: ${SUBJECT_TYPE}, itemId, stem: string | null, expected: string | null, answer, gradedCorrect: boolean, correct: boolean, confidence: "high" | "low", matched: string[], reason, reviewStatus: "pending" | "upheld" | "overturned", gradedAt, user: { name, email } | null, reviewedAt: string | null, reviewedBy: { name, email } | null }`;
 const SITTING_ID: Field = { name: "id", type: "string", required: true, note: "the sitting's attemptId" };
@@ -63,7 +63,7 @@ export const IRIS_GROUPS: EndpointGroup[] = [
           kind: "json",
           fields: [
             { name: "subject", type: SUBJECT_TYPE, required: true },
-            { name: "form", type: `"A" | "B"`, note: "Default A." },
+            { name: "form", type: `"A" | "B" | "C"`, note: "Default A. C is the retake after Intermediate, on Form A's questions." },
             { name: "mode", type: `"live" | "preview"`, note: "Default live." },
           ],
         },
@@ -77,6 +77,7 @@ export const IRIS_GROUPS: EndpointGroup[] = [
           },
           { status: 409, error: "no_track", when: "a live sitting before you have set your track" },
           { status: 409, error: "already_taken", when: "you have finished a live sitting of this subject and form" },
+          { status: 409, error: "not_enrolled", when: "form is C and Post-Intermediate Auto-Enroll does not cover you" },
           { status: 409, error: "not_ready", when: "too few approved questions to run it, or a subject with none yet" },
         ],
       },
@@ -266,6 +267,92 @@ export const IRIS_GROUPS: EndpointGroup[] = [
       },
       {
         method: "GET",
+        path: "/api/diagnostic/automation",
+        summary: "Lists the Mindtickle modules one subject's placements assign, by track and level.",
+        access: "assessmentsAdmin",
+        token: true,
+        notes:
+          "Set on Diagnostic Settings → Automation. level is 1 for 101, 2 for 201, 3 for 301. enabled is the subject's switch: while it is on, finishing the subject's test assigns the modules for the track and level the person placed at. seriesName and moduleName are as they were when the module was added.",
+        query: [{ name: "subject", type: SUBJECT_TYPE, required: true }],
+        returns:
+          '{ subject, modules: { id, subject, track: "AE" | "SE" | "SDR", level: 1 | 2 | 3, seriesId, moduleId, seriesName, moduleName, addedBy: string | null, addedAt }[] }',
+        errors: [{ status: 400, error: "invalid_subject", when: "subject is not one of the Diagnostic's subjects" }],
+      },
+      {
+        method: "POST",
+        path: "/api/diagnostic/automation",
+        summary: "Adds a Mindtickle module to a subject, track and level.",
+        access: "assessmentsAdmin",
+        token: true,
+        notes:
+          "The module is looked up in Mindtickle's published modules, and its names are taken from there, so the ids must be a pair returned by /api/diagnostic/automation/modules. A cell holds at most 10 modules.",
+        body: {
+          kind: "json",
+          fields: [
+            { name: "subject", type: SUBJECT_TYPE, required: true },
+            { name: "track", type: `"AE" | "SE" | "SDR"`, required: true },
+            { name: "level", type: "1 | 2 | 3", required: true },
+            { name: "seriesId", type: "string", required: true },
+            { name: "moduleId", type: "string", required: true },
+          ],
+        },
+        returns: "201 { module }",
+        errors: [
+          { status: 400, error: "invalid_body", when: "a field is missing, or not one of its values" },
+          { status: 400, error: "unknown_module", when: "Mindtickle has no published module with that series and module id" },
+          { status: 409, error: "already_added", when: "the cell already has that module" },
+          { status: 409, error: "cell_full", when: "the cell already has 10 modules" },
+          { status: 502, error: "mindtickle_error", when: "Mindtickle could not be asked; detail says why" },
+          { status: 503, error: "not_configured", when: "the Mindtickle key pair is not set" },
+        ],
+      },
+      {
+        method: "PUT",
+        path: "/api/diagnostic/automation/settings",
+        summary: "Turns a subject's Mindtickle assigning on or off.",
+        access: "assessmentsAdmin",
+        token: true,
+        notes:
+          "Off by default. While a subject is on, whoever finishes its live test is assigned in Mindtickle every module listed for their track and the level they placed at, as a required module. Someone with no track is assigned nothing. It only adds, previews and test accounts are never assigned, and each test's outcome is written to the audit trail as diagnostic.automation.assign. It does not reach back to tests finished earlier.",
+        body: {
+          kind: "json",
+          fields: [
+            { name: "subject", type: SUBJECT_TYPE, required: true },
+            { name: "enabled", type: "boolean", required: true },
+          ],
+        },
+        returns: "{ subject, enabled: boolean }",
+        errors: [
+          { status: 400, error: "invalid_body", when: "subject is not one of the Diagnostic's subjects, or enabled is not a boolean" },
+        ],
+      },
+      {
+        method: "DELETE",
+        path: "/api/diagnostic/automation/{id}",
+        summary: "Takes a Mindtickle module out of a subject, track and level.",
+        access: "assessmentsAdmin",
+        token: true,
+        notes: "Only the mapping changes; anyone already assigned the module keeps it.",
+        params: [{ name: "id", type: "string", required: true, note: "the module row's id" }],
+        returns: "{ ok: true }",
+        errors: [{ status: 404, error: "not_found", when: "no row has that id" }],
+      },
+      {
+        method: "GET",
+        path: "/api/diagnostic/automation/modules",
+        summary: "Lists the published Mindtickle modules a cell can assign.",
+        access: "assessmentsAdmin",
+        token: true,
+        notes:
+          "Every module in every series, once, by name, through the series it appears in first. Modules at version 0 are left out as unpublished. Mindtickle takes about a quarter of a minute to list them, so the answer is kept for five minutes.",
+        returns: "{ modules: { seriesId, seriesName, moduleId, moduleName, moduleType }[] }",
+        errors: [
+          { status: 502, error: "mindtickle_error", when: "Mindtickle could not be asked; detail says why" },
+          { status: 503, error: "not_configured", when: "the Mindtickle key pair is not set" },
+        ],
+      },
+      {
+        method: "GET",
         path: "/api/diagnostic/records",
         summary: "Lists everyone with a sitting on one form, Participant or not, with their placements, a page at a time.",
         access: "assessmentsAdmin",
@@ -293,7 +380,27 @@ export const IRIS_GROUPS: EndpointGroup[] = [
         notes:
           "On, every bootcamp candidate on the Sales or Engineer track registered for the next Bootcamp class is a Participant, and anyone who registers later becomes one at once. Off, every one of them stops being a Participant and can no longer start or carry on a test; those added by hand stay.",
         body: { kind: "json", fields: [{ name: "on", type: "boolean", required: true }] },
-        returns: "{ on, changedAt, changedBy, counts: { total, manual, auto } }",
+        returns: "{ on, changedAt, changedBy, counts: { total, manual, auto, postIntermediate } }",
+        errors: [{ status: 400, error: "invalid_body", when: "on is not a boolean" }],
+      },
+      {
+        method: "GET",
+        path: "/api/diagnostic/auto-enroll/post-intermediate",
+        summary: "Returns whether Post-Intermediate Auto-Enroll is on.",
+        access: "assessmentsAdmin",
+        token: true,
+        returns: "{ on: boolean, changedAt: string | null, changedBy: string | null }",
+      },
+      {
+        method: "PUT",
+        path: "/api/diagnostic/auto-enroll/post-intermediate",
+        summary: "Turns Post-Intermediate Auto-Enroll on or off.",
+        access: "assessmentsAdmin",
+        token: true,
+        notes:
+          "On, anyone who graduated Intermediate (scored in an Intermediate class whose results are released) and finished a live sitting on form A is a Participant for the retake, form C: the same questions as form A, sat again. They are reminded in Slack like the Bootcamp's. Off, they can no longer start form C; anything they began or finished is kept.",
+        body: { kind: "json", fields: [{ name: "on", type: "boolean", required: true }] },
+        returns: "{ on, changedAt, changedBy, counts: { total, manual, auto, postIntermediate } }",
         errors: [{ status: 400, error: "invalid_body", when: "on is not a boolean" }],
       },
       {
@@ -448,7 +555,7 @@ export const IRIS_GROUPS: EndpointGroup[] = [
           kind: "json",
           fields: [
             { name: "subject", type: SUBJECT_TYPE, required: true },
-            { name: "form", type: `"A" | "B"`, note: "Default A." },
+            { name: "form", type: `"A" | "B" | "C"`, note: "Default A. C is the retake after Intermediate, on Form A's questions." },
           ],
         },
         returns: "{ ok: true, approved: number }",

@@ -27,8 +27,15 @@ export const ENGINE = {
 export const LEVELS = [1, 2, 3] as const;
 export type Level = (typeof LEVELS)[number];
 
-export const FORMS = ["A", "B"] as const;
+export const FORMS = ["A", "B", "C"] as const;
 export type Form = (typeof FORMS)[number];
+
+/**
+ * The form whose questions a form draws from. C, the retake after
+ * Intermediate, is the same test as A on purpose: it measures what someone
+ * learned, so it asks what A asked. A and B are their own.
+ */
+export const questionFormOf = (form: Form): Form => (form === "C" ? "A" : form);
 
 export function isForm(value: unknown): value is Form {
   return FORMS.includes(value as Form);

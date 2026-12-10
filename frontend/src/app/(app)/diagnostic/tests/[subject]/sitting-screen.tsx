@@ -15,6 +15,7 @@ import { ArrowLeft, ArrowRight, CheckCircle2, Eye, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import type { SittingView } from "@/lib/iris/attempts";
+import type { Form } from "@/lib/iris/engine";
 import type { SubjectKey } from "@/lib/iris/subjects";
 import { TEXT_ANSWER_LIMITS, textAnswerProblem, wordsIn } from "@/lib/iris/text-answer";
 import { FADE, riseChild, staggerParent } from "@/lib/motion";
@@ -26,6 +27,7 @@ const LETTERS = ["A", "B", "C", "D"];
 
 const START_ERRORS: Record<string, string> = {
   already_taken: "You have already taken this subject. Each one is taken once.",
+  not_enrolled: "The Post-Intermediate tests are not open to you.",
   not_ready: "This subject is not open yet.",
   no_track: "Choose your role on the Diagnostic page first.",
 };
@@ -37,11 +39,14 @@ export function SittingScreen({
   subject,
   name,
   mode,
+  form = "A",
   backHref = "/diagnostic/tests",
 }: {
   subject: SubjectKey;
   name: string;
   mode: "live" | "preview";
+  /** Form C is the retake after Intermediate. */
+  form?: Form;
   /** Where leaving goes: the subjects for a taker, the questions for a preview. */
   backHref?: string;
 }) {
@@ -60,7 +65,7 @@ export function SittingScreen({
         const res = await fetch("/api/diagnostic/sittings", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ subject, mode }),
+          body: JSON.stringify({ subject, mode, form }),
         });
         const body = await res.json().catch(() => null);
         if (!res.ok) {
@@ -72,7 +77,7 @@ export function SittingScreen({
         setState({ kind: "error", message: "Could not reach the server. Reload to try again." });
       }
     })();
-  }, [subject, mode]);
+  }, [subject, mode, form]);
 
   const isText = state.kind === "asking" && state.sitting.question.kind === "text";
   // A typed question is sent as words, unless "I don't know" is picked.

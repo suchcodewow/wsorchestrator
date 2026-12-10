@@ -9,6 +9,10 @@
  * read, so someone who RSVPs is enrolled at once, and stopping auto-enroll
  * removes every one of them while leaving the hand-added, who override it.
  * Participants are not the Training cohort: anyone at Harness can be added.
+ *
+ * Post-Intermediate Auto-Enroll is a second way in, for the retake (Form C):
+ * while it is on, anyone who graduated Intermediate and finished a Diagnostic
+ * sitting before the Bootcamp is a Participant. Worked out on each read too.
  */
 
 import "server-only";
@@ -16,6 +20,7 @@ import { eq, sql, type SQL } from "drizzle-orm";
 import { employeeName } from "@/lib/employee-name";
 import { db } from "@/db";
 import { IRIS_SETTINGS_KEYS, employees, irisAttempts, irisParticipants, irisSettings, irisTakers, users } from "@/db/schema";
+import { bootcamps, evalsAssessments, evalsSubmissions } from "@/db/schema";
 import { rsvpedForBootcamp } from "@/lib/evals/current-cohort";
 import { getCandidateCutoffs } from "@/lib/evals/settings";
 import type { Form, Level } from "@/lib/iris/engine";
@@ -32,8 +37,9 @@ export type AutoEnroll = {
 };
 
 const AUTO_ENROLL = IRIS_SETTINGS_KEYS.bootcampAutoEnroll;
+const POST_INTERMEDIATE = IRIS_SETTINGS_KEYS.postIntermediateAutoEnroll;
 
-export async function getAutoEnroll(): Promise<AutoEnroll> {
+async function readEnroll(key: string): Promise<AutoEnroll> {
   const [row] = await db
     .select({
       value: irisSettings.value,
@@ -41,17 +47,56 @@ export async function getAutoEnroll(): Promise<AutoEnroll> {
       changedBy: sql<string | null>`(select coalesce(nullif(u.name, ''), u.email) from ${users} u where u.id = ${irisSettings.updatedBy})`,
     })
     .from(irisSettings)
-    .where(eq(irisSettings.key, AUTO_ENROLL));
+    .where(eq(irisSettings.key, key));
   return { on: row?.value === "true", changedAt: row?.changedAt ?? null, changedBy: row?.changedBy ?? null };
 }
 
-export async function setAutoEnroll(actorId: string, on: boolean): Promise<AutoEnroll> {
+async function writeEnroll(key: string, actorId: string, on: boolean): Promise<AutoEnroll> {
   const value = on ? "true" : "false";
   await db
     .insert(irisSettings)
-    .values({ key: AUTO_ENROLL, value, updatedBy: actorId })
+    .values({ key, value, updatedBy: actorId })
     .onConflictDoUpdate({ target: irisSettings.key, set: { value, updatedBy: actorId, updatedAt: new Date() } });
-  return getAutoEnroll();
+  return readEnroll(key);
+}
+
+export const getAutoEnroll = () => readEnroll(AUTO_ENROLL);
+export const setAutoEnroll = (actorId: string, on: boolean) => writeEnroll(AUTO_ENROLL, actorId, on);
+export const getPostIntermediateEnroll = () => readEnroll(POST_INTERMEDIATE);
+export const setPostIntermediateEnroll = (actorId: string, on: boolean) => writeEnroll(POST_INTERMEDIATE, actorId, on);
+
+/**
+ * Whether `email` (lowercased) graduated Intermediate: scored in an
+ * Intermediate class, at any bootcamp, whose results are released. The same
+ * test Live Sessions uses for a bootcamp's graduates.
+ */
+const graduatedIntermediate = (email: SQL): SQL => sql`exists (
+  select 1 from ${evalsSubmissions} gs
+    join ${evalsAssessments} ga on ga.id = gs.assessment_id
+    join ${bootcamps} gb on gb.id = gs.bootcamp_id
+   where gs.attendee_email = ${email} and ga.stage = 'intermediate' and gb.int_released_at is not null)`;
+
+/** Whether `email` (lowercased) finished a live sitting of any subject on Form A, the test taken before the Bootcamp. */
+const satBeforeBootcamp = (email: SQL): SQL => sql`exists (
+  select 1 from ${irisAttempts} sa join ${users} su on su.id = sa.user_id
+   where lower(su.email) = ${email} and sa.mode = 'live' and sa.form = 'A' and sa.finished_at is not null)`;
+
+/** Whether `email` counts for Post-Intermediate Auto-Enroll, if it is on. */
+async function postIntermediateEligible(lower: string): Promise<boolean> {
+  const { rows } = await db.execute<{ ok: boolean }>(
+    sql`select (${graduatedIntermediate(sql`${lower}`)} and ${satBeforeBootcamp(sql`${lower}`)}) as ok`,
+  );
+  return rows[0]?.ok === true;
+}
+
+/**
+ * Whether `userId` may sit Form C now: Post-Intermediate Auto-Enroll is on
+ * and they graduated Intermediate after sitting before the Bootcamp.
+ */
+export async function canSitPostIntermediate(userId: string): Promise<boolean> {
+  if (!(await getPostIntermediateEnroll()).on) return false;
+  const [row] = await db.select({ email: users.email }).from(users).where(eq(users.id, userId));
+  return row?.email ? postIntermediateEligible(row.email.toLowerCase()) : false;
 }
 
 /**
@@ -63,18 +108,21 @@ export async function setAutoEnroll(actorId: string, on: boolean): Promise<AutoE
 export async function isParticipantNow(email: string | null | undefined): Promise<boolean> {
   if (!email) return false;
   const lower = email.toLowerCase();
-  const { rows } = await db.execute<{ manual: boolean; auto: boolean }>(sql`
+  const { rows } = await db.execute<{ manual: boolean; auto: boolean; post: boolean }>(sql`
     select exists (select 1 from ${irisParticipants} where ${irisParticipants.email} = ${lower}) as manual,
-           coalesce((select ${irisSettings.value} = 'true' from ${irisSettings} where ${irisSettings.key} = ${AUTO_ENROLL}), false) as auto`);
-  const { manual, auto } = rows[0] ?? { manual: false, auto: false };
+           coalesce((select ${irisSettings.value} = 'true' from ${irisSettings} where ${irisSettings.key} = ${AUTO_ENROLL}), false) as auto,
+           coalesce((select ${irisSettings.value} = 'true' from ${irisSettings} where ${irisSettings.key} = ${POST_INTERMEDIATE}), false) as post`);
+  const { manual, auto, post } = rows[0] ?? { manual: false, auto: false, post: false };
   if (manual) return true;
-  if (!auto) return false;
-  const [row] = await db
-    .select({ email: employees.email })
-    .from(employees)
-    .where(sql`${employees.email} = ${lower} and ${rsvpedForBootcamp(await getCandidateCutoffs())}`)
-    .limit(1);
-  return Boolean(row);
+  if (auto) {
+    const [row] = await db
+      .select({ email: employees.email })
+      .from(employees)
+      .where(sql`${employees.email} = ${lower} and ${rsvpedForBootcamp(await getCandidateCutoffs())}`)
+      .limit(1);
+    if (row) return true;
+  }
+  return post ? postIntermediateEligible(lower) : false;
 }
 
 /**
@@ -83,19 +131,44 @@ export async function isParticipantNow(email: string | null | undefined): Promis
  * added by hand.
  */
 async function participantsSql(): Promise<SQL> {
-  const manual = sql`select ${irisParticipants.email} as email, true as manual, ${irisParticipants.addedAt} as added_at, ${irisParticipants.addedBy} as added_by, ${irisParticipants.track} as track from ${irisParticipants}`;
-  if (!(await getAutoEnroll()).on) return manual;
-  return sql`${manual}
-    union all
-    select distinct lower(${employees.email}), false, null::timestamptz, null::text, null::text
+  const manual = sql`select ${irisParticipants.email} as email, true as manual, ${irisParticipants.addedAt} as added_at, ${irisParticipants.addedBy} as added_by, ${irisParticipants.track} as track, 'manual' as source from ${irisParticipants}`;
+  const parts: SQL[] = [manual];
+  if ((await getAutoEnroll()).on) {
+    parts.push(sql`select distinct lower(${employees.email}), false, null::timestamptz, null::text, null::text, 'bootcamp'
       from ${employees}
      where ${rsvpedForBootcamp(await getCandidateCutoffs())}
-       and not exists (select 1 from ${irisParticipants} where ${irisParticipants.email} = lower(${employees.email}))`;
+       and not exists (select 1 from ${irisParticipants} where ${irisParticipants.email} = lower(${employees.email}))`);
+  }
+  if ((await getPostIntermediateEnroll()).on) {
+    parts.push(sql`select distinct lower(pu.email), false, null::timestamptz, null::text, null::text, 'post_intermediate'
+      from ${users} pu
+     where pu.email is not null and ${graduatedIntermediate(sql`lower(pu.email)`)} and ${satBeforeBootcamp(sql`lower(pu.email)`)}
+       and not exists (select 1 from ${irisParticipants} where ${irisParticipants.email} = lower(pu.email))`);
+  }
+  if (parts.length === 1) return manual;
+  // Someone both ways is listed once, by hand first, then as the Bootcamp's.
+  return sql`select distinct on (x.email) x.* from (${sql.join(parts, sql` union all `)}) x
+    order by x.email, x.manual desc, (x.source = 'bootcamp') desc`;
 }
 
 /** The lowercased emails of every Participant, as a subquery for `in (…)`. */
 export async function participantEmails(): Promise<SQL> {
   return sql`select p.email from (${await participantsSql()}) p`;
+}
+
+/**
+ * The Participants for Form A, the test before the Bootcamp: everyone but
+ * those only Post-Intermediate Auto-Enroll brought in, who are not asked for it again.
+ */
+export async function entryParticipantEmails(): Promise<SQL> {
+  return sql`select p.email from (${await participantsSql()}) p where p.source <> 'post_intermediate'`;
+}
+
+/** Whom Post-Intermediate Auto-Enroll covers now, as a subquery of lowercased emails; none while it is off. */
+export async function retakeParticipantEmails(): Promise<SQL> {
+  if (!(await getPostIntermediateEnroll()).on) return sql`select null::text as email where false`;
+  return sql`select distinct lower(pu.email) as email from ${users} pu
+     where pu.email is not null and ${graduatedIntermediate(sql`lower(pu.email)`)} and ${satBeforeBootcamp(sql`lower(pu.email)`)}`;
 }
 
 export type ParticipantRow = {
@@ -234,15 +307,18 @@ export async function recordCount(form: Form): Promise<number> {
   return rows[0]?.total ?? 0;
 }
 
-export type ParticipantCounts = { total: number; manual: number; auto: number };
+export type ParticipantCounts = { total: number; manual: number; auto: number; postIntermediate: number };
 
 /** How many Participants there are, added by hand and auto-enrolled, whatever the search. */
 export async function participantCounts(): Promise<ParticipantCounts> {
-  const { rows } = await db.execute<{ total: number; manual: number }>(sql`
-    select count(*)::int as total, (count(*) filter (where p.manual))::int as manual from (${await participantsSql()}) p`);
+  const { rows } = await db.execute<{ total: number; manual: number; post: number }>(sql`
+    select count(*)::int as total, (count(*) filter (where p.manual))::int as manual,
+           (count(*) filter (where p.source = 'post_intermediate'))::int as post
+      from (${await participantsSql()}) p`);
   const total = rows[0]?.total ?? 0;
   const manual = rows[0]?.manual ?? 0;
-  return { total, manual, auto: total - manual };
+  const postIntermediate = rows[0]?.post ?? 0;
+  return { total, manual, auto: total - manual - postIntermediate, postIntermediate };
 }
 
 function placementsOf(raw: Record<string, number> | null): Partial<Record<SubjectKey, Level>> {
