@@ -243,23 +243,25 @@ export function BootcampMeetingsView({ settings }: { settings: BootcampMeetingsS
       )}
 
       <motion.div variants={riseChild} className="divide-y overflow-hidden rounded-2xl border bg-card shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5">
-          <span className="text-sm font-medium">Google Meetings</span>
-          <PillSwitch
-            label={settings.enabled ? "Enabled" : "Disabled"}
-            on={settings.enabled}
-            disabled={disabled}
-            onChange={(on) => void save({ enabled: on }, "switch")}
-          />
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5">
-          <span className="text-sm font-medium">Meeting update emails</span>
-          <PillSwitch
-            label={settings.sendUpdates ? "Send" : "Silent"}
-            on={settings.sendUpdates}
-            disabled={disabled}
-            onChange={(on) => void save({ sendUpdates: on }, "switch")}
-          />
+        <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-2 px-5 py-2.5">
+          <div className="flex items-center gap-3">
+            <span className="text-sm font-medium">Google Meetings</span>
+            <PillSwitch
+              label={settings.enabled ? "Enabled" : "Disabled"}
+              on={settings.enabled}
+              disabled={disabled}
+              onChange={(on) => void save({ enabled: on }, "switch")}
+            />
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="text-sm font-medium">Meeting update emails</span>
+            <PillSwitch
+              label={settings.sendUpdates ? "Send" : "Silent"}
+              on={settings.sendUpdates}
+              disabled={disabled}
+              onChange={(on) => void save({ sendUpdates: on }, "switch")}
+            />
+          </div>
         </div>
         {settings.classes.map((cls) => (
           <ClassFields
