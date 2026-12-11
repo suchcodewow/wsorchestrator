@@ -77,6 +77,14 @@ export type EventMeetingRunSort = (typeof EVENT_MEETING_RUN_LIST.sorts)[number];
 export const EVENT_MEETING_CHANGE_LIST = spec(["at", "trackName", "action", "email"]);
 export type EventMeetingChangeSort = (typeof EVENT_MEETING_CHANGE_LIST.sorts)[number];
 
+/** The active bootcamp's Meetings tab: each sync and preview, newest first. */
+export const BOOTCAMP_MEETING_RUN_LIST = spec(["startedAt", "triggeredBy", "status"], "desc");
+export type BootcampMeetingRunSort = (typeof BOOTCAMP_MEETING_RUN_LIST.sorts)[number];
+
+/** One bootcamp Meetings run's changes, in the order they happened. */
+export const BOOTCAMP_MEETING_CHANGE_LIST = spec(["at", "className", "action", "email"]);
+export type BootcampMeetingChangeSort = (typeof BOOTCAMP_MEETING_CHANGE_LIST.sorts)[number];
+
 export const SLACK_SYNC_CHANGE_LIST = spec(["at", "channelName", "action", "email"]);
 export type SlackSyncChangeSort = (typeof SLACK_SYNC_CHANGE_LIST.sorts)[number];
 
