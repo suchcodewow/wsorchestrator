@@ -72,18 +72,17 @@ export function PersonHistory({ eventId, rosterId }: { eventId: string; rosterId
           {loaded.changes.map((c) => (
             <li
               key={`${c.cause}-${c.id}`}
-              className={cn("grid gap-x-4 py-1.5 sm:grid-cols-[9rem_1fr_auto]", loaded.changes.length > 1 && "px-3")}
+              className={cn("grid gap-x-4 py-1.5 sm:grid-cols-[9rem_1fr]", loaded.changes.length > 1 && "px-3")}
             >
               <time dateTime={c.at} className="whitespace-nowrap text-muted-foreground tabular-nums">
                 {formatWhen(c.at)}
               </time>
               <div className="min-w-0">
-                <div>{c.summary}</div>
+                <div>
+                  <span className="font-medium">{c.by}:</span> {c.summary}
+                  {CAUSE_LABELS[c.cause] && <span className="text-xs text-muted-foreground"> · {CAUSE_LABELS[c.cause]}</span>}
+                </div>
                 {c.note && <div className="text-xs text-muted-foreground">{c.note}</div>}
-              </div>
-              <div className="whitespace-nowrap text-muted-foreground sm:text-right">
-                {c.by}
-                {CAUSE_LABELS[c.cause] && <span className="text-xs"> · {CAUSE_LABELS[c.cause]}</span>}
               </div>
             </li>
           ))}

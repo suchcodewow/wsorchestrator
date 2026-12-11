@@ -55,8 +55,8 @@ function editedWhat(p: RosterRow): string[] {
 /** What the rules or a leader gave someone that was then changed by hand: their tracks, their type, their place on the roster. */
 const overridden = (p: RosterRow) => editedWhat(p).filter((w) => w !== "notes" && w !== "hotel dates");
 
-/** A track someone is only invited to, rather than required on. */
-const OPTIONAL_TEXT = "italic";
+/** A track someone is required on; one they are only invited to stays plain. */
+const REQUIRED_TEXT = "font-bold";
 
 const SOURCE_LABELS: Record<RosterSource, string> = { rule: "Rules", added: "Added", leader: "Leader choice" };
 
@@ -343,7 +343,10 @@ export function RosterView({
                               ev.stopPropagation();
                               setPerson(p);
                             }}
-                            className="cursor-pointer rounded-md p-0.5 outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                            className={cn(
+                              "cursor-pointer rounded-md p-0.5 outline-none transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                              !edited && "opacity-0",
+                            )}
                           >
                             <Pencil className={cn("size-3.5", edited ? "text-green-500" : "text-foreground dark:text-white")} />
                           </button>
@@ -357,7 +360,7 @@ export function RosterView({
                         {p.tracks.map((t, i) => (
                           <Fragment key={t}>
                             {i > 0 && ", "}
-                            <span className={cn(p.trackAttendance[t] === "optional" && OPTIONAL_TEXT)}>
+                            <span className={cn(p.trackAttendance[t] === "required" && REQUIRED_TEXT)}>
                               {trackNames.get(t) ?? "A removed track"}
                             </span>
                           </Fragment>
@@ -392,7 +395,7 @@ export function RosterView({
                                   <li key={t}>
                                     {trackNames.get(t) ?? "A removed track"}
                                     {": "}
-                                    <span className={cn(p.trackAttendance[t] === "optional" && OPTIONAL_TEXT)}>
+                                    <span className={cn(p.trackAttendance[t] === "required" && REQUIRED_TEXT)}>
                                       {SPACE_LABELS[p.trackAttendance[t] ?? p.attendance]}
                                     </span>
                                   </li>
