@@ -420,13 +420,13 @@ export function RosterView({
                                 <dd>
                                   <ul className="space-y-0.5">
                                     <li>
-                                      May check in and out:{" "}
+                                      Allowed:{" "}
                                       {p.hotelWindow
                                         ? formatDays(p.hotelWindow.from, p.hotelWindow.to).replace(" – ", " to ")
                                         : "no hotel track they attend"}
                                     </li>
                                     <li>
-                                      {p.hotelSet ? "Set by hand" : "Picked"}:{" "}
+                                      {p.hotelSet ? "Set by hand" : "Selected"}:{" "}
                                       {p.hotelArrival && p.hotelDeparture ? (
                                         formatDays(p.hotelArrival, p.hotelDeparture).replace(" – ", " to ")
                                       ) : (
