@@ -2,29 +2,33 @@
 
 /**
  * Lightning bug mode: dots that drift behind the app, each swelling and fading on its own beat, with a faint thread
- * between near neighbours and a nudge away from the pointer. It reads the `dark` class on <html> every frame, so a
- * theme change repaints it at once: warm glows on additive blending in dark, deeper ink-like dots in light.
+ * between near neighbours. It reads the `dark` class on <html> each frame, so a theme change repaints it at once: warm
+ * glows on additive blending in dark, deeper ink-like dots in light.
+ *
+ * Kept cheap on purpose: each dot is one drawImage of a sprite made once per theme (no gradient per dot per frame),
+ * the frame rate is capped, the pixel ratio is 1, and nothing is drawn while the tab is hidden.
  */
 
 import { useEffect, useRef } from "react";
 import { DARK_CLASS } from "@/lib/theme";
 
-const COUNT = 90;
-const LINK_DISTANCE = 140;
-const POINTER_RADIUS = 160;
+const COUNT = 60;
+const LINK_DISTANCE = 130;
+const FRAME_MS = 1000 / 30;
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+const SPRITE = 64;
 
-type Palette = { dot: string; link: string; glow: boolean; dotAlpha: number; linkAlpha: number };
+type Palette = { rgb: string; glow: boolean; dotAlpha: number; linkAlpha: number };
 
-const DARK: Palette = { dot: "214, 232, 96", link: "214, 232, 96", glow: true, dotAlpha: 0.75, linkAlpha: 0.1 };
-const LIGHT: Palette = { dot: "52, 120, 70", link: "52, 120, 70", glow: false, dotAlpha: 0.32, linkAlpha: 0.07 };
+const DARK: Palette = { rgb: "214, 232, 96", glow: true, dotAlpha: 0.9, linkAlpha: 0.1 };
+const LIGHT: Palette = { rgb: "52, 120, 70", glow: false, dotAlpha: 0.32, linkAlpha: 0.07 };
 
-type Bug = { x: number; y: number; vx: number; vy: number; r: number; phase: number; speed: number; ox: number; oy: number };
+type Bug = { x: number; y: number; vx: number; vy: number; r: number; phase: number; speed: number };
 
 function seed(width: number, height: number): Bug[] {
   return Array.from({ length: COUNT }, () => {
     const angle = Math.random() * Math.PI * 2;
-    const drift = Math.random() * 0.18 + 0.05;
+    const drift = Math.random() * 0.09 + 0.025;
     return {
       x: Math.random() * width,
       y: Math.random() * height,
@@ -33,10 +37,30 @@ function seed(width: number, height: number): Bug[] {
       r: Math.random() * 2 + 1.2,
       phase: Math.random() * Math.PI * 2,
       speed: Math.random() * 0.012 + 0.006,
-      ox: 0,
-      oy: 0,
     };
   });
+}
+
+/** One dot with its halo (dark) or a plain dot (light), drawn once and stamped for every bug. */
+function makeSprite(palette: Palette): HTMLCanvasElement {
+  const sprite = document.createElement("canvas");
+  sprite.width = sprite.height = SPRITE;
+  const c = sprite.getContext("2d")!;
+  const mid = SPRITE / 2;
+  const fade = c.createRadialGradient(mid, mid, 0, mid, mid, mid);
+  if (palette.glow) {
+    fade.addColorStop(0, `rgba(${palette.rgb}, 1)`);
+    fade.addColorStop(0.12, `rgba(${palette.rgb}, 0.9)`);
+    fade.addColorStop(0.2, `rgba(${palette.rgb}, 0.28)`);
+    fade.addColorStop(1, `rgba(${palette.rgb}, 0)`);
+  } else {
+    fade.addColorStop(0, `rgba(${palette.rgb}, 1)`);
+    fade.addColorStop(0.16, `rgba(${palette.rgb}, 1)`);
+    fade.addColorStop(0.2, `rgba(${palette.rgb}, 0)`);
+  }
+  c.fillStyle = fade;
+  c.fillRect(0, 0, SPRITE, SPRITE);
+  return sprite;
 }
 
 export function LightningBugs() {
@@ -48,24 +72,29 @@ export function LightningBugs() {
     if (!canvas || !ctx) return;
 
     const still = window.matchMedia(REDUCED_MOTION).matches;
-    const pointer = { x: -1000, y: -1000 };
+    const sprites = new Map<Palette, HTMLCanvasElement>();
     let bugs: Bug[] = [];
     let frame = 0;
+    let last = 0;
     let resizeTimer: ReturnType<typeof setTimeout> | undefined;
 
     function size() {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas!.width = window.innerWidth * dpr;
-      canvas!.height = window.innerHeight * dpr;
-      ctx!.setTransform(dpr, 0, 0, dpr, 0, 0);
+      canvas!.width = window.innerWidth;
+      canvas!.height = window.innerHeight;
     }
 
     function draw() {
-      const w = window.innerWidth;
-      const h = window.innerHeight;
+      const w = canvas!.width;
+      const h = canvas!.height;
       const palette = document.documentElement.classList.contains(DARK_CLASS) ? DARK : LIGHT;
+      let sprite = sprites.get(palette);
+      if (!sprite) {
+        sprite = makeSprite(palette);
+        sprites.set(palette, sprite);
+      }
       ctx!.clearRect(0, 0, w, h);
       ctx!.globalCompositeOperation = palette.glow ? "lighter" : "source-over";
+      ctx!.lineWidth = 0.6;
 
       for (let i = 0; i < bugs.length; i++) {
         const b = bugs[i];
@@ -79,64 +108,44 @@ export function LightningBugs() {
         if (b.y < 0) b.y = h;
         else if (b.y > h) b.y = 0;
 
-        const dx = b.x - pointer.x;
-        const dy = b.y - pointer.y;
-        const d = Math.hypot(dx, dy);
-        if (d < POINTER_RADIUS && d > 0) {
-          const push = (1 - d / POINTER_RADIUS) * 18;
-          b.ox += (dx / d) * push - b.ox * 0.08;
-          b.oy += (dy / d) * push - b.oy * 0.08;
-        } else {
-          b.ox *= 0.94;
-          b.oy *= 0.94;
-        }
-
-        const x = b.x + b.ox;
-        const y = b.y + b.oy;
         // Each one swells and dims on its own beat, between a quarter and full brightness.
         const glow = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(b.phase));
-        const radius = b.r * (0.8 + 0.4 * glow);
-
-        if (palette.glow) {
-          const halo = ctx!.createRadialGradient(x, y, 0, x, y, radius * 7);
-          halo.addColorStop(0, `rgba(${palette.dot}, ${0.35 * glow})`);
-          halo.addColorStop(1, `rgba(${palette.dot}, 0)`);
-          ctx!.fillStyle = halo;
-          ctx!.beginPath();
-          ctx!.arc(x, y, radius * 7, 0, Math.PI * 2);
-          ctx!.fill();
-        }
-        ctx!.fillStyle = `rgba(${palette.dot}, ${palette.dotAlpha * glow})`;
-        ctx!.beginPath();
-        ctx!.arc(x, y, radius, 0, Math.PI * 2);
-        ctx!.fill();
+        const span = b.r * (0.8 + 0.4 * glow) * (palette.glow ? 14 : 6.25);
+        ctx!.globalAlpha = glow * palette.dotAlpha;
+        ctx!.drawImage(sprite, b.x - span / 2, b.y - span / 2, span, span);
 
         for (let j = i + 1; j < bugs.length; j++) {
           const o = bugs[j];
-          const gap = Math.hypot(x - (o.x + o.ox), y - (o.y + o.oy));
-          if (gap >= LINK_DISTANCE) continue;
-          ctx!.strokeStyle = `rgba(${palette.link}, ${(1 - gap / LINK_DISTANCE) * palette.linkAlpha})`;
-          ctx!.lineWidth = 0.6;
+          const dx = b.x - o.x;
+          const dy = b.y - o.y;
+          const sq = dx * dx + dy * dy;
+          if (sq >= LINK_DISTANCE * LINK_DISTANCE) continue;
+          ctx!.globalAlpha = (1 - Math.sqrt(sq) / LINK_DISTANCE) * palette.linkAlpha;
+          ctx!.strokeStyle = `rgb(${palette.rgb})`;
           ctx!.beginPath();
-          ctx!.moveTo(x, y);
-          ctx!.lineTo(o.x + o.ox, o.y + o.oy);
+          ctx!.moveTo(b.x, b.y);
+          ctx!.lineTo(o.x, o.y);
           ctx!.stroke();
         }
       }
-      if (!still) frame = requestAnimationFrame(draw);
+      ctx!.globalAlpha = 1;
+    }
+
+    function tick(now: number) {
+      frame = requestAnimationFrame(tick);
+      if (document.hidden || now - last < FRAME_MS) return;
+      last = now;
+      draw();
     }
 
     function start() {
       size();
-      bugs = seed(window.innerWidth, window.innerHeight);
+      bugs = seed(canvas!.width, canvas!.height);
       cancelAnimationFrame(frame);
       draw();
+      if (!still) frame = requestAnimationFrame(tick);
     }
 
-    const onMove = (e: PointerEvent) => {
-      pointer.x = e.clientX;
-      pointer.y = e.clientY;
-    };
     const onResize = () => {
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(start, 200);
@@ -145,13 +154,11 @@ export function LightningBugs() {
     const themeWatch = new MutationObserver(() => still && draw());
 
     start();
-    window.addEventListener("pointermove", onMove);
     window.addEventListener("resize", onResize);
     themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
     return () => {
       cancelAnimationFrame(frame);
       clearTimeout(resizeTimer);
-      window.removeEventListener("pointermove", onMove);
       window.removeEventListener("resize", onResize);
       themeWatch.disconnect();
     };
