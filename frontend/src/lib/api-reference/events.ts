@@ -442,7 +442,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
             note: "a CSV download instead of JSON: everyone the filter, track and search match, not a page, one row each with their type, tracks, RSVP, hotel days, notes and dates",
           },
         ],
-        returns: `{ people: ${ROSTER_SHAPE}[], ${PAGE_FIELDS}, counts: { in, required, optional, excluded, left, attending, declined, requiredDeclined, tracks: Record<trackId, number> (every track) }; the counts but tracks are of only the track asked for, if any, nights: { night, rooms, confirmed }[], awaitingLeaders: { email, fullName, people: number }[] }; text/csv with format=csv`,
+        returns: `{ people: ${ROSTER_SHAPE}[], ${PAGE_FIELDS}, counts: { in, required, optional, excluded, left, attending, declined, requiredDeclined, tracks: Record<trackId, number> (every track), trackRsvp: Record<trackId, { required, requiredYes, optional, optionalYes }> (every track; yes is those who said they are coming) }; the counts but tracks and trackRsvp are of only the track asked for, if any, nights: { night, rooms, confirmed }[], awaitingLeaders: { email, fullName, people: number }[] }; text/csv with format=csv`,
         errors: [{ status: 400, error: "invalid_format", when: "format is set to anything but csv" }],
       },
       {
@@ -469,10 +469,17 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
               type: '"required" | "optional"',
               note: "their type; default required. The rules never change it, and an Ignored group does not take them off",
             },
+            {
+              name: "trackAttendance",
+              type: 'Record<trackId, "required" | "optional">',
+              note: "send with tracks: whether each is required or only optional for them; a track left out takes attendance. Their type becomes required if any is",
+            },
+            { name: "notes", type: "string", note: `an employee's, up to ${EVENT_LIMITS.notes} characters; a guest's go in guest` },
           ],
         },
         returns: "201 { id }",
         errors: [
+          { status: 400, error: "invalid", when: "trackAttendance names a track that tracks does not" },
           { status: 400, error: "unknown_track", when: "a track is not this event's" },
           { status: 404, error: "not_employee", when: "no active employee has that email" },
           { status: 409, error: "exists", when: "they are on the roster already" },
@@ -500,6 +507,22 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         token: true,
         params: [EVENT_ID, { name: "rosterId", type: "string", required: true }],
         returns: ROSTER_SHAPE,
+        errors: [{ status: 404, error: "not_found", when: "no such person on this roster" }],
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/roster/{rosterId}/history",
+        summary: "Lists what has changed someone's place on the roster, newest first, a page at a time.",
+        access: "eventReader",
+        token: true,
+        notes:
+          "Each change is found by their email (or, for a guest given none, by rosterId), so it outlives being dropped by the rules and put back. cause is what started it: hand (an edit on the roster), refresh (Refresh now), leader (a Leader Choice save), event (the event saved), rules (a rule group changed), sync (a HiBob sync), hibob (HiBob marking them inactive or active again), or rsvp (an RSVP saved, by them or for them). note is where they stood then, when it matters: their RSVP and hotel days, or the tracks they were on. by is whoever made it, or HiBob or System.",
+        params: [
+          EVENT_ID,
+          { name: "rosterId", type: "string", required: true },
+          { name: "page", type: "number", note: `1-based, ${PAGE_SIZE} a page` },
+        ],
+        returns: `{ changes: { id, at, cause, summary, note, by }[], ${PAGE_FIELDS} }`,
         errors: [{ status: 404, error: "not_found", when: "no such person on this roster" }],
       },
       {
@@ -911,16 +934,16 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         access: "eventReader",
         token: true,
         notes:
-          "sendUpdates is whether Google emails guests about the invites and changes; false is silent, a separate switch per event. Each track's title is blank while its meetings use the track's name, and its description is blank for none. firstDay and lastDay are the dates of the track's first and last day. live is whether the Google Meetings sync is live (the same switch as eVals Settings → Google Meetings); in dry run, Sync now only logs what it would do. running is whether one of this event's syncs is under way.",
+          "sendUpdates is whether Google emails guests about the invites and changes; false is silent, a separate switch per event. Each track's title is blank while its meetings use the track's name, and its description is blank for none. firstDay and lastDay are the dates of the track's first and last day; firstDayStart is when the first day's meeting starts and lastDayEnd when the last day's ends, as HH:MM (24-hour) in the event's time zone, 07:00 and 17:00 until changed. live is whether the Google Meetings sync is live (the same switch as eVals Settings → Google Meetings); in dry run, Sync now only logs what it would do. running is whether one of this event's syncs is under way.",
         params: [EVENT_ID],
         returns:
-          "{ enabled: boolean, sendUpdates: boolean, tracks: { id, name, title, description, firstDay, lastDay }[], live: boolean, running: boolean }",
+          "{ enabled: boolean, sendUpdates: boolean, tracks: { id, name, title, description, firstDay, lastDay, firstDayStart, lastDayEnd }[], live: boolean, running: boolean }",
       },
       {
         method: "PATCH",
         path: "/api/events/{id}/meetings",
         summary:
-          "Turns the event's Google Meetings on or off, chooses silent or emailed updates, or sets tracks' meeting titles and descriptions.",
+          "Turns the event's Google Meetings on or off, chooses silent or emailed updates, or sets tracks' meeting titles, descriptions and hours.",
         access: "eventEditor",
         token: true,
         params: [EVENT_ID],
@@ -931,8 +954,8 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
             { name: "sendUpdates", type: "boolean", note: "true for Google to email guests about invites and changes; false for silent" },
             {
               name: "tracks",
-              type: "{ id: string, title?: string, description?: string }[]",
-              note: "the tracks to change, by id; a blank title is the track's name, up to 200; a description up to 8000, blank for none",
+              type: "{ id: string, title?: string, description?: string, firstDayStart?: string, lastDayEnd?: string }[]",
+              note: "the tracks to change, by id; a blank title is the track's name, up to 200; a description up to 8000, blank for none; firstDayStart and lastDayEnd as HH:MM, 24-hour, in the event's time zone",
             },
           ],
         },
@@ -940,17 +963,22 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         errors: [
           { status: 400, error: "invalid", when: "no field is given, or one is not that shape" },
           { status: 400, error: "unknown_track", when: "a track in tracks is not one of the event's" },
+          {
+            status: 400,
+            error: "invalid_times",
+            when: "a day of a track would start at or after it ends: the first day starts at or after 17:00, or the last day ends at or before 07:00",
+          },
         ],
       },
       {
         method: "POST",
         path: "/api/events/{id}/meetings/sync",
         summary:
-          "Sync now: makes a Google meeting on the GTM calendar for each full day of each track still to come, and invites everyone attending it.",
+          "Sync now: makes a Google meeting on the GTM calendar for each day of each track still to come, and invites everyone attending it.",
         access: "eventEditor",
         token: true,
         notes:
-          "Each day is one all-day meeting with a Google Meet link, titled and described as its track's fields say. It invites everyone on the track with an email, but the excluded, those who have left and anyone whose latest RSVP says they are not coming. A later run adds anyone since put on the track, takes off anyone since declined or left (only those it invited), follows a changed title or description, and takes off the calendar a meeting whose day or track has gone. Google emails guests only while sendUpdates is on. The run is logged, and GET /api/events/{id}/meetings/runs/{runId} says what it did, and to whom. While the Google Meetings sync is in dry run, or with preview, it changes nothing and logs what it would do; with preview it runs whether or not the event's switch is on. The timed Google Meetings sync runs this for every active event with Meetings on. Allows 300 seconds.",
+          "Each day is one timed meeting with a Google Meet link, titled and described as its track's fields say, in the event's time zone (Eastern when it has none). A track's first day starts at its firstDayStart and every other day at 07:00; its last day ends at its lastDayEnd and every other day at 17:00; a one-day track runs from firstDayStart to lastDayEnd. It invites everyone on the track with an email, but the excluded, those who have left and anyone whose latest RSVP says they are not coming. A later run adds anyone since put on the track, takes off anyone since declined or left (only those it invited), follows a changed title, description or hours, and takes off the calendar a meeting whose day or track has gone. Google emails guests only while sendUpdates is on. The run is logged, and GET /api/events/{id}/meetings/runs/{runId} says what it did, and to whom. While the Google Meetings sync is in dry run, or with preview, it changes nothing and logs what it would do; with preview it runs whether or not the event's switch is on. The timed Google Meetings sync runs this for every active event with Meetings on. Allows 300 seconds.",
         params: [EVENT_ID],
         body: { kind: "json", fields: [{ name: "preview", type: "boolean", note: "true for a dry run whether or not the sync is live" }] },
         returns:

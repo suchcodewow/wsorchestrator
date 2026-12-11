@@ -3,8 +3,9 @@
 /**
  * An event's Google meetings: the switch, off until turned on; whether Google
  * emails guests about the invites, silent unless turned on; each track's
- * meeting title and description; Preview, a dry run of Sync now; Sync now,
- * which makes a meeting on the GTM calendar for each full day of each track
+ * meeting title and description, and the time its first day starts and its
+ * last day ends; Preview, a dry run of Sync now; Sync now,
+ * which makes a timed meeting on the GTM calendar for each day of each track
  * and invites everyone attending it; and every sync and preview.
  */
 
@@ -18,9 +19,9 @@ import { PillSwitch } from "@/components/pill-switch";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { confirmDialog } from "@/components/ui/confirm";
-import { FloatingField, FloatingTextarea } from "@/components/ui/floating-field";
+import { FloatingField, FloatingSelect, FloatingTextarea } from "@/components/ui/floating-field";
 import type { EventMeetingRunSummary, EventMeetingsSettings } from "@/lib/events/meetings";
-import { MEETING_DESCRIPTION_MAX, MEETING_TITLE_MAX } from "@/lib/events/meetings-values";
+import { MEETING_DESCRIPTION_MAX, MEETING_TIME_CHOICES, MEETING_TITLE_MAX } from "@/lib/events/meetings-values";
 import { formatWhen } from "@/lib/format-values";
 import type { EventMeetingRunSort } from "@/lib/list-specs";
 import { riseChild, staggerParent } from "@/lib/motion";
@@ -28,6 +29,7 @@ import type { ListQuery, Page } from "@/lib/paging";
 
 const ERRORS: Record<string, string> = {
   invalid: "That was not saved: check the title and description's length.",
+  invalid_times: "That leaves a day with no time: the first day must start before 5:00 PM and the last day end after 7:00 AM.",
   unknown_track: "A track changed — reload the page.",
   off: "Turn Meetings on for this event first.",
   not_configured: "Google is not configured on this deployment.",
@@ -82,11 +84,13 @@ function TrackFields({
   canManage,
   busy,
   onSave,
+  onSaveTimes,
 }: {
   track: EventMeetingsSettings["tracks"][number];
   canManage: boolean;
   busy: boolean;
   onSave: (title: string, description: string) => void;
+  onSaveTimes: (times: { firstDayStart?: string; lastDayEnd?: string }) => void;
 }) {
   const [title, setTitle] = useState(track.title || track.name);
   const [description, setDescription] = useState(track.description);
@@ -104,9 +108,39 @@ function TrackFields({
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="text-sm font-medium">{track.name}</span>
-        <span className="text-sm tabular-nums text-muted-foreground">
-          {track.firstDay === track.lastDay ? track.firstDay : `${track.firstDay} to ${track.lastDay}`}
-        </span>
+        <div className="flex flex-wrap items-center gap-3">
+          <FloatingSelect
+            id={`meeting-first-start-${track.id}`}
+            label="First day start"
+            wrapperClassName="w-44"
+            value={track.firstDayStart}
+            disabled={!canManage || busy}
+            onChange={(e) => onSaveTimes({ firstDayStart: e.target.value })}
+          >
+            {MEETING_TIME_CHOICES.map((t) => (
+              <option key={t.value} value={t.value}>
+                {t.label}
+              </option>
+            ))}
+          </FloatingSelect>
+          <span className="text-sm tabular-nums text-muted-foreground">
+            {track.firstDay === track.lastDay ? track.firstDay : `${track.firstDay} to ${track.lastDay}`}
+          </span>
+          <FloatingSelect
+            id={`meeting-last-end-${track.id}`}
+            label="Last day end"
+            wrapperClassName="w-44"
+            value={track.lastDayEnd}
+            disabled={!canManage || busy}
+            onChange={(e) => onSaveTimes({ lastDayEnd: e.target.value })}
+          >
+            {MEETING_TIME_CHOICES.map((t) => (
+              <option key={t.value} value={t.value}>
+                {t.label}
+              </option>
+            ))}
+          </FloatingSelect>
+        </div>
       </div>
       <FloatingField
         id={`meeting-title-${track.id}`}
@@ -183,8 +217,8 @@ export function EventMeetingsView({
       !(await confirmDialog({
         title: "Sync Meetings now?",
         description: settings.sendUpdates
-          ? "A Google meeting is made on the GTM calendar for each day of each track still to come, and everyone attending is invited. Google emails them."
-          : "A Google meeting is made on the GTM calendar for each day of each track still to come, and everyone attending is invited. Google sends no email.",
+          ? "A timed Google meeting is made on the GTM calendar for each day of each track still to come, and everyone attending is invited. Google emails them."
+          : "A timed Google meeting is made on the GTM calendar for each day of each track still to come, and everyone attending is invited. Google sends no email.",
         confirmLabel: "Sync",
       }))
     ) {
@@ -255,6 +289,7 @@ export function EventMeetingsView({
             canManage={canManage}
             busy={busy !== null}
             onSave={(title, description) => void save({ tracks: [{ id: track.id, title, description }] }, "tracks")}
+            onSaveTimes={(times) => void save({ tracks: [{ id: track.id, ...times }] }, "tracks")}
           />
         ))}
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5">

@@ -45,6 +45,7 @@ import { noteAudit } from "@/lib/audit-context";
 import { eventLevelFor } from "@/lib/events/access";
 import { atLeast } from "@/lib/events/levels";
 import { refreshRoster } from "@/lib/events/roster";
+import { withRosterHistory } from "@/lib/events/roster-history";
 import { choiceOn, eventTrackRules, ignoredOn, ruleStatus, type TrackRules } from "@/lib/events/roster-spaces";
 import { PAGE_SIZE, pageWindow, toPage, type Page } from "@/lib/paging";
 
@@ -474,28 +475,31 @@ export async function saveLeaderChoices(
     return { ok: true, dryRun, people: touched, saved: set.length, cleared: clear.length, pending: summary?.pending ?? 0 };
   }
 
-  await db.transaction(async (tx) => {
-    for (let i = 0; i < set.length; i += INSERT_CHUNK)
-      await tx
-        .insert(eventLeaderChoices)
-        .values(
-          set
-            .slice(i, i + INSERT_CHUNK)
-            .map((c) => ({ eventId, trackId: c.trackId, email: c.email, choice: c.choice, leaderEmail: me, decidedBy: actorId })),
-        )
-        .onConflictDoUpdate({
-          target: [eventLeaderChoices.trackId, eventLeaderChoices.email],
-          set: {
-            choice: sql`excluded.choice`,
-            leaderEmail: sql`excluded.leader_email`,
-            decidedBy: sql`excluded.decided_by`,
-            decidedAt: sql`now()`,
-          },
-        });
-    for (const c of clear)
-      await tx.delete(eventLeaderChoices).where(and(eq(eventLeaderChoices.trackId, c.trackId), eq(eventLeaderChoices.email, c.email)));
+  // Written down around the save and the refresh both, so each person's history says the choice moved them.
+  await withRosterHistory(eventId, "leader", null, async () => {
+    await db.transaction(async (tx) => {
+      for (let i = 0; i < set.length; i += INSERT_CHUNK)
+        await tx
+          .insert(eventLeaderChoices)
+          .values(
+            set
+              .slice(i, i + INSERT_CHUNK)
+              .map((c) => ({ eventId, trackId: c.trackId, email: c.email, choice: c.choice, leaderEmail: me, decidedBy: actorId })),
+          )
+          .onConflictDoUpdate({
+            target: [eventLeaderChoices.trackId, eventLeaderChoices.email],
+            set: {
+              choice: sql`excluded.choice`,
+              leaderEmail: sql`excluded.leader_email`,
+              decidedBy: sql`excluded.decided_by`,
+              decidedAt: sql`now()`,
+            },
+          });
+      for (const c of clear)
+        await tx.delete(eventLeaderChoices).where(and(eq(eventLeaderChoices.trackId, c.trackId), eq(eventLeaderChoices.email, c.email)));
+    });
+    await refreshRoster(eventId, null);
   });
-  await refreshRoster(eventId);
   const summary = await leaderSummary(eventId, me);
   noteAudit({
     detail: {

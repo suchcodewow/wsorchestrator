@@ -28,6 +28,7 @@ import { formatDays } from "../../format";
 import { SPACE_LABELS } from "../../roster-spaces-rows";
 import { AddSomeoneDialog } from "./add-someone-dialog";
 import { PersonDialog } from "./person-dialog";
+import { PersonHistory } from "./person-history";
 
 export type RosterEvent = {
   id: string;
@@ -54,8 +55,8 @@ function editedWhat(p: RosterRow): string[] {
 /** What the rules or a leader gave someone that was then changed by hand: their tracks, their type, their place on the roster. */
 const overridden = (p: RosterRow) => editedWhat(p).filter((w) => w !== "notes" && w !== "hotel dates");
 
-/** A track someone is only invited to, rather than required on. */
-const OPTIONAL_TEXT = "text-green-600 dark:text-green-400";
+/** A track someone is required on; one they are only invited to stays plain. */
+const REQUIRED_TEXT = "font-bold";
 
 const SOURCE_LABELS: Record<RosterSource, string> = { rule: "Rules", added: "Added", leader: "Leader choice" };
 
@@ -102,7 +103,7 @@ export function RosterView({
 }) {
   const router = useRouter();
   const { set } = useListParams();
-  const [busy, setBusy] = useState<"refresh" | null>(null);
+  const [busy, setBusy] = useState<"refresh" | "csv" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [person, setPerson] = useState<RosterRow | null>(null);
@@ -125,6 +126,30 @@ export function RosterView({
 
   function toggleOpen(id: string) {
     setOpen((was) => (was === id ? null : id));
+  }
+
+  /** Fetched and saved in place, so the roster stays where it is instead of navigating to the file. */
+  async function downloadCsv() {
+    setBusy("csv");
+    setError(null);
+    try {
+      const res = await fetch(csvHref);
+      if (!res.ok) {
+        setError(`Could not download the CSV (${res.status}).`);
+        return;
+      }
+      const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "roster.csv";
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      setError("Could not download the CSV.");
+    } finally {
+      setBusy(null);
+    }
   }
 
   async function refresh() {
@@ -200,11 +225,16 @@ export function RosterView({
             Refresh now
           </Button>
         )}
-        <Button variant="outline" size="sm" asChild className="ml-auto">
-          <a href={csvHref} title="Download everyone the filter, track and search match as a CSV">
-            <Download />
-            CSV
-          </a>
+        <Button
+          variant="outline"
+          size="sm"
+          className="ml-auto"
+          disabled={busy !== null}
+          onClick={() => downloadCsv()}
+          title="Download everyone the filter, track and search match as a CSV"
+        >
+          {busy === "csv" ? <Loader2 className="animate-spin" /> : <Download />}
+          CSV
         </Button>
       </motion.div>
 
@@ -330,7 +360,7 @@ export function RosterView({
                         {p.tracks.map((t, i) => (
                           <Fragment key={t}>
                             {i > 0 && ", "}
-                            <span className={cn(p.trackAttendance[t] === "optional" && OPTIONAL_TEXT)}>
+                            <span className={cn(p.trackAttendance[t] === "required" && REQUIRED_TEXT)}>
                               {trackNames.get(t) ?? "A removed track"}
                             </span>
                           </Fragment>
@@ -350,7 +380,16 @@ export function RosterView({
                       </td>
                     </tr>
                     {expanded && (
-                      <tr id={`person-${p.id}`} className="border-b bg-muted/30 last:border-b-0">
+                      <tr
+                        id={`person-${p.id}`}
+                        onClick={(ev) => {
+                          // Buttons and links inside keep their own behaviour, and selecting text to copy it does not close.
+                          if ((ev.target as HTMLElement).closest("a, button, input, select, textarea, [role=button]")) return;
+                          if (window.getSelection()?.toString()) return;
+                          toggleOpen(p.id);
+                        }}
+                        className="cursor-pointer border-b bg-muted/30 last:border-b-0"
+                      >
                         <td colSpan={5} className="px-5 pt-1 pb-4 pl-10">
                           <dl className="grid gap-x-8 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
                             <dt className="text-muted-foreground">Email</dt>
@@ -365,7 +404,7 @@ export function RosterView({
                                   <li key={t}>
                                     {trackNames.get(t) ?? "A removed track"}
                                     {": "}
-                                    <span className={cn(p.trackAttendance[t] === "optional" && OPTIONAL_TEXT)}>
+                                    <span className={cn(p.trackAttendance[t] === "required" && REQUIRED_TEXT)}>
                                       {SPACE_LABELS[p.trackAttendance[t] ?? p.attendance]}
                                     </span>
                                   </li>
@@ -381,13 +420,13 @@ export function RosterView({
                                 <dd>
                                   <ul className="space-y-0.5">
                                     <li>
-                                      May check in and out:{" "}
+                                      Allowed:{" "}
                                       {p.hotelWindow
                                         ? formatDays(p.hotelWindow.from, p.hotelWindow.to).replace(" – ", " to ")
                                         : "no hotel track they attend"}
                                     </li>
                                     <li>
-                                      {p.hotelSet ? "Set by hand" : "Picked"}:{" "}
+                                      {p.hotelSet ? "Set by hand" : "Selected"}:{" "}
                                       {p.hotelArrival && p.hotelDeparture ? (
                                         formatDays(p.hotelArrival, p.hotelDeparture).replace(" – ", " to ")
                                       ) : (
@@ -412,6 +451,8 @@ export function RosterView({
                               </>
                             )}
                           </dl>
+                          {/* Keyed on when they last changed, so an edit or a refresh brings their newest changes in. */}
+                          <PersonHistory key={new Date(p.updatedAt).toISOString()} eventId={event.id} rosterId={p.id} />
                         </td>
                       </tr>
                     )}

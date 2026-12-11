@@ -4658,11 +4658,19 @@ export const eventTracks = pgTable(
     meetingTitle: text("meeting_title").notNull().default(""),
     /** Its Google meetings' description; blank for none. */
     meetingDescription: text("meeting_description").notNull().default(""),
+    /** When its Google meeting on its first day starts, `HH:MM` in the event's time zone. */
+    meetingFirstDayStart: text("meeting_first_day_start").notNull().default("07:00"),
+    /** When its Google meeting on its last day ends, `HH:MM` in the event's time zone. */
+    meetingLastDayEnd: text("meeting_last_day_end").notNull().default("17:00"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     index("event_tracks_event_idx").on(t.eventId, t.position),
     check("event_tracks_days_check", sql`${t.days} between 1 and 30 and ${t.startDay} between 1 and 60`),
+    check(
+      "event_tracks_meeting_times_check",
+      sql`${t.meetingFirstDayStart} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' and ${t.meetingLastDayEnd} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`,
+    ),
     check(
       "event_tracks_hotel_check",
       sql`(${t.hotelFrom} is null) = (${t.hotelTo} is null) and (${t.hotelFrom} is null or ${t.hotelFrom} between 0 and 90 and ${t.hotelTo} between ${t.hotelFrom} and 90)`,
@@ -4889,6 +4897,47 @@ export const eventRosterTracks = pgTable(
 );
 
 /**
+ * What changed someone's place on a roster and why (`lib/events/roster-history.ts`).
+ * `cause` says what started it: `hand` an edit on the roster, `refresh` the Refresh button, `leader` a Leader
+ * Choice save, `event` the event saved, `rules` a rule group changed, `sync` a HiBob sync, `hibob` HiBob marking
+ * them inactive or active again.
+ */
+export const ROSTER_CHANGE_CAUSES = ["hand", "refresh", "leader", "event", "rules", "sync", "hibob"] as const;
+export type RosterChangeCause = (typeof ROSTER_CHANGE_CAUSES)[number];
+
+/**
+ * One change to one person on an event's roster, as a line of their history. It is found by email (or, for a guest
+ * given none, by roster id), so it outlives the roster row when the rules drop someone and later put them back.
+ */
+export const eventRosterChanges = pgTable(
+  "event_roster_changes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    /** The roster row it was about; not a reference, since the row may since be gone. */
+    rosterId: uuid("roster_id"),
+    /** Lowercased; null for a guest given none. */
+    email: text("email"),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    /** Whoever made it; null for HiBob and the system. */
+    actorId: text("actor_id").references(() => users.id, { onDelete: "set null" }),
+    cause: text("cause").$type<RosterChangeCause>().notNull(),
+    /** What changed, in words: "Added to SKO as Required". */
+    summary: text("summary").notNull(),
+    /** Where they stood when it happened, if it matters: "Had RSVP'd coming; hotel Feb 2 to Feb 5". */
+    note: text("note").notNull().default(""),
+    detail: jsonb("detail").$type<Record<string, unknown>>().notNull().default({}),
+  },
+  (t) => [
+    index("event_roster_changes_email_idx").on(t.eventId, t.email, t.at),
+    index("event_roster_changes_roster_idx").on(t.eventId, t.rosterId, t.at),
+    check("event_roster_changes_cause_check", sql`${t.cause} in ('hand', 'refresh', 'leader', 'event', 'rules', 'sync', 'hibob')`),
+  ],
+);
+
+/**
  * No longer read or written. An event's sessions are in `scheduleSessions` now,
  * where `20261202154818_schedule_sessions_for_events.sql` copied these; the
  * table stays until that copy has been checked in production, and is kept
@@ -4990,6 +5039,8 @@ export const eventMeetings = pgTable(
     guests: text("guests").array().$type<string[]>().notNull().default([]),
     title: text("title").notNull().default(""),
     description: text("description").notNull().default(""),
+    /** The hours it was last given on the calendar, as `meetingTiming` writes them; blank for an all-day meeting. */
+    timing: text("timing").notNull().default(""),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

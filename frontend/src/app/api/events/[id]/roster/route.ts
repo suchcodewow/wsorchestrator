@@ -59,9 +59,19 @@ export async function GET(req: Request, { params }: IdParams) {
 const tracks = z.array(z.string().uuid()).max(EVENT_LIMITS.tracks).optional();
 /** Required unless given as optional; the rules never change it. */
 const attendance = z.enum(ROSTER_ATTENDANCE).optional();
+/** Required or optional on each of `tracks`, by track id. */
+const trackAttendance = z.record(z.string().uuid(), z.enum(ROSTER_ATTENDANCE)).optional();
 
 const postSchema = z.union([
-  z.object({ email: z.string().trim().email().max(320), tracks, attendance }).strict(),
+  z
+    .object({
+      email: z.string().trim().email().max(320),
+      tracks,
+      attendance,
+      trackAttendance,
+      notes: z.string().max(EVENT_LIMITS.notes).optional(),
+    })
+    .strict(),
   z
     .object({
       guest: z
@@ -75,6 +85,7 @@ const postSchema = z.union([
         .strict(),
       tracks,
       attendance,
+      trackAttendance,
     })
     .strict(),
 ]);
@@ -88,8 +99,23 @@ export const POST = audited(async function POST(req: Request, { params }: IdPara
 
   const result =
     "email" in parsed.data
-      ? await addEmployee(gate.eventId, gate.user.id, parsed.data.email, parsed.data.tracks, parsed.data.attendance)
-      : await addGuest(gate.eventId, gate.user.id, parsed.data.guest, parsed.data.tracks, parsed.data.attendance);
+      ? await addEmployee(
+          gate.eventId,
+          gate.user.id,
+          parsed.data.email,
+          parsed.data.tracks,
+          parsed.data.attendance,
+          parsed.data.trackAttendance,
+          parsed.data.notes,
+        )
+      : await addGuest(
+          gate.eventId,
+          gate.user.id,
+          parsed.data.guest,
+          parsed.data.tracks,
+          parsed.data.attendance,
+          parsed.data.trackAttendance,
+        );
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: ROSTER_STATUS_FOR[result.error] });
   return NextResponse.json({ id: result.id }, { status: 201 });
 });

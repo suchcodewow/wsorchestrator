@@ -11,6 +11,9 @@ import { nightLabel } from "../../format";
 /** A row of the hotel panel: the night, then its confirmed rooms and its most. */
 const ROOM_ROW = "grid grid-cols-[1fr_5rem_5rem] items-center gap-3 px-5 py-2.5";
 
+/** A row of the track panel: the track, then required and optional, each with those who said yes. */
+const TRACK_ROW = "grid grid-cols-[1fr_4.5rem_4.5rem_4.5rem_4.5rem] items-center gap-3 px-5 py-2.5";
+
 export function SummaryView({
   event,
   counts,
@@ -36,6 +39,29 @@ export function SummaryView({
         ))}
         {event.rosterRefreshedAt && <Row label="Last refreshed" value={formatWhen(event.rosterRefreshedAt)} />}
       </motion.div>
+      {event.tracks.length > 0 && (
+        <motion.div variants={riseChild} className="divide-y self-start overflow-hidden rounded-2xl border bg-card text-sm shadow-sm">
+          <div className={TRACK_ROW}>
+            <span className="font-medium">Track RSVPs</span>
+            <span className="text-right font-medium">Required</span>
+            <span className="text-right font-medium">RSVP&apos;d</span>
+            <span className="text-right font-medium">Optional</span>
+            <span className="text-right font-medium">RSVP&apos;d</span>
+          </div>
+          {event.tracks.map((t) => {
+            const r = counts.trackRsvp[t.id];
+            return (
+              <div key={t.id} className={TRACK_ROW}>
+                <span className="text-muted-foreground">{t.name}</span>
+                <Num n={r?.required} />
+                <Num n={r?.requiredYes} />
+                <Num n={r?.optional} />
+                <Num n={r?.optionalYes} />
+              </div>
+            );
+          })}
+        </motion.div>
+      )}
       {nights.length === 0 ? (
         // One line needs no box of its own.
         <motion.p variants={riseChild} className="text-sm text-muted-foreground">
@@ -68,4 +94,8 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
       <span className="text-right font-medium tabular-nums">{value}</span>
     </div>
   );
+}
+
+function Num({ n }: { n: number | undefined }) {
+  return <span className="text-right font-medium tabular-nums">{(n ?? 0).toLocaleString()}</span>;
 }

@@ -826,6 +826,7 @@ const ROUTES: RouteCase[] = [
   { method: "POST", path: `/api/events/${MISSING}/roster`, allowed: true, body: () => ({}) },
   { method: "POST", path: `/api/events/${MISSING}/roster/refresh`, allowed: true, body: () => ({}) },
   { method: "GET", path: `/api/events/${MISSING}/roster/${MISSING}`, allowed: true },
+  { method: "GET", path: `/api/events/${MISSING}/roster/${MISSING}/history`, allowed: true },
   { method: "PATCH", path: `/api/events/${MISSING}/roster/${MISSING}`, allowed: true, body: () => ({}) },
   { method: "DELETE", path: `/api/events/${MISSING}/roster/${MISSING}`, allowed: true },
   { method: "PUT", path: `/api/events/${MISSING}/rsvp/form`, allowed: true, body: () => ({}) },

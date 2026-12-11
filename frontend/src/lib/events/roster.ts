@@ -36,10 +36,12 @@ import {
   eventTracks,
   events,
   type RosterAttendance,
+  type RosterChangeCause,
   type RosterSource,
 } from "@/db/schema";
 import { noteAudit } from "@/lib/audit-context";
 import { INTERNATIONAL_EARLY_DAYS, isInternational } from "@/lib/events/regions";
+import { emptySnapshot, recordLeavers, recordRosterDiff, snapshotRoster, withRosterHistory } from "@/lib/events/roster-history";
 import { hotelDatesError, hotelWindow, trackDatesOf } from "@/lib/events/track-dates";
 import {
   anyIncludes,
@@ -124,7 +126,8 @@ function rosterSelect(eventId: string): SQL {
            r.hotel_arrival_override::text as hotel_arrival_override, r.hotel_departure_override::text as hotel_departure_override,
            case when v.attending is distinct from false then v.hotel_arrival::text end as rsvp_arrival,
            case when v.attending is distinct from false then v.hotel_departure::text end as rsvp_departure,
-           coalesce((select array_agg(rt.track_id::text order by rt.track_id) from ${eventRosterTracks} rt where rt.roster_id = r.id),
+           coalesce((select array_agg(rt.track_id::text order by et.position, et.start_day, rt.track_id)
+                             from ${eventRosterTracks} rt join ${eventTracks} et on et.id = rt.track_id where rt.roster_id = r.id),
                     '{}') as tracks,
            coalesce((select jsonb_object_agg(rt.track_id::text, rt.attendance) from ${eventRosterTracks} rt where rt.roster_id = r.id),
                     '{}'::jsonb) as track_attendance
@@ -387,12 +390,16 @@ export type RosterCounts = {
   requiredDeclined: number;
   /** People on each track, by track id, of those in. */
   tracks: Record<string, number>;
+  /** By track id, of those in on it: how many are required and optional, and how many of each said yes. */
+  trackRsvp: Record<string, TrackRsvp>;
 };
+
+export type TrackRsvp = { required: number; requiredYes: number; optional: number; optionalYes: number };
 
 /** The counts for the roster, or with `track` for only the people on that track; `tracks` always counts every one. */
 export async function rosterCounts(eventId: string, track: string | null = null): Promise<RosterCounts> {
-  const [{ rows: totals }, { rows: perTrack }] = await Promise.all([
-    db.execute<Omit<RosterCounts, "tracks">>(sql`
+  const [{ rows: totals }, { rows: perTrack }, { rows: rsvpRows }] = await Promise.all([
+    db.execute<Omit<RosterCounts, "tracks" | "trackRsvp">>(sql`
       select count(*) filter (where ${FILTER_SQL.in})::int as "in",
              count(*) filter (where ${FILTER_SQL.required})::int as required,
              count(*) filter (where ${FILTER_SQL.optional})::int as optional,
@@ -409,8 +416,27 @@ export async function rosterCounts(eventId: string, track: string | null = null)
        where r.event_id = ${eventId} and not r.excluded and not r."left"
        group by rt.track_id
        limit ${EVENT_LIMITS.tracks}`),
+    db.execute<{ track_id: string } & TrackRsvp>(sql`
+      select t as track_id,
+             count(*) filter (where x.attendance = 'required')::int as required,
+             count(*) filter (where x.attendance = 'required' and x.rsvp)::int as "requiredYes",
+             count(*) filter (where x.attendance = 'optional')::int as optional,
+             count(*) filter (where x.attendance = 'optional' and x.rsvp)::int as "optionalYes"
+        from (${rosterSelect(eventId)}) x, unnest(x.tracks) t
+       where ${IN}
+       group by t
+       limit ${EVENT_LIMITS.tracks}`),
   ]);
-  return { ...totals[0]!, tracks: Object.fromEntries(perTrack.map((t) => [t.track_id, t.n])) };
+  return {
+    ...totals[0]!,
+    tracks: Object.fromEntries(perTrack.map((t) => [t.track_id, t.n])),
+    trackRsvp: Object.fromEntries(
+      rsvpRows.map((r) => [
+        r.track_id,
+        { required: r.required, requiredYes: r.requiredYes, optional: r.optional, optionalYes: r.optionalYes },
+      ]),
+    ),
+  };
 }
 
 export type HotelNight = {
@@ -570,6 +596,9 @@ export async function addEmployee(
   email: string,
   trackIds?: string[],
   attendance: RosterAttendance = "required",
+  /** Required or optional on each of `trackIds`, by track id; their own space becomes required if any is. */
+  trackAttendance?: Record<string, RosterAttendance>,
+  notes?: string,
 ): Promise<{ ok: true; id: string } | { ok: false; error: RosterError }> {
   const address = email.trim().toLowerCase();
   noteAudit({ targetLabel: address });
@@ -581,6 +610,9 @@ export async function addEmployee(
   if (!employee) return { ok: false, error: "not_employee" };
   const known = await tracksOf(eventId);
   if (trackIds?.some((t) => !known.has(t))) return { ok: false, error: "unknown_track" };
+  if (trackAttendance && (!trackIds || Object.keys(trackAttendance).some((t) => !trackIds.includes(t))))
+    return { ok: false, error: "invalid" };
+  const space = trackAttendance ? spaceOf(trackAttendance, attendance) : attendance;
 
   const [existing] = await db
     .select({ id: eventRoster.id, excluded: eventRoster.excluded })
@@ -589,22 +621,47 @@ export async function addEmployee(
   if (existing && !existing.excluded) return { ok: false, error: "exists" };
   if (!existing && (await rosterSize(eventId)) >= EVENT_LIMITS.roster) return { ok: false, error: "full" };
 
-  const [row] = existing
-    ? await db
-        .update(eventRoster)
-        .set({ excluded: false, source: "added", attendance, attendancePinned: true, addedBy: actorId, updatedAt: sql`now()` })
-        .where(eq(eventRoster.id, existing.id))
-        .returning({ id: eventRoster.id })
-    : await db
-        .insert(eventRoster)
-        .values({ eventId, email: address, source: "added", attendance, attendancePinned: true, addedBy: actorId })
-        .returning({ id: eventRoster.id });
-  if (trackIds) await pinTracks(row!.id, trackIds);
-  else if (!existing) await defaultTracks(eventId, row!.id);
-  await assignTrackAttendance(eventId, await eventTrackRules(eventId), row!.id);
-  noteAudit({ target: row!.id });
-  return { ok: true, id: row!.id };
+  const id = await withRosterHistory(eventId, "hand", { email: address }, async () => {
+    const [row] = existing
+      ? await db
+          .update(eventRoster)
+          .set({
+            excluded: false,
+            source: "added",
+            attendance: space,
+            attendancePinned: true,
+            addedBy: actorId,
+            ...(notes !== undefined && { notes }),
+            updatedAt: sql`now()`,
+          })
+          .where(eq(eventRoster.id, existing.id))
+          .returning({ id: eventRoster.id })
+      : await db
+          .insert(eventRoster)
+          .values({
+            eventId,
+            email: address,
+            source: "added",
+            attendance: space,
+            attendancePinned: true,
+            addedBy: actorId,
+            notes: notes ?? "",
+          })
+          .returning({ id: eventRoster.id });
+    if (trackIds) await pinTracks(row!.id, trackIds, trackAttendance);
+    else if (!existing) await defaultTracks(eventId, row!.id);
+    await assignTrackAttendance(eventId, await eventTrackRules(eventId), row!.id);
+    return row!.id;
+  });
+  noteAudit({ target: id });
+  return { ok: true, id };
 }
+
+/** Someone's own space from their tracks': required if any track requires them, else optional; `fallback` with none. */
+const spaceOf = (tracks: Record<string, RosterAttendance>, fallback: RosterAttendance): RosterAttendance => {
+  const all = Object.values(tracks);
+  return all.length === 0 ? fallback : all.includes("required") ? "required" : "optional";
+};
 
 export type GuestInput = { firstName: string; lastName: string; role: string; email?: string | null; notes?: string };
 
@@ -615,11 +672,15 @@ export async function addGuest(
   guest: GuestInput,
   trackIds?: string[],
   attendance: RosterAttendance = "required",
+  /** Required or optional on each of `trackIds`, by track id; their own space becomes required if any is. */
+  trackAttendance?: Record<string, RosterAttendance>,
 ): Promise<{ ok: true; id: string } | { ok: false; error: RosterError }> {
   const email = guest.email?.trim().toLowerCase() || null;
   noteAudit({ targetLabel: email ?? `${guest.firstName} ${guest.lastName}` });
   const known = await tracksOf(eventId);
   if (trackIds?.some((t) => !known.has(t))) return { ok: false, error: "unknown_track" };
+  if (trackAttendance && (!trackIds || Object.keys(trackAttendance).some((t) => !trackIds.includes(t))))
+    return { ok: false, error: "invalid" };
   if ((await rosterSize(eventId)) >= EVENT_LIMITS.roster) return { ok: false, error: "full" };
   if (email) {
     const [taken] = await db
@@ -639,14 +700,20 @@ export async function addGuest(
       role: guest.role,
       notes: guest.notes ?? "",
       source: "added",
-      attendance,
+      attendance: trackAttendance ? spaceOf(trackAttendance, attendance) : attendance,
       attendancePinned: true,
       addedBy: actorId,
     })
     .returning({ id: eventRoster.id });
-  if (trackIds) await pinTracks(row!.id, trackIds);
+  if (trackIds) await pinTracks(row!.id, trackIds, trackAttendance);
   else await defaultTracks(eventId, row!.id);
   await assignTrackAttendance(eventId, await eventTrackRules(eventId), row!.id);
+  try {
+    const after = await snapshotRoster(eventId, { rosterId: row!.id });
+    await recordRosterDiff(eventId, "hand", emptySnapshot(after.trackNames), after);
+  } catch (err) {
+    console.error(`The roster history of event ${eventId} was not written`, err);
+  }
   noteAudit({ target: row!.id });
   return { ok: true, id: row!.id };
 }
@@ -703,6 +770,13 @@ export async function updateRosterEntry(
     if (taken) return { ok: false, error: "exists" };
   }
 
+  await withRosterHistory(eventId, "hand", { rosterId: id }, () => applyPatch(eventId, id, patch, email, settingHotel));
+  noteAudit({ detail: { ...patch } });
+  return { ok: true };
+}
+
+/** Makes the changes `updateRosterEntry` has checked. */
+async function applyPatch(eventId: string, id: string, patch: RosterPatch, email: string | null | undefined, settingHotel: boolean) {
   const set = {
     ...(patch.excluded !== undefined && { excluded: patch.excluded }),
     ...(patch.attendance && { attendance: patch.attendance, attendancePinned: true }),
@@ -736,8 +810,6 @@ export async function updateRosterEntry(
   const rules = await eventTrackRules(eventId);
   if (patch.attendance === null) await assignAttendance(eventId, rules, id);
   await assignTrackAttendance(eventId, rules, id);
-  noteAudit({ detail: { ...patch } });
-  return { ok: true };
 }
 
 /** Takes off someone added by hand. Someone the rules put on is excluded instead, so the next refresh leaves them off. */
@@ -749,7 +821,7 @@ export async function removeRosterEntry(eventId: string, id: string): Promise<{ 
   if (!row) return { ok: false, error: "not_found" };
   noteAudit({ target: id, targetLabel: row.email ?? undefined });
   if (row.source !== "added") return { ok: false, error: "from_rules" };
-  await db.delete(eventRoster).where(eq(eventRoster.id, id));
+  await withRosterHistory(eventId, "hand", { rosterId: id }, () => db.delete(eventRoster).where(eq(eventRoster.id, id)));
   return { ok: true };
 }
 
@@ -800,14 +872,32 @@ async function assignTracks(eventId: string, tracks: TrackRules[], rosterId?: st
   }
 }
 
-/** Marks who has left the company, on every roster, and who has come back. */
+/** Marks who has left the company, on every roster, and who has come back, each in their history as HiBob's doing. */
 export async function markLeavers(eventId?: string): Promise<void> {
-  await db.execute(sql`
+  const { rows } = await db.execute<{
+    id: string;
+    event_id: string;
+    email: string | null;
+    left: boolean;
+    tracks: string | null;
+    rsvp: boolean | null;
+  }>(sql`
     update ${eventRoster} r
        set "left" = not exists (select 1 from ${employees} e where e.email = r.email and e.active), updated_at = now()
      where not r.external and r.email is not null
        ${eventId ? sql`and r.event_id = ${eventId}` : sql``}
-       and r."left" = exists (select 1 from ${employees} e where e.email = r.email and e.active)`);
+       and r."left" = exists (select 1 from ${employees} e where e.email = r.email and e.active)
+    returning r.id, r.event_id, r.email, r."left",
+              (select string_agg(t.name || ' (' || initcap(rt.attendance) || ')', ', ' order by t.position, t.start_day, lower(t.name))
+                 from ${eventRosterTracks} rt join ${eventTracks} t on t.id = rt.track_id where rt.roster_id = r.id) as tracks,
+              (select v.attending from ${eventRsvpResponses} v
+                where v.event_id = r.event_id and v.email = r.email order by v.submitted_at desc limit 1) as rsvp`);
+  if (rows.length === 0) return;
+  try {
+    await recordLeavers(rows);
+  } catch (err) {
+    console.error("Who left the company was not written to the roster history", err);
+  }
 }
 
 /**
@@ -860,12 +950,21 @@ function leavingCondition(eventId: string, tracks: TrackRules[]): SQL {
  * tracks that put them on, and on every track that puts nobody on. Anyone
  * added or taken off by hand stays as they are. With no track putting anyone
  * on, the roster keeps whom it has.
+ *
+ * What it changes is written to each person's history as `cause`; with null it is not, for a caller that writes
+ * it down around more than the refresh (`withRosterHistory`), as a Leader Choice save does.
  */
 export async function refreshRoster(
   eventId: string,
+  cause: RosterChangeCause | null = "refresh",
 ): Promise<{ ok: true; joined: number; dropped: number } | { ok: false; error: "not_found" }> {
   const [event] = await db.select({ id: events.id }).from(events).where(eq(events.id, eventId));
   if (!event) return { ok: false, error: "not_found" };
+  const counts = cause ? await withRosterHistory(eventId, cause, null, () => followRules(eventId)) : await followRules(eventId);
+  return { ok: true, ...counts };
+}
+
+async function followRules(eventId: string): Promise<{ joined: number; dropped: number }> {
   await markLeavers(eventId);
 
   const tracks = await eventTrackRules(eventId);
@@ -888,7 +987,7 @@ export async function refreshRoster(
   await assignTracks(eventId, tracks);
   await assignTrackAttendance(eventId, tracks);
   await db.update(events).set({ rosterRefreshedAt: new Date() }).where(eq(events.id, eventId));
-  return { ok: true, joined, dropped };
+  return { joined, dropped };
 }
 
 /** Refreshes every roster with a track that has `ruleGroupId` in one of its spaces; how many it refreshed. */
@@ -899,7 +998,7 @@ export async function refreshRostersUsing(ruleGroupId: string): Promise<number> 
                     where t.event_id = e.id and g.rule_group_id = ${ruleGroupId})
      order by e.start_date desc
      limit ${PAGE_SIZE}`);
-  for (const r of rows.rows) await refreshRoster(r.id);
+  for (const r of rows.rows) await refreshRoster(r.id, "rules");
   return rows.rows.length;
 }
 
@@ -916,7 +1015,7 @@ export async function refreshRostersAfterSync(): Promise<void> {
        where start_date >= current_date - 30
        order by start_date
        limit ${PAGE_SIZE}`);
-    for (const r of rows) await refreshRoster(r.id);
+    for (const r of rows) await refreshRoster(r.id, "sync");
   } catch (err) {
     console.error("Event rosters were not refreshed after the HiBob sync", err);
   }

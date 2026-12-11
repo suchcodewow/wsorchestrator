@@ -13,7 +13,10 @@
 
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { Copy, Loader2, Plus, Trash2, X } from "lucide-react";
+import { Copy, GripVertical, Loader2, Plus, Trash2, X } from "lucide-react";
+import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
+import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { EmployeePicker } from "@/components/employee-picker";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -226,6 +229,23 @@ function EventForm({
     })();
     return () => ctrl.abort();
   }, [eventId]);
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+
+  /** Dropping a track on another moves it there; the order saved is the order everywhere tracks are listed. */
+  function onTrackDragEnd({ active, over }: DragEndEvent) {
+    if (!over || active.id === over.id) return;
+    setTracks((list) =>
+      arrayMove(
+        list,
+        list.findIndex((t) => t.key === active.id),
+        list.findIndex((t) => t.key === over.id),
+      ),
+    );
+  }
 
   function change(k: string, patch: Partial<TrackDraft>) {
     setTracks((list) => list.map((t) => (t.key === k ? { ...t, ...patch } : t)));
@@ -482,98 +502,102 @@ function EventForm({
                       </Select>
                     )}
                   </div>
-                  {tracks.map((t, i) => (
-                    <div key={t.key} className="grid gap-2 px-5 py-3">
-                      <div className="grid items-center gap-2 sm:grid-cols-[1fr_10rem_10rem_auto]">
-                        <FloatingField
-                          id={`tr-name-${t.key}`}
-                          label="Track name"
-                          value={t.name}
-                          maxLength={EVENT_LIMITS.name}
-                          required
-                          onChange={(e) => change(t.key, { name: e.target.value })}
-                          {...flag(`tr-name-${t.key}`)}
-                          wrapperClassName={shake(`tr-name-${t.key}`)}
-                        />
-                        <FloatingField
-                          id={`tr-start-${t.key}`}
-                          label="Start date"
-                          type="date"
-                          value={t.startDate}
-                          required
-                          onChange={(e) => change(t.key, movedTo(t, e.target.value))}
-                          {...flag(`tr-start-${t.key}`)}
-                          wrapperClassName={shake(`tr-start-${t.key}`)}
-                          className="datetime-field tabular-nums"
-                        />
-                        <FloatingField
-                          id={`tr-end-${t.key}`}
-                          label="End date"
-                          type="date"
-                          value={t.endDate}
-                          min={t.startDate || undefined}
-                          required
-                          onChange={(e) => change(t.key, { endDate: e.target.value })}
-                          {...flag(`tr-end-${t.key}`)}
-                          wrapperClassName={shake(`tr-end-${t.key}`)}
-                          className="datetime-field tabular-nums"
-                        />
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          aria-label={`Remove track ${t.name || i + 1}`}
-                          disabled={tracks.length === 1}
-                          className="justify-self-end text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                          onClick={() => setTracks((list) => list.filter((x) => x.key !== t.key))}
-                        >
-                          <Trash2 className="size-3.5" />
-                        </Button>
-                      </div>
-                      <div className="grid gap-1.5">
-                        <RosterSpacesRows
-                          idPrefix={`tr-spaces-${t.key}`}
-                          ruleGroups={ruleGroups}
-                          value={t.spaces}
-                          onChange={(spaces) => change(t.key, { spaces })}
-                          leaders={t.leaders}
-                          onLeadersChange={(leaders) => change(t.key, { leaders })}
-                        />
-                      </div>
-                      <label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
-                        <input
-                          type="checkbox"
-                          checked={t.hotel}
-                          onChange={(e) => change(t.key, { hotel: e.target.checked })}
-                          className="size-3.5 accent-brand"
-                        />
-                        Harness booked hotel
-                      </label>
-                      {((t.copyLabel && !t.id) || (t.id && t.sessions > 0)) && (
-                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                          {t.copyLabel && !t.id && (
-                            <span className="inline-flex items-center gap-1">
-                              <Copy className="size-3.5" />
-                              Schedule from {t.copyLabel}
-                              <button
-                                type="button"
-                                aria-label="Don't copy its schedule"
-                                className="rounded p-0.5 hover:bg-muted hover:text-foreground"
-                                onClick={() => change(t.key, { copyFrom: undefined, copyLabel: undefined })}
-                              >
-                                <X className="size-3" />
-                              </button>
-                            </span>
+                  <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onTrackDragEnd}>
+                    <SortableContext items={tracks.map((t) => t.key)} strategy={verticalListSortingStrategy}>
+                      {tracks.map((t, i) => (
+                        <SortableTrack key={t.key} id={t.key} label={t.name || String(i + 1)} movable={tracks.length > 1}>
+                          <div className="grid items-center gap-2 sm:grid-cols-[1fr_10rem_10rem_auto]">
+                            <FloatingField
+                              id={`tr-name-${t.key}`}
+                              label="Track name"
+                              value={t.name}
+                              maxLength={EVENT_LIMITS.name}
+                              required
+                              onChange={(e) => change(t.key, { name: e.target.value })}
+                              {...flag(`tr-name-${t.key}`)}
+                              wrapperClassName={shake(`tr-name-${t.key}`)}
+                            />
+                            <FloatingField
+                              id={`tr-start-${t.key}`}
+                              label="Start date"
+                              type="date"
+                              value={t.startDate}
+                              required
+                              onChange={(e) => change(t.key, movedTo(t, e.target.value))}
+                              {...flag(`tr-start-${t.key}`)}
+                              wrapperClassName={shake(`tr-start-${t.key}`)}
+                              className="datetime-field tabular-nums"
+                            />
+                            <FloatingField
+                              id={`tr-end-${t.key}`}
+                              label="End date"
+                              type="date"
+                              value={t.endDate}
+                              min={t.startDate || undefined}
+                              required
+                              onChange={(e) => change(t.key, { endDate: e.target.value })}
+                              {...flag(`tr-end-${t.key}`)}
+                              wrapperClassName={shake(`tr-end-${t.key}`)}
+                              className="datetime-field tabular-nums"
+                            />
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              aria-label={`Remove track ${t.name || i + 1}`}
+                              disabled={tracks.length === 1}
+                              className="justify-self-end text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                              onClick={() => setTracks((list) => list.filter((x) => x.key !== t.key))}
+                            >
+                              <Trash2 className="size-3.5" />
+                            </Button>
+                          </div>
+                          <div className="grid gap-1.5">
+                            <RosterSpacesRows
+                              idPrefix={`tr-spaces-${t.key}`}
+                              ruleGroups={ruleGroups}
+                              value={t.spaces}
+                              onChange={(spaces) => change(t.key, { spaces })}
+                              leaders={t.leaders}
+                              onLeadersChange={(leaders) => change(t.key, { leaders })}
+                            />
+                          </div>
+                          <label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
+                            <input
+                              type="checkbox"
+                              checked={t.hotel}
+                              onChange={(e) => change(t.key, { hotel: e.target.checked })}
+                              className="size-3.5 accent-brand"
+                            />
+                            Harness booked hotel
+                          </label>
+                          {((t.copyLabel && !t.id) || (t.id && t.sessions > 0)) && (
+                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                              {t.copyLabel && !t.id && (
+                                <span className="inline-flex items-center gap-1">
+                                  <Copy className="size-3.5" />
+                                  Schedule from {t.copyLabel}
+                                  <button
+                                    type="button"
+                                    aria-label="Don't copy its schedule"
+                                    className="rounded p-0.5 hover:bg-muted hover:text-foreground"
+                                    onClick={() => change(t.key, { copyFrom: undefined, copyLabel: undefined })}
+                                  >
+                                    <X className="size-3" />
+                                  </button>
+                                </span>
+                              )}
+                              {t.id && t.sessions > 0 && (
+                                <span>
+                                  {t.sessions} {t.sessions === 1 ? "session" : "sessions"}
+                                </span>
+                              )}
+                            </div>
                           )}
-                          {t.id && t.sessions > 0 && (
-                            <span>
-                              {t.sessions} {t.sessions === 1 ? "session" : "sessions"}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  ))}
+                        </SortableTrack>
+                      ))}
+                    </SortableContext>
+                  </DndContext>
                 </div>
                 <Button
                   type="button"
@@ -693,6 +717,34 @@ function EventForm({
 function Section({ title, className }: { title: string; className?: string }) {
   return (
     <p className={cn("bg-muted/40 px-5 py-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground", className)}>{title}</p>
+  );
+}
+
+/** One track's card with a handle to drag it by; the handle is hidden while it is the only track. */
+function SortableTrack({ id, label, movable, children }: { id: string; label: string; movable: boolean; children: React.ReactNode }) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id });
+  return (
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      className={cn("flex items-start gap-1 bg-card pr-5 pl-1.5", isDragging && "relative z-10 shadow-md")}
+    >
+      <button
+        ref={setActivatorNodeRef}
+        type="button"
+        aria-label={`Move track ${label}`}
+        className={cn(
+          "mt-5 cursor-grab rounded p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 active:cursor-grabbing",
+          !movable && "invisible",
+        )}
+        disabled={!movable}
+        {...attributes}
+        {...listeners}
+      >
+        <GripVertical className="size-4" />
+      </button>
+      <div className="grid min-w-0 flex-1 gap-2 py-3">{children}</div>
+    </div>
   );
 }
 
