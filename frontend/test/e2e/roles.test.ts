@@ -382,16 +382,12 @@ const PAGES: Record<string, PageCase> = {
     path: () => "/admin-settings/organization",
     expect: gated(canManagePeopleSources),
   },
-  "/scheduler/active/channel-contacts": {
-    path: () => "/scheduler/active/channel-contacts",
-    expect: (a) => (canManageTrainingSettings(a) ? { to: "/scheduler/active/channel-contacts/bootcamp" } : 404),
-  },
-  "/scheduler/active/channel-contacts/bootcamp": {
-    path: () => "/scheduler/active/channel-contacts/bootcamp",
+  "/scheduler/active/slack/bootcamp-contacts": {
+    path: () => "/scheduler/active/slack/bootcamp-contacts",
     expect: gated(canManageTrainingSettings),
   },
-  "/scheduler/active/channel-contacts/engineer": {
-    path: () => "/scheduler/active/channel-contacts/engineer",
+  "/scheduler/active/slack/engineer-contacts": {
+    path: () => "/scheduler/active/slack/engineer-contacts",
     expect: gated(canManageTrainingSettings),
   },
   "/scheduler/active/slack": {
