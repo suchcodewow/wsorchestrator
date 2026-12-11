@@ -61,8 +61,8 @@ function AddForm({ eventId, tracks, onClose }: { eventId: string; tracks: { id: 
   const [role, setRole] = useState("");
   const [email, setEmail] = useState("");
   const [notes, setNotes] = useState("");
-  /** Each track as they will have it; every one Required to start. */
-  const [choices, setChoices] = useState<Record<string, Choice>>(() => Object.fromEntries(tracks.map((t) => [t.id, "required"])));
+  /** Each track as they will have it; every one No to start. */
+  const [choices, setChoices] = useState<Record<string, Choice>>(() => Object.fromEntries(tracks.map((t) => [t.id, "no"])));
   /** Their type when the event has no tracks to pick. */
   const [attendance, setAttendance] = useState<RosterAttendance>("required");
   const [pending, setPending] = useState(false);

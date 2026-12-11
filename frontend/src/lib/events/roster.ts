@@ -126,7 +126,8 @@ function rosterSelect(eventId: string): SQL {
            r.hotel_arrival_override::text as hotel_arrival_override, r.hotel_departure_override::text as hotel_departure_override,
            case when v.attending is distinct from false then v.hotel_arrival::text end as rsvp_arrival,
            case when v.attending is distinct from false then v.hotel_departure::text end as rsvp_departure,
-           coalesce((select array_agg(rt.track_id::text order by rt.track_id) from ${eventRosterTracks} rt where rt.roster_id = r.id),
+           coalesce((select array_agg(rt.track_id::text order by et.position, et.start_day, rt.track_id)
+                             from ${eventRosterTracks} rt join ${eventTracks} et on et.id = rt.track_id where rt.roster_id = r.id),
                     '{}') as tracks,
            coalesce((select jsonb_object_agg(rt.track_id::text, rt.attendance) from ${eventRosterTracks} rt where rt.roster_id = r.id),
                     '{}'::jsonb) as track_attendance
@@ -887,7 +888,7 @@ export async function markLeavers(eventId?: string): Promise<void> {
        ${eventId ? sql`and r.event_id = ${eventId}` : sql``}
        and r."left" = exists (select 1 from ${employees} e where e.email = r.email and e.active)
     returning r.id, r.event_id, r.email, r."left",
-              (select string_agg(t.name || ' (' || initcap(rt.attendance) || ')', ', ' order by t.start_day, lower(t.name))
+              (select string_agg(t.name || ' (' || initcap(rt.attendance) || ')', ', ' order by t.position, t.start_day, lower(t.name))
                  from ${eventRosterTracks} rt join ${eventTracks} t on t.id = rt.track_id where rt.roster_id = r.id) as tracks,
               (select v.attending from ${eventRsvpResponses} v
                 where v.event_id = r.event_id and v.email = r.email order by v.submitted_at desc limit 1) as rsvp`);

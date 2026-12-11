@@ -117,7 +117,7 @@ export async function snapshotRoster(eventId: string, scope: RosterScope): Promi
        limit ${EVENT_LIMITS.roster * EVENT_LIMITS.tracks}`),
     db.execute<{ id: string; name: string }>(sql`
       select t.id::text as id, t.name from ${eventTracks} t where t.event_id = ${eventId}
-       order by t.start_day, lower(t.name) limit ${EVENT_LIMITS.tracks}`),
+       order by t.position, t.start_day, lower(t.name) limit ${EVENT_LIMITS.tracks}`),
   ]);
   const byEmail = new Map<string, Record<string, ChoiceState>>();
   for (const c of choices) byEmail.set(c.email, { ...byEmail.get(c.email), [c.track_id]: { choice: c.choice, leader: c.leader_email } });
