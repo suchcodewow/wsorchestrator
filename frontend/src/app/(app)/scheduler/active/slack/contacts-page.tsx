@@ -19,7 +19,7 @@ export async function ChannelContactsPage({
   kind: ChannelContactKind;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  await activeTabGate("/scheduler/active/channel-contacts");
+  await activeTabGate("/scheduler/active/slack");
   const query = parseListQuery(await searchParams, CHANNEL_CONTACT_LIST);
 
   const [page, counts, active] = await Promise.all([listChannelContacts(kind, query), channelContactCounts(), activeCohortChannels()]);
