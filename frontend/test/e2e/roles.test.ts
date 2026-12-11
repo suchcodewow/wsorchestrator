@@ -390,6 +390,16 @@ const PAGES: Record<string, PageCase> = {
     path: () => "/scheduler/active/slack/engineer-contacts",
     expect: gated(canManageTrainingSettings),
   },
+  "/scheduler/active/meetings": {
+    path: () => "/scheduler/active/meetings",
+    expect: (a) => (canManageTrainingSettings(a) ? { to: "/scheduler/active/meetings/configuration" } : 404),
+  },
+  "/scheduler/active/meetings/configuration": {
+    path: () => "/scheduler/active/meetings/configuration",
+    expect: gated(canManageTrainingSettings),
+  },
+  "/scheduler/active/meetings/history": { path: () => "/scheduler/active/meetings/history", expect: gated(canManageTrainingSettings) },
+  "/scheduler/active/meetings/<unknown>": { path: () => `/scheduler/active/meetings/${MISSING}`, expect: () => 404 },
   "/scheduler/active/slack": {
     path: () => "/scheduler/active/slack",
     expect: (a) => (canManageTrainingSettings(a) ? { to: "/scheduler/active/slack/configuration" } : 404),
@@ -796,6 +806,11 @@ const ROUTES: RouteCase[] = [
   { method: "GET", path: "/api/cohorts/channel-contacts?kind=sales", allowed: canManageTrainingSettings },
   { method: "POST", path: "/api/cohorts/channel-contacts", allowed: canManageTrainingSettings, body: () => ({}) },
   { method: "DELETE", path: `/api/cohorts/channel-contacts/${MISSING}`, allowed: canManageTrainingSettings },
+  { method: "GET", path: "/api/cohorts/meetings", allowed: canManageTrainingSettings },
+  { method: "PATCH", path: "/api/cohorts/meetings", allowed: canManageTrainingSettings, body: () => ({}) },
+  { method: "POST", path: "/api/cohorts/meetings/sync", allowed: canManageTrainingSettings, denyOnly: true },
+  { method: "GET", path: "/api/cohorts/meetings/runs", allowed: canManageTrainingSettings },
+  { method: "GET", path: `/api/cohorts/meetings/runs/${MISSING}`, allowed: canManageTrainingSettings },
   { method: "GET", path: "/api/cohorts/slack/sync", allowed: canManageTrainingSettings },
   { method: "POST", path: "/api/cohorts/slack/sync", allowed: canManageTrainingSettings, denyOnly: true },
   // Refused for its body before it starts a run, so this is safe past the gate.

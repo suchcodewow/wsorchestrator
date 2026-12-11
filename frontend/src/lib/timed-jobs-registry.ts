@@ -99,7 +99,7 @@ export const TIMED_JOBS: readonly TimedJobDef[] = [
     key: "google-meetings-sync",
     name: "Google Meetings sync",
     summary:
-      "Reads the Revenue Enablement calendar and Zoom attendance, then invites the cohort to its meetings, then makes each event's Google meetings on the GTM calendar for the events with Meetings on.",
+      "Reads the Revenue Enablement calendar and Zoom attendance, then invites the cohort to its meetings, then makes each event's Google meetings on the GTM calendar for the events with Meetings on, and the active bootcamp's on the Revenue Enablement calendar when its Meetings tab is on.",
     cron: "0 4 * * *",
     timeZone: "America/New_York",
     schedule: "Daily at 4:00 AM Eastern",
