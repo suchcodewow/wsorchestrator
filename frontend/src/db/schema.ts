@@ -110,6 +110,8 @@ export const users = pgTable("users", {
     .default(sql`'[]'::jsonb`),
   /** The language they last chose in a Mimir video's player. A video not yet in it plays in English. */
   videoLanguage: text("video_language").$type<VideoLanguage>().notNull().default("en"),
+  /** Drifting, glowing dots behind the app, lit for dark and light themes alike. Off until they turn it on. */
+  lightningBugMode: boolean("lightning_bug_mode").notNull().default(false),
   /** Made to test the app as, outside production; see src/lib/test-accounts.ts. */
   isTestAccount: boolean("is_test_account").notNull().default(false),
 });
