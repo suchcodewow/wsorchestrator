@@ -5,7 +5,7 @@
  *
  * Sync now, Preview and the timed Google Meetings sync are `runEventMeetingsSync`:
  * for each full day of each track still to come it makes one timed Google
- * meeting, with a Meet link, on the GTM calendar and invites everyone on the
+ * meeting, with no video call attached, on the GTM calendar and invites everyone on the
  * track who has not said they cannot attend. A track's first day starts at its
  * "first day start" and its last day ends at its "last day end"; every other
  * start is 7:00 AM and every other end 5:00 PM, in the event's time zone. A later run adds those since put on
@@ -506,14 +506,12 @@ async function createMeeting(
   const target = { trackName: w.trackName, day: w.day };
   if (calendar) {
     const made = await calendar.call<CalendarEvent>("POST", eventsPath, {
-      query: { sendUpdates, conferenceDataVersion: "1" },
-      body: {
-        ...meetingBody(
-          w,
-          w.guests.map((email) => ({ email })),
-        ),
-        conferenceData: { createRequest: { requestId: crypto.randomUUID(), conferenceSolutionKey: { type: "hangoutsMeet" } } },
-      },
+      query: { sendUpdates },
+      // A plain calendar event: no `conferenceData`, so no Google Meet video call is attached.
+      body: meetingBody(
+        w,
+        w.guests.map((email) => ({ email })),
+      ),
     });
     const values = {
       googleEventId: made.id,
