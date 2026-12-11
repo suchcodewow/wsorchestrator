@@ -262,42 +262,23 @@ export function EventMeetingsView({
       )}
 
       <motion.div variants={riseChild} className="divide-y overflow-hidden rounded-2xl border bg-card shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5">
-          <span className="text-sm font-medium">Google Meetings</span>
+        <div className="flex flex-wrap items-center gap-3 px-5 py-2.5">
           <PillSwitch
-            label={settings.enabled ? "Enabled" : "Disabled"}
+            label={`Auto Sync Meetings ${settings.enabled ? "On" : "Off"}`}
             on={settings.enabled}
             disabled={disabled}
             title={canManage ? undefined : "Edit on this event turns it on or off"}
             onChange={(on) => void save({ enabled: on }, "switch")}
           />
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5">
-          <span className="text-sm font-medium">Meeting update emails</span>
           <PillSwitch
-            label={settings.sendUpdates ? "Send" : "Silent"}
+            label={`Meeting Update Email ${settings.sendUpdates ? "On" : "Off"}`}
             on={settings.sendUpdates}
             disabled={disabled}
             title={canManage ? undefined : "Edit on this event turns it on or off"}
             onChange={(on) => void save({ sendUpdates: on }, "switch")}
           />
-        </div>
-        {settings.tracks.map((track) => (
-          <TrackFields
-            key={`${track.id}:${track.title}:${track.description}`}
-            track={track}
-            canManage={canManage}
-            busy={busy !== null}
-            onSave={(title, description) => void save({ tracks: [{ id: track.id, title, description }] }, "tracks")}
-            onSaveTimes={(times) => void save({ tracks: [{ id: track.id, ...times }] }, "tracks")}
-          />
-        ))}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5">
-          <span className="text-sm text-muted-foreground">
-            {settings.live ? "Google Meetings sync is live" : "Google Meetings sync is in dry run"}
-          </span>
           {canManage && (
-            <div className="flex flex-wrap gap-2">
+            <div className="ml-auto flex flex-wrap gap-2">
               <Button
                 variant="outline"
                 size="sm"
@@ -312,7 +293,13 @@ export function EventMeetingsView({
                 variant="brand"
                 size="sm"
                 disabled={syncing || !settings.enabled}
-                title={!settings.enabled ? "Enable Google Meetings first" : undefined}
+                title={
+                  !settings.enabled
+                    ? "Turn Auto Sync Meetings on first"
+                    : settings.live
+                      ? undefined
+                      : "Google Meetings sync is in dry run, so this only logs what it would do"
+                }
                 onClick={() => void sync(false)}
               >
                 {busy === "sync" || (settings.running && busy === null) ? <Loader2 className="animate-spin" /> : <RefreshCw />}
@@ -321,6 +308,16 @@ export function EventMeetingsView({
             </div>
           )}
         </div>
+        {settings.tracks.map((track) => (
+          <TrackFields
+            key={`${track.id}:${track.title}:${track.description}`}
+            track={track}
+            canManage={canManage}
+            busy={busy !== null}
+            onSave={(title, description) => void save({ tracks: [{ id: track.id, title, description }] }, "tracks")}
+            onSaveTimes={(times) => void save({ tracks: [{ id: track.id, ...times }] }, "tracks")}
+          />
+        ))}
       </motion.div>
 
       <motion.div variants={riseChild} className="overflow-hidden rounded-2xl border bg-card shadow-sm">
