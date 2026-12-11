@@ -4,9 +4,11 @@
  * silent), and a title and description for each track's meetings.
  *
  * Sync now, Preview and the timed Google Meetings sync are `runEventMeetingsSync`:
- * for each full day of each track still to come it makes one all-day Google
+ * for each full day of each track still to come it makes one timed Google
  * meeting, with a Meet link, on the GTM calendar and invites everyone on the
- * track who has not said they cannot attend. A later run adds those since put on
+ * track who has not said they cannot attend. A track's first day starts at its
+ * "first day start" and its last day ends at its "last day end"; every other
+ * start is 7:00 AM and every other end 5:00 PM, in the event's time zone. A later run adds those since put on
  * the track, takes off those who since declined or left, follows a changed
  * title or description, and takes off the calendar a meeting whose day or
  * track has gone. It takes off an invite only those it put there.
@@ -37,17 +39,22 @@ import { mergeAttendees, sameGuests, type CalendarEvent } from "@/lib/evals/meet
 import { easternDay } from "@/lib/events/rsvp-reminders";
 import { meetingGuestsByTrack } from "@/lib/events/roster";
 import {
+  DEFAULT_MEETING_ZONE,
   GTM_CALENDAR_ID,
   MEETING_DESCRIPTION_MAX,
+  MEETING_TIME_PATTERN,
   MEETING_TITLE_MAX,
+  meetingTimesValid,
+  meetingTiming,
   meetingTitleOf,
-  nextDay,
-  trackMeetingDays,
+  timeLabel,
+  trackMeetingSlots,
 } from "@/lib/events/meetings-values";
 import { GoogleError, type CalendarClient } from "@/lib/google-calendar";
 import type { EventMeetingChangeSort, EventMeetingRunSort } from "@/lib/list-specs";
 import { pageWindow, toPage, type ListQuery, type Page } from "@/lib/paging";
 import { orderFor, searchAny } from "@/lib/paging-sql";
+import { isTimeZone } from "@/lib/timezones";
 
 const enc = encodeURIComponent;
 const eventsPath = `/calendars/${enc(GTM_CALENDAR_ID)}/events`;
@@ -64,6 +71,10 @@ export type EventMeetingTrack = {
   description: string;
   firstDay: string;
   lastDay: string;
+  /** `HH:MM`, 24-hour, in the event's time zone: when its first day's meeting starts. */
+  firstDayStart: string;
+  /** `HH:MM`: when its last day's meeting ends. */
+  lastDayEnd: string;
 };
 
 export type EventMeetingsSettings = {
@@ -95,14 +106,16 @@ export async function eventMeetingsSettings(eventId: string): Promise<EventMeeti
     live,
     running,
     tracks: tracks.map((t) => {
-      const days = trackMeetingDays(event.startDate, t);
+      const days = trackMeetingSlots(event.startDate, { ...t, firstDayStart: t.meetingFirstDayStart, lastDayEnd: t.meetingLastDayEnd });
       return {
         id: t.id,
         name: t.name,
         title: t.meetingTitle,
         description: t.meetingDescription,
-        firstDay: days[0]!,
-        lastDay: days[days.length - 1]!,
+        firstDay: days[0]!.day,
+        lastDay: days[days.length - 1]!.day,
+        firstDayStart: t.meetingFirstDayStart,
+        lastDayEnd: t.meetingLastDayEnd,
       };
     }),
   };
@@ -113,7 +126,10 @@ export const eventMeetingsPatchSchema = z
     enabled: z.boolean().optional(),
     /** `true` to have Google email guests about the invites; `false` for silent. */
     sendUpdates: z.boolean().optional(),
-    /** Each named track's meeting title and description; a track left out is unchanged. Blank title is the track's name. */
+    /**
+     * Each named track's meeting title, description and the hours of its first and last day; a track left out is
+     * unchanged, as is a field left out. Blank title is the track's name.
+     */
     tracks: z
       .array(
         z
@@ -121,6 +137,8 @@ export const eventMeetingsPatchSchema = z
             id: z.string().uuid(),
             title: z.string().trim().max(MEETING_TITLE_MAX).optional(),
             description: z.string().trim().max(MEETING_DESCRIPTION_MAX).optional(),
+            firstDayStart: z.string().regex(MEETING_TIME_PATTERN).optional(),
+            lastDayEnd: z.string().regex(MEETING_TIME_PATTERN).optional(),
           })
           .strict(),
       )
@@ -130,16 +148,21 @@ export const eventMeetingsPatchSchema = z
   .strict()
   .refine((p) => p.enabled !== undefined || p.sendUpdates !== undefined || p.tracks !== undefined);
 
-/** Saves an event's switches and its tracks' titles and descriptions. */
+/** Saves an event's switches and its tracks' titles, descriptions and hours. */
 export async function saveEventMeetingsSettings(
   eventId: string,
   patch: z.infer<typeof eventMeetingsPatchSchema>,
-): Promise<"saved" | "not_found" | "unknown_track"> {
+): Promise<"saved" | "not_found" | "unknown_track" | "invalid_times"> {
   const [current] = await db.select({ id: events.id }).from(events).where(eq(events.id, eventId));
   if (!current) return "not_found";
   if (patch.tracks && patch.tracks.length > 0) {
     const mine = await db
-      .select({ id: eventTracks.id })
+      .select({
+        id: eventTracks.id,
+        days: eventTracks.days,
+        firstDayStart: eventTracks.meetingFirstDayStart,
+        lastDayEnd: eventTracks.meetingLastDayEnd,
+      })
       .from(eventTracks)
       .where(
         and(
@@ -151,6 +174,18 @@ export async function saveEventMeetingsSettings(
         ),
       );
     if (mine.length !== new Set(patch.tracks.map((t) => t.id)).size) return "unknown_track";
+    for (const t of patch.tracks) {
+      const track = mine.find((m) => m.id === t.id)!;
+      if (
+        !meetingTimesValid({
+          days: track.days,
+          firstDayStart: t.firstDayStart ?? track.firstDayStart,
+          lastDayEnd: t.lastDayEnd ?? track.lastDayEnd,
+        })
+      ) {
+        return "invalid_times";
+      }
+    }
   }
   await db.transaction(async (tx) => {
     if (patch.enabled !== undefined || patch.sendUpdates !== undefined) {
@@ -164,12 +199,14 @@ export async function saveEventMeetingsSettings(
         .where(eq(events.id, eventId));
     }
     for (const t of patch.tracks ?? []) {
-      if (t.title === undefined && t.description === undefined) continue;
+      if (t.title === undefined && t.description === undefined && t.firstDayStart === undefined && t.lastDayEnd === undefined) continue;
       await tx
         .update(eventTracks)
         .set({
           ...(t.title !== undefined && { meetingTitle: t.title }),
           ...(t.description !== undefined && { meetingDescription: t.description }),
+          ...(t.firstDayStart !== undefined && { meetingFirstDayStart: t.firstDayStart }),
+          ...(t.lastDayEnd !== undefined && { meetingLastDayEnd: t.lastDayEnd }),
         })
         .where(and(eq(eventTracks.id, t.id), eq(eventTracks.eventId, eventId)));
     }
@@ -421,14 +458,38 @@ const normal = (email: string) => email.trim().toLowerCase();
 
 type Stored = typeof eventMeetings.$inferSelect;
 
-type Wanted = { trackId: string; trackName: string; day: string; title: string; description: string; guests: string[] };
+type Wanted = {
+  trackId: string;
+  trackName: string;
+  day: string;
+  /** `HH:MM` in `zone`. */
+  start: string;
+  end: string;
+  zone: string;
+  title: string;
+  description: string;
+  guests: string[];
+};
+
+/** The zone an event is held in: its location when that names one, else Eastern. */
+const zoneOf = (location: string): string => (isTimeZone(location) ? location : DEFAULT_MEETING_ZONE);
+
+const timingOf = (w: Wanted): string => meetingTiming(w.start, w.end, w.zone);
+
+/** A meeting's start and end as Google takes them; `date: null` turns an all-day meeting made earlier into a timed one. */
+function meetingTimes(w: Wanted) {
+  return {
+    start: { date: null, dateTime: `${w.day}T${w.start}:00`, timeZone: w.zone },
+    end: { date: null, dateTime: `${w.day}T${w.end}:00`, timeZone: w.zone },
+  };
+}
 
 function meetingBody(w: Wanted, attendees: { email: string }[]) {
   return {
     summary: w.title,
     description: w.description,
-    start: { date: w.day },
-    end: { date: nextDay(w.day) },
+    start: { dateTime: `${w.day}T${w.start}:00`, timeZone: w.zone },
+    end: { dateTime: `${w.day}T${w.end}:00`, timeZone: w.zone },
     attendees,
   };
 }
@@ -454,11 +515,18 @@ async function createMeeting(
         conferenceData: { createRequest: { requestId: crypto.randomUUID(), conferenceSolutionKey: { type: "hangoutsMeet" } } },
       },
     });
-    const values = { googleEventId: made.id, guests: w.guests, title: w.title, description: w.description, updatedAt: new Date() };
+    const values = {
+      googleEventId: made.id,
+      guests: w.guests,
+      title: w.title,
+      description: w.description,
+      timing: timingOf(w),
+      updatedAt: new Date(),
+    };
     if (replacing) await db.update(eventMeetings).set(values).where(eq(eventMeetings.id, replacing.id));
     else await db.insert(eventMeetings).values({ eventId, trackId: w.trackId, day: w.day, ...values });
   }
-  log.note({ ...target, action: "created", detail: w.title });
+  log.note({ ...target, action: "created", detail: `${w.title}, ${timeLabel(w.start)} to ${timeLabel(w.end)}` });
   for (const email of w.guests) log.note({ ...target, action: "invited", email });
 }
 
@@ -475,6 +543,8 @@ async function updateMeeting(
   const before = new Set(stored.guests);
   const want = new Set(w.guests);
   const text = stored.title !== w.title || stored.description !== w.description;
+  // A meeting made all-day, before the hours were set, has no timing stored and is rewritten as a timed one.
+  const retimed = stored.timing !== timingOf(w);
   let guests = w.guests;
 
   if (calendar) {
@@ -490,18 +560,20 @@ async function updateMeeting(
     // Someone invited by hand stays but is not ours; the record holds only whom the sync invited.
     guests = next.map((a) => normal(a.email)).filter((e) => want.has(e));
     const textChanged = (current.summary ?? "") !== w.title || (current.description ?? "") !== w.description;
-    if (textChanged || !sameGuests(current.attendees ?? [], next)) {
+    const timesChanged = retimed || !current.start?.dateTime;
+    if (textChanged || timesChanged || !sameGuests(current.attendees ?? [], next)) {
       await calendar.call("PATCH", `${eventsPath}/${enc(stored.googleEventId)}`, {
         query: { sendUpdates },
-        body: { summary: w.title, description: w.description, attendees: next },
+        body: { summary: w.title, description: w.description, attendees: next, ...(timesChanged && meetingTimes(w)) },
       });
     }
     await db
       .update(eventMeetings)
-      .set({ guests, title: w.title, description: w.description, updatedAt: new Date() })
+      .set({ guests, title: w.title, description: w.description, timing: timingOf(w), updatedAt: new Date() })
       .where(eq(eventMeetings.id, stored.id));
   }
   if (text) log.note({ ...target, action: "updated", detail: w.title });
+  if (retimed) log.note({ ...target, action: "updated", detail: `${timeLabel(w.start)} to ${timeLabel(w.end)}` });
   for (const email of w.guests) if (!before.has(email)) log.note({ ...target, action: "invited", email });
   for (const email of stored.guests) if (!want.has(email)) log.note({ ...target, action: "removed", email });
 }
@@ -520,7 +592,12 @@ export async function runEventMeetingsSync(
   { preview = false, quietWhenOver = false }: { preview?: boolean; quietWhenOver?: boolean } = {},
 ): Promise<EventMeetingsResult> {
   const [event] = await db
-    .select({ enabled: events.meetingsEnabled, sendUpdates: events.meetingsSendUpdates, startDate: events.startDate })
+    .select({
+      enabled: events.meetingsEnabled,
+      sendUpdates: events.meetingsSendUpdates,
+      startDate: events.startDate,
+      location: events.location,
+    })
     .from(events)
     .where(eq(events.id, eventId));
   if (!event) return { ok: false, runId: null, error: "not_found" };
@@ -530,13 +607,18 @@ export async function runEventMeetingsSync(
   const tracks = await db.select().from(eventTracks).where(eq(eventTracks.eventId, eventId)).orderBy(eventTracks.position).limit(100);
   const upcoming: Wanted[] = [];
   const guestsOf = await meetingGuestsByTrack(eventId);
+  const zone = zoneOf(event.location);
   for (const t of tracks) {
-    for (const day of trackMeetingDays(event.startDate, t)) {
+    const slots = trackMeetingSlots(event.startDate, { ...t, firstDayStart: t.meetingFirstDayStart, lastDayEnd: t.meetingLastDayEnd });
+    for (const { day, start, end } of slots) {
       if (day < today) continue;
       upcoming.push({
         trackId: t.id,
         trackName: t.name,
         day,
+        start,
+        end,
+        zone,
         title: meetingTitleOf(t),
         description: t.meetingDescription.trim(),
         guests: guestsOf.get(t.id) ?? [],
