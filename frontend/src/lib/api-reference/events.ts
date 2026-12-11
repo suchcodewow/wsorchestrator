@@ -442,7 +442,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
             note: "a CSV download instead of JSON: everyone the filter, track and search match, not a page, one row each with their type, tracks, RSVP, hotel days, notes and dates",
           },
         ],
-        returns: `{ people: ${ROSTER_SHAPE}[], ${PAGE_FIELDS}, counts: { in, required, optional, excluded, left, attending, declined, requiredDeclined, tracks: Record<trackId, number> (every track) }; the counts but tracks are of only the track asked for, if any, nights: { night, rooms, confirmed }[], awaitingLeaders: { email, fullName, people: number }[] }; text/csv with format=csv`,
+        returns: `{ people: ${ROSTER_SHAPE}[], ${PAGE_FIELDS}, counts: { in, required, optional, excluded, left, attending, declined, requiredDeclined, tracks: Record<trackId, number> (every track), trackRsvp: Record<trackId, { required, requiredYes, optional, optionalYes }> (every track; yes is those who said they are coming) }; the counts but tracks and trackRsvp are of only the track asked for, if any, nights: { night, rooms, confirmed }[], awaitingLeaders: { email, fullName, people: number }[] }; text/csv with format=csv`,
         errors: [{ status: 400, error: "invalid_format", when: "format is set to anything but csv" }],
       },
       {
@@ -469,10 +469,17 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
               type: '"required" | "optional"',
               note: "their type; default required. The rules never change it, and an Ignored group does not take them off",
             },
+            {
+              name: "trackAttendance",
+              type: 'Record<trackId, "required" | "optional">',
+              note: "send with tracks: whether each is required or only optional for them; a track left out takes attendance. Their type becomes required if any is",
+            },
+            { name: "notes", type: "string", note: `an employee's, up to ${EVENT_LIMITS.notes} characters; a guest's go in guest` },
           ],
         },
         returns: "201 { id }",
         errors: [
+          { status: 400, error: "invalid", when: "trackAttendance names a track that tracks does not" },
           { status: 400, error: "unknown_track", when: "a track is not this event's" },
           { status: 404, error: "not_employee", when: "no active employee has that email" },
           { status: 409, error: "exists", when: "they are on the roster already" },
@@ -500,6 +507,22 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         token: true,
         params: [EVENT_ID, { name: "rosterId", type: "string", required: true }],
         returns: ROSTER_SHAPE,
+        errors: [{ status: 404, error: "not_found", when: "no such person on this roster" }],
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/roster/{rosterId}/history",
+        summary: "Lists what has changed someone's place on the roster, newest first, a page at a time.",
+        access: "eventReader",
+        token: true,
+        notes:
+          "Each change is found by their email (or, for a guest given none, by rosterId), so it outlives being dropped by the rules and put back. cause is what started it: hand (an edit on the roster), refresh (Refresh now), leader (a Leader Choice save), event (the event saved), rules (a rule group changed), sync (a HiBob sync), hibob (HiBob marking them inactive or active again), or rsvp (an RSVP saved, by them or for them). note is where they stood then, when it matters: their RSVP and hotel days, or the tracks they were on. by is whoever made it, or HiBob or System.",
+        params: [
+          EVENT_ID,
+          { name: "rosterId", type: "string", required: true },
+          { name: "page", type: "number", note: `1-based, ${PAGE_SIZE} a page` },
+        ],
+        returns: `{ changes: { id, at, cause, summary, note, by }[], ${PAGE_FIELDS} }`,
         errors: [{ status: 404, error: "not_found", when: "no such person on this roster" }],
       },
       {

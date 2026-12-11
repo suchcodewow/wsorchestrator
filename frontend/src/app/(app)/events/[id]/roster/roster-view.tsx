@@ -28,6 +28,7 @@ import { formatDays } from "../../format";
 import { SPACE_LABELS } from "../../roster-spaces-rows";
 import { AddSomeoneDialog } from "./add-someone-dialog";
 import { PersonDialog } from "./person-dialog";
+import { PersonHistory } from "./person-history";
 
 export type RosterEvent = {
   id: string;
@@ -55,7 +56,7 @@ function editedWhat(p: RosterRow): string[] {
 const overridden = (p: RosterRow) => editedWhat(p).filter((w) => w !== "notes" && w !== "hotel dates");
 
 /** A track someone is only invited to, rather than required on. */
-const OPTIONAL_TEXT = "text-green-600 dark:text-green-400";
+const OPTIONAL_TEXT = "italic";
 
 const SOURCE_LABELS: Record<RosterSource, string> = { rule: "Rules", added: "Added", leader: "Leader choice" };
 
@@ -102,7 +103,7 @@ export function RosterView({
 }) {
   const router = useRouter();
   const { set } = useListParams();
-  const [busy, setBusy] = useState<"refresh" | null>(null);
+  const [busy, setBusy] = useState<"refresh" | "csv" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [person, setPerson] = useState<RosterRow | null>(null);
@@ -125,6 +126,30 @@ export function RosterView({
 
   function toggleOpen(id: string) {
     setOpen((was) => (was === id ? null : id));
+  }
+
+  /** Fetched and saved in place, so the roster stays where it is instead of navigating to the file. */
+  async function downloadCsv() {
+    setBusy("csv");
+    setError(null);
+    try {
+      const res = await fetch(csvHref);
+      if (!res.ok) {
+        setError(`Could not download the CSV (${res.status}).`);
+        return;
+      }
+      const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "roster.csv";
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      setError("Could not download the CSV.");
+    } finally {
+      setBusy(null);
+    }
   }
 
   async function refresh() {
@@ -200,11 +225,16 @@ export function RosterView({
             Refresh now
           </Button>
         )}
-        <Button variant="outline" size="sm" asChild className="ml-auto">
-          <a href={csvHref} title="Download everyone the filter, track and search match as a CSV">
-            <Download />
-            CSV
-          </a>
+        <Button
+          variant="outline"
+          size="sm"
+          className="ml-auto"
+          disabled={busy !== null}
+          onClick={() => downloadCsv()}
+          title="Download everyone the filter, track and search match as a CSV"
+        >
+          {busy === "csv" ? <Loader2 className="animate-spin" /> : <Download />}
+          CSV
         </Button>
       </motion.div>
 
@@ -313,10 +343,7 @@ export function RosterView({
                               ev.stopPropagation();
                               setPerson(p);
                             }}
-                            className={cn(
-                              "cursor-pointer rounded-md p-0.5 outline-none transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                              !edited && "opacity-0",
-                            )}
+                            className="cursor-pointer rounded-md p-0.5 outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50"
                           >
                             <Pencil className={cn("size-3.5", edited ? "text-green-500" : "text-foreground dark:text-white")} />
                           </button>
@@ -412,6 +439,8 @@ export function RosterView({
                               </>
                             )}
                           </dl>
+                          {/* Keyed on when they last changed, so an edit or a refresh brings their newest changes in. */}
+                          <PersonHistory key={new Date(p.updatedAt).toISOString()} eventId={event.id} rosterId={p.id} />
                         </td>
                       </tr>
                     )}

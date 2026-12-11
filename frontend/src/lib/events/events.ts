@@ -474,7 +474,7 @@ export async function createEvent(actorId: string, input: EventInput): Promise<{
  */
 async function refreshAfterSave(eventId: string) {
   try {
-    await refreshRoster(eventId);
+    await refreshRoster(eventId, "event");
   } catch (err) {
     console.error(`The roster of event ${eventId} was not refreshed after saving it`, err);
   }

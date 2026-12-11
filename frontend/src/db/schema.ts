@@ -4889,6 +4889,47 @@ export const eventRosterTracks = pgTable(
 );
 
 /**
+ * What changed someone's place on a roster and why (`lib/events/roster-history.ts`).
+ * `cause` says what started it: `hand` an edit on the roster, `refresh` the Refresh button, `leader` a Leader
+ * Choice save, `event` the event saved, `rules` a rule group changed, `sync` a HiBob sync, `hibob` HiBob marking
+ * them inactive or active again.
+ */
+export const ROSTER_CHANGE_CAUSES = ["hand", "refresh", "leader", "event", "rules", "sync", "hibob"] as const;
+export type RosterChangeCause = (typeof ROSTER_CHANGE_CAUSES)[number];
+
+/**
+ * One change to one person on an event's roster, as a line of their history. It is found by email (or, for a guest
+ * given none, by roster id), so it outlives the roster row when the rules drop someone and later put them back.
+ */
+export const eventRosterChanges = pgTable(
+  "event_roster_changes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    /** The roster row it was about; not a reference, since the row may since be gone. */
+    rosterId: uuid("roster_id"),
+    /** Lowercased; null for a guest given none. */
+    email: text("email"),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    /** Whoever made it; null for HiBob and the system. */
+    actorId: text("actor_id").references(() => users.id, { onDelete: "set null" }),
+    cause: text("cause").$type<RosterChangeCause>().notNull(),
+    /** What changed, in words: "Added to SKO as Required". */
+    summary: text("summary").notNull(),
+    /** Where they stood when it happened, if it matters: "Had RSVP'd coming; hotel Feb 2 to Feb 5". */
+    note: text("note").notNull().default(""),
+    detail: jsonb("detail").$type<Record<string, unknown>>().notNull().default({}),
+  },
+  (t) => [
+    index("event_roster_changes_email_idx").on(t.eventId, t.email, t.at),
+    index("event_roster_changes_roster_idx").on(t.eventId, t.rosterId, t.at),
+    check("event_roster_changes_cause_check", sql`${t.cause} in ('hand', 'refresh', 'leader', 'event', 'rules', 'sync', 'hibob')`),
+  ],
+);
+
+/**
  * No longer read or written. An event's sessions are in `scheduleSessions` now,
  * where `20261202154818_schedule_sessions_for_events.sql` copied these; the
  * table stays until that copy has been checked in production, and is kept
