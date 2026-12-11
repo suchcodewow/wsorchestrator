@@ -8,7 +8,7 @@
  * meeting, with a Meet link, on the Revenue Enablement calendar and invites
  * everyone in the cohort at that class's stage. A class's first day starts at its
  * "first day start" and its last day ends at its "last day end"; every other
- * start is 7:00 AM and every other end 5:00 PM, Eastern. A later run adds those
+ * start is 7:00 AM and every other end 5:00 PM, in the time zone of the bootcamp's facility (Eastern with none). A later run adds those
  * since put in the cohort, takes off those since gone, follows a changed title
  * or description, and takes off the calendar a meeting whose day or class has
  * gone. It takes off an invite only those it put there.
@@ -34,6 +34,7 @@ import {
   bootcampMeetings,
   bootcampSessionMeetings,
   bootcamps,
+  facilities,
   scheduleSessions,
   scheduleSessionStaff,
   users,
@@ -85,7 +86,7 @@ export type BootcampMeetingClassSettings = {
   description: string;
   firstDay: string;
   lastDay: string;
-  /** `HH:MM`, 24-hour, Eastern: when its first day's meeting starts. */
+  /** `HH:MM`, 24-hour, in the facility's time zone: when its first day's meeting starts. */
   firstDayStart: string;
   /** `HH:MM`: when its last day's meeting ends. */
   lastDayEnd: string;
@@ -100,6 +101,8 @@ export type BootcampMeetingsSettings = {
   /** Instructor Sessions: whether each Main and Breakout session also gets a meeting, for whoever leads or helps. */
   sessions: boolean;
   classes: BootcampMeetingClassSettings[];
+  /** The IANA time zone the meetings are sent in: its facility's, Eastern with none. */
+  timeZone: string;
   /** Whether the Google Meetings sync is live; in dry run, Sync now only logs what it would do. */
   live: boolean;
   /** Whether one of the bootcamp's syncs is under way. */
@@ -119,6 +122,16 @@ function heldClasses(b: {
   if (b.btcDays !== null) out.push({ class: "btc", span: { startDay: b.btcStartDay, days: b.btcDays } });
   if (b.intDays !== null) out.push({ class: "int", span: { startDay: b.intStartDay, days: b.intDays } });
   return out;
+}
+
+/** The zone the bootcamp's meetings are sent in: its facility's, or Eastern with no facility. */
+export async function bootcampZone(bootcampId: string): Promise<string> {
+  const [row] = await db
+    .select({ zone: facilities.timezone })
+    .from(bootcamps)
+    .innerJoin(facilities, eq(facilities.id, bootcamps.facilityId))
+    .where(eq(bootcamps.id, bootcampId));
+  return row?.zone ?? DEFAULT_MEETING_ZONE;
 }
 
 async function classRows(bootcampId: string) {
@@ -148,6 +161,7 @@ export async function bootcampMeetingsSettings(): Promise<BootcampMeetingsSettin
     sessions: row?.sessions ?? false,
     live,
     running,
+    timeZone: await bootcampZone(active.id),
     classes: heldClasses(active).map(({ class: cls, span }) => {
       const s = saved.get(cls);
       const firstDayStart = s?.firstDayStart ?? "07:00";
@@ -679,6 +693,7 @@ async function sessionWants(
   active: NonNullable<Awaited<ReturnType<typeof activeBootcamp>>>,
   today: string,
   testEmails: string[] | null,
+  zone: string,
 ): Promise<Wanted[]> {
   const s = scheduleSessions;
   const rows = await db
@@ -711,8 +726,8 @@ async function sessionWants(
       day,
       start,
       end,
-      zone: DEFAULT_MEETING_ZONE,
-      timing: `${day} ${meetingTiming(start, end, DEFAULT_MEETING_ZONE)}`,
+      zone,
+      timing: `${day} ${meetingTiming(start, end, zone)}`,
       title: `${SESSION_TRACK_NAMES[r.track] ?? r.track}: ${r.name}`,
       description: r.description.trim(),
       guests: (testEmails ?? r.staff.map(normal)).slice().sort(),
@@ -743,6 +758,7 @@ export async function runBootcampMeetingsSync(
   if (!row?.enabled && !preview) return { ok: false, runId: null, error: "off" };
 
   const today = easternDay();
+  const zone = await bootcampZone(bootcampId);
   const saved = await classRows(bootcampId);
   const { byClass: guestsOf, testEmails } = await guestsByClass();
   const classWants: Wanted[] = [];
@@ -761,8 +777,8 @@ export async function runBootcampMeetingsSync(
         day,
         start,
         end,
-        zone: DEFAULT_MEETING_ZONE,
-        timing: meetingTiming(start, end, DEFAULT_MEETING_ZONE),
+        zone,
+        timing: meetingTiming(start, end, zone),
         title: titleOf(cls, s?.title ?? ""),
         description: (s?.description ?? "").trim(),
         guests: guestsOf[cls],
@@ -771,7 +787,7 @@ export async function runBootcampMeetingsSync(
   }
   // The Instructor Sessions switch: while off, sessions are left as they are, on the calendar or not.
   const sessionsOn = Boolean(row?.sessions);
-  const sessionWanted = sessionsOn ? await sessionWants(active, today, testEmails) : [];
+  const sessionWanted = sessionsOn ? await sessionWants(active, today, testEmails, zone) : [];
 
   const classStored = await db
     .select()

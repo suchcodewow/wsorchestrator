@@ -1207,9 +1207,9 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "trainingAdmin",
         token: true,
         notes:
-          "sendUpdates is whether Google emails guests about the invites and changes; false is silent. sessions is the Instructor Sessions switch: whether each Main and Breakout session also gets a meeting. classes lists the classes the bootcamp holds, Bootcamp (btc) and Intermediate (int); a class's title is blank while its meetings use the class's name, and its description is blank for none. firstDay and lastDay are the dates of the class's first and last day; firstDayStart is when the first day's meeting starts and lastDayEnd when the last day's ends, as HH:MM (24-hour, Eastern), 07:00 and 17:00 until changed. live is whether the Google Meetings sync is live (the same switch as eVals Settings → Google Meetings); in dry run, Sync now only logs what it would do. running is whether one of the bootcamp's syncs is under way.",
+          "sendUpdates is whether Google emails guests about the invites and changes; false is silent. sessions is the Instructor Sessions switch: whether each Main and Breakout session also gets a meeting. classes lists the classes the bootcamp holds, Bootcamp (btc) and Intermediate (int); a class's title is blank while its meetings use the class's name, and its description is blank for none. firstDay and lastDay are the dates of the class's first and last day; firstDayStart is when the first day's meeting starts and lastDayEnd when the last day's ends, as HH:MM (24-hour) in timeZone, 07:00 and 17:00 until changed. timeZone is the IANA zone of the bootcamp's facility (PATCH /api/scheduler/facilities/{id}), America/New_York with no facility. live is whether the Google Meetings sync is live (the same switch as eVals Settings → Google Meetings); in dry run, Sync now only logs what it would do. running is whether one of the bootcamp's syncs is under way.",
         returns:
-          '{ bootcampId, enabled: boolean, sendUpdates: boolean, sessions: boolean, classes: { class: "btc" | "int", name, title, description, firstDay, lastDay, firstDayStart, lastDayEnd }[], live: boolean, running: boolean }',
+          '{ bootcampId, enabled: boolean, sendUpdates: boolean, sessions: boolean, timeZone: string, classes: { class: "btc" | "int", name, title, description, firstDay, lastDay, firstDayStart, lastDayEnd }[], live: boolean, running: boolean }',
         errors: [{ status: 409, error: "no_active_bootcamp", when: "no bootcamp is active" }],
       },
       {
@@ -1232,7 +1232,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
             {
               name: "classes",
               type: '{ class: "btc" | "int", title?: string, description?: string, firstDayStart?: string, lastDayEnd?: string }[]',
-              note: "the classes to change; a blank title is the class's name, up to 200; a description up to 8000, blank for none; firstDayStart and lastDayEnd as HH:MM, 24-hour, Eastern",
+              note: "the classes to change; a blank title is the class's name, up to 200; a description up to 8000, blank for none; firstDayStart and lastDayEnd as HH:MM, 24-hour, in the facility's time zone",
             },
           ],
         },
@@ -1256,7 +1256,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "trainingAdmin",
         token: true,
         notes:
-          "Each day is one timed meeting with a Google Meet link, titled and described as its class's fields say, in Eastern time. A class's first day starts at its firstDayStart and every other day at 07:00; its last day ends at its lastDayEnd and every other day at 17:00; a one-day class runs from firstDayStart to lastDayEnd. Bootcamp meetings invite everyone in the current cohort at the Bootcamp stage, Intermediate meetings those at the Intermediate stage; with the cohort test group on, the group stands in for the cohort. A later run adds anyone since put in the cohort, takes off anyone since gone (only those it invited), follows a changed title, description or hours, and takes off the calendar a meeting whose day or class has gone. With sessions on, each Main and Breakout session still to come that has anyone on its staff also gets a meeting, titled with its class and name, at its own day and hours (Eastern), inviting everyone leading or helping with it; with the test group on, the group is invited in their place. A later run follows a session's changed name, description, hours or staff, and takes off the calendar a meeting whose session was deleted or lost all its staff. Google emails guests only while sendUpdates is on. The run is logged, and GET /api/cohorts/meetings/runs/{runId} says what it did, and to whom. While the Google Meetings sync is in dry run, or with preview, it changes nothing and logs what it would do; with preview it runs whether or not the bootcamp's switch is on. The timed Google Meetings sync runs this for the active bootcamp while Meetings is on. Allows 300 seconds.",
+          "Each day is one timed meeting with a Google Meet link, titled and described as its class's fields say, in the time zone of the bootcamp's facility (Eastern with none). A class's first day starts at its firstDayStart and every other day at 07:00; its last day ends at its lastDayEnd and every other day at 17:00; a one-day class runs from firstDayStart to lastDayEnd. Bootcamp meetings invite everyone in the current cohort at the Bootcamp stage, Intermediate meetings those at the Intermediate stage; with the cohort test group on, the group stands in for the cohort. A later run adds anyone since put in the cohort, takes off anyone since gone (only those it invited), follows a changed title, description or hours, and takes off the calendar a meeting whose day or class has gone. With sessions on, each Main and Breakout session still to come that has anyone on its staff also gets a meeting, titled with its class and name, at its own day and hours (in the facility's time zone), inviting everyone leading or helping with it; with the test group on, the group is invited in their place. A later run follows a session's changed name, description, hours or staff, and takes off the calendar a meeting whose session was deleted or lost all its staff. Google emails guests only while sendUpdates is on. The run is logged, and GET /api/cohorts/meetings/runs/{runId} says what it did, and to whom. While the Google Meetings sync is in dry run, or with preview, it changes nothing and logs what it would do; with preview it runs whether or not the bootcamp's switch is on. The timed Google Meetings sync runs this for the active bootcamp while Meetings is on. Allows 300 seconds.",
         body: { kind: "json", fields: [{ name: "preview", type: "boolean", note: "true for a dry run whether or not the sync is live" }] },
         returns:
           '{ ok: true, runId: string | null, status: "succeeded" | "skipped", dryRun: boolean, unfinished: boolean, notes: string[], created, invited, removed, failures: number }',
@@ -2181,18 +2181,23 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         token: true,
         notes: "capacity is everyone its rooms hold together; bootcamps counts those held there.",
         query: listQuery(FACILITY_LIST.sorts, "the name or a room's name"),
-        returns: `{ facilities: { id, name, rooms: number, capacity: number, bootcamps: number, updatedAt }[], ${PAGE_FIELDS} }`,
+        returns: `{ facilities: { id, name, timezone, rooms: number, capacity: number, bootcamps: number, updatedAt }[], ${PAGE_FIELDS} }`,
       },
       {
         method: "POST",
         path: "/api/scheduler/facilities",
-        summary: "Adds a facility, with its rooms.",
+        summary: "Adds a facility, with its time zone and rooms.",
         access: "trainingAdmin",
         token: true,
         body: {
           kind: "json",
           fields: [
             { name: "name", type: "string", required: true, note: `up to ${FACILITY_LIMITS.name} characters, unique ignoring case` },
+            {
+              name: "timezone",
+              type: "string",
+              note: "the IANA time zone its bootcamps are held in, such as America/Chicago; America/New_York when left out. The Meetings tab's calendar invites use it",
+            },
             {
               name: "rooms",
               type: "{ name, capacity: number }[]",
@@ -2216,13 +2221,13 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "trainingViewer",
         token: true,
         params: [{ name: "id", type: "string", required: true, note: "the facility's id" }],
-        returns: "{ id, name, rooms: { id, name, capacity: number }[] }",
+        returns: "{ id, name, timezone, rooms: { id, name, capacity: number }[] }",
         errors: [{ status: 404, error: "not_found", when: "no such facility" }],
       },
       {
         method: "PATCH",
         path: "/api/scheduler/facilities/{id}",
-        summary: "Renames a facility or changes its rooms.",
+        summary: "Renames a facility, changes its time zone or changes its rooms.",
         access: "trainingAdmin",
         token: true,
         notes:
@@ -2232,6 +2237,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
           kind: "json",
           fields: [
             { name: "name", type: "string" },
+            { name: "timezone", type: "string", note: "an IANA time zone, such as America/Chicago" },
             { name: "rooms", type: "{ id?: string, name, capacity: number }[]" },
           ],
         },
