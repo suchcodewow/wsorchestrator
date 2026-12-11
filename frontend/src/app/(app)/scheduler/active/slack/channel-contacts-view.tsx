@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * One list of channel contacts, the Extra Bootcamp Contacts or the Extra Engineer
+ * One list of channel contacts, the Extra Sales Contacts or the Extra Engineer
  * Contacts: a field to find an employee by name, or type any email, and add
  * them; then a page of those added, searched and sorted by the database.
  */
@@ -36,7 +36,7 @@ export type ContactList = {
 };
 
 const HEADINGS: Record<ChannelContactKind, { heading: string; add: string; channels: string }> = {
-  sales: { heading: "Bootcamp Contacts", add: "Add a Bootcamp Contact", channels: "sales-" },
+  sales: { heading: "Sales Contacts", add: "Add a Sales Contact", channels: "sales-" },
   se: { heading: "Engineer Contacts", add: "Add an Engineer Contact", channels: "se-" },
 };
 

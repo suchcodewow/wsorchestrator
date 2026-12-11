@@ -8,7 +8,7 @@ import { SubTabNav, type SubTabItem } from "@/components/sub-tab-nav";
 const SLACK_SUB_TABS: SubTabItem[] = [
   { href: "/scheduler/active/slack/configuration", label: "Configuration" },
   { href: "/scheduler/active/slack/history", label: "History" },
-  { href: "/scheduler/active/slack/bootcamp-contacts", label: "Extra Bootcamp Contacts" },
+  { href: "/scheduler/active/slack/bootcamp-contacts", label: "Extra Sales Contacts" },
   { href: "/scheduler/active/slack/engineer-contacts", label: "Extra Engineer Contacts" },
 ];
 
