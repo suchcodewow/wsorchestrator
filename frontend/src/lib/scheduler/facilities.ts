@@ -15,12 +15,14 @@ import { noteAudit } from "@/lib/audit-context";
 import type { FacilitySort } from "@/lib/list-specs";
 import { PAGE_SIZE, pageWindow, toPage, type ListQuery, type Page } from "@/lib/paging";
 import { orderFor, searchAny } from "@/lib/paging-sql";
+import { isTimeZone } from "@/lib/timezones";
 import { isUniqueViolation } from "@/lib/scheduler/pg-errors";
 import { repeatedRooms } from "@/lib/scheduler/room-names";
 
 export type FacilityRow = {
   id: string;
   name: string;
+  timezone: string;
   rooms: number;
   /** Everyone its rooms hold together. */
   capacity: number;
@@ -30,7 +32,7 @@ export type FacilityRow = {
 
 export type RoomRow = { id: string; name: string; capacity: number };
 
-export type FacilityDetail = { id: string; name: string; rooms: RoomRow[] };
+export type FacilityDetail = { id: string; name: string; timezone: string; rooms: RoomRow[] };
 
 // Spelled out, because Drizzle leaves the table off a column in a one-table
 // query, and an unqualified `id` inside these would mean the room's own.
@@ -55,6 +57,7 @@ export async function listFacilities(query: ListQuery<FacilitySort>): Promise<Pa
     .select({
       id: facilities.id,
       name: facilities.name,
+      timezone: facilities.timezone,
       rooms: roomCount,
       capacity,
       bootcamps: bootcampCount,
@@ -88,11 +91,16 @@ export async function roomsOf(facilityId: string): Promise<RoomRow[]> {
 }
 
 export async function getFacility(id: string): Promise<FacilityDetail | null> {
-  const [row] = await db.select({ id: facilities.id, name: facilities.name }).from(facilities).where(eq(facilities.id, id));
+  const [row] = await db
+    .select({ id: facilities.id, name: facilities.name, timezone: facilities.timezone })
+    .from(facilities)
+    .where(eq(facilities.id, id));
   return row ? { ...row, rooms: await roomsOf(id) } : null;
 }
 
 const name = z.string().trim().min(1).max(FACILITY_LIMITS.name);
+
+const timezone = z.string().refine(isTimeZone);
 
 const roomSchema = z.object({
   /** A room it has already, to keep it and the sessions that use it. Left out, the room is new. */
@@ -103,6 +111,8 @@ const roomSchema = z.object({
 
 export const facilityInputSchema = z.object({
   name,
+  /** An IANA time zone, such as America/Chicago; Eastern when left out. */
+  timezone: timezone.optional(),
   /** Every room, in order; it replaces the set. A room left out is removed. */
   rooms: z.array(roomSchema).max(FACILITY_LIMITS.rooms),
 });
@@ -169,7 +179,10 @@ export async function createFacility(
   if (input.rooms.some((r) => r.id)) return { ok: false, error: "unknown_room" };
   try {
     const id = await db.transaction(async (tx) => {
-      const [made] = await tx.insert(facilities).values({ name: input.name, createdBy: actorId }).returning({ id: facilities.id });
+      const [made] = await tx
+        .insert(facilities)
+        .values({ name: input.name, ...(input.timezone && { timezone: input.timezone }), createdBy: actorId })
+        .returning({ id: facilities.id });
       await setRooms(tx, made!.id, input.rooms);
       return made!.id;
     });
@@ -197,7 +210,11 @@ export async function updateFacility(id: string, patch: z.infer<typeof facilityP
     await db.transaction(async (tx) => {
       await tx
         .update(facilities)
-        .set({ ...(patch.name ? { name: patch.name } : {}), updatedAt: new Date() })
+        .set({
+          ...(patch.name ? { name: patch.name } : {}),
+          ...(patch.timezone ? { timezone: patch.timezone } : {}),
+          updatedAt: new Date(),
+        })
         .where(eq(facilities.id, id));
       if (patch.rooms) {
         const refused = await setRooms(tx, id, patch.rooms);

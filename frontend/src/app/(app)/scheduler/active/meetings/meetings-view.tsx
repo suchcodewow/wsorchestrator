@@ -75,12 +75,15 @@ export function RunResult({ run }: { run: Run }) {
 
 function ClassFields({
   cls,
+  zone,
   canManage,
   busy,
   onSave,
   onSaveTimes,
 }: {
   cls: BootcampMeetingsSettings["classes"][number];
+  /** The IANA zone its hours are in: the bootcamp's facility's. */
+  zone: string;
   canManage: boolean;
   busy: boolean;
   onSave: (title: string, description: string) => void;
@@ -88,7 +91,7 @@ function ClassFields({
 }) {
   const [title, setTitle] = useState(cls.title || cls.name);
   const [description, setDescription] = useState(cls.description);
-  // A title left as the class's name is kept blank, so it follows a renamed cls.
+  // A title left as the class's name is kept blank, so it follows a renamed class.
   const savedTitle = cls.title || cls.name;
   const changed = title.trim() !== savedTitle || description.trim() !== cls.description;
   return (
@@ -118,7 +121,7 @@ function ClassFields({
             ))}
           </FloatingSelect>
           <span className="text-sm tabular-nums text-muted-foreground">
-            {cls.firstDay === cls.lastDay ? cls.firstDay : `${cls.firstDay} to ${cls.lastDay}`}
+            {cls.firstDay === cls.lastDay ? cls.firstDay : `${cls.firstDay} to ${cls.lastDay}`}, {zone.replace(/_/g, " ")}
           </span>
           <FloatingSelect
             id={`meeting-last-end-${cls.class}`}
@@ -296,6 +299,7 @@ export function BootcampMeetingsView({ settings }: { settings: BootcampMeetingsS
           <ClassFields
             key={`${cls.class}:${cls.title}:${cls.description}`}
             cls={cls}
+            zone={settings.timeZone}
             canManage
             busy={busy !== null}
             onSave={(title, description) => void save({ classes: [{ class: cls.class, title, description }] }, "classes")}

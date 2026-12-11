@@ -2224,6 +2224,8 @@ export const facilities = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     name: text("name").notNull(),
+    /** The IANA time zone its bootcamps' sessions are held in; the calendar invites the Meetings tab sends use it. */
+    timezone: text("timezone").notNull().default("America/New_York"),
     createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
