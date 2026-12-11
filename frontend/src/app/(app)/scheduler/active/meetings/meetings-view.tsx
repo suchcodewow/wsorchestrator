@@ -271,7 +271,13 @@ export function BootcampMeetingsView({ settings }: { settings: BootcampMeetingsS
               variant="brand"
               size="sm"
               disabled={syncing || !settings.enabled}
-              title={!settings.enabled ? "Turn Auto Sync Meetings on first" : undefined}
+              title={
+                !settings.enabled
+                  ? "Turn Auto Sync Meetings on first"
+                  : settings.live
+                    ? undefined
+                    : "Google Meetings sync is in dry run, so this only logs what it would do"
+              }
               onClick={() => void sync(false)}
             >
               {busy === "sync" || (settings.running && busy === null) ? <Loader2 className="animate-spin" /> : <RefreshCw />}
@@ -279,11 +285,6 @@ export function BootcampMeetingsView({ settings }: { settings: BootcampMeetingsS
             </Button>
           </div>
         </div>
-        {!settings.live && (
-          <p className="px-5 py-2.5 text-sm text-muted-foreground">
-            Google Meetings sync is in dry run, so Sync now only logs what it would do.
-          </p>
-        )}
         {settings.classes.map((cls) => (
           <ClassFields
             key={`${cls.class}:${cls.title}:${cls.description}`}
