@@ -251,7 +251,7 @@ export function BootcampMeetingsView({ settings }: { settings: BootcampMeetingsS
             onChange={(on) => void save({ enabled: on }, "switch")}
           />
           <PillSwitch
-            label={`Meeting Update Emails ${settings.sendUpdates ? "On" : "Off"}`}
+            label={`Meeting Update Email ${settings.sendUpdates ? "On" : "Off"}`}
             on={settings.sendUpdates}
             disabled={disabled}
             onChange={(on) => void save({ sendUpdates: on }, "switch")}
