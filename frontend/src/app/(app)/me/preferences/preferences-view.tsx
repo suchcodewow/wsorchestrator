@@ -3,11 +3,16 @@
 /** The preferences a person sets for themselves; for now, whether page tours play for them again. */
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FloatingField } from "@/components/ui/floating-field";
 
-export function PreferencesView({ initialName }: { initialName: string }) {
+export function PreferencesView({ initialName, initialLightningBugMode }: { initialName: string; initialLightningBugMode: boolean }) {
+  const router = useRouter();
+  const [bugs, setBugs] = useState(initialLightningBugMode);
+  const [bugsError, setBugsError] = useState<string | null>(null);
+
   const [name, setName] = useState(initialName);
   const [savedName, setSavedName] = useState(initialName);
   const [nameBusy, setNameBusy] = useState(false);
@@ -38,6 +43,23 @@ export function PreferencesView({ initialName }: { initialName: string }) {
       setNameError(e instanceof Error ? e.message : "Could not save the preferred name.");
     } finally {
       setNameBusy(false);
+    }
+  }
+
+  async function toggleBugs(next: boolean) {
+    setBugs(next);
+    setBugsError(null);
+    try {
+      const res = await fetch("/api/me", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lightningBugMode: next }),
+      });
+      if (!res.ok) throw new Error(`Request failed (${res.status})`);
+      router.refresh();
+    } catch (e) {
+      setBugs(!next);
+      setBugsError(e instanceof Error ? e.message : "Could not save lightning bug mode.");
     }
   }
 
@@ -88,6 +110,17 @@ export function PreferencesView({ initialName }: { initialName: string }) {
           </Button>
         </div>
       </div>
+      <label className="flex cursor-pointer flex-wrap items-center justify-between gap-3 px-5 py-2.5">
+        <span className="text-sm">
+          <span className="font-medium">Lightning bug mode</span>
+          {bugsError && (
+            <span role="alert" className="ml-2 text-destructive">
+              {bugsError}
+            </span>
+          )}
+        </span>
+        <input type="checkbox" className="size-4 accent-brand" checked={bugs} onChange={(e) => toggleBugs(e.target.checked)} />
+      </label>
       <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5">
         <div className="text-sm">
           <span className="font-medium">Page tours</span>

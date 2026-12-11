@@ -16,6 +16,7 @@ export type UserPreferences = {
   calendarScope: CalendarScope;
   favoriteTabs: FavoriteTab[];
   videoLanguage: VideoLanguage;
+  lightningBugMode: boolean;
 };
 
 const DEFAULTS: UserPreferences = {
@@ -23,6 +24,7 @@ const DEFAULTS: UserPreferences = {
   calendarScope: "own",
   favoriteTabs: [],
   videoLanguage: "en",
+  lightningBugMode: false,
 };
 
 export const getUserPreferences = cache(async (): Promise<UserPreferences> => {
@@ -38,13 +40,14 @@ export const getUserPreferences = cache(async (): Promise<UserPreferences> => {
     themePreference: own.themePreference,
     favoriteTabs: own.favoriteTabs,
     videoLanguage: own.videoLanguage,
+    lightningBugMode: own.lightningBugMode,
   };
 });
 
 export async function preferencesOf(userId: string): Promise<UserPreferences> {
   const row = await db.query.users.findFirst({
     where: eq(users.id, userId),
-    columns: { themePreference: true, calendarScope: true, favoriteTabs: true, videoLanguage: true },
+    columns: { themePreference: true, calendarScope: true, favoriteTabs: true, videoLanguage: true, lightningBugMode: true },
   });
   return row ?? DEFAULTS;
 }
@@ -59,6 +62,7 @@ export async function savePreferences(
     calendarScope?: unknown;
     favoriteTabs?: unknown;
     videoLanguage?: unknown;
+    lightningBugMode?: unknown;
   },
 ): Promise<{ ok: true } | { ok: false; error: PreferencesError }> {
   const set: Partial<UserPreferences> = {};
@@ -89,6 +93,11 @@ export async function savePreferences(
       return { ok: false, error: "invalid" };
     }
     set.videoLanguage = patch.videoLanguage as VideoLanguage;
+  }
+
+  if (patch.lightningBugMode !== undefined) {
+    if (typeof patch.lightningBugMode !== "boolean") return { ok: false, error: "invalid" };
+    set.lightningBugMode = patch.lightningBugMode;
   }
 
   if (Object.keys(set).length > 0) {
