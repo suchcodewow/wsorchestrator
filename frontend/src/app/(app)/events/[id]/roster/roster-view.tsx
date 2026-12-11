@@ -380,7 +380,16 @@ export function RosterView({
                       </td>
                     </tr>
                     {expanded && (
-                      <tr id={`person-${p.id}`} className="border-b bg-muted/30 last:border-b-0">
+                      <tr
+                        id={`person-${p.id}`}
+                        onClick={(ev) => {
+                          // Buttons and links inside keep their own behaviour, and selecting text to copy it does not close.
+                          if ((ev.target as HTMLElement).closest("a, button, input, select, textarea, [role=button]")) return;
+                          if (window.getSelection()?.toString()) return;
+                          toggleOpen(p.id);
+                        }}
+                        className="cursor-pointer border-b bg-muted/30 last:border-b-0"
+                      >
                         <td colSpan={5} className="px-5 pt-1 pb-4 pl-10">
                           <dl className="grid gap-x-8 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
                             <dt className="text-muted-foreground">Email</dt>
