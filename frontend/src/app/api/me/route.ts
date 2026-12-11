@@ -30,6 +30,7 @@ export const PATCH = audited(async function PATCH(req: Request) {
     calendarScope?: unknown;
     favoriteTabs?: unknown;
     videoLanguage?: unknown;
+    lightningBugMode?: unknown;
     preferredName?: unknown;
   } | null;
   if (!body || typeof body !== "object") {

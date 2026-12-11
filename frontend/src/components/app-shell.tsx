@@ -5,6 +5,7 @@ import type { Session } from "next-auth";
 import { signOut } from "@/auth";
 import { AmbientBackdrop } from "@/components/ambient-backdrop";
 import { FavoriteTabsProvider } from "@/components/favorite-tabs";
+import { LightningBugs } from "@/components/lightning-bugs";
 import { NavigationPending } from "@/components/navigation-pending";
 import { AppSidebar } from "@/components/app-sidebar";
 import { SiteHeader } from "@/components/site-header";
@@ -38,7 +39,7 @@ export async function AppShell({
     );
   }
 
-  const [{ themePreference, favoriteTabs }, hiddenPages] = await Promise.all([getUserPreferences(), hiddenPageHrefs()]);
+  const [{ themePreference, favoriteTabs, lightningBugMode }, hiddenPages] = await Promise.all([getUserPreferences(), hiddenPageHrefs()]);
   const collapsed = parseSidebarState((await cookies()).get(SIDEBAR_COOKIE)?.value) === "collapsed";
 
   const pane = scroll === "pane";
@@ -46,6 +47,7 @@ export async function AppShell({
   return (
     <div className={cn("relative flex min-h-screen flex-col", pane && "lg:h-screen lg:min-h-0 lg:overflow-hidden")}>
       <AmbientBackdrop className="fixed inset-0 -z-10" />
+      {lightningBugMode && <LightningBugs />}
 
       <TourProvider autoPlay={!session.impersonator}>
         <SiteHeader session={session} width="max-w-none" sidebar />

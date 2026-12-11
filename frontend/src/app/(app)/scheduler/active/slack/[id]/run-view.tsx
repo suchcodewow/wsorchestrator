@@ -96,7 +96,7 @@ export function RunDetailView({
   kind,
   counts,
   page,
-  back = { href: "/scheduler/active/slack", label: "Slack" },
+  back = { href: "/scheduler/active/slack/history", label: "Slack history" },
 }: {
   run: SlackRun;
   query: ListQuery<SlackSyncChangeSort>;

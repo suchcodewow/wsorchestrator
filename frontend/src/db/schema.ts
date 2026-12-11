@@ -110,6 +110,8 @@ export const users = pgTable("users", {
     .default(sql`'[]'::jsonb`),
   /** The language they last chose in a Mimir video's player. A video not yet in it plays in English. */
   videoLanguage: text("video_language").$type<VideoLanguage>().notNull().default("en"),
+  /** Drifting, glowing dots behind the app, lit for dark and light themes alike. Off until they turn it on. */
+  lightningBugMode: boolean("lightning_bug_mode").notNull().default(false),
   /** Made to test the app as, outside production; see src/lib/test-accounts.ts. */
   isTestAccount: boolean("is_test_account").notNull().default(false),
 });
@@ -1646,6 +1648,12 @@ export const bootcamps = pgTable(
     btcStartDay: integer("btc_start_day").notNull().default(1),
     intStartDay: integer("int_start_day").notNull().default(1),
     status: text("status").$type<BootcampStatus>().notNull().default("scheduled"),
+    /** Its Meetings tab's switch: the sync makes a Google meeting for each full day of each class while it is on. */
+    meetingsEnabled: boolean("meetings_enabled").notNull().default(false),
+    /** Whether Google emails guests about its meetings' invites and changes; off, silent, until turned on. */
+    meetingsSendUpdates: boolean("meetings_send_updates").notNull().default(false),
+    /** Instructor Sessions: the sync also makes a meeting for each session, for whoever leads or helps with it. */
+    meetingsSessions: boolean("meetings_sessions").notNull().default(false),
     /** Where it is held; its rooms are the ones its sessions can use. */
     facilityId: uuid("facility_id").references((): AnyPgColumn => facilities.id, {
       onDelete: "set null",
@@ -2218,6 +2226,8 @@ export const facilities = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     name: text("name").notNull(),
+    /** The IANA time zone its bootcamps' sessions are held in; the calendar invites the Meetings tab sends use it. */
+    timezone: text("timezone").notNull().default("America/New_York"),
     createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -5096,6 +5106,140 @@ export const eventMeetingChanges = pgTable(
     at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("event_meeting_changes_run_idx").on(t.runId, t.at)],
+);
+
+/** The classes a bootcamp's Meetings tab makes meetings for: Bootcamp and Intermediate. */
+export const BOOTCAMP_MEETING_CLASSES = ["btc", "int"] as const;
+export type BootcampMeetingClass = (typeof BOOTCAMP_MEETING_CLASSES)[number];
+
+/** What each class's meetings are titled and described, and the hours of its first and last day. A class with no row uses the defaults. */
+export const bootcampMeetingClasses = pgTable(
+  "bootcamp_meeting_classes",
+  {
+    bootcampId: uuid("bootcamp_id")
+      .notNull()
+      .references(() => bootcamps.id, { onDelete: "cascade" }),
+    class: text("class").$type<BootcampMeetingClass>().notNull(),
+    /** Blank for the class's own name. */
+    title: text("title").notNull().default(""),
+    description: text("description").notNull().default(""),
+    firstDayStart: text("first_day_start").notNull().default("07:00"),
+    lastDayEnd: text("last_day_end").notNull().default("17:00"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.bootcampId, t.class] }),
+    check("bootcamp_meeting_classes_class_check", sql`${t.class} in ('btc', 'int')`),
+    check(
+      "bootcamp_meeting_classes_times_check",
+      sql`${t.firstDayStart} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' and ${t.lastDayEnd} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`,
+    ),
+  ],
+);
+
+/** One Google meeting the sync made on the Revenue Enablement calendar: one full day of one class, with who it invited. */
+export const bootcampMeetings = pgTable(
+  "bootcamp_meetings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    bootcampId: uuid("bootcamp_id")
+      .notNull()
+      .references(() => bootcamps.id, { onDelete: "cascade" }),
+    class: text("class").$type<BootcampMeetingClass>().notNull(),
+    day: date("day", { mode: "string" }).notNull(),
+    /** The event's id on the calendar. */
+    googleEventId: text("google_event_id").notNull(),
+    /** Lowercased: whom the sync invited, so it takes off only those. */
+    guests: text("guests").array().$type<string[]>().notNull().default([]),
+    title: text("title").notNull().default(""),
+    description: text("description").notNull().default(""),
+    /** The hours it was last given on the calendar, as `meetingTiming` writes them. */
+    timing: text("timing").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("bootcamp_meetings_class_day_idx").on(t.bootcampId, t.class, t.day),
+    check("bootcamp_meetings_class_check", sql`${t.class} in ('btc', 'int')`),
+  ],
+);
+
+/** One Google meeting the sync made for a session, with who it invited: the session's staff. */
+export const bootcampSessionMeetings = pgTable(
+  "bootcamp_session_meetings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    bootcampId: uuid("bootcamp_id")
+      .notNull()
+      .references(() => bootcamps.id, { onDelete: "cascade" }),
+    /** Null once its session is deleted; the next sync takes the meeting off the calendar. */
+    sessionId: uuid("session_id").references(() => scheduleSessions.id, { onDelete: "set null" }),
+    day: date("day", { mode: "string" }).notNull(),
+    /** The event's id on the calendar. */
+    googleEventId: text("google_event_id").notNull(),
+    /** Lowercased: whom the sync invited, so it takes off only those. */
+    guests: text("guests").array().$type<string[]>().notNull().default([]),
+    title: text("title").notNull().default(""),
+    description: text("description").notNull().default(""),
+    /** The day and hours it was last given on the calendar. */
+    timing: text("timing").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("bootcamp_session_meetings_session_idx").on(t.sessionId),
+    index("bootcamp_session_meetings_bootcamp_idx").on(t.bootcampId, t.day),
+  ],
+);
+
+/** One run of a bootcamp's Meetings sync, or preview of it, and how it ended. */
+export const bootcampMeetingRuns = pgTable(
+  "bootcamp_meeting_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    bootcampId: uuid("bootcamp_id")
+      .notNull()
+      .references(() => bootcamps.id, { onDelete: "cascade" }),
+    trigger: text("trigger").$type<"schedule" | "manual">().notNull(),
+    triggeredBy: text("triggered_by").references(() => users.id, { onDelete: "set null" }),
+    status: text("status").$type<EventMeetingStatus>().notNull().default("running"),
+    /** Reads the calendar's state as last stored and logs what it would do, but changes nothing. */
+    dryRun: boolean("dry_run").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    created: integer("created").notNull().default(0),
+    invited: integer("invited").notNull().default(0),
+    removed: integer("removed").notNull().default(0),
+    failures: integer("failures").notNull().default(0),
+    error: text("error"),
+    notes: jsonb("notes").$type<string[]>().notNull().default([]),
+  },
+  (t) => [
+    index("bootcamp_meeting_runs_bootcamp_idx").on(t.bootcampId, t.startedAt),
+    uniqueIndex("bootcamp_meeting_runs_one_running_idx")
+      .on(t.bootcampId)
+      .where(sql`${t.status} = 'running'`),
+    check("bootcamp_meeting_runs_trigger_check", sql`${t.trigger} in ('schedule', 'manual')`),
+    check("bootcamp_meeting_runs_status_check", sql`${t.status} in ('running', 'succeeded', 'failed')`),
+  ],
+);
+
+/** What a run did, or in a dry run would have done, to each meeting and guest. */
+export const bootcampMeetingChanges = pgTable(
+  "bootcamp_meeting_changes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => bootcampMeetingRuns.id, { onDelete: "cascade" }),
+    className: text("class_name").notNull(),
+    day: date("day", { mode: "string" }),
+    action: text("action").$type<EventMeetingAction>().notNull(),
+    /** Lowercased; empty for a change to the meeting itself. */
+    email: text("email").notNull().default(""),
+    detail: text("detail"),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("bootcamp_meeting_changes_run_idx").on(t.runId, t.at)],
 );
 
 export type EventRecord = typeof events.$inferSelect;

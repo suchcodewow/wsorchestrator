@@ -20,6 +20,7 @@ import { STATUS_FOR, syncHibobEmployees } from "@/lib/evals/hibob";
 import { syncWorkdayEmployees } from "@/lib/evals/workday";
 import { runMeetingSync, SYNC_STATUS_FOR } from "@/lib/evals/meeting-sync";
 import { runAllEventMeetings } from "@/lib/events/meetings";
+import { runActiveBootcampMeetings } from "@/lib/scheduler/bootcamp-meetings";
 import { runEventLeaderReminders } from "@/lib/events/leader-reminders";
 import { runEventRsvpReminders } from "@/lib/events/rsvp-reminders";
 import { REMINDER_STATUS_FOR, runDiagnosticReminders } from "@/lib/iris/reminders";
@@ -69,7 +70,7 @@ export const TIMED_JOB_RUNS: Record<string, TimedJobRun> = {
 
   /**
    * Sync Now on eVals Settings → Google Meetings, without preview, then each
-   * event's Meetings tab sync; the events' failure is logged on their tabs and
+   * event's and the active bootcamp's Meetings tab sync; the events' failure is logged on their tabs and
    * does not fail the job.
    */
   "google-meetings-sync": {
@@ -78,13 +79,16 @@ export const TIMED_JOB_RUNS: Record<string, TimedJobRun> = {
       const eventMeetings = await runAllEventMeetings(deadline).catch((err: unknown) => ({
         error: err instanceof Error ? err.message : String(err),
       }));
+      const bootcampMeetings = await runActiveBootcampMeetings(deadline).catch((err: unknown) => ({
+        error: err instanceof Error ? err.message : String(err),
+      }));
       if (!result.ok) {
         return NextResponse.json(
           { error: result.error, detail: result.detail, runId: result.runId },
           { status: SYNC_STATUS_FOR[result.error] },
         );
       }
-      return NextResponse.json({ ...result, eventMeetings });
+      return NextResponse.json({ ...result, eventMeetings, bootcampMeetings });
     },
     describe: (body) => {
       if (typeof body.invited !== "number" || typeof body.removed !== "number") return null;

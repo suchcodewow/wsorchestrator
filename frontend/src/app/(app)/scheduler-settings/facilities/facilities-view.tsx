@@ -13,7 +13,7 @@ import { ArrowDown, ArrowUp, Building2, Loader2, Pencil, Plus, Trash2, X } from 
 import { HEADER_ROW, LINK_ROW, Pager, PlainHeader, SortHeader, TableSearch, useRowLink } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { FloatingField } from "@/components/ui/floating-field";
+import { FloatingField, FloatingSelect } from "@/components/ui/floating-field";
 import { Input } from "@/components/ui/input";
 import { FACILITY_LIMITS } from "@/db/schema";
 import type { FacilitySort } from "@/lib/list-specs";
@@ -22,11 +22,13 @@ import type { ListQuery, Page } from "@/lib/paging";
 import { repeatedRooms, sameRoomName } from "@/lib/scheduler/room-names";
 import { cn } from "@/lib/utils";
 import { formatWhen } from "@/lib/format-values";
+import { timeZoneLabel, timeZoneNames } from "@/lib/timezones";
 import { confirmDialog } from "@/components/ui/confirm";
 
 export type FacilityListing = {
   id: string;
   name: string;
+  timezone: string;
   rooms: number;
   capacity: number;
   bootcamps: number;
@@ -108,6 +110,7 @@ export function FacilitiesView({ query, page }: { query: ListQuery<FacilitySort>
                 <SortHeader column="capacity" {...sortProps}>
                   Capacity
                 </SortHeader>
+                <PlainHeader>Time zone</PlainHeader>
                 <PlainHeader>Bootcamps</PlainHeader>
                 <SortHeader column="updatedAt" {...sortProps}>
                   Changed
@@ -118,7 +121,7 @@ export function FacilitiesView({ query, page }: { query: ListQuery<FacilitySort>
             <tbody>
               {page.rows.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="px-5 py-8 text-center text-muted-foreground">
+                  <td colSpan={7} className="px-5 py-8 text-center text-muted-foreground">
                     {query.q ? "No facilities match that search." : "No facilities yet."}
                   </td>
                 </tr>
@@ -133,6 +136,7 @@ export function FacilitiesView({ query, page }: { query: ListQuery<FacilitySort>
                   </td>
                   <td className="px-5 py-3 tabular-nums">{f.rooms}</td>
                   <td className="px-5 py-3 tabular-nums">{f.capacity.toLocaleString()}</td>
+                  <td className="px-5 py-3 text-muted-foreground">{f.timezone.replace(/_/g, " ")}</td>
                   <td className="px-5 py-3 tabular-nums text-muted-foreground">{f.bootcamps}</td>
                   <td className="px-5 py-3 text-muted-foreground">{formatWhen(f.updatedAt)}</td>
                   <td className="px-5 py-2">
@@ -178,6 +182,7 @@ function FacilityDialog({ editing, onClose }: { editing: FacilityListing | "new"
   const open = editing !== null;
   const existing = editing && editing !== "new" ? editing : null;
   const [name, setName] = useState("");
+  const [timezone, setTimezone] = useState("America/New_York");
   /** Null while an edited facility's rooms load. */
   const [rooms, setRooms] = useState<RoomDraft[] | null>([]);
   const [pending, setPending] = useState(false);
@@ -188,6 +193,7 @@ function FacilityDialog({ editing, onClose }: { editing: FacilityListing | "new"
     setWas(editing);
     if (editing) {
       setName(existing?.name ?? "");
+      setTimezone(existing?.timezone ?? "America/New_York");
       setRooms(existing ? null : [blankRoom()]);
       setError(null);
     }
@@ -242,6 +248,7 @@ function FacilityDialog({ editing, onClose }: { editing: FacilityListing | "new"
     const kept = rooms.filter((r) => r.name.trim() || r.capacity.trim());
     const body = {
       name: name.trim(),
+      timezone,
       rooms: kept.map((r) => ({ ...(r.id && { id: r.id }), name: r.name.trim(), capacity: Number(r.capacity) })),
     };
     if (!body.name) return setError("Give the facility a name.");
@@ -301,6 +308,14 @@ function FacilityDialog({ editing, onClose }: { editing: FacilityListing | "new"
             required
             autoFocus
           />
+
+          <FloatingSelect id="facility-timezone" label="Time zone" value={timezone} onChange={(e) => setTimezone(e.target.value)}>
+            {(timeZoneNames().includes(timezone) ? timeZoneNames() : [timezone, ...timeZoneNames()]).map((z) => (
+              <option key={z} value={z}>
+                {timeZoneLabel(z)}
+              </option>
+            ))}
+          </FloatingSelect>
 
           <div className="grid gap-2">
             <div className="grid grid-cols-[1fr_6rem_5.5rem] gap-2 text-xs font-medium text-muted-foreground">
