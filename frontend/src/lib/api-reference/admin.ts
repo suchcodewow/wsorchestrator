@@ -1207,9 +1207,9 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "trainingAdmin",
         token: true,
         notes:
-          "sendUpdates is whether Google emails guests about the invites and changes; false is silent. classes lists the classes the bootcamp holds, Bootcamp (btc) and Intermediate (int); a class's title is blank while its meetings use the class's name, and its description is blank for none. firstDay and lastDay are the dates of the class's first and last day; firstDayStart is when the first day's meeting starts and lastDayEnd when the last day's ends, as HH:MM (24-hour, Eastern), 07:00 and 17:00 until changed. live is whether the Google Meetings sync is live (the same switch as eVals Settings → Google Meetings); in dry run, Sync now only logs what it would do. running is whether one of the bootcamp's syncs is under way.",
+          "sendUpdates is whether Google emails guests about the invites and changes; false is silent. sessions is the Instructor Sessions switch: whether each Main and Breakout session also gets a meeting. classes lists the classes the bootcamp holds, Bootcamp (btc) and Intermediate (int); a class's title is blank while its meetings use the class's name, and its description is blank for none. firstDay and lastDay are the dates of the class's first and last day; firstDayStart is when the first day's meeting starts and lastDayEnd when the last day's ends, as HH:MM (24-hour, Eastern), 07:00 and 17:00 until changed. live is whether the Google Meetings sync is live (the same switch as eVals Settings → Google Meetings); in dry run, Sync now only logs what it would do. running is whether one of the bootcamp's syncs is under way.",
         returns:
-          '{ bootcampId, enabled: boolean, sendUpdates: boolean, classes: { class: "btc" | "int", name, title, description, firstDay, lastDay, firstDayStart, lastDayEnd }[], live: boolean, running: boolean }',
+          '{ bootcampId, enabled: boolean, sendUpdates: boolean, sessions: boolean, classes: { class: "btc" | "int", name, title, description, firstDay, lastDay, firstDayStart, lastDayEnd }[], live: boolean, running: boolean }',
         errors: [{ status: 409, error: "no_active_bootcamp", when: "no bootcamp is active" }],
       },
       {
@@ -1224,6 +1224,11 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
           fields: [
             { name: "enabled", type: "boolean", note: "off until turned on; Sync now does nothing while it is off" },
             { name: "sendUpdates", type: "boolean", note: "true for Google to email guests about invites and changes; false for silent" },
+            {
+              name: "sessions",
+              type: "boolean",
+              note: "Instructor Sessions: true to also make a meeting for each Main and Breakout session, inviting its leader and instructors; false to leave sessions alone (meetings already made stay)",
+            },
             {
               name: "classes",
               type: '{ class: "btc" | "int", title?: string, description?: string, firstDayStart?: string, lastDayEnd?: string }[]',
@@ -1251,7 +1256,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "trainingAdmin",
         token: true,
         notes:
-          "Each day is one timed meeting with a Google Meet link, titled and described as its class's fields say, in Eastern time. A class's first day starts at its firstDayStart and every other day at 07:00; its last day ends at its lastDayEnd and every other day at 17:00; a one-day class runs from firstDayStart to lastDayEnd. Bootcamp meetings invite everyone in the current cohort at the Bootcamp stage, Intermediate meetings those at the Intermediate stage; with the cohort test group on, the group stands in for the cohort. A later run adds anyone since put in the cohort, takes off anyone since gone (only those it invited), follows a changed title, description or hours, and takes off the calendar a meeting whose day or class has gone. Google emails guests only while sendUpdates is on. The run is logged, and GET /api/cohorts/meetings/runs/{runId} says what it did, and to whom. While the Google Meetings sync is in dry run, or with preview, it changes nothing and logs what it would do; with preview it runs whether or not the bootcamp's switch is on. The timed Google Meetings sync runs this for the active bootcamp while Meetings is on. Allows 300 seconds.",
+          "Each day is one timed meeting with a Google Meet link, titled and described as its class's fields say, in Eastern time. A class's first day starts at its firstDayStart and every other day at 07:00; its last day ends at its lastDayEnd and every other day at 17:00; a one-day class runs from firstDayStart to lastDayEnd. Bootcamp meetings invite everyone in the current cohort at the Bootcamp stage, Intermediate meetings those at the Intermediate stage; with the cohort test group on, the group stands in for the cohort. A later run adds anyone since put in the cohort, takes off anyone since gone (only those it invited), follows a changed title, description or hours, and takes off the calendar a meeting whose day or class has gone. With sessions on, each Main and Breakout session still to come that has anyone on its staff also gets a meeting, titled with its class and name, at its own day and hours (Eastern), inviting everyone leading or helping with it; with the test group on, the group is invited in their place. A later run follows a session's changed name, description, hours or staff, and takes off the calendar a meeting whose session was deleted or lost all its staff. Google emails guests only while sendUpdates is on. The run is logged, and GET /api/cohorts/meetings/runs/{runId} says what it did, and to whom. While the Google Meetings sync is in dry run, or with preview, it changes nothing and logs what it would do; with preview it runs whether or not the bootcamp's switch is on. The timed Google Meetings sync runs this for the active bootcamp while Meetings is on. Allows 300 seconds.",
         body: { kind: "json", fields: [{ name: "preview", type: "boolean", note: "true for a dry run whether or not the sync is live" }] },
         returns:
           '{ ok: true, runId: string | null, status: "succeeded" | "skipped", dryRun: boolean, unfinished: boolean, notes: string[], created, invited, removed, failures: number }',

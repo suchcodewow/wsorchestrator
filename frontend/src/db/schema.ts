@@ -1650,6 +1650,8 @@ export const bootcamps = pgTable(
     meetingsEnabled: boolean("meetings_enabled").notNull().default(false),
     /** Whether Google emails guests about its meetings' invites and changes; off, silent, until turned on. */
     meetingsSendUpdates: boolean("meetings_send_updates").notNull().default(false),
+    /** Instructor Sessions: the sync also makes a meeting for each session, for whoever leads or helps with it. */
+    meetingsSessions: boolean("meetings_sessions").notNull().default(false),
     /** Where it is held; its rooms are the ones its sessions can use. */
     facilityId: uuid("facility_id").references((): AnyPgColumn => facilities.id, {
       onDelete: "set null",
@@ -5154,6 +5156,34 @@ export const bootcampMeetings = pgTable(
   (t) => [
     uniqueIndex("bootcamp_meetings_class_day_idx").on(t.bootcampId, t.class, t.day),
     check("bootcamp_meetings_class_check", sql`${t.class} in ('btc', 'int')`),
+  ],
+);
+
+/** One Google meeting the sync made for a session, with who it invited: the session's staff. */
+export const bootcampSessionMeetings = pgTable(
+  "bootcamp_session_meetings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    bootcampId: uuid("bootcamp_id")
+      .notNull()
+      .references(() => bootcamps.id, { onDelete: "cascade" }),
+    /** Null once its session is deleted; the next sync takes the meeting off the calendar. */
+    sessionId: uuid("session_id").references(() => scheduleSessions.id, { onDelete: "set null" }),
+    day: date("day", { mode: "string" }).notNull(),
+    /** The event's id on the calendar. */
+    googleEventId: text("google_event_id").notNull(),
+    /** Lowercased: whom the sync invited, so it takes off only those. */
+    guests: text("guests").array().$type<string[]>().notNull().default([]),
+    title: text("title").notNull().default(""),
+    description: text("description").notNull().default(""),
+    /** The day and hours it was last given on the calendar. */
+    timing: text("timing").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("bootcamp_session_meetings_session_idx").on(t.sessionId),
+    index("bootcamp_session_meetings_bootcamp_idx").on(t.bootcampId, t.day),
   ],
 );
 

@@ -256,6 +256,13 @@ export function BootcampMeetingsView({ settings }: { settings: BootcampMeetingsS
             disabled={disabled}
             onChange={(on) => void save({ sendUpdates: on }, "switch")}
           />
+          <PillSwitch
+            label={`Instructor Sessions ${settings.sessions ? "On" : "Off"}`}
+            on={settings.sessions}
+            disabled={disabled}
+            title="Also make a meeting for each session, inviting whoever leads or helps with it"
+            onChange={(on) => void save({ sessions: on }, "switch")}
+          />
           <div className="ml-auto flex flex-wrap gap-2">
             <Button
               variant="outline"

@@ -16,11 +16,14 @@
  * Like the cohort's Google Meetings sync it is a dry run until an administrator
  * puts that sync live (`getMeetingSyncLive`); Preview makes any run a dry run.
  * With the cohort test group on, the group stands in for the cohort.
+ *
+ * A third switch, Instructor Sessions, adds one meeting for each Main and Breakout session of the bootcamp,
+ * for whoever leads or helps with it (its staff), at the session's own day and hours.
  */
 
 import "server-only";
 
-import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import {
@@ -29,7 +32,10 @@ import {
   bootcampMeetingClasses,
   bootcampMeetingRuns,
   bootcampMeetings,
+  bootcampSessionMeetings,
   bootcamps,
+  scheduleSessions,
+  scheduleSessionStaff,
   users,
   type BootcampMeetingClass,
   type EventMeetingAction,
@@ -91,6 +97,8 @@ export type BootcampMeetingsSettings = {
   enabled: boolean;
   /** Whether Google emails guests about invites and changes; off, silent. */
   sendUpdates: boolean;
+  /** Instructor Sessions: whether each Main and Breakout session also gets a meeting, for whoever leads or helps. */
+  sessions: boolean;
   classes: BootcampMeetingClassSettings[];
   /** Whether the Google Meetings sync is live; in dry run, Sync now only logs what it would do. */
   live: boolean;
@@ -126,7 +134,7 @@ export async function bootcampMeetingsSettings(): Promise<BootcampMeetingsSettin
   if (!active) return null;
   const [[row], saved, live, running] = await Promise.all([
     db
-      .select({ enabled: bootcamps.meetingsEnabled, sendUpdates: bootcamps.meetingsSendUpdates })
+      .select({ enabled: bootcamps.meetingsEnabled, sendUpdates: bootcamps.meetingsSendUpdates, sessions: bootcamps.meetingsSessions })
       .from(bootcamps)
       .where(eq(bootcamps.id, active.id)),
     classRows(active.id),
@@ -137,6 +145,7 @@ export async function bootcampMeetingsSettings(): Promise<BootcampMeetingsSettin
     bootcampId: active.id,
     enabled: row?.enabled ?? false,
     sendUpdates: row?.sendUpdates ?? false,
+    sessions: row?.sessions ?? false,
     live,
     running,
     classes: heldClasses(active).map(({ class: cls, span }) => {
@@ -163,6 +172,8 @@ export const bootcampMeetingsPatchSchema = z
     enabled: z.boolean().optional(),
     /** `true` to have Google email guests about the invites; `false` for silent. */
     sendUpdates: z.boolean().optional(),
+    /** `true` to make a meeting for each session too, for whoever leads or helps; `false` to leave sessions alone. */
+    sessions: z.boolean().optional(),
     /** Each named class's meeting title, description and the hours of its first and last day; a class or field left out is unchanged. */
     classes: z
       .array(
@@ -180,7 +191,7 @@ export const bootcampMeetingsPatchSchema = z
       .optional(),
   })
   .strict()
-  .refine((p) => p.enabled !== undefined || p.sendUpdates !== undefined || p.classes !== undefined);
+  .refine((p) => p.enabled !== undefined || p.sendUpdates !== undefined || p.sessions !== undefined || p.classes !== undefined);
 
 /** Saves the active bootcamp's switches and its classes' titles, descriptions and hours. */
 export async function saveBootcampMeetingsSettings(
@@ -205,12 +216,13 @@ export async function saveBootcampMeetingsSettings(
     }
   }
   await db.transaction(async (tx) => {
-    if (patch.enabled !== undefined || patch.sendUpdates !== undefined) {
+    if (patch.enabled !== undefined || patch.sendUpdates !== undefined || patch.sessions !== undefined) {
       await tx
         .update(bootcamps)
         .set({
           ...(patch.enabled !== undefined && { meetingsEnabled: patch.enabled }),
           ...(patch.sendUpdates !== undefined && { meetingsSendUpdates: patch.sendUpdates }),
+          ...(patch.sessions !== undefined && { meetingsSessions: patch.sessions }),
           updatedAt: new Date(),
         })
         .where(eq(bootcamps.id, active.id));
@@ -482,10 +494,35 @@ async function finishRun(
 
 const normal = (email: string) => email.trim().toLowerCase();
 
-type Stored = typeof bootcampMeetings.$inferSelect;
+/** A meeting the sync made, as either kind of store keeps it. */
+type Stored = { id: string; googleEventId: string; guests: string[]; title: string; description: string; timing: string };
+
+type StoredValues = Omit<Stored, "id"> & { updatedAt: Date };
+
+/** Where the meetings of one kind are recorded: a class's days, or the sessions. */
+type Store = {
+  insert(w: Wanted, values: StoredValues): Promise<void>;
+  update(id: string, values: StoredValues): Promise<void>;
+};
+
+const classStore = (bootcampId: string): Store => ({
+  insert: async (w, values) => void (await db.insert(bootcampMeetings).values({ bootcampId, class: w.class!, day: w.day, ...values })),
+  update: async (id, values) => void (await db.update(bootcampMeetings).set(values).where(eq(bootcampMeetings.id, id))),
+});
+
+const sessionStore = (bootcampId: string): Store => ({
+  insert: async (w, values) =>
+    void (await db.insert(bootcampSessionMeetings).values({ bootcampId, sessionId: w.sessionId!, day: w.day, ...values })),
+  update: async (id, values) => void (await db.update(bootcampSessionMeetings).set(values).where(eq(bootcampSessionMeetings.id, id))),
+});
 
 type Wanted = {
-  class: BootcampMeetingClass;
+  /** Set on a class's meeting. */
+  class?: BootcampMeetingClass;
+  /** Set on a session's meeting. */
+  sessionId?: string;
+  /** What `stored.timing` holds when the calendar is as wanted, so a change of hours or day shows. */
+  timing: string;
   className: string;
   day: string;
   /** `HH:MM` in `zone`. */
@@ -497,7 +534,7 @@ type Wanted = {
   guests: string[];
 };
 
-const timingOf = (w: Wanted): string => meetingTiming(w.start, w.end, w.zone);
+const timingOf = (w: Wanted): string => w.timing;
 
 function meetingTimes(w: Wanted) {
   return {
@@ -519,7 +556,7 @@ function meetingBody(w: Wanted, attendees: { email: string }[]) {
 /** Makes one meeting, or in a dry run only logs it. */
 async function createMeeting(
   calendar: CalendarClient | null,
-  bootcampId: string,
+  store: Store,
   w: Wanted,
   sendUpdates: "all" | "none",
   log: RunLog,
@@ -545,8 +582,8 @@ async function createMeeting(
       timing: timingOf(w),
       updatedAt: new Date(),
     };
-    if (replacing) await db.update(bootcampMeetings).set(values).where(eq(bootcampMeetings.id, replacing.id));
-    else await db.insert(bootcampMeetings).values({ bootcampId, class: w.class, day: w.day, ...values });
+    if (replacing) await store.update(replacing.id, values);
+    else await store.insert(w, values);
   }
   log.note({ ...target, action: "created", detail: `${w.title}, ${timeLabel(w.start)} to ${timeLabel(w.end)}` });
   for (const email of w.guests) log.note({ ...target, action: "invited", email });
@@ -555,6 +592,7 @@ async function createMeeting(
 /** Brings one existing meeting in line with what is wanted. */
 async function updateMeeting(
   calendar: CalendarClient | null,
+  store: Store,
   stored: Stored,
   w: Wanted,
   sendUpdates: "all" | "none",
@@ -588,10 +626,14 @@ async function updateMeeting(
         body: { summary: w.title, description: w.description, attendees: next, ...(timesChanged && meetingTimes(w)) },
       });
     }
-    await db
-      .update(bootcampMeetings)
-      .set({ guests, title: w.title, description: w.description, timing: timingOf(w), updatedAt: new Date() })
-      .where(eq(bootcampMeetings.id, stored.id));
+    await store.update(stored.id, {
+      googleEventId: stored.googleEventId,
+      guests,
+      title: w.title,
+      description: w.description,
+      timing: timingOf(w),
+      updatedAt: new Date(),
+    });
   }
   if (text) log.note({ ...target, action: "updated", detail: w.title });
   if (retimed) log.note({ ...target, action: "updated", detail: `${timeLabel(w.start)} to ${timeLabel(w.end)}` });
@@ -599,16 +641,84 @@ async function updateMeeting(
   for (const email of stored.guests) if (!want.has(email)) log.note({ ...target, action: "removed", email });
 }
 
-/** Each class's guests: the cohort at its stage, with the test group standing in while it is on, as lowercased emails. */
-async function guestsByClass(): Promise<Record<BootcampMeetingClass, string[]>> {
-  const { cohort } = await outboundCohort();
+/**
+ * Each class's guests: the cohort at its stage, with the test group standing in while it is on, as lowercased emails.
+ * `testEmails` is the test group's members while it is on, null otherwise: it stands in for every session's staff too.
+ */
+async function guestsByClass(): Promise<{ byClass: Record<BootcampMeetingClass, string[]>; testEmails: string[] | null }> {
+  const { cohort, group } = await outboundCohort();
   const out = { btc: new Set<string>(), int: new Set<string>() };
   for (const m of cohort) {
     const email = normal(m.email);
     if (!email) continue;
     for (const cls of BOOTCAMP_MEETING_CLASSES) if (m.stage === STAGE_OF[cls]) out[cls].add(email);
   }
-  return { btc: [...out.btc].sort(), int: [...out.int].sort() };
+  return {
+    byClass: { btc: [...out.btc].sort(), int: [...out.int].sort() },
+    testEmails: group.on ? [...new Set(group.members.map((m) => normal(m.email)).filter(Boolean))].sort() : null,
+  };
+}
+
+const SESSION_TRACK_NAMES: Record<string, string> = {
+  btc: "Bootcamp",
+  btc_se: "SE Bootcamp",
+  int: "Intermediate",
+  int_se: "SE Intermediate",
+};
+
+const hhmm = (minutes: number): string => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+
+const dayAfter = (iso: string, n: number): string => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * One meeting for each Main and Breakout session of the bootcamp that has anyone leading or helping and is still
+ * to come: everyone on its staff, or while the test group is on, the group in their place. Unstructured sessions
+ * (breaks, meals) teach no one and have no meeting.
+ */
+async function sessionWants(
+  active: NonNullable<Awaited<ReturnType<typeof activeBootcamp>>>,
+  today: string,
+  testEmails: string[] | null,
+): Promise<Wanted[]> {
+  const s = scheduleSessions;
+  const rows = await db
+    .select({
+      id: s.id,
+      track: s.track,
+      day: s.day,
+      start: s.start,
+      minutes: s.minutes,
+      name: s.name,
+      description: s.description,
+      staff: sql<string[]>`array_agg(distinct ${scheduleSessionStaff.email})`,
+    })
+    .from(s)
+    .innerJoin(scheduleSessionStaff, eq(scheduleSessionStaff.sessionId, s.id))
+    .where(and(eq(s.bootcampId, active.id), inArray(s.kind, ["main", "breakout"])))
+    .groupBy(s.id)
+    .orderBy(s.day, s.start, s.id)
+    .limit(2000);
+  const out: Wanted[] = [];
+  for (const r of rows) {
+    const classStart = r.track === "int" || r.track === "int_se" ? active.intStartDay : active.btcStartDay;
+    const day = dayAfter(active.startDate, classStart - 1 + (r.day - 1));
+    if (day < today) continue;
+    const start = hhmm(r.start);
+    const end = hhmm(Math.min(r.start + r.minutes, 1439));
+    out.push({
+      sessionId: r.id,
+      className: SESSION_TRACK_NAMES[r.track] ?? r.track,
+      day,
+      start,
+      end,
+      zone: DEFAULT_MEETING_ZONE,
+      timing: `${day} ${meetingTiming(start, end, DEFAULT_MEETING_ZONE)}`,
+      title: `${SESSION_TRACK_NAMES[r.track] ?? r.track}: ${r.name}`,
+      description: r.description.trim(),
+      guests: (testEmails ?? r.staff.map(normal)).slice().sort(),
+    });
+  }
+  return out;
 }
 
 /**
@@ -627,15 +737,15 @@ export async function runBootcampMeetingsSync(
   if (!active) return { ok: false, runId: null, error: "no_active_bootcamp" };
   const bootcampId = active.id;
   const [row] = await db
-    .select({ enabled: bootcamps.meetingsEnabled, sendUpdates: bootcamps.meetingsSendUpdates })
+    .select({ enabled: bootcamps.meetingsEnabled, sendUpdates: bootcamps.meetingsSendUpdates, sessions: bootcamps.meetingsSessions })
     .from(bootcamps)
     .where(eq(bootcamps.id, bootcampId));
   if (!row?.enabled && !preview) return { ok: false, runId: null, error: "off" };
 
   const today = easternDay();
   const saved = await classRows(bootcampId);
-  const guestsOf = await guestsByClass();
-  const upcoming: Wanted[] = [];
+  const { byClass: guestsOf, testEmails } = await guestsByClass();
+  const classWants: Wanted[] = [];
   for (const { class: cls, span } of heldClasses(active)) {
     const s = saved.get(cls);
     const slots = trackMeetingSlots(active.startDate, {
@@ -645,27 +755,65 @@ export async function runBootcampMeetingsSync(
     });
     for (const { day, start, end } of slots) {
       if (day < today) continue;
-      upcoming.push({
+      classWants.push({
         class: cls,
         className: MEETING_CLASS_NAMES[cls],
         day,
         start,
         end,
         zone: DEFAULT_MEETING_ZONE,
+        timing: meetingTiming(start, end, DEFAULT_MEETING_ZONE),
         title: titleOf(cls, s?.title ?? ""),
         description: (s?.description ?? "").trim(),
         guests: guestsOf[cls],
       });
     }
   }
-  const storedRows = await db
+  // The Instructor Sessions switch: while off, sessions are left as they are, on the calendar or not.
+  const sessionsOn = Boolean(row?.sessions);
+  const sessionWanted = sessionsOn ? await sessionWants(active, today, testEmails) : [];
+
+  const classStored = await db
     .select()
     .from(bootcampMeetings)
     .where(and(eq(bootcampMeetings.bootcampId, bootcampId), gte(bootcampMeetings.day, today)))
     .limit(1000);
-  const wantedKeys = new Set(upcoming.map((w) => `${w.class}|${w.day}`));
-  const orphans = storedRows.filter((s) => !wantedKeys.has(`${s.class}|${s.day}`));
-  if (quietWhenOver && upcoming.length === 0 && orphans.length === 0) {
+  const sessionStored = sessionsOn
+    ? await db
+        .select()
+        .from(bootcampSessionMeetings)
+        .where(and(eq(bootcampSessionMeetings.bootcampId, bootcampId), gte(bootcampSessionMeetings.day, today)))
+        .limit(2000)
+    : [];
+  const classKey = (c: string | undefined, day: string) => `${c}|${day}`;
+  const classWantedKeys = new Set(classWants.map((w) => classKey(w.class, w.day)));
+  const sessionWantedKeys = new Set(sessionWanted.map((w) => w.sessionId));
+  type Orphan = { className: string; day: string; stored: Stored; remove: () => Promise<unknown> };
+  const orphans: Orphan[] = [
+    ...classStored
+      .filter((c) => !classWantedKeys.has(classKey(c.class, c.day)))
+      .map((c) => ({
+        className: MEETING_CLASS_NAMES[c.class] ?? c.class,
+        day: c.day,
+        stored: c,
+        remove: () => db.delete(bootcampMeetings).where(eq(bootcampMeetings.id, c.id)),
+      })),
+    ...sessionStored
+      .filter((c) => !c.sessionId || !sessionWantedKeys.has(c.sessionId))
+      .map((c) => ({
+        className: "Session",
+        day: c.day,
+        stored: c,
+        remove: () => db.delete(bootcampSessionMeetings).where(eq(bootcampSessionMeetings.id, c.id)),
+      })),
+  ];
+  const classByKey = new Map(classStored.map((c) => [classKey(c.class, c.day), c]));
+  const sessionByKey = new Map(sessionStored.filter((c) => c.sessionId).map((c) => [c.sessionId!, c]));
+  const units = [
+    ...classWants.map((w) => ({ w, stored: classByKey.get(classKey(w.class, w.day)), store: classStore(bootcampId) })),
+    ...sessionWanted.map((w) => ({ w, stored: sessionByKey.get(w.sessionId!), store: sessionStore(bootcampId) })),
+  ];
+  if (quietWhenOver && units.length === 0 && orphans.length === 0) {
     return {
       ok: true,
       runId: null,
@@ -696,22 +844,21 @@ export async function runBootcampMeetingsSync(
     // A dry run reads nothing from Google: it compares with what the last live run stored.
     const calendar = dryRun || !connected.ok ? null : connected.calendar;
     if (dryRun && !preview) notes.push("The Google Meetings sync is in dry run, so nothing was made or changed on the calendar.");
-    if (upcoming.every((w) => w.guests.length === 0)) notes.push("No one in the cohort is in a class still to come.");
+    if (classWants.every((w) => w.guests.length === 0)) notes.push("No one in the cohort is in a class still to come.");
+    if (sessionsOn && sessionWanted.length === 0) notes.push("No session still to come has anyone leading or helping.");
 
-    const byKey = new Map(storedRows.map((s) => [`${s.class}|${s.day}`, s]));
     let unfinished = false;
-    for (const w of upcoming) {
+    for (const { w, stored, store } of units) {
       if (Date.now() > deadline) {
         unfinished = true;
         break;
       }
-      const stored = byKey.get(`${w.class}|${w.day}`);
       try {
         if (!stored) {
-          if (w.guests.length > 0) await createMeeting(calendar, bootcampId, w, sendUpdates, log, null);
+          if (w.guests.length > 0) await createMeeting(calendar, store, w, sendUpdates, log, null);
         } else {
-          await updateMeeting(calendar, stored, w, sendUpdates, log, (replacing) =>
-            createMeeting(calendar, bootcampId, w, sendUpdates, log, replacing),
+          await updateMeeting(calendar, store, stored, w, sendUpdates, log, (replacing) =>
+            createMeeting(calendar, store, w, sendUpdates, log, replacing),
           );
         }
       } catch (err) {
@@ -729,20 +876,24 @@ export async function runBootcampMeetingsSync(
       }
     }
 
-    for (const s of orphans) {
-      const className = MEETING_CLASS_NAMES[s.class] ?? s.class;
+    for (const o of orphans) {
       try {
         if (calendar) {
           try {
-            await calendar.call("DELETE", `${eventsPath}/${enc(s.googleEventId)}`, { query: { sendUpdates } });
+            await calendar.call("DELETE", `${eventsPath}/${enc(o.stored.googleEventId)}`, { query: { sendUpdates } });
           } catch (err) {
             if (!(err instanceof GoogleError && err.gone)) throw err;
           }
-          await db.delete(bootcampMeetings).where(eq(bootcampMeetings.id, s.id));
+          await o.remove();
         }
-        log.note({ className, day: s.day, action: "cancelled", detail: s.title });
+        log.note({ className: o.className, day: o.day, action: "cancelled", detail: o.stored.title });
       } catch (err) {
-        log.note({ className, day: s.day, action: "failed", detail: err instanceof Error ? err.message.slice(0, 500) : "Failed" });
+        log.note({
+          className: o.className,
+          day: o.day,
+          action: "failed",
+          detail: err instanceof Error ? err.message.slice(0, 500) : "Failed",
+        });
       }
     }
 
