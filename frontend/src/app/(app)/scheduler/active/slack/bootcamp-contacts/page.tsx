@@ -1,4 +1,4 @@
-/** The Extra Bootcamp Contacts. */
+/** The Extra Sales Contacts. */
 
 import { ChannelContactsPage } from "../contacts-page";
 

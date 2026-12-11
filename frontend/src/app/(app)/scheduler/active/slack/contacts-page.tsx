@@ -1,5 +1,5 @@
 /**
- * One Additional Channel Contacts list: the Extra Bootcamp Contacts, added to
+ * One Additional Channel Contacts list: the Extra Sales Contacts, added to
  * the active bootcamp's `sales-` Slack channels, or the Extra Engineer
  * Contacts, added to its `se-` ones. Each sorts, searches and pages on its own page.
  */
