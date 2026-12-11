@@ -256,22 +256,7 @@ export function BootcampMeetingsView({ settings }: { settings: BootcampMeetingsS
             disabled={disabled}
             onChange={(on) => void save({ sendUpdates: on }, "switch")}
           />
-        </div>
-        {settings.classes.map((cls) => (
-          <ClassFields
-            key={`${cls.class}:${cls.title}:${cls.description}`}
-            cls={cls}
-            canManage
-            busy={busy !== null}
-            onSave={(title, description) => void save({ classes: [{ class: cls.class, title, description }] }, "classes")}
-            onSaveTimes={(times) => void save({ classes: [{ class: cls.class, ...times }] }, "classes")}
-          />
-        ))}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5">
-          <span className="text-sm text-muted-foreground">
-            {settings.live ? "Google Meetings sync is live" : "Google Meetings sync is in dry run"}
-          </span>
-          <div className="flex flex-wrap gap-2">
+          <div className="ml-auto flex flex-wrap gap-2">
             <Button
               variant="outline"
               size="sm"
@@ -286,7 +271,7 @@ export function BootcampMeetingsView({ settings }: { settings: BootcampMeetingsS
               variant="brand"
               size="sm"
               disabled={syncing || !settings.enabled}
-              title={!settings.enabled ? "Enable Google Meetings first" : undefined}
+              title={!settings.enabled ? "Turn Auto Sync Meetings on first" : undefined}
               onClick={() => void sync(false)}
             >
               {busy === "sync" || (settings.running && busy === null) ? <Loader2 className="animate-spin" /> : <RefreshCw />}
@@ -294,6 +279,21 @@ export function BootcampMeetingsView({ settings }: { settings: BootcampMeetingsS
             </Button>
           </div>
         </div>
+        {!settings.live && (
+          <p className="px-5 py-2.5 text-sm text-muted-foreground">
+            Google Meetings sync is in dry run, so Sync now only logs what it would do.
+          </p>
+        )}
+        {settings.classes.map((cls) => (
+          <ClassFields
+            key={`${cls.class}:${cls.title}:${cls.description}`}
+            cls={cls}
+            canManage
+            busy={busy !== null}
+            onSave={(title, description) => void save({ classes: [{ class: cls.class, title, description }] }, "classes")}
+            onSaveTimes={(times) => void save({ classes: [{ class: cls.class, ...times }] }, "classes")}
+          />
+        ))}
       </motion.div>
     </motion.div>
   );
