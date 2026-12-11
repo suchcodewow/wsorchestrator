@@ -30,10 +30,9 @@ import {
 import { HEADER_ROW, LINK_ROW, Pager, PlainHeader, SortHeader, TableSearch, useRowLink } from "@/components/data-table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { INTAKE_FORM_IDS, type SlackSyncScope, type SlackSyncStatus, type SlackSyncTrigger } from "@/db/schema";
+import { type SlackSyncScope, type SlackSyncStatus, type SlackSyncTrigger } from "@/db/schema";
 import { STALLED_EVERY_REMINDERS, TEAM_CHANNEL } from "@/lib/cohorts/team-notifications-values";
 import type { IntakeCounts } from "@/lib/logistics/intake-reminders";
-import { INTAKE_FORM_LABELS } from "@/lib/logistics/intake-values";
 import type { SlackSyncSort } from "@/lib/list-specs";
 import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
@@ -346,16 +345,20 @@ export function SlackSyncView({
       )}
 
       <motion.div variants={riseChild} className="divide-y overflow-hidden rounded-2xl border bg-card shadow-sm">
-        <ConnectionRow connection={connection} />
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5">
-          <span className="flex items-center gap-2 text-sm font-medium">
-            Mode
-            {live ? <Badge>Live</Badge> : <Badge variant="secondary">Dry run</Badge>}
-          </span>
-          <Link href="/admin-settings/connectors" className="text-sm text-muted-foreground hover:text-foreground hover:underline">
-            Set on Admin Settings → External Connectors
-          </Link>
-        </div>
+        {!(connection.installation?.readable && connection.installation.missingScopes.length === 0) && (
+          <ConnectionRow connection={connection} />
+        )}
+        {!live && (
+          <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5">
+            <span className="flex items-center gap-2 text-sm font-medium">
+              Mode
+              <Badge variant="secondary">Dry run</Badge>
+            </span>
+            <Link href="/admin-settings/connectors" className="text-sm text-muted-foreground hover:text-foreground hover:underline">
+              Set on Admin Settings → External Connectors
+            </Link>
+          </div>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4 sm:flex-nowrap">
           <div className="min-w-0 space-y-0.5">
             <p className="flex items-center gap-2 text-sm font-medium">
@@ -376,19 +379,6 @@ export function SlackSyncView({
             {reminders.on ? "Turn off" : "Turn on"}
           </Button>
         </div>
-        {INTAKE_FORM_IDS.map((id) => {
-          const c = reminders.counts[id];
-          return (
-            <div key={id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
-              <span className="text-sm font-medium">{INTAKE_FORM_LABELS[id]}</span>
-              <span className="text-sm text-muted-foreground tabular-nums">
-                {c.questions === 0
-                  ? `No questions yet, so none of the ${c.asked.toLocaleString()} in the stage is reminded`
-                  : `${c.answered.toLocaleString()} of ${c.asked.toLocaleString()} answered`}
-              </span>
-            </div>
-          );
-        })}
         <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4 sm:flex-nowrap">
           <div className="min-w-0 space-y-0.5">
             <p className="flex items-center gap-2 text-sm font-medium">
@@ -396,13 +386,7 @@ export function SlackSyncView({
               Team Notifications
               {team.on ? <Badge>On</Badge> : <Badge variant="secondary">Off</Badge>}
             </p>
-            <p className="text-sm text-muted-foreground">
-              {!team.on
-                ? `Nothing is posted to #${TEAM_CHANNEL}, on the schedule or by Sync Now.`
-                : team.sentToday
-                  ? `Today's message has gone to #${TEAM_CHANNEL}; the next goes tomorrow, if anyone still needs a track or has just reached their ${STALLED_EVERY_REMINDERS}th, 10th, ... reminder.`
-                  : `Once a day, after the reminders, and with Sync Now, #${TEAM_CHANNEL} is told who needs a track and has none, and who has just been sent their ${STALLED_EVERY_REMINDERS}th, 10th, ... RSVP reminder without answering. Nothing is posted on a day with no one to name. A Training administrator's reply in the thread that tags the app, such as "@Val Stephen should be on Engineer", sets that person's track at once.`}
-            </p>
+            <p className="text-sm text-muted-foreground">Val sends notifications to #{TEAM_CHANNEL} channel.</p>
           </div>
           <Button variant="outline" className="shrink-0" disabled={busy === "team"} onClick={() => setTeam(!team.on)}>
             {busy === "team" && <Loader2 className="animate-spin" />}
