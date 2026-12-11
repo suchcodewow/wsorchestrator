@@ -384,9 +384,25 @@ const PAGES: Record<string, PageCase> = {
   },
   "/scheduler/active/channel-contacts": {
     path: () => "/scheduler/active/channel-contacts",
+    expect: (a) => (canManageTrainingSettings(a) ? { to: "/scheduler/active/channel-contacts/bootcamp" } : 404),
+  },
+  "/scheduler/active/channel-contacts/bootcamp": {
+    path: () => "/scheduler/active/channel-contacts/bootcamp",
     expect: gated(canManageTrainingSettings),
   },
-  "/scheduler/active/slack": { path: () => "/scheduler/active/slack", expect: gated(canManageTrainingSettings) },
+  "/scheduler/active/channel-contacts/engineer": {
+    path: () => "/scheduler/active/channel-contacts/engineer",
+    expect: gated(canManageTrainingSettings),
+  },
+  "/scheduler/active/slack": {
+    path: () => "/scheduler/active/slack",
+    expect: (a) => (canManageTrainingSettings(a) ? { to: "/scheduler/active/slack/configuration" } : 404),
+  },
+  "/scheduler/active/slack/configuration": {
+    path: () => "/scheduler/active/slack/configuration",
+    expect: gated(canManageTrainingSettings),
+  },
+  "/scheduler/active/slack/history": { path: () => "/scheduler/active/slack/history", expect: gated(canManageTrainingSettings) },
   "/scheduler/active/slack/<unknown>": { path: () => `/scheduler/active/slack/${MISSING}`, expect: () => 404 },
   "/evals": {
     path: () => "/evals",

@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * The Bootcamp Contacts and the Engineer Contacts: for each, a field to find
- * an employee by name, or type any email, and add them; then a page of those
- * added, searched and sorted by the database.
+ * One list of channel contacts, the Extra Bootcamp Contacts or the Extra Engineer
+ * Contacts: a field to find an employee by name, or type any email, and add
+ * them; then a page of those added, searched and sorted by the database.
  */
 
 import { useState } from "react";
@@ -13,7 +13,7 @@ import { Loader2, Trash2 } from "lucide-react";
 import { HEADER_ROW, Pager, PlainHeader, SortHeader, TableSearch } from "@/components/data-table";
 import { EmployeePicker } from "@/components/employee-picker";
 import { Button } from "@/components/ui/button";
-import { CHANNEL_CONTACT_KINDS, type ChannelContactKind } from "@/db/schema";
+import type { ChannelContactKind } from "@/db/schema";
 import type { ChannelContactSort } from "@/lib/list-specs";
 import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
@@ -55,7 +55,7 @@ const ERRORS: Record<string, string> = {
   forbidden: "Your own role changed — reload the page.",
 };
 
-export function ChannelContactsView({ q, lists }: { q: string; lists: Record<ChannelContactKind, ContactList> }) {
+export function ChannelContactsView({ kind, list }: { kind: ChannelContactKind; list: ContactList }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -84,10 +84,6 @@ export function ChannelContactsView({ q, lists }: { q: string; lists: Record<Cha
 
   return (
     <motion.div variants={staggerParent(0.05)} initial="hidden" animate="show" className="space-y-6">
-      <motion.h2 variants={riseChild} className="text-xl font-medium tracking-tight">
-        Additional Channel Contacts
-      </motion.h2>
-
       {error && (
         <motion.p variants={riseChild} role="alert" className="text-sm text-destructive">
           {error}
@@ -100,17 +96,16 @@ export function ChannelContactsView({ q, lists }: { q: string; lists: Record<Cha
       )}
 
       <motion.div variants={riseChild}>
-        <TableSearch value={q} placeholder="Search by name, email or who added them" label="Search contacts" />
+        <TableSearch value={list.query.q} placeholder="Search by name, email or who added them" label="Search contacts" />
       </motion.div>
 
-      {CHANNEL_CONTACT_KINDS.map((kind) => {
-        const { query, page, count, channels } = lists[kind];
+      {(() => {
+        const { query, page, count, channels } = list;
         const { heading, add } = HEADINGS[kind];
-        const sortProps = { sort: query.sort, dir: query.dir, prefix: kind };
+        const sortProps = { sort: query.sort, dir: query.dir };
         return (
           <motion.section key={kind} variants={riseChild} className="space-y-3">
             <div className="space-y-1">
-              <h3 className="text-lg font-medium tracking-tight">{heading}</h3>
               <p className="text-sm text-muted-foreground">
                 {channels.length > 0 ? (
                   <>
@@ -197,12 +192,12 @@ export function ChannelContactsView({ q, lists }: { q: string; lists: Record<Cha
                 </table>
               </div>
               <div className="border-t empty:hidden">
-                <Pager page={page} noun="contacts" prefix={kind} />
+                <Pager page={page} noun="contacts" />
               </div>
             </div>
           </motion.section>
         );
-      })}
+      })()}
     </motion.div>
   );
 }
