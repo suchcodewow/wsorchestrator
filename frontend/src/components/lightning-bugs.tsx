@@ -2,20 +2,30 @@
 
 /**
  * Lightning bug mode: dots that drift behind the app, each swelling and fading on its own beat and wandering at a
- * slightly different, slowly changing speed. It reads the `dark` class on <html> each frame, so a theme change repaints it at once: warm
+ * slightly different, slowly changing speed. Clicking one catches it: it leaves the sky and lands in a jar that slides up
+ * from the bottom of the screen and stays until it is clicked, which pops the lid and lets every bug out. It reads the `dark` class on <html> each frame, so a theme change repaints it at once: warm
  * glows on additive blending in dark, deeper ink-like dots in light.
  *
  * Kept cheap on purpose: each dot is one drawImage of a sprite made once per theme (no gradient per dot per frame),
  * the frame rate is capped, the pixel ratio is 1, and nothing is drawn while the tab is hidden.
  */
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { DARK_CLASS } from "@/lib/theme";
 
-const COUNT = 60;
+const COUNT = 29;
 const FRAME_MS = 1000 / 30;
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 const SPRITE = 64;
+const CATCH_RADIUS = 24;
+/** Anything a click should still reach: catching a bug never steals a click from a control. */
+const INTERACTIVE =
+  "a, button, input, select, textarea, label, summary, [role=button], [role=menuitem], [role=tab], [role=link], [contenteditable], [data-radix-popper-content-wrapper]";
+
+type Caught = { id: number; left: number; top: number; delay: number; duration: number; drift: number; path: number[] };
+
+const roam = () => (Math.random() * 2 - 1) * 14;
 
 type Palette = { rgb: string; glow: boolean; dotAlpha: number };
 
@@ -35,25 +45,27 @@ type Bug = {
   speed: number;
 };
 
-const MIN_PACE = 0.02;
-const MAX_PACE = 0.16;
+const MIN_PACE = 0.06;
+const MAX_PACE = 0.4;
 const randomPace = () => MIN_PACE + Math.random() * (MAX_PACE - MIN_PACE);
 
+function newBug(x: number, y: number): Bug {
+  const pace = randomPace();
+  return {
+    x,
+    y,
+    angle: Math.random() * Math.PI * 2,
+    pace,
+    target: pace,
+    retarget: Math.random() * 120,
+    r: Math.random() * 2 + 1.2,
+    phase: Math.random() * Math.PI * 2,
+    speed: Math.random() * 0.012 + 0.006,
+  };
+}
+
 function seed(width: number, height: number): Bug[] {
-  return Array.from({ length: COUNT }, () => {
-    const pace = randomPace();
-    return {
-      x: Math.random() * width,
-      y: Math.random() * height,
-      angle: Math.random() * Math.PI * 2,
-      pace,
-      target: pace,
-      retarget: Math.random() * 120,
-      r: Math.random() * 2 + 1.2,
-      phase: Math.random() * Math.PI * 2,
-      speed: Math.random() * 0.012 + 0.006,
-    };
-  });
+  return Array.from({ length: COUNT }, () => newBug(Math.random() * width, Math.random() * height));
 }
 
 /** One dot with its halo (dark) or a plain dot (light), drawn once and stamped for every bug. */
@@ -80,6 +92,16 @@ function makeSprite(palette: Palette): HTMLCanvasElement {
 
 export function LightningBugs() {
   const ref = useRef<HTMLCanvasElement>(null);
+  const [caught, setCaught] = useState<Caught[]>([]);
+  const [jarUp, setJarUp] = useState(false);
+  const inBrowser = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
+  const [opening, setOpening] = useState(false);
+  const jarRef = useRef<HTMLButtonElement>(null);
+  const releaseRef = useRef<(jarred: Caught[]) => void>(() => {});
 
   useEffect(() => {
     const canvas = ref.current;
@@ -92,6 +114,8 @@ export function LightningBugs() {
     let frame = 0;
     let last = 0;
     let resizeTimer: ReturnType<typeof setTimeout> | undefined;
+    let jarTimer: ReturnType<typeof setTimeout> | undefined;
+    let nextId = 0;
 
     function size() {
       canvas!.width = window.innerWidth;
@@ -152,6 +176,57 @@ export function LightningBugs() {
       if (!still) frame = requestAnimationFrame(tick);
     }
 
+    // A click on the bare page (not a control) within reach of a bug catches the nearest one.
+    const onClick = (e: MouseEvent) => {
+      if (e.target instanceof Element && e.target.closest(INTERACTIVE)) return;
+      let nearest = -1;
+      let best = CATCH_RADIUS * CATCH_RADIUS;
+      bugs.forEach((b, i) => {
+        const sq = (b.x - e.clientX) ** 2 + (b.y - e.clientY) ** 2;
+        if (sq < best) {
+          best = sq;
+          nearest = i;
+        }
+      });
+      if (nearest < 0) return;
+      bugs.splice(nearest, 1);
+      if (still) draw();
+      setCaught((c) => [
+        ...c,
+        {
+          id: nextId++,
+          left: 30 + Math.random() * 40,
+          top: 42 + Math.random() * 40,
+          drift: 9 + Math.random() * 8,
+          path: Array.from({ length: 6 }, roam),
+          delay: Math.random() * 2,
+          duration: 1.2 + Math.random() * 1.6,
+        },
+      ]);
+      // The jar stays up until it is clicked, so a catch only has to bring it up (and shut it, if it was mid-open).
+      clearTimeout(jarTimer);
+      setJarUp(true);
+      setOpening(false);
+    };
+
+    // Clicking the jar lets everything in it go: each bug takes off from where it sat in the glass.
+    releaseRef.current = (jarred) => {
+      const box = jarRef.current?.getBoundingClientRect();
+      if (!box) return;
+      for (const d of jarred) {
+        bugs.push(newBug(box.left + (d.left / 100) * box.width, box.top + (d.top / 100) * box.height));
+      }
+      setCaught([]);
+      setOpening(true);
+      if (still) draw();
+      // The lid pops off first, then the jar drops away, and the lid is put back once it is out of sight.
+      clearTimeout(jarTimer);
+      jarTimer = setTimeout(() => {
+        setJarUp(false);
+        jarTimer = setTimeout(() => setOpening(false), 600);
+      }, 450);
+    };
+
     const onResize = () => {
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(start, 200);
@@ -161,14 +236,94 @@ export function LightningBugs() {
 
     start();
     window.addEventListener("resize", onResize);
+    window.addEventListener("click", onClick);
     themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
     return () => {
       cancelAnimationFrame(frame);
       clearTimeout(resizeTimer);
+      clearTimeout(jarTimer);
       window.removeEventListener("resize", onResize);
+      window.removeEventListener("click", onClick);
       themeWatch.disconnect();
     };
   }, []);
 
-  return <canvas ref={ref} aria-hidden className="pointer-events-none fixed inset-0 -z-10 h-full w-full" />;
+  const jar = (
+    <button
+      ref={jarRef}
+      type="button"
+      aria-label="Let the lightning bugs go"
+      tabIndex={jarUp ? 0 : -1}
+      onClick={() => releaseRef.current(caught)}
+      className={`fixed bottom-0 left-1/2 z-2147483647 h-40 w-32 -translate-x-1/2 transition-transform duration-500 ease-out ${
+        jarUp ? "pointer-events-auto translate-y-0 cursor-pointer" : "pointer-events-none translate-y-full"
+      }`}
+    >
+      <svg viewBox="0 0 100 125" className="absolute inset-0 h-full w-full overflow-visible text-slate-500 dark:text-slate-300">
+        <path
+          d="M22 22 h56 v8 q8 6 8 16 v62 q0 10 -10 10 h-52 q-10 0 -10 -10 v-62 q0 -10 8 -16 z"
+          fill="currentColor"
+          fillOpacity="0.1"
+          stroke="currentColor"
+          strokeOpacity="0.7"
+          strokeWidth="2"
+        />
+        <g
+          style={{
+            transform: opening ? "translate(12px, -18px) rotate(28deg)" : "none",
+            transformOrigin: "50px 16px",
+            transition: "transform 300ms cubic-bezier(0.2, 1.4, 0.4, 1)",
+          }}
+        >
+          <rect
+            x="18"
+            y="8"
+            width="64"
+            height="16"
+            rx="3"
+            fill="currentColor"
+            fillOpacity="0.45"
+            stroke="currentColor"
+            strokeOpacity="0.8"
+            strokeWidth="2"
+          />
+          {[28, 38, 48, 58, 68, 78].map((cx) => (
+            <circle key={cx} cx={cx + 0} cy="16" r="1.8" fill="#000" fillOpacity="0.7" />
+          ))}
+        </g>
+      </svg>
+      {caught.map((d) => (
+        <span
+          key={d.id}
+          className="jar-bug absolute"
+          style={
+            {
+              left: `${d.left}%`,
+              top: `${d.top}%`,
+              animationDuration: `${d.drift}s`,
+              "--x1": `${d.path[0]}px`,
+              "--y1": `${d.path[1] * 0.8}px`,
+              "--x2": `${d.path[2]}px`,
+              "--y2": `${d.path[3] * 0.8}px`,
+              "--x3": `${d.path[4]}px`,
+              "--y3": `${d.path[5] * 0.8}px`,
+            } as React.CSSProperties
+          }
+        >
+          <span
+            className="block size-2 animate-pulse rounded-full bg-green-700/70 dark:bg-[rgb(214,232,96)] dark:shadow-[0_0_8px_3px_rgba(214,232,96,0.6)]"
+            style={{ animationDelay: `${d.delay}s`, animationDuration: `${d.duration}s` }}
+          />
+        </span>
+      ))}
+    </button>
+  );
+
+  return (
+    <>
+      <style>{`.jar-bug{animation:jar-roam 10s ease-in-out infinite}@keyframes jar-roam{0%,100%{transform:translate(0,0)}25%{transform:translate(var(--x1),var(--y1))}50%{transform:translate(var(--x2),var(--y2))}75%{transform:translate(var(--x3),var(--y3))}}`}</style>
+      <canvas ref={ref} aria-hidden className="pointer-events-none fixed inset-0 -z-10 h-full w-full" />
+      {inBrowser && createPortal(jar, document.body)}
+    </>
+  );
 }
