@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * Lightning bug mode: dots that drift behind the app, each swelling and fading on its own beat, with a faint thread
- * between near neighbours. It reads the `dark` class on <html> each frame, so a theme change repaints it at once: warm
+ * Lightning bug mode: dots that drift behind the app, each swelling and fading on its own beat and wandering at a
+ * slightly different, slowly changing speed. It reads the `dark` class on <html> each frame, so a theme change repaints it at once: warm
  * glows on additive blending in dark, deeper ink-like dots in light.
  *
  * Kept cheap on purpose: each dot is one drawImage of a sprite made once per theme (no gradient per dot per frame),
@@ -13,27 +13,42 @@ import { useEffect, useRef } from "react";
 import { DARK_CLASS } from "@/lib/theme";
 
 const COUNT = 60;
-const LINK_DISTANCE = 130;
 const FRAME_MS = 1000 / 30;
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 const SPRITE = 64;
 
-type Palette = { rgb: string; glow: boolean; dotAlpha: number; linkAlpha: number };
+type Palette = { rgb: string; glow: boolean; dotAlpha: number };
 
-const DARK: Palette = { rgb: "214, 232, 96", glow: true, dotAlpha: 0.9, linkAlpha: 0.1 };
-const LIGHT: Palette = { rgb: "52, 120, 70", glow: false, dotAlpha: 0.32, linkAlpha: 0.07 };
+const DARK: Palette = { rgb: "214, 232, 96", glow: true, dotAlpha: 0.9 };
+const LIGHT: Palette = { rgb: "52, 120, 70", glow: false, dotAlpha: 0.32 };
 
-type Bug = { x: number; y: number; vx: number; vy: number; r: number; phase: number; speed: number };
+type Bug = {
+  x: number;
+  y: number;
+  angle: number;
+  /** Current pace, easing toward `target`, which is re-rolled at random every so often. */
+  pace: number;
+  target: number;
+  retarget: number;
+  r: number;
+  phase: number;
+  speed: number;
+};
+
+const MIN_PACE = 0.02;
+const MAX_PACE = 0.16;
+const randomPace = () => MIN_PACE + Math.random() * (MAX_PACE - MIN_PACE);
 
 function seed(width: number, height: number): Bug[] {
   return Array.from({ length: COUNT }, () => {
-    const angle = Math.random() * Math.PI * 2;
-    const drift = Math.random() * 0.09 + 0.025;
+    const pace = randomPace();
     return {
       x: Math.random() * width,
       y: Math.random() * height,
-      vx: Math.cos(angle) * drift,
-      vy: Math.sin(angle) * drift,
+      angle: Math.random() * Math.PI * 2,
+      pace,
+      target: pace,
+      retarget: Math.random() * 120,
       r: Math.random() * 2 + 1.2,
       phase: Math.random() * Math.PI * 2,
       speed: Math.random() * 0.012 + 0.006,
@@ -94,13 +109,18 @@ export function LightningBugs() {
       }
       ctx!.clearRect(0, 0, w, h);
       ctx!.globalCompositeOperation = palette.glow ? "lighter" : "source-over";
-      ctx!.lineWidth = 0.6;
 
       for (let i = 0; i < bugs.length; i++) {
         const b = bugs[i];
         if (!still) {
-          b.x += b.vx;
-          b.y += b.vy;
+          if (--b.retarget <= 0) {
+            b.target = randomPace();
+            b.retarget = 40 + Math.random() * 160;
+          }
+          b.pace += (b.target - b.pace) * 0.03;
+          b.angle += (Math.random() - 0.5) * 0.12;
+          b.x += Math.cos(b.angle) * b.pace;
+          b.y += Math.sin(b.angle) * b.pace;
           b.phase += b.speed;
         }
         if (b.x < 0) b.x = w;
@@ -113,20 +133,6 @@ export function LightningBugs() {
         const span = b.r * (0.8 + 0.4 * glow) * (palette.glow ? 14 : 6.25);
         ctx!.globalAlpha = glow * palette.dotAlpha;
         ctx!.drawImage(sprite, b.x - span / 2, b.y - span / 2, span, span);
-
-        for (let j = i + 1; j < bugs.length; j++) {
-          const o = bugs[j];
-          const dx = b.x - o.x;
-          const dy = b.y - o.y;
-          const sq = dx * dx + dy * dy;
-          if (sq >= LINK_DISTANCE * LINK_DISTANCE) continue;
-          ctx!.globalAlpha = (1 - Math.sqrt(sq) / LINK_DISTANCE) * palette.linkAlpha;
-          ctx!.strokeStyle = `rgb(${palette.rgb})`;
-          ctx!.beginPath();
-          ctx!.moveTo(b.x, b.y);
-          ctx!.lineTo(o.x, o.y);
-          ctx!.stroke();
-        }
       }
       ctx!.globalAlpha = 1;
     }
