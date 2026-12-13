@@ -263,9 +263,9 @@ export function LightningBugs() {
         <path
           d="M22 22 h56 v8 q8 6 8 16 v62 q0 10 -10 10 h-52 q-10 0 -10 -10 v-62 q0 -10 8 -16 z"
           fill="currentColor"
-          fillOpacity="0.1"
+          fillOpacity="0.15"
           stroke="currentColor"
-          strokeOpacity="0.7"
+          strokeOpacity="1"
           strokeWidth="2"
         />
         <g
@@ -282,9 +282,9 @@ export function LightningBugs() {
             height="16"
             rx="3"
             fill="currentColor"
-            fillOpacity="0.45"
+            fillOpacity="0.9"
             stroke="currentColor"
-            strokeOpacity="0.8"
+            strokeOpacity="1"
             strokeWidth="2"
           />
           {[28, 38, 48, 58, 68, 78].map((cx) => (
