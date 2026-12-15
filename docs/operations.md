@@ -160,7 +160,8 @@ reaper and the workshop scheduler are Cloud Run jobs with a Cloud Scheduler
 job each (`tf-reaper-trigger`, `tf-scheduler-trigger`), and their schedule is
 set in Terraform. The app's own jobs (the HiBob sync, with the cohort Slack
 sync and intake reminders after it; the Google Meetings sync; the Canary
-Wire's pull) have one Cloud Scheduler job between them, `timed-jobs-tick`,
+Wire's pull; Val's Monday 8 AM weekly digest, which messages only the
+addresses in `DIGEST_RECIPIENTS` in `lib/weekly-digest.ts`) have one Cloud Scheduler job between them, `timed-jobs-tick`,
 which calls `/api/settings/timed-jobs/tick` every five minutes with an OIDC
 token for the scheduler service account. The app starts whichever has fallen
 due on the schedule kept in `timed_jobs` (set on the tab; the registry's

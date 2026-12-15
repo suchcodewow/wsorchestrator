@@ -140,6 +140,17 @@ export const TIMED_JOBS: readonly TimedJobDef[] = [
     resource: TICK_RESOURCE,
     offWarning: "A reply Slack fails to deliver at once goes unanswered while this is off.",
   },
+  {
+    key: "weekly-digest",
+    name: "Weekly digest",
+    summary:
+      'Sends Val\'s "what I did last week" message, one sentence for each area (HiBob, Slack, meetings, events, anything failing), as a direct message to the one person it is set up for, for now; a dry run while the Slack sync is.',
+    cron: "0 8 * * 1",
+    timeZone: "America/New_York",
+    schedule: "Mondays at 8:00 AM Eastern",
+    via: "dispatcher",
+    resource: TICK_RESOURCE,
+  },
 ];
 
 export function timedJobDef(key: string): TimedJobDef | undefined {
