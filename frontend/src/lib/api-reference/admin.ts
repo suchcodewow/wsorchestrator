@@ -1429,7 +1429,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         access: "platform",
         token: true,
         notes:
-          "On Admin Settings → External Connectors, beside the Google account, as Silent / Email Invites, and silent until someone changes it. Silent sends every calendar write with sendUpdates=none, so a guest finds the invite on their calendar without an email. Email Invites sends each invite change, and each Zoom link rewrite, with sendUpdates=all, so Google emails every guest on the event as it does for any edit; the old form's cancellations stay silent. It takes effect on the next sync, and only on a live one: a dry run changes no invite.",
+          "On Admin Settings → External Connectors, beside the Google account, as Silent / Email Invites, and silent until someone changes it. Silent sends every calendar write with sendUpdates=none, so a guest finds the invite on their calendar without an email. Email Invites sends each invite change with sendUpdates=all, so Google emails every guest on the event as it does for any edit; a Zoom link rewrite and the old form's cancellations stay silent either way. It takes effect on the next sync, and only on a live one: a dry run changes no invite.",
         body: {
           kind: "json",
           fields: [{ name: "email", type: "boolean", required: true, note: "true for Email Invites, false for Silent" }],

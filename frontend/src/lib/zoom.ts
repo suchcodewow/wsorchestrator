@@ -220,6 +220,21 @@ export function alternativeHostsOf(meeting: Pick<ZoomMeeting, "settings">): stri
     .filter(Boolean);
 }
 
+/**
+ * Whether Zoom's refusal of a read of a meeting means it is not the connected
+ * user's: Zoom answers a meeting someone else hosts as missing or not theirs.
+ * A refusal about the token or its scopes is not that, and is no reason to
+ * make a second meeting, with one exception: a user-level app that holds every
+ * scope the sync asks for (`scopesGranted`) is answered "Invalid access token,
+ * does not contain permissions:[User:Read]" with a 400 for a meeting outside
+ * its own account, so for that one answer the scopes cannot be the cause.
+ */
+export function meetingNotOurs(err: unknown, scopesGranted: boolean): boolean {
+  if (!(err instanceof ZoomError) || ![400, 403, 404].includes(err.status)) return false;
+  if (!/scope|token/i.test(err.message)) return true;
+  return scopesGranted && err.status === 400 && /does not contain permissions:\[User:Read\]/i.test(err.message);
+}
+
 export function getMeeting(zoom: ZoomClient, id: string): Promise<ZoomMeeting> {
   return zoom.call<ZoomMeeting>("GET", `/meetings/${encodeURIComponent(id)}`);
 }

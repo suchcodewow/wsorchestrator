@@ -9,6 +9,7 @@ import {
   createMeeting,
   exchangeCode,
   grantedScopes,
+  meetingNotOurs,
   refreshTokens,
   setAlternativeHosts,
   zoomClient,
@@ -140,4 +141,28 @@ test("a meeting's alternative hosts are read lowercased, however Zoom separates 
     "c@harness.io",
   ]);
   assert.deepEqual(alternativeHostsOf({}), []);
+});
+
+test("a meeting someone else hosts is told apart from a token that cannot read it", () => {
+  const own = new ZoomError(
+    400,
+    4711,
+    "Zoom GET /meetings/1 answered 400: Invalid access token, does not contain permissions:[User:Read].",
+  );
+  assert.equal(meetingNotOurs(new ZoomError(404, 3001, "Zoom GET /meetings/1 answered 404: Meeting does not exist."), true), true);
+  assert.equal(meetingNotOurs(new ZoomError(400, null, "Zoom GET /meetings/1 answered 400: Meeting is not yours."), false), true);
+  // With every scope granted, the one answer Zoom gives for another user's meeting is read as that.
+  assert.equal(meetingNotOurs(own, true), true);
+  // Without them, or for any other token trouble, no second meeting is made.
+  assert.equal(meetingNotOurs(own, false), false);
+  const missing = new ZoomError(
+    400,
+    4711,
+    "Zoom GET /meetings/1 answered 400: Invalid access token, does not contain scopes:[meeting:read:meeting]",
+  );
+  assert.equal(meetingNotOurs(missing, true), false, "a named missing scope is still a reason to make nothing");
+  assert.equal(meetingNotOurs(new ZoomError(401, 124, "Zoom GET /meetings/1 answered 401: Invalid access token."), true), false);
+  assert.equal(meetingNotOurs(new ZoomError(400, 4711, "Zoom GET /meetings/1 answered 400: Invalid token."), true), false);
+  assert.equal(meetingNotOurs(new ZoomError(500, null, "boom"), true), false);
+  assert.equal(meetingNotOurs(new Error("x"), true), false);
 });
