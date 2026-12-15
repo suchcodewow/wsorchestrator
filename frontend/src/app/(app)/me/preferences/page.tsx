@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { auth, signInPath } from "@/auth";
+import { accessBadges } from "@/lib/roles";
 import { getUserPreferences } from "@/lib/user-preferences";
 import { chosenNameOnRecord } from "@/lib/evals/chosen-names";
 import { PreferencesView } from "./preferences-view";
@@ -12,6 +13,18 @@ export default async function PreferencesPage() {
 
   const email = session.user.email;
   const preferred = email ? await chosenNameOnRecord(email) : null;
-  const { lightningBugMode } = await getUserPreferences();
-  return <PreferencesView initialName={preferred ?? ""} initialLightningBugMode={lightningBugMode} />;
+  const { lightningBugMode, themePreference } = await getUserPreferences();
+  return (
+    <PreferencesView
+      profile={{
+        name: session.user.name ?? null,
+        email: email ?? "",
+        image: session.user.image ?? null,
+        badges: accessBadges(session.user.access),
+      }}
+      initialName={preferred ?? ""}
+      initialLightningBugMode={lightningBugMode}
+      initialTheme={themePreference}
+    />
+  );
 }

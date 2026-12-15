@@ -9,7 +9,6 @@ import { PanelLeftClose, PanelLeftOpen, Settings, Star } from "lucide-react";
 import { useFavoriteTabs } from "@/components/favorite-tabs";
 import { UserMenu, type Impersonator } from "@/components/user-menu";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import type { ThemePreference } from "@/db/schema";
 import type { BuildInfo } from "@/lib/build-info";
 import { favoriteIcon } from "@/lib/favorite-icons";
 import { isNavItemActive, visibleSections, type NavItem } from "@/lib/nav";
@@ -23,7 +22,6 @@ export function AppSidebar({
   image,
   access,
   hiddenPages,
-  initialTheme,
   build,
   impersonator,
   defaultCollapsed,
@@ -36,7 +34,6 @@ export function AppSidebar({
   access: Access;
   /** Hrefs an administrator has hidden from the sidebar for everyone. */
   hiddenPages: string[];
-  initialTheme: ThemePreference;
   build: BuildInfo;
   impersonator: Impersonator | null;
   defaultCollapsed: boolean;
@@ -129,7 +126,6 @@ export function AppSidebar({
             email={email}
             image={image}
             access={access}
-            initialTheme={initialTheme}
             build={build}
             impersonator={impersonator}
             signOutAction={signOutAction}

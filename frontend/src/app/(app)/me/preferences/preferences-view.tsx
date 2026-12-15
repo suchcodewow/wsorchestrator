@@ -2,13 +2,49 @@
 
 /** The preferences a person sets for themselves; for now, whether page tours play for them again. */
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2 } from "lucide-react";
+import { Laptop, Loader2, Moon, ShieldCheck, Sun, type LucideIcon } from "lucide-react";
+import { Avatar } from "@/components/avatar";
 import { Button } from "@/components/ui/button";
 import { FloatingField } from "@/components/ui/floating-field";
+import { THEME_PREFERENCES, type ThemePreference } from "@/db/schema";
+import { applyTheme } from "@/lib/theme";
+import { cn } from "@/lib/utils";
+import { setThemePreference } from "@/lib/user-settings";
 
-export function PreferencesView({ initialName, initialLightningBugMode }: { initialName: string; initialLightningBugMode: boolean }) {
+const THEME_OPTIONS: { value: ThemePreference; label: string; Icon: LucideIcon }[] = [
+  { value: "light", label: "Light", Icon: Sun },
+  { value: "dark", label: "Dark", Icon: Moon },
+  { value: "system", label: "System default", Icon: Laptop },
+];
+
+/** Who the account is, as the account menu shows it: read only here. */
+export type Profile = { name: string | null; email: string; image: string | null; badges: string[] };
+
+export function PreferencesView({
+  profile,
+  initialName,
+  initialLightningBugMode,
+  initialTheme,
+}: {
+  profile: Profile;
+  initialName: string;
+  initialLightningBugMode: boolean;
+  initialTheme: ThemePreference;
+}) {
+  const [theme, setTheme] = useState<ThemePreference>(initialTheme);
+  const [, startTransition] = useTransition();
+
+  function chooseTheme(preference: ThemePreference) {
+    if (!THEME_PREFERENCES.includes(preference)) return;
+    setTheme(preference);
+    applyTheme(preference);
+    startTransition(() => {
+      void setThemePreference(preference);
+    });
+  }
+
   const router = useRouter();
   const [bugs, setBugs] = useState(initialLightningBugMode);
   const [bugsError, setBugsError] = useState<string | null>(null);
@@ -81,6 +117,48 @@ export function PreferencesView({ initialName, initialLightningBugMode }: { init
 
   return (
     <div className="divide-y rounded-2xl border bg-card lg:w-1/2">
+      <div className="flex items-center gap-3 px-5 py-3">
+        <Avatar name={profile.name} email={profile.email} image={profile.image} className="size-10" />
+        <div className="min-w-0 text-sm">
+          <span className="block truncate font-medium">{profile.name ?? profile.email}</span>
+          {profile.name && <span className="block truncate text-xs text-muted-foreground">{profile.email}</span>}
+          {profile.badges.length > 0 && (
+            <span className="mt-1.5 flex flex-wrap gap-1">
+              {profile.badges.map((badge) => (
+                <span
+                  key={badge}
+                  className="inline-flex items-center gap-1 rounded-full bg-brand/10 px-2 py-0.5 text-[11px] font-medium text-brand"
+                >
+                  <ShieldCheck className="size-3" />
+                  {badge}
+                </span>
+              ))}
+            </span>
+          )}
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5">
+        <span className="text-sm font-medium">Appearance</span>
+        <div role="radiogroup" aria-label="Appearance" className="flex items-center gap-0.5 rounded-lg bg-muted p-0.5">
+          {THEME_OPTIONS.map(({ value, label, Icon }) => (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={theme === value}
+              aria-label={label}
+              title={label}
+              onClick={() => chooseTheme(value)}
+              className={cn(
+                "flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground [&_svg]:size-4",
+                theme === value && "bg-background text-foreground shadow-sm",
+              )}
+            >
+              <Icon />
+            </button>
+          ))}
+        </div>
+      </div>
       <div className="flex flex-wrap items-center gap-3 px-5 py-2.5">
         <div className="flex items-center gap-2">
           <FloatingField
