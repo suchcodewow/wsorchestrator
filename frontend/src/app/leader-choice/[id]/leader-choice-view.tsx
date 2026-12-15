@@ -12,7 +12,7 @@
  * scrolling.
  */
 
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Loader2, Save, Undo2 } from "lucide-react";
 import type { LeaderChoice } from "@/db/schema";
 import { PillSwitch } from "@/components/pill-switch";
@@ -216,13 +216,30 @@ export function LeaderChoiceView({
   }
 
   const tracks = summary.tracks;
-  const columns = useMemo(() => `minmax(14rem,1fr) repeat(${tracks.length}, ${TRACK_REM}rem)`, [tracks.length]);
+  // The table of columns needs this much room; narrower than that (a phone), each person stacks their tracks instead.
+  const frame = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState<number | null>(null);
+  useEffect(() => {
+    const el = frame.current;
+    if (!el) return;
+    const measure = () => setWidth(el.clientWidth);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const needRem = NAME_REM + tracks.length * (TRACK_REM + GAP_REM) + PAD_REM;
+  const wide = width !== null && width >= needRem * 16;
+  const columns = useMemo(
+    () => (wide ? `minmax(${NAME_REM}rem,1fr) repeat(${tracks.length}, ${TRACK_REM}rem)` : "minmax(0,1fr)"),
+    [wide, tracks.length],
+  );
   const rootLevel = levels.get(root);
 
   /** `under`'s direct reports and, below each one open, theirs; `path` is everyone above them, from the leader down. */
   function renderLevel(under: string, depth: number, path: string[]): React.ReactNode {
     const level = levels.get(under);
-    if (!level) return <LoadingRow depth={depth} columns={columns} />;
+    if (!level) return <LoadingRow depth={depth} columns={columns} wide={wide} />;
     return (
       <>
         {level.rows.map((row) => (
@@ -231,6 +248,7 @@ export function LeaderChoiceView({
               row={row}
               depth={depth}
               columns={columns}
+              wide={wide}
               path={path}
               tracks={tracks}
               open={open.has(row.email)}
@@ -245,28 +263,59 @@ export function LeaderChoiceView({
           </Fragment>
         ))}
         {level.rows.length === 0 && !level.loading && depth > 0 && (
-          <div className="px-5 py-2.5 text-sm text-muted-foreground" style={{ paddingLeft: `${1.25 + depth * 1.5}rem` }}>
+          <div
+            className="px-3 py-2.5 text-sm text-muted-foreground sm:px-5"
+            style={{ paddingLeft: `${(wide ? 1.25 : 0.75) + depth * (wide ? 1.5 : 1)}rem` }}
+          >
             {unselected ? "Nobody here is waiting on you." : "Nobody reports to them."}
           </div>
         )}
         {level.hasMore && (
-          <div className="px-5 py-2" style={{ paddingLeft: `${1.25 + depth * 1.5}rem` }}>
+          <div className="px-3 py-2 sm:px-5" style={{ paddingLeft: `${(wide ? 1.25 : 0.75) + depth * (wide ? 1.5 : 1)}rem` }}>
             <Button type="button" variant="ghost" size="sm" disabled={level.loading} onClick={() => void load(under, level.page + 1)}>
               {level.loading && <Loader2 className="animate-spin" />}
               Show more
             </Button>
           </div>
         )}
-        {level.loading && level.rows.length === 0 && <LoadingRow depth={depth} columns={columns} />}
+        {level.loading && level.rows.length === 0 && <LoadingRow depth={depth} columns={columns} wide={wide} />}
       </>
+    );
+  }
+
+  /** One "All" button: everyone the leader decides on `track` set to `choice`. */
+  function allButton({
+    track,
+    choice,
+    label = "All",
+  }: {
+    track: { id: string; name: string };
+    choice: { id: LeaderChoice; label: string };
+    label?: string;
+  }) {
+    const picked = [...below].reverse().find((b) => b.trackId === track.id && b.under === root)?.choice;
+    return (
+      <button
+        type="button"
+        disabled={locked}
+        aria-pressed={picked === choice.id}
+        aria-label={`Set everyone${tracks.length > 1 ? ` on ${track.name}` : ""} to ${choice.label}`}
+        onClick={() => chooseBelow(root, [], track.id, choice.id)}
+        className={cn(
+          "rounded-md border px-2 py-0.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50",
+          picked === choice.id && "border-amber-500/60 bg-amber-500/15 text-amber-700 dark:text-amber-300",
+        )}
+      >
+        {label}
+      </button>
     );
   }
 
   return (
     <TooltipProvider>
-      <div className="space-y-5">
+      <div ref={frame} className="space-y-5">
         <div className="space-y-1">
-          <h1 className="text-2xl font-semibold tracking-tight">{summary.eventName}</h1>
+          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">{summary.eventName}</h1>
           <p className="text-sm text-muted-foreground">
             {pendingCount === 0
               ? `Everyone in ${onBehalfOf ? "their" : "your"} org is decided`
@@ -286,7 +335,7 @@ export function LeaderChoiceView({
         <div>
           {/* Save and the column labels stay in view however far down the org a leader scrolls. */}
           <div className="sticky top-14 z-30 rounded-t-2xl border bg-card">
-            <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5 sm:px-5">
               <label className="flex items-center gap-2.5 text-sm font-medium">
                 Unselected only
                 <PillSwitch
@@ -309,53 +358,54 @@ export function LeaderChoiceView({
                 </Button>
               </div>
             </div>
-            <div
-              className="relative grid items-end gap-3 px-5 py-2.5 text-xs font-medium text-muted-foreground"
-              style={{ gridTemplateColumns: columns }}
-            >
-              <TrackDividers count={tracks.length} />
-              <span>{summary.leader.fullName}&apos;s org</span>
-              {tracks.map((t) => (
-                <div key={t.id} className="grid gap-1">
-                  {tracks.length > 1 && <span className="truncate text-center text-foreground">{t.name}</span>}
-                  <div className="grid grid-cols-3 text-center">
-                    {CHOICES.map((c) => (
-                      <span key={c.id}>{c.label}</span>
-                    ))}
+            {wide && (
+              <div
+                className="relative grid items-end gap-3 px-5 py-2.5 text-xs font-medium text-muted-foreground"
+                style={{ gridTemplateColumns: columns }}
+              >
+                <TrackDividers count={tracks.length} />
+                <span>{summary.leader.fullName}&apos;s org</span>
+                {tracks.map((t) => (
+                  <div key={t.id} className="grid gap-1">
+                    {tracks.length > 1 && <span className="truncate text-center text-foreground">{t.name}</span>}
+                    <div className="grid grid-cols-3 text-center">
+                      {CHOICES.map((c) => (
+                        <span key={c.id}>{c.label}</span>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              ))}
-              <span className="self-center">Everyone</span>
-              {tracks.map((t) => {
-                const picked = [...below].reverse().find((b) => b.trackId === t.id && b.under === root)?.choice;
-                return (
+                ))}
+                <span className="self-center">Everyone</span>
+                {tracks.map((t) => (
                   <div key={t.id} className="grid grid-cols-3 justify-items-center">
                     {CHOICES.map((c) => (
-                      <button
-                        key={c.id}
-                        type="button"
-                        disabled={locked}
-                        aria-pressed={picked === c.id}
-                        aria-label={`Set everyone${tracks.length > 1 ? ` on ${t.name}` : ""} to ${c.label}`}
-                        onClick={() => chooseBelow(root, [], t.id, c.id)}
-                        className={cn(
-                          "rounded-md border px-2 py-0.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50",
-                          picked === c.id && "border-amber-500/60 bg-amber-500/15 text-amber-700 dark:text-amber-300",
-                        )}
-                      >
-                        All
-                      </button>
+                      <Fragment key={c.id}>{allButton({ track: t, choice: c })}</Fragment>
                     ))}
                   </div>
-                );
-              })}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
           <div className="relative rounded-b-2xl border border-t-0 bg-card shadow-sm">
-            <TrackDividers count={tracks.length} />
+            {wide && <TrackDividers count={tracks.length} />}
+            {!wide && (
+              <div className="space-y-2 border-b px-3 py-2.5">
+                <div className="text-xs font-medium text-muted-foreground">Set everyone</div>
+                {tracks.map((t) => (
+                  <div key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                    {tracks.length > 1 && <span className="w-16 shrink-0 truncate text-xs font-medium">{t.name}</span>}
+                    <div className="flex flex-wrap gap-1.5">
+                      {CHOICES.map((c) => (
+                        <Fragment key={c.id}>{allButton({ track: t, choice: c, label: c.label })}</Fragment>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
             <div>
               {rootLevel && rootLevel.rows.length === 0 && !rootLevel.loading ? (
-                <div className="px-5 py-8 text-center text-sm text-muted-foreground">
+                <div className="px-3 py-8 text-center text-sm text-muted-foreground sm:px-5">
                   {unselected ? "Nobody in your org is waiting on you." : "Nobody reports to you."}
                 </div>
               ) : (
@@ -371,6 +421,7 @@ export function LeaderChoiceView({
 
 /** Each track's column is 13.5rem wide, with the rows' 0.75rem gap between columns and 1.25rem padding at the right. */
 const TRACK_REM = 13.5;
+const NAME_REM = 14;
 const GAP_REM = 0.75;
 const PAD_REM = 1.25;
 
@@ -384,9 +435,12 @@ function TrackDividers({ count }: { count: number }) {
   });
 }
 
-function LoadingRow({ depth, columns }: { depth: number; columns: string }) {
+function LoadingRow({ depth, columns, wide }: { depth: number; columns: string; wide: boolean }) {
   return (
-    <div className="grid px-5 py-2.5" style={{ gridTemplateColumns: columns, paddingLeft: `${1.25 + depth * 1.5}rem` }}>
+    <div
+      className="grid px-3 py-2.5 sm:px-5"
+      style={{ gridTemplateColumns: columns, paddingLeft: `${(wide ? 1.25 : 0.75) + depth * (wide ? 1.5 : 1)}rem` }}
+    >
       <Loader2 className="size-4 animate-spin text-muted-foreground" />
     </div>
   );
@@ -396,6 +450,7 @@ function PersonRow({
   row,
   depth,
   columns,
+  wide,
   path,
   tracks,
   open,
@@ -409,6 +464,8 @@ function PersonRow({
   row: LeaderOrgRow;
   depth: number;
   columns: string;
+  /** Whether the tracks sit in columns beside the name, or under it. */
+  wide: boolean;
   /** Everyone above them, from the leader down. */
   path: string[];
   tracks: { id: string; name: string }[];
@@ -423,8 +480,8 @@ function PersonRow({
   // Only tracks where setting the whole team reaches someone: not a nearer leader's branch, nor anyone uninvited.
   const teamTracks = tracks.filter((t) => row.slots.find((s) => s.trackId === t.id)?.decidesBelow);
   return (
-    <div className="grid items-center gap-3 px-5 py-2" style={{ gridTemplateColumns: columns }}>
-      <div className="flex min-w-0 items-center gap-1.5" style={{ paddingLeft: `${depth * 1.5}rem` }}>
+    <div className={cn("grid items-center gap-3 px-3 py-2 sm:px-5", !wide && "gap-y-1.5")} style={{ gridTemplateColumns: columns }}>
+      <div className="flex min-w-0 items-center gap-1.5" style={{ paddingLeft: `${depth * (wide ? 1.5 : 1)}rem` }}>
         {row.reports > 0 ? (
           <button
             type="button"
@@ -439,7 +496,7 @@ function PersonRow({
           <span className="w-5 shrink-0" />
         )}
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <span className="truncate text-sm font-medium">{row.fullName}</span>
             {row.pendingBelow > 0 && (
               <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs text-amber-700 tabular-nums dark:text-amber-300">
@@ -482,7 +539,7 @@ function PersonRow({
       </div>
       {row.slots.map((slot) => {
         // Not invited to this track: nothing to choose, so the cell stays empty.
-        if (!slot.invited) return <span key={slot.trackId} aria-label="Not invited" />;
+        if (!slot.invited) return wide ? <span key={slot.trackId} aria-label="Not invited" /> : null;
         const readOnly = locked || !slot.decides || row.setByStaff;
         const edit = edits.get(keyOf(slot.trackId, row.email));
         // Everyone below someone above them reaches them only where this leader may choose for them.
@@ -499,23 +556,44 @@ function PersonRow({
                 ? `${slot.decidedBy} decides for them.`
                 : "Not yours to decide."
               : "This event is complete, so choices can no longer change.";
-        const group = (
+        const radio = (c: { id: LeaderChoice; label: string }) => (
+          <input
+            key={c.id}
+            type="radio"
+            name={keyOf(slot.trackId, row.email)}
+            aria-label={c.label}
+            checked={shown === c.id}
+            disabled={readOnly}
+            onChange={() => onChoose(row, slot, c.id, path)}
+            className={cn(
+              // A greyed-out choice lets the pointer through, so hovering it reaches the popup saying why.
+              "size-4 cursor-pointer accent-primary disabled:pointer-events-none disabled:opacity-50",
+              changed && "accent-amber-500",
+            )}
+          />
+        );
+        const group = wide ? (
           <div role="radiogroup" aria-label={`${row.fullName}`} className="grid grid-cols-3 justify-items-center">
+            {CHOICES.map(radio)}
+          </div>
+        ) : (
+          // Under the name, each track on its own line with its choices spelled out beside their buttons.
+          <div
+            role="radiogroup"
+            aria-label={`${row.fullName}${tracks.length > 1 ? ` on ${tracks.find((t) => t.id === slot.trackId)?.name}` : ""}`}
+            className="flex flex-wrap items-center gap-x-4 gap-y-1"
+            style={{ paddingLeft: `${depth + 1.75}rem` }}
+          >
+            {tracks.length > 1 && (
+              <span className="w-16 shrink-0 truncate text-xs font-medium text-muted-foreground">
+                {tracks.find((t) => t.id === slot.trackId)?.name}
+              </span>
+            )}
             {CHOICES.map((c) => (
-              <input
-                key={c.id}
-                type="radio"
-                name={keyOf(slot.trackId, row.email)}
-                aria-label={c.label}
-                checked={shown === c.id}
-                disabled={readOnly}
-                onChange={() => onChoose(row, slot, c.id, path)}
-                className={cn(
-                  // A greyed-out choice lets the pointer through, so hovering it reaches the popup saying why.
-                  "size-4 cursor-pointer accent-primary disabled:pointer-events-none disabled:opacity-50",
-                  changed && "accent-amber-500",
-                )}
-              />
+              <label key={c.id} className="flex items-center gap-1.5 py-1 text-xs">
+                {radio(c)}
+                {c.label}
+              </label>
             ))}
           </div>
         );

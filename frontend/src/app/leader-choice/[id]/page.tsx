@@ -47,7 +47,7 @@ export default async function LeaderChoicePage({
     <div className="relative min-h-screen">
       <AmbientBackdrop className="fixed inset-0 -z-10" />
       <SiteHeader session={session} width={SHELL} />
-      <main className={`relative mx-auto ${SHELL} px-6 py-10`}>
+      <main className={`relative mx-auto ${SHELL} px-3 py-6 sm:px-6 sm:py-10`}>
         {summary && org?.ok ? (
           <LeaderChoiceView
             summary={summary}
