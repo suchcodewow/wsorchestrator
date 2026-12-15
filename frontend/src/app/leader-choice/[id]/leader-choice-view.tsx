@@ -52,6 +52,9 @@ type Below = { under: string; trackId: string; choice: LeaderChoice; path: strin
 const coveringOf = (below: Below[], trackId: string, path: string[]) =>
   [...below].reverse().find((b) => b.trackId === trackId && path.includes(b.under));
 
+/** One track's choices put on another, for everyone the leader decides on the second, saved or not yet on screen. */
+type Copy = { from: string; to: string };
+
 /** What a slot shows before any change here: the saved choice, else where the rules put them. */
 const savedOf = (slot: LeaderSlot): LeaderChoice | null => slot.choice ?? (slot.rule === "ignored" ? null : slot.rule);
 
@@ -77,7 +80,8 @@ export function LeaderChoiceView({
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [edits, setEdits] = useState<Map<string, Edit>>(new Map());
   const [below, setBelow] = useState<Below[]>([]);
-  const changes = edits.size + below.length;
+  const [copies, setCopies] = useState<Copy[]>([]);
+  const changes = edits.size + below.length + copies.length;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -119,8 +123,8 @@ export function LeaderChoiceView({
 
   function choose(row: LeaderOrgRow, slot: LeaderSlot, choice: LeaderChoice, path: string[]) {
     const key = keyOf(slot.trackId, row.email);
-    // Without a choice of its own, a slot shows what everyone below someone above it was set to, or what was saved.
-    const otherwise = coveringOf(below, slot.trackId, path)?.choice ?? slot.choice;
+    // Without a choice of its own, a slot shows what a copy onto it or everyone below someone above it was set to, or what was saved.
+    const otherwise = resolve(row, slot.trackId, path, true).value;
     setEdits((m) => {
       const next = new Map(m);
       if (otherwise === choice) next.delete(key);
@@ -138,6 +142,43 @@ export function LeaderChoiceView({
     setEdits((m) => new Map([...m].filter(([, e]) => e.trackId !== trackId || !e.path.includes(under))));
   }
 
+  /** Puts `from`'s choices on `to` for everyone, replacing what was picked for `to` here, until a pick made after it. */
+  function copyTrack(from: string, to: string) {
+    setCopies((list) => [...list.filter((c) => c.to !== to && !(c.from === to && c.to === from)), { from, to }]);
+    setEdits((m) => new Map([...m].filter(([, e]) => e.trackId !== to)));
+    setBelow((list) => list.filter((b) => b.trackId !== to));
+  }
+
+  /**
+   * What `row` shows on a track and whether that is a change from what is saved: their own pick here, else what everyone
+   * below someone above them was set to, else what a copy onto the track brings from another, else what was saved.
+   * `plain` leaves out their own pick, for what it would fall back to.
+   */
+  function resolve(
+    row: LeaderOrgRow,
+    trackId: string,
+    path: string[],
+    plain = false,
+    seen: string[] = [],
+  ): { value: LeaderChoice | null; changed: boolean } {
+    const slot = row.slots.find((s) => s.trackId === trackId);
+    if (!slot) return { value: null, changed: false };
+    const readOnly = locked || !slot.decides || row.setByStaff;
+    if (!plain && !readOnly) {
+      const edit = edits.get(keyOf(trackId, row.email));
+      if (edit) return { value: edit.choice, changed: true };
+    }
+    // Picking for a whole team after a copy onto the track beats the copy for them, as on the server.
+    const covering = readOnly ? undefined : coveringOf(below, trackId, path);
+    if (covering) return { value: covering.choice, changed: true };
+    const copy = readOnly ? undefined : copies.find((c) => c.to === trackId && !seen.includes(c.from));
+    if (copy) {
+      const copied = resolve(row, copy.from, path, false, [...seen, trackId]).value;
+      if (copied) return { value: copied, changed: true };
+    }
+    return { value: plain ? slot.choice : savedOf(slot), changed: false };
+  }
+
   /** Puts back every choice made since the last save, as the page was before. */
   async function revert() {
     const yes = await confirmDialog({
@@ -149,6 +190,7 @@ export function LeaderChoiceView({
     if (!yes) return;
     setEdits(new Map());
     setBelow([]);
+    setCopies([]);
   }
 
   function toggle(email: string) {
@@ -171,19 +213,20 @@ export function LeaderChoiceView({
         body: JSON.stringify({
           choices: [...edits.values()].map(({ email, trackId, choice }) => ({ email, trackId, choice })),
           below: below.map(({ under, trackId, choice }) => ({ under, trackId, choice })),
+          copy: copies,
           dryRun,
         }),
       });
     try {
       // Picking for whole teams reaches people not on screen, so say how many before saving.
-      if (below.length > 0) {
+      if (below.length > 0 || copies.length > 0) {
         const preview = await put(true);
         const counted = await preview.json().catch(() => null);
         if (preview.ok) {
           const n = counted.people as number;
           const yes = await confirmDialog({
             title: `Save choices for ${n} ${n === 1 ? "person" : "people"}?`,
-            description: "That counts everyone in the teams you picked for at once, including people not opened on this page.",
+            description: "That counts everyone in the teams and tracks you picked for at once, including people not opened on this page.",
             confirmLabel: "Save",
           });
           if (!yes) return;
@@ -206,6 +249,7 @@ export function LeaderChoiceView({
       }
       setEdits(new Map());
       setBelow([]);
+      setCopies([]);
       setPendingCount(body.pending);
       reloadAll(unselected);
     } catch {
@@ -253,8 +297,7 @@ export function LeaderChoiceView({
               tracks={tracks}
               open={open.has(row.email)}
               locked={locked}
-              edits={edits}
-              below={below}
+              resolve={resolve}
               onToggle={() => toggle(row.email)}
               onChoose={choose}
               onChooseBelow={chooseBelow}
@@ -280,6 +323,29 @@ export function LeaderChoiceView({
         )}
         {level.loading && level.rows.length === 0 && <LoadingRow depth={depth} columns={columns} wide={wide} />}
       </>
+    );
+  }
+
+  /** "Copy all →": puts `track`'s choices on the next track for everyone, folded away or not. */
+  function copyButton(track: { id: string; name: string }, label: string) {
+    const next = tracks[tracks.findIndex((t) => t.id === track.id) + 1];
+    if (!next) return null;
+    const active = copies.some((c) => c.from === track.id && c.to === next.id);
+    return (
+      <button
+        type="button"
+        disabled={locked}
+        aria-pressed={active}
+        aria-label={`Copy every choice on ${track.name} to ${next.name}, for everyone, including anyone not opened here`}
+        title={`Copy ${track.name}'s choices to ${next.name} for everyone; anyone ${next.name} doesn't invite or you don't decide there is left out`}
+        onClick={() => copyTrack(track.id, next.id)}
+        className={cn(
+          "rounded-md border px-2 py-0.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50",
+          active && "border-amber-500/60 bg-amber-500/15 text-amber-700 dark:text-amber-300",
+        )}
+      >
+        {label}
+      </button>
     );
   }
 
@@ -367,7 +433,12 @@ export function LeaderChoiceView({
                 <span>{summary.leader.fullName}&apos;s org</span>
                 {tracks.map((t) => (
                   <div key={t.id} className="grid gap-1">
-                    {tracks.length > 1 && <span className="truncate text-center text-foreground">{t.name}</span>}
+                    {tracks.length > 1 && (
+                      <div className="flex items-center justify-center gap-2">
+                        <span className="truncate text-foreground">{t.name}</span>
+                        {copyButton(t, "Copy all →")}
+                      </div>
+                    )}
                     <div className="grid grid-cols-3 text-center">
                       {CHOICES.map((c) => (
                         <span key={c.id}>{c.label}</span>
@@ -398,6 +469,7 @@ export function LeaderChoiceView({
                       {CHOICES.map((c) => (
                         <Fragment key={c.id}>{allButton({ track: t, choice: c, label: c.label })}</Fragment>
                       ))}
+                      {copyButton(t, "Copy all →")}
                     </div>
                   </div>
                 ))}
@@ -455,8 +527,7 @@ function PersonRow({
   tracks,
   open,
   locked,
-  edits,
-  below,
+  resolve,
   onToggle,
   onChoose,
   onChooseBelow,
@@ -471,8 +542,8 @@ function PersonRow({
   tracks: { id: string; name: string }[];
   open: boolean;
   locked: boolean;
-  edits: Map<string, Edit>;
-  below: Below[];
+  /** What the row shows on a track, and whether that is changed here. */
+  resolve: (row: LeaderOrgRow, trackId: string, path: string[]) => { value: LeaderChoice | null; changed: boolean };
   onToggle: () => void;
   onChoose: (row: LeaderOrgRow, slot: LeaderSlot, choice: LeaderChoice, path: string[]) => void;
   onChooseBelow: (under: string, path: string[], trackId: string, choice: LeaderChoice) => void;
@@ -541,11 +612,8 @@ function PersonRow({
         // Not invited to this track: nothing to choose, so the cell stays empty.
         if (!slot.invited) return wide ? <span key={slot.trackId} aria-label="Not invited" /> : null;
         const readOnly = locked || !slot.decides || row.setByStaff;
-        const edit = edits.get(keyOf(slot.trackId, row.email));
-        // Everyone below someone above them reaches them only where this leader may choose for them.
-        const covering = readOnly ? undefined : coveringOf(below, slot.trackId, path);
-        const changed = edit?.choice ?? covering?.choice;
-        const shown = changed ?? savedOf(slot);
+        // A pick of their own, a copy onto the track or everyone below someone above them reaches them only where this leader may choose for them.
+        const { value: shown, changed } = resolve(row, slot.trackId, path);
         // Why the choices are greyed out, shown on hover.
         const why = !readOnly
           ? null

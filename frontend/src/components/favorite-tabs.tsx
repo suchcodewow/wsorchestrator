@@ -11,6 +11,7 @@ type Favorites = {
   tabs: readonly FavoriteTab[];
   has: (href: string) => boolean;
   toggle: (tab: FavoriteTab) => void;
+  remove: (href: string) => void;
 };
 
 const FavoritesContext = createContext<Favorites | null>(null);
@@ -29,9 +30,18 @@ export function FavoriteTabsProvider({ initial, children }: { initial: FavoriteT
     [tabs],
   );
 
+  const remove = useCallback(
+    (href: string) => {
+      const next = tabs.filter((t) => t.href !== href);
+      setTabs(next);
+      void setFavoriteTabs(next).catch(() => setTabs(tabs));
+    },
+    [tabs],
+  );
+
   const has = useCallback((href: string) => tabs.some((t) => t.href === href), [tabs]);
 
-  return <FavoritesContext.Provider value={{ tabs, has, toggle }}>{children}</FavoritesContext.Provider>;
+  return <FavoritesContext.Provider value={{ tabs, has, toggle, remove }}>{children}</FavoritesContext.Provider>;
 }
 
 /** Null outside the signed-in shell, where there is nothing to star. */

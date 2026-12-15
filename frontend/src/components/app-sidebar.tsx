@@ -5,7 +5,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { PanelLeftClose, PanelLeftOpen, Settings, Star } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, Settings, Star, X } from "lucide-react";
 import { useFavoriteTabs } from "@/components/favorite-tabs";
 import { UserMenu, type Impersonator } from "@/components/user-menu";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -87,6 +87,7 @@ export function AppSidebar({
                   item={{ href: tab.href, label: tab.label, Icon: favoriteIcon(tab.href) ?? Star }}
                   active={pathname === tab.href || pathname.startsWith(`${tab.href}/`)}
                   collapsed={collapsed}
+                  onRemove={favoriteTabs ? () => favoriteTabs.remove(tab.href) : undefined}
                 />
               ))}
             </div>
@@ -160,6 +161,7 @@ function NavLink({
   onSettings = false,
   starred = false,
   onStar,
+  onRemove,
 }: {
   item: Pick<NavItem, "href" | "label" | "Icon">;
   active: boolean;
@@ -171,6 +173,8 @@ function NavLink({
   starred?: boolean;
   /** Adds or removes it from the favorites; none for an entry that cannot be starred. */
   onStar?: () => void;
+  /** Takes it out of the favorites: an x on the far right, shown on hover. */
+  onRemove?: () => void;
 }) {
   const link = (
     <Link
@@ -180,7 +184,7 @@ function NavLink({
       className={cn(
         "flex h-10 items-center gap-[15px] rounded-lg text-sm outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
         // The icon is centred at 17px, where the settings gear's strip centres its own.
-        collapsed ? "justify-center px-0" : onStar ? "pr-9 pl-[9px]" : "pr-3 pl-[9px]",
+        collapsed ? "justify-center px-0" : onStar || onRemove ? "pr-9 pl-[9px]" : "pr-3 pl-[9px]",
         active
           ? "bg-brand/10 font-medium text-brand"
           : "text-muted-foreground hover:bg-accent hover:text-accent-foreground group-hover/nav:bg-accent group-hover/nav:text-accent-foreground",
@@ -199,7 +203,7 @@ function NavLink({
   );
 
   if (!collapsed) {
-    if (!onStar && !settings) return link;
+    if (!onStar && !onRemove && !settings) return link;
     return (
       <div className="group/nav relative">
         {link}
@@ -230,6 +234,17 @@ function NavLink({
             )}
           >
             <Star className={cn("size-3.5", starred ? "fill-amber-400 text-amber-400" : "text-muted-foreground")} />
+          </button>
+        )}
+        {onRemove && (
+          <button
+            type="button"
+            onClick={onRemove}
+            aria-label={`Remove ${item.label} from favorites`}
+            title="Remove from favorites"
+            className="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded p-1 opacity-0 outline-none transition-opacity hover:bg-foreground/10 focus-visible:opacity-100 focus-visible:ring-[3px] focus-visible:ring-ring/50 group-hover/nav:opacity-100"
+          >
+            <X className="size-3.5 text-muted-foreground" />
           </button>
         )}
       </div>
