@@ -68,11 +68,12 @@ export function PersonHistory({ eventId, rosterId }: { eventId: string; rosterId
       {loaded && loaded.changes.length === 0 && <p className="text-muted-foreground">No changes yet.</p>}
       {loaded && loaded.changes.length > 0 && (
         // One change sits plainly; a border only once there are two to separate.
-        <ol className={cn("divide-y", loaded.changes.length > 1 && "rounded-lg border bg-card")}>
+        // The date column is as wide as the longest date, so the text beside it can never run under it.
+        <ol className={cn("grid divide-y sm:grid-cols-[max-content_1fr]", loaded.changes.length > 1 && "rounded-lg border bg-card")}>
           {loaded.changes.map((c) => (
             <li
               key={`${c.cause}-${c.id}`}
-              className={cn("grid gap-x-4 py-1.5 sm:grid-cols-[9rem_1fr]", loaded.changes.length > 1 && "px-3")}
+              className={cn("grid gap-x-4 py-1.5 sm:col-span-2 sm:grid-cols-subgrid", loaded.changes.length > 1 && "px-3")}
             >
               <time dateTime={c.at} className="whitespace-nowrap text-muted-foreground tabular-nums">
                 {formatWhen(c.at)}
