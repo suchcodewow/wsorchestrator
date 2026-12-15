@@ -81,19 +81,7 @@ export function PreferencesView({ initialName, initialLightningBugMode }: { init
 
   return (
     <div className="divide-y rounded-2xl border bg-card lg:w-1/2">
-      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5">
-        <div className="text-sm">
-          {nameSaved && (
-            <span role="status" className="text-muted-foreground">
-              Saved.
-            </span>
-          )}
-          {nameError && (
-            <span role="alert" className="text-destructive">
-              {nameError}
-            </span>
-          )}
-        </div>
+      <div className="flex flex-wrap items-center gap-3 px-5 py-2.5">
         <div className="flex items-center gap-2">
           <FloatingField
             id="preferred-name"
@@ -108,6 +96,18 @@ export function PreferencesView({ initialName, initialLightningBugMode }: { init
             {nameBusy && <Loader2 className="animate-spin" />}
             Save
           </Button>
+        </div>
+        <div className="text-sm">
+          {nameSaved && (
+            <span role="status" className="text-muted-foreground">
+              Saved.
+            </span>
+          )}
+          {nameError && (
+            <span role="alert" className="text-destructive">
+              {nameError}
+            </span>
+          )}
         </div>
       </div>
       <label className="flex cursor-pointer flex-wrap items-center justify-between gap-3 px-5 py-2.5">
