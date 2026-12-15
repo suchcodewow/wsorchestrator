@@ -51,6 +51,50 @@ copy a key's contents. Each key holds owner on its project, and having one
 doesn't make a production or QA change any less something the user must ask
 for.
 
+### Reading production data (a worked recipe)
+
+Questions like "what did person X do in production" are answered by a
+read-only query through `scripts/with-db.sh`. It finds the instance, fetches
+the credentials from Secret Manager, opens `cloud-sql-proxy` on `:6543`, runs
+your command with `DATABASE_URL` set, and shuts the proxy down. Needs
+`cloud-sql-proxy` v2 and `gcloud` on PATH, plus the production key above.
+
+1. Write a small script outside the repo (the scratchpad) that uses the
+   frontend's `pg`: `require('<repo>/frontend/node_modules/pg')`, then
+   `new pg.Client({ connectionString: process.env.DATABASE_URL })`.
+2. Run it from `frontend/`, with the key set as in the block above:
+   `…PROJECT=administration-459416 ../scripts/with-db.sh "node <script>.js"`.
+3. Make the first query `select current_database(), inet_server_port()`. On
+   production it returns `workshops` with a null port; that is the proof you
+   are not on the local database.
+4. Filter the proxy's own log lines with `grep -v "^20[0-9][0-9]/\|^>>"`.
+5. Read only. Select statements, no writes, and say in your answer that you
+   only read.
+
+Tables worth knowing, with columns as in `frontend/src/db/schema.ts`
+(check there before guessing; `employees` has `full_name`, not `name`):
+
+- `audit_events` has who did what and when: `actor_email`, `action` (such as
+  `PUT /api/events/{id}/leader-choice`, `auth.sign-in`), `summary`, `detail`
+  (the request body), `outcome`, `at`. Start here for "what did they do".
+- `events`, `event_tracks`, `event_roster`, `event_roster_tracks`,
+  `event_track_leaders`, `event_leader_choices` for events and Leader Choice.
+- `employees` has `reports_to_email` and `company_chain` (`;`-joined managers).
+  Someone's org is where `';'||company_chain||';' like '%;leader@harness.io;%'`.
+
+**If the connection fails, check Zscaler first.** Harness laptops run Zscaler,
+which can block or break traffic to Google APIs and to Cloud SQL's port 3307.
+Look for these symptoms: `cloud-sql-proxy` hangs at "Authorizing" or exits
+without ever printing "ready for new connections", `Waiting for proxy...` times
+out, `gcloud` or the proxy reports TLS or certificate errors (`x509`, "unknown
+authority"), or a `dial tcp … i/o timeout`. Ask the person to check whether
+Zscaler is on and, if so, pause it or switch it off and retry before debugging
+anything else. If that fixes it, tell them so others can learn from it. (This
+list is from how Zscaler is expected to fail; the recipe above worked without
+it being a problem, so correct this note with the real error text the first time
+someone hits it.) A missing or expired key looks different: see the key rules
+above, and never fall back to a personal login.
+
 Before investigating a failure in the deployed app, read
 [Known issues](docs/operations.md#known-issues). Several things that look broken
 are expected or were deliberately left alone.
