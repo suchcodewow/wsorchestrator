@@ -25,6 +25,7 @@ import { runEventLeaderReminders } from "@/lib/events/leader-reminders";
 import { runEventRsvpReminders } from "@/lib/events/rsvp-reminders";
 import { REMINDER_STATUS_FOR, runDiagnosticReminders } from "@/lib/iris/reminders";
 import { runTeamReplies } from "@/lib/val/dispatch";
+import { runWeeklyDigest } from "@/lib/weekly-digest";
 
 export type TimedJobContext = {
   /** The app's own URL, for links a run sends out. */
@@ -134,6 +135,17 @@ export const TIMED_JOB_RUNS: Record<string, TimedJobRun> = {
       const summary = `${body.messaged} reminded, ${body.notInSlack} not in Slack, ${body.failed} failed`;
       return body.dryRun === true ? `Dry run: ${summary}` : summary;
     },
+  },
+
+  /** Val's weekly "what I did last week" message, to the person it is set up for; nothing is sent while the Slack sync is a dry run. */
+  "weekly-digest": {
+    async run({ deadline }) {
+      const result = await runWeeklyDigest(deadline);
+      if (result.dryRun) return NextResponse.json({ skipped: result.note ?? "Slack is a dry run" });
+      return NextResponse.json(result);
+    },
+    describe: (body) =>
+      typeof body.sent === "number" ? `${body.sent} sent, ${body.notInSlack} not in Slack, ${body.failed} failed` : null,
   },
 
   /**

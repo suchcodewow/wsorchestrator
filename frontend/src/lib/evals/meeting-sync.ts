@@ -34,9 +34,9 @@
  * Unless an administrator chooses Email Invites, Google never emails anyone
  * about a change the sync makes: every write to the calendar is sent with
  * sendUpdates=none, so a guest finds the invite on their calendar rather than
- * in their inbox. With Email Invites, an invite change and a Zoom link rewrite
- * are sent with sendUpdates=all, and Google emails every guest as it does for
- * any edit. The old form's cancellations stay silent. An invite already right is left alone.
+ * in their inbox. With Email Invites, an invite change is sent with
+ * sendUpdates=all, and Google emails every guest as it does for any edit. A
+ * Zoom link rewrite and the old form's cancellations always stay silent. An invite already right is left alone.
  * The sync takes off an invite only those it put there.
  */
 
@@ -100,6 +100,7 @@ import {
   alternativeHostsOf,
   createMeeting,
   getMeeting,
+  meetingNotOurs,
   setAlternativeHosts,
   ZoomError,
   type ZoomClient,
@@ -436,6 +437,8 @@ type Context = {
   zoom: ZoomClient | null;
   /** The connected Zoom user, who hosts the meetings the sync makes. */
   zoomEmail: string | null;
+  /** Whether Zoom granted the connected user every scope the sync needs. */
+  zoomScopesGranted: boolean;
   /** Zoom would make no more meetings today, so no more are tried this run. */
   zoomCapped: boolean;
   dryRun: boolean;
@@ -669,15 +672,6 @@ async function readAttendance(ctx: Context, meeting: MeetingSelection, occurrenc
 /* ------------------------------------------------------------------ */
 
 /**
- * Zoom answers a meeting the connected user does not host as one that does
- * not exist or is not theirs. A refusal about the token or its scopes is not
- * that, and is no reason to make a second meeting.
- */
-function notOurs(err: unknown): boolean {
-  return err instanceof ZoomError && [400, 403, 404].includes(err.status) && !/scope|token/i.test(err.message);
-}
-
-/**
  * Makes sure an upcoming occurrence is held in a Zoom meeting the connected
  * Zoom user hosts, since Zoom reports who joined only for a meeting its
  * connected user hosts, and that every meeting facilitator can start it.
@@ -713,8 +707,12 @@ async function ensureOwnZoom(ctx: Context, meeting: MeetingSelection, occ: Occur
     existing = await getMeeting(zoom, oldId);
     if (existing.host_email?.trim().toLowerCase() !== ctx.zoomEmail) existing = null;
   } catch (err) {
-    if (!notOurs(err)) {
-      ctx.log.note({ ...where, action: "failed", detail: (err as Error).message });
+    if (!meetingNotOurs(err, ctx.zoomScopesGranted)) {
+      // The same meeting backs every one of its occurrences; say so once a run, not once for each.
+      if (!ctx.noted.has(`zoom-get:${oldId}`)) {
+        ctx.noted.add(`zoom-get:${oldId}`);
+        ctx.log.note({ ...where, action: "failed", detail: (err as Error).message });
+      }
       return;
     }
   }
@@ -760,7 +758,8 @@ async function ensureOwnZoom(ctx: Context, meeting: MeetingSelection, occ: Occur
   const rewrite = rewriteZoomLink(event, { url: made.join_url, id: made.id, passcode: made.password });
   try {
     await ctx.calendar.call("PATCH", `${events}/${enc(occ.eventId)}`, {
-      query: { sendUpdates: ctx.sendUpdates, ...(rewrite.clearConference ? { conferenceDataVersion: "1" } : {}) },
+      // Always silent, whatever Email Invites says: a new link on the calendar is not worth an email to every guest.
+      query: { sendUpdates: "none", ...(rewrite.clearConference ? { conferenceDataVersion: "1" } : {}) },
       body: {
         description: rewrite.description,
         ...(rewrite.location === undefined ? {} : { location: rewrite.location }),
@@ -1103,6 +1102,7 @@ export async function runMeetingSync(
       calendar,
       zoom: zoom?.client ?? null,
       zoomEmail: zoom?.email.trim().toLowerCase() ?? null,
+      zoomScopesGranted: zoom?.scopesGranted ?? false,
       zoomCapped: false,
       dryRun,
       sendUpdates: sendUpdatesFor(await getMeetingEmailInvites()),

@@ -269,11 +269,11 @@ export function LeaderChoiceView({
           <h1 className="text-2xl font-semibold tracking-tight">{summary.eventName}</h1>
           <p className="text-sm text-muted-foreground">
             {pendingCount === 0
-              ? "Everyone in your org is decided"
-              : `${pendingCount} ${pendingCount === 1 ? "person" : "people"} in your org to decide`}
+              ? `Everyone in ${onBehalfOf ? "their" : "your"} org is decided`
+              : `${pendingCount} ${pendingCount === 1 ? "person" : "people"} in ${onBehalfOf ? "their" : "your"} org to decide`}
             {" · "}
             {summary.leader.fullName}
-            {onBehalfOf && " · choosing on their behalf"}
+            {onBehalfOf && " · choosing using their list"}
           </p>
         </div>
 

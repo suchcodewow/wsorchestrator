@@ -139,10 +139,21 @@ async function leaderTracks(eventId: string, email: string): Promise<(TrackRules
   return (await eventTrackRules(eventId)).filter((t) => names.has(t.trackId)).map((t) => ({ ...t, name: names.get(t.trackId)! }));
 }
 
+/** Whether `email` is an active employee somewhere in `leader`'s org, at any depth: someone a leader may hand their list to. */
+async function inOrgOf(leader: string, email: string): Promise<boolean> {
+  const [row] = await db
+    .select({ email: employees.email })
+    .from(employees)
+    .where(and(eq(employees.email, email), eq(employees.active, true), sql`${placeIn(sql`${leader}`, sql`${employees.companyChain}`)} > 0`))
+    .limit(1);
+  return Boolean(row);
+}
+
 /**
  * Whose Leader Choice the caller works in: their own, or the leader's named by `as` when the caller has Edit on the
- * event, so staff can choose for a leader who has not. Null when `as` is named and the caller may not, or the
- * caller is not a leader on it.
+ * event, so staff can choose for a leader who has not, or sits in that leader's org, so a leader can hand their list
+ * to anyone below them by sharing its link. Null when `as` is named and the caller may not, or the caller is not a
+ * leader on it.
  */
 export async function actingLeader(
   caller: { access: Parameters<typeof eventLevelFor>[0]["access"]; email: string | null },
@@ -152,7 +163,8 @@ export async function actingLeader(
   const asked = as?.trim().toLowerCase();
   if (asked && asked !== caller.email?.toLowerCase()) {
     const level = await eventLevelFor(caller, eventId);
-    return level && atLeast(level, "edit") ? asked : null;
+    if (level && atLeast(level, "edit")) return asked;
+    return caller.email && (await inOrgOf(asked, lower(caller.email))) ? asked : null;
   }
   return caller.email ? lower(caller.email) : null;
 }

@@ -67,6 +67,7 @@ import {
 import { saveTestGroup } from "@/lib/cohorts/test-group";
 import { MEETING_SELECTION_LIST, MEETING_SYNC_CHANGE_LIST } from "@/lib/list-specs";
 import { sealSecret } from "@/lib/secret-box";
+import { ZOOM_SCOPES } from "@/lib/zoom";
 import { saveZoomConnection } from "@/lib/zoom-connection";
 import { PERSONAS } from "../support/access";
 import { TEST_EMAIL_DOMAIN, TEST_PREFIX } from "../support/db";
@@ -1058,12 +1059,61 @@ describe("Sync Now", () => {
       await setMeetingEmailInvites(admin.id, email);
       await sync_ok();
       const sent = fake.calls
-        .filter((c) => c.method === "PATCH" && c.url.pathname.endsWith("/events/e1"))
+        .filter((c) => c.method === "PATCH" && c.url.pathname.endsWith("/events/e1") && c.body && "attendees" in c.body)
         .map((c) => c.url.searchParams.get("sendUpdates"));
       assert.ok(sent.length > 0);
       assert.deepEqual([...new Set(sent)], [sendUpdates]);
     });
   }
+
+  test("another host's meeting, which Zoom refuses with its User:Read answer, is replaced, and the new link is never emailed", async (t) => {
+    await connect();
+    await pick("bootcamp", "both");
+    event("e1", 1);
+    // As Zoom's consent screen leaves it: every scope the sync asks for.
+    await saveZoomConnection(admin.id, {
+      email: ZOOM_USER,
+      tokens: {
+        accessToken: "zoom-access",
+        refreshToken: "zoom-refresh",
+        expiresAt: new Date(Date.now() + 3_600_000),
+        scope: ZOOM_SCOPES.join(" "),
+      },
+    });
+    t.after(() => setMeetingEmailInvites(admin.id, false));
+    await setMeetingEmailInvites(admin.id, true);
+    const outer = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      if (url.host === "api.zoom.us" && (init?.method ?? "GET") === "GET" && url.pathname === `/v2/meetings/${ZOOM_ID}`) {
+        return json({ code: 4711, message: "Invalid access token, does not contain permissions:[User:Read]." }, 400);
+      }
+      return outer(input, init);
+    }) as typeof fetch;
+    t.after(() => {
+      globalThis.fetch = outer;
+    });
+    await sync_ok();
+    assert.equal(fake.calls.filter((c) => c.method === "POST" && c.url.host === "api.zoom.us").length, 1, "a meeting of its own is made");
+    assert.match(fake.events.get("e1")!.location ?? "", /\/j\/\d+\?pwd=made/, "and the invite's link is changed to it");
+    const rewrites = fake.calls.filter(
+      (c) => c.method === "PATCH" && c.url.pathname.endsWith("/events/e1") && c.body && !("attendees" in c.body),
+    );
+    assert.ok(rewrites.length > 0);
+    assert.deepEqual(
+      [...new Set(rewrites.map((c) => c.url.searchParams.get("sendUpdates")))],
+      ["none"],
+      "silent even with Email Invites on",
+    );
+    const invites = fake.calls.filter(
+      (c) => c.method === "PATCH" && c.url.pathname.endsWith("/events/e1") && c.body && "attendees" in c.body,
+    );
+    assert.deepEqual(
+      [...new Set(invites.map((c) => c.url.searchParams.get("sendUpdates")))],
+      ["all"],
+      "while invite changes still follow it",
+    );
+  });
 
   test("the facilitators are lowercased, listed once and in order", async () => {
     await setMeetingFacilitators(admin.id, [

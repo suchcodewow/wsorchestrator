@@ -12,7 +12,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { users, ZOOM_CONNECTION_KEY, zoomConnections } from "@/db/schema";
 import { openSecret, sealSecret } from "@/lib/secret-box";
-import { refreshTokens, zoomApp, zoomClient, ZoomError, type ZoomClient, type ZoomTokens } from "@/lib/zoom";
+import { grantedScopes, refreshTokens, zoomApp, zoomClient, ZoomError, type ZoomClient, type ZoomTokens } from "@/lib/zoom";
 
 const z = zoomConnections;
 
@@ -88,8 +88,8 @@ async function connectedAccessToken(): Promise<string> {
 }
 
 /** A client acting as the connected Zoom user, or null where there is no app or no user connected. */
-export async function connectedZoom(): Promise<{ client: ZoomClient; email: string } | null> {
+export async function connectedZoom(): Promise<{ client: ZoomClient; email: string; scopesGranted: boolean } | null> {
   if (!zoomApp()) return null;
-  const [row] = await db.select({ email: z.email }).from(z).where(eq(z.key, ZOOM_CONNECTION_KEY));
-  return row ? { client: zoomClient(connectedAccessToken), email: row.email } : null;
+  const [row] = await db.select({ email: z.email, scope: z.scope }).from(z).where(eq(z.key, ZOOM_CONNECTION_KEY));
+  return row ? { client: zoomClient(connectedAccessToken), email: row.email, scopesGranted: grantedScopes(row.scope ?? "") } : null;
 }

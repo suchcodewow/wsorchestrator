@@ -100,6 +100,7 @@ describe("dispatched jobs", () => {
       "event-rsvp-reminders": [/runEventRsvpReminders\(deadline, appUrl\)/],
       "diagnostic-reminders": [/runDiagnosticReminders\("schedule", null, deadline, \{ appUrl \}\)/],
       "team-notification-replies": [/runTeamReplies\(deadline, appUrl\)/],
+      "weekly-digest": [/runWeeklyDigest\(deadline\)/],
     };
     for (const [key, expected] of Object.entries(calls)) {
       const run = runOf(key);
