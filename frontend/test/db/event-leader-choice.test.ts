@@ -15,13 +15,15 @@ import assert from "node:assert/strict";
 import { and, eq } from "drizzle-orm";
 
 import { db } from "@/db";
-import { employees, eventRoster } from "@/db/schema";
+import { employees, eventRoster, eventRosterChanges } from "@/db/schema";
+import { auditScope } from "@/lib/audit-context";
 import { createEvent, eventInputSchema, eventTracksOf } from "@/lib/events/events";
 import { ruleGroupInputSchema } from "@/lib/events/fields";
-import { leaderOrg, leaderSummary, leadersAwaiting, saveLeaderChoices } from "@/lib/events/leader-choice";
+import { actingLeader, leaderOrg, leaderSummary, leadersAwaiting, saveLeaderChoices } from "@/lib/events/leader-choice";
 import { leaderReminderText } from "@/lib/events/leader-reminder-values";
 import { createRuleGroup } from "@/lib/events/rule-groups";
 import { addEmployee } from "@/lib/events/roster";
+import { listRosterHistory } from "@/lib/events/roster-history";
 import { PERSONAS } from "../support/access";
 import { testScope, type TestUser } from "../support/seed";
 
@@ -259,6 +261,65 @@ describe("Leader Choice", () => {
     assert.ok(all.ok && all.people === 3, JSON.stringify(all));
     assert.equal(await onRoster(ic1), false, "nobody's choice puts on whom the track ignores");
     assert.equal(await onRoster(mgr), true);
+  });
+
+  test("hands a leader's list to anyone in their org, and the history says whose list they used", async () => {
+    const access = PERSONAS.nobody;
+    const asBoss = (email: string | null) => actingLeader({ access, email }, eventId, boss);
+    assert.equal(await asBoss(ic1), boss, "a direct report");
+    assert.equal(await asBoss(ic2), boss, "someone deeper in the org");
+    assert.equal(await asBoss(mgr), boss, "another leader below them");
+    assert.equal(await asBoss(top), null, "above them is not in their org");
+    assert.equal(await asBoss(boss), boss);
+    assert.equal(await asBoss(null), null);
+    assert.equal(await actingLeader({ access, email: ic1 }, eventId, mgr), null, "ic1 is boss's, not mgr's");
+    assert.equal(await actingLeader({ access, email: ic1 }, eventId, null), ic1, "without as, the caller's own");
+
+    const created = await createEvent(
+      admin.id,
+      eventInputSchema.parse({
+        name: "evleader Handoff",
+        tracks: [{ name: "Main", startDate: "2027-08-02", endDate: "2027-08-02", leaders: [boss] }],
+      }),
+    );
+    assert.ok(created.ok, JSON.stringify(created));
+    const handoffTrack = (await eventTracksOf(created.id))[0]!.id;
+    const delegate = await scope.createUser("ic1", PERSONAS.nobody, ic1);
+    const save = (choice: "required" | "optional" | "no" | null) =>
+      auditScope.run({ actor: { id: delegate.id, email: ic1, name: "ic1" }, note: {} }, () =>
+        saveLeaderChoices(created.id, boss, delegate.id, { choices: [{ email: ic3, trackId: handoffTrack, choice }] }),
+      );
+    const history = async () => {
+      const [row] = await db
+        .select({ id: eventRoster.id })
+        .from(eventRoster)
+        .where(and(eq(eventRoster.eventId, created.id), eq(eventRoster.email, ic3)));
+      const page = await listRosterHistory(created.id, row!.id, 1);
+      return page!.rows.map((r) => r.summary);
+    };
+
+    assert.ok((await save("required")).ok, "a delegate may even choose for themselves, and for anyone else the leader decides");
+    const first = await history();
+    assert.ok(first.includes("ic1 employee set ic3 employee to Required on Main using boss employee's list"), first.join(" | "));
+    assert.ok(
+      first.some((l) => l.startsWith("Put on the roster by ic1 employee using boss employee's list")),
+      first.join(" | "),
+    );
+
+    assert.ok((await save("optional")).ok);
+    const second = await history();
+    assert.ok(second.includes("ic1 employee set ic3 employee to Optional on Main using boss employee's list"), second.join(" | "));
+
+    // Dropped from the roster, so the row is gone: read what was written down for them.
+    assert.ok((await save("no")).ok);
+    const written = await db
+      .select({ summary: eventRosterChanges.summary })
+      .from(eventRosterChanges)
+      .where(and(eq(eventRosterChanges.eventId, created.id), eq(eventRosterChanges.email, ic3)));
+    assert.ok(
+      written.some((r) => r.summary === "Dropped from the roster after ic1 employee set them to No using boss employee's list"),
+      written.map((r) => r.summary).join(" | "),
+    );
   });
 
   test("reminds with the facts exactly, whatever Val's line says", () => {
