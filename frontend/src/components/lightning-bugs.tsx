@@ -3,7 +3,8 @@
 /**
  * Lightning bug mode: dots that drift behind the app, each swelling and fading on its own beat and wandering at a
  * slightly different, slowly changing speed. Clicking one catches it: it leaves the sky and lands in a jar that slides up
- * from the bottom of the screen and stays until it is clicked, which pops the lid and lets every bug out. It reads the `dark` class on <html> each frame, so a theme change repaints it at once: warm
+ * from the bottom of the screen and stays until it is clicked, which pops the lid and lets every bug out: each flies around
+ * for two to four seconds on a layer above the page, level with the jar, then zooms away and is gone. It reads the `dark` class on <html> each frame, so a theme change repaints it at once: warm
  * glows on additive blending in dark, deeper ink-like dots in light.
  *
  * Kept cheap on purpose: each dot is one drawImage of a sprite made once per theme (no gradient per dot per frame),
@@ -26,6 +27,11 @@ const INTERACTIVE =
 type Caught = { id: number; left: number; top: number; delay: number; duration: number; drift: number; path: number[] };
 
 const roam = () => (Math.random() * 2 - 1) * 14;
+
+/** A bug let out of the jar: it flies for `life` ms from `born`, and spends the last `ZOOM_MS` of it speeding away. */
+type Freed = Bug & { born: number; life: number };
+
+const ZOOM_MS = 600;
 
 type Palette = { rgb: string; glow: boolean; dotAlpha: number };
 
@@ -107,10 +113,18 @@ export function LightningBugs() {
     const canvas = ref.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
+    // Made here, not rendered: the portal's target only exists after hydration, later than this effect first runs.
+    // Just under the jar and over everything else, so a released bug is seen on top of any panel.
+    const top = document.createElement("canvas");
+    top.setAttribute("aria-hidden", "true");
+    top.style.cssText = "position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2147483646";
+    document.body.appendChild(top);
+    const topCtx = top.getContext("2d")!;
 
     const still = window.matchMedia(REDUCED_MOTION).matches;
     const sprites = new Map<Palette, HTMLCanvasElement>();
     let bugs: Bug[] = [];
+    let freed: Freed[] = [];
     let frame = 0;
     let last = 0;
     let resizeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -120,6 +134,39 @@ export function LightningBugs() {
     function size() {
       canvas!.width = window.innerWidth;
       canvas!.height = window.innerHeight;
+      top.width = window.innerWidth;
+      top.height = window.innerHeight;
+    }
+
+    /** The bugs let out of the jar, drawn on the canvas above everything so panels never hide them. */
+    function drawFreed(now: number) {
+      const w = top.width;
+      const h = top.height;
+      topCtx.clearRect(0, 0, w, h);
+      freed = freed.filter((b) => now - b.born < b.life);
+      if (freed.length === 0) return;
+      const palette = document.documentElement.classList.contains(DARK_CLASS) ? DARK : LIGHT;
+      let sprite = sprites.get(palette);
+      if (!sprite) {
+        sprite = makeSprite(palette);
+        sprites.set(palette, sprite);
+      }
+      topCtx.globalCompositeOperation = palette.glow ? "lighter" : "source-over";
+      for (const b of freed) {
+        const age = now - b.born;
+        // 0 while flying around, then 0 to 1 over the last stretch as it speeds off and fades.
+        const zoom = Math.max(0, (age - (b.life - ZOOM_MS)) / ZOOM_MS);
+        b.angle += (Math.random() - 0.5) * 0.3;
+        const pace = b.pace * (1 + 9 * zoom * zoom);
+        b.x += Math.cos(b.angle) * pace;
+        b.y += Math.sin(b.angle) * pace;
+        b.phase += b.speed * 3;
+        const glow = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(b.phase));
+        const span = b.r * (0.8 + 0.4 * glow) * (palette.glow ? 18 : 8) * (1 + 1.5 * zoom);
+        topCtx.globalAlpha = Math.min(1, glow * palette.dotAlpha * 1.4) * (1 - zoom);
+        topCtx.drawImage(sprite, b.x - span / 2, b.y - span / 2, span, span);
+      }
+      topCtx.globalAlpha = 1;
     }
 
     function draw() {
@@ -166,6 +213,7 @@ export function LightningBugs() {
       if (document.hidden || now - last < FRAME_MS) return;
       last = now;
       draw();
+      drawFreed(now);
     }
 
     function start() {
@@ -213,8 +261,18 @@ export function LightningBugs() {
     releaseRef.current = (jarred) => {
       const box = jarRef.current?.getBoundingClientRect();
       if (!box) return;
+      // Someone who asked for less motion gets the bugs back in the sky, still, instead of ones that fly off.
+      const now = performance.now();
       for (const d of jarred) {
-        bugs.push(newBug(box.left + (d.left / 100) * box.width, box.top + (d.top / 100) * box.height));
+        const x = box.left + (d.left / 100) * box.width;
+        const y = box.top + (d.top / 100) * box.height;
+        if (still) {
+          bugs.push(newBug(x, y));
+          continue;
+        }
+        const bug = newBug(x, y);
+        // Faster than the ones drifting behind the page, flying off in any direction for two to four seconds.
+        freed.push({ ...bug, pace: 2 + Math.random() * 2.5, born: now, life: 2000 + Math.random() * 2000 });
       }
       setCaught([]);
       setOpening(true);
@@ -242,6 +300,7 @@ export function LightningBugs() {
       cancelAnimationFrame(frame);
       clearTimeout(resizeTimer);
       clearTimeout(jarTimer);
+      top.remove();
       window.removeEventListener("resize", onResize);
       window.removeEventListener("click", onClick);
       themeWatch.disconnect();
