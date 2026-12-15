@@ -64,7 +64,7 @@ export function TokenEntryForm({
                 type="button"
                 onClick={() => setReveal((r) => !r)}
                 aria-label={reveal ? "Hide token" : "Show token"}
-                className="absolute right-0 top-0 flex h-14 w-11 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
+                className="absolute right-0 top-0 flex h-12 w-11 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
               >
                 {reveal ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
               </button>

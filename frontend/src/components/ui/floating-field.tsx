@@ -53,7 +53,7 @@ function FloatingSelect({
       <Select
         id={id}
         data-float-trigger
-        className={cn("h-14 rounded-none bg-transparent px-4 pb-2 pt-6 text-base shadow-none focus-visible:shadow-none", className)}
+        className={cn("h-12 rounded-none bg-transparent px-4 pb-1.5 pt-5 text-base shadow-none focus-visible:shadow-none", className)}
         {...props}
       >
         {children}
