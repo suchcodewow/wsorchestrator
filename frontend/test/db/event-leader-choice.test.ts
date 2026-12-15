@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import { and, eq } from "drizzle-orm";
 
 import { db } from "@/db";
-import { employees, eventRoster, eventRosterChanges } from "@/db/schema";
+import { employees, eventLeaderChoices, eventRoster, eventRosterChanges } from "@/db/schema";
 import { auditScope } from "@/lib/audit-context";
 import { createEvent, eventInputSchema, eventTracksOf } from "@/lib/events/events";
 import { ruleGroupInputSchema } from "@/lib/events/fields";
@@ -261,6 +261,72 @@ describe("Leader Choice", () => {
     assert.ok(all.ok && all.people === 3, JSON.stringify(all));
     assert.equal(await onRoster(ic1), false, "nobody's choice puts on whom the track ignores");
     assert.equal(await onRoster(mgr), true);
+  });
+
+  test("copies one track's choices onto the next for everyone the leader decides there, saved or set in the same save", async () => {
+    const ignoring = await createRuleGroup(
+      admin.id,
+      ruleGroupInputSchema.parse({ name: `${scope}-copy-ignored`, rules: [{ id: "r1", field: "email", operator: "is", values: [ic1] }] }),
+    );
+    assert.ok(ignoring.ok, JSON.stringify(ignoring));
+    const created = await createEvent(
+      admin.id,
+      eventInputSchema.parse({
+        name: "evleader Copy",
+        tracks: [
+          { name: "First", startDate: "2027-09-07", endDate: "2027-09-07", leaders: [boss, mgr] },
+          { name: "Second", startDate: "2027-09-08", endDate: "2027-09-08", spaces: { ignored: [ignoring.id] }, leaders: [boss, mgr] },
+        ],
+      }),
+    );
+    assert.ok(created.ok, JSON.stringify(created));
+    const [first, second] = (await eventTracksOf(created.id)).map((t) => t.id) as [string, string];
+    const chosen = async (trackId: string) =>
+      Object.fromEntries(
+        (await db.select().from(eventLeaderChoices).where(eq(eventLeaderChoices.trackId, trackId))).map((r) => [r.email, r.choice]),
+      );
+
+    // Two are saved on First already; the rest of the copy is set by the same save.
+    assert.ok(
+      (await saveLeaderChoices(created.id, boss, leaderUser.id, { choices: [{ email: ic1, trackId: first, choice: "required" }] })).ok,
+    );
+    const preview = await saveLeaderChoices(created.id, boss, leaderUser.id, {
+      choices: [{ email: mgr, trackId: first, choice: "no" }],
+      copy: [{ from: first, to: second }],
+      dryRun: true,
+    });
+    assert.ok(preview.ok && preview.people === 1 && preview.saved === 2, JSON.stringify(preview));
+    assert.deepEqual(await chosen(second), {}, "a dry run saves nothing");
+
+    const saved = await saveLeaderChoices(created.id, boss, leaderUser.id, {
+      choices: [{ email: mgr, trackId: first, choice: "no" }],
+      copy: [{ from: first, to: second }],
+    });
+    assert.ok(saved.ok, JSON.stringify(saved));
+    assert.deepEqual(await chosen(first), { [ic1]: "required", [mgr]: "no" });
+    assert.deepEqual(await chosen(second), { [mgr]: "no" }, "ic1 is not invited to Second, so nothing is copied for them");
+
+    // A choice made for Second in the same save beats the copy, and copying again replaces what was there.
+    const overwrite = await saveLeaderChoices(created.id, boss, leaderUser.id, {
+      choices: [{ email: mgr, trackId: second, choice: "optional" }],
+      copy: [{ from: first, to: second }],
+    });
+    assert.ok(overwrite.ok, JSON.stringify(overwrite));
+    assert.deepEqual(await chosen(second), { [mgr]: "optional" });
+    assert.ok((await saveLeaderChoices(created.id, boss, leaderUser.id, { choices: [], copy: [{ from: first, to: second }] })).ok);
+    assert.deepEqual(await chosen(second), { [mgr]: "no" });
+    // A whole team picked for on Second beats the copy onto it, in whatever order they were made.
+    const team = await saveLeaderChoices(created.id, boss, leaderUser.id, {
+      choices: [],
+      below: [{ under: boss, trackId: second, choice: "optional" }],
+      copy: [{ from: first, to: second }],
+    });
+    assert.ok(team.ok, JSON.stringify(team));
+    assert.equal((await chosen(second))[mgr], "optional");
+    assert.deepEqual(await saveLeaderChoices(created.id, boss, leaderUser.id, { choices: [], copy: [{ from: first, to: mainId }] }), {
+      ok: false,
+      error: "unknown_track",
+    });
   });
 
   test("hands a leader's list to anyone in their org, and the history says whose list they used", async () => {

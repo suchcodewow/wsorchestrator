@@ -394,11 +394,25 @@ export const leaderChoicesSchema = z
       )
       .max(EVENT_LIMITS.belowChoices)
       .default([]),
+    /**
+     * Each track's choices put on another, in order, after `below` and before `choices`: everyone the leader decides
+     * on `to` and its rules do not ignore gets what `from` holds for them, including what this same save sets there.
+     * Someone `below` also picks for on `to` keeps that pick.
+     */
+    copy: z
+      .array(
+        z
+          .object({ from: z.string().uuid(), to: z.string().uuid() })
+          .strict()
+          .refine((c) => c.from !== c.to, "a track cannot be copied onto itself"),
+      )
+      .max(EVENT_LIMITS.tracks)
+      .default([]),
     /** Says what saving would do, and saves nothing. */
     dryRun: z.boolean().default(false),
   })
   .strict()
-  .refine((b) => b.choices.length + b.below.length > 0, "nothing to save");
+  .refine((b) => b.choices.length + b.below.length + b.copy.length > 0, "nothing to save");
 
 export type LeaderChoicesInput = z.infer<typeof leaderChoicesSchema>;
 
@@ -429,7 +443,8 @@ const INSERT_CHUNK = 1_000;
 /**
  * Saves a leader's choices, then refreshes the roster so they take effect. `below` comes first, each for everyone
  * below someone on a track whom the leader decides there, the track invites and event staff did not pick for by
- * hand; then `choices`,
+ * hand; then `copy`, each putting one track's choices on another for everyone the leader decides on the second (who
+ * is not invited to the first, or has nothing on it, gets nothing); then `choices`,
  * each for one person, which beat it. Nothing is saved if any of `choices` is not theirs to make: `emails` names
  * those.
  */
@@ -437,10 +452,11 @@ export async function saveLeaderChoices(
   eventId: string,
   email: string,
   actorId: string,
-  input: Pick<LeaderChoicesInput, "choices"> & Partial<Pick<LeaderChoicesInput, "below" | "dryRun">>,
+  input: Pick<LeaderChoicesInput, "choices"> & Partial<Pick<LeaderChoicesInput, "below" | "copy" | "dryRun">>,
 ): Promise<SaveChoicesResult | { ok: false; error: SaveChoicesError; emails?: string[] }> {
   const me = lower(email);
   const below = input.below ?? [];
+  const copies = input.copy ?? [];
   const dryRun = input.dryRun ?? false;
   const [event] = await db.select({ name: events.name, status: events.status }).from(events).where(eq(events.id, eventId));
   if (!event) return { ok: false, error: "not_found" };
@@ -450,6 +466,7 @@ export async function saveLeaderChoices(
   if (tracks.length === 0) return { ok: false, error: "not_leader" };
   const index = new Map(tracks.map((t, i) => [t.trackId, i]));
   if ([...input.choices, ...below].some((c) => !index.has(c.trackId))) return { ok: false, error: "unknown_track" };
+  if (copies.some((c) => !index.has(c.from) || !index.has(c.to))) return { ok: false, error: "unknown_track" };
 
   // Each person and track ends with the last choice made for them.
   const final = new Map<string, { email: string; trackId: string; choice: LeaderChoice | null }>();
@@ -460,6 +477,30 @@ export async function saveLeaderChoices(
        where ${employees.active} and ${ownerOn(t.trackId)} = ${me} and not ${ignoredOn(t.rules)} and not ${setByStaff(eventId)}
          and ${placeIn(sql`${op.under}`, sql`${employees.companyChain}`)} > 0`);
     for (const r of rows) final.set(`${op.trackId} ${r.email}`, { email: r.email, trackId: op.trackId, choice: op.choice });
+  }
+
+  // What this save sets one person to on a track, which a copy from that track reads before anything is saved.
+  const explicit = new Map(input.choices.map((c) => [`${c.trackId} ${c.email}`, c.choice]));
+  // A team picked for on a track beats a copy onto it, whichever came first.
+  const belowKeys = new Set(final.keys());
+  for (const c of copies) {
+    const source = tracks[index.get(c.from)!]!;
+    const target = tracks[index.get(c.to)!]!;
+    const named = [...final.values(), ...input.choices].filter((f) => f.trackId === c.from).map((f) => f.email);
+    const { rows } = await db.execute<{ email: string; choice: LeaderChoice | null; rule: string | null }>(sql`
+      select ${employees.email} as email, ${choiceOn(c.from, sql`${employees.email}`)} as choice, ${ruleStatus(source.rules)} as rule
+        from ${employees}
+       where ${employees.active} and ${ownerOn(c.to)} = ${me} and not ${ignoredOn(target.rules)} and not ${setByStaff(eventId)}
+         and (${choiceOn(c.from, sql`${employees.email}`)} is not null or ${ruleStatus(source.rules)} in ('required', 'optional')
+              ${named.length > 0 ? sql`or ${inArray(employees.email, [...new Set(named)])}` : sql``})`);
+    for (const r of rows) {
+      const key = `${c.from} ${r.email}`;
+      // This save's own choice for them wins, then what it set for a whole team, then what is saved, then the rules.
+      const pending = explicit.has(key) ? explicit.get(key) : final.get(key)?.choice;
+      const rule = r.rule === "required" || r.rule === "optional" ? r.rule : null;
+      const value = (pending !== undefined ? pending : r.choice) ?? rule;
+      if (value && !belowKeys.has(`${c.to} ${r.email}`)) final.set(`${c.to} ${r.email}`, { email: r.email, trackId: c.to, choice: value });
+    }
   }
 
   const people = [...new Set(input.choices.map((c) => c.email))];
@@ -520,6 +561,7 @@ export async function saveLeaderChoices(
       saved: set.length,
       cleared: clear.length,
       below: below.map((b) => ({ under: b.under, track: b.trackId, choice: b.choice })),
+      copy: copies.map((c) => ({ from: c.from, to: c.to })),
       choices: input.choices.slice(0, 50).map((c) => ({ email: c.email, track: c.trackId, choice: c.choice })),
     },
   });
