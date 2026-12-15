@@ -80,7 +80,7 @@ export function PreferencesView({ initialName, initialLightningBugMode }: { init
   }
 
   return (
-    <div className="divide-y rounded-2xl border bg-card">
+    <div className="divide-y rounded-2xl border bg-card lg:w-1/2">
       <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5">
         <div className="text-sm">
           {nameSaved && (
