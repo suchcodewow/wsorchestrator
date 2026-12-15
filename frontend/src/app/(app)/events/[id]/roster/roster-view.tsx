@@ -365,7 +365,7 @@ export function RosterView({
                             </span>
                           </Fragment>
                         ))}
-                        {p.tracksPinned && <span className="text-xs text-muted-foreground"> (picked)</span>}
+                        {p.tracksPinned && p.source !== "added" && <span className="text-xs text-muted-foreground"> (picked)</span>}
                       </td>
                       <td className="max-w-72 px-5 py-2.5">
                         {p.rsvp === null ? <span className="text-muted-foreground">—</span> : p.rsvp ? "Coming" : "Not coming"}
