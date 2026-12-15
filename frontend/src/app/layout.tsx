@@ -1,6 +1,7 @@
 /** The root layout: fonts, theme, and the shell around every page. */
 
 import { MotionProvider } from "@/components/motion-provider";
+import { CheckboxPop } from "@/components/checkbox-pop";
 import { ThemeSync } from "@/components/theme-sync";
 import { ConfirmHost } from "@/components/ui/confirm";
 import { deploymentEnvironment } from "@/lib/build-info";
@@ -76,6 +77,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       </head>
       <body className={`${inter.variable} ${geistMono.variable} font-sans antialiased`}>
         <ThemeSync preference={theme} />
+        <CheckboxPop />
         <MotionProvider>
           {children}
           <ConfirmHost />

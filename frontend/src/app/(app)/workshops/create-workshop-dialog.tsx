@@ -460,7 +460,7 @@ export function CreateWorkshopDialog({
               <Button
                 type="button"
                 variant="secondary"
-                className="h-14 w-full"
+                className="h-12 w-full"
                 disabled={pending !== null}
                 onClick={() => checkNow.run(() => createRun(true))}
               >
@@ -480,7 +480,7 @@ export function CreateWorkshopDialog({
                   required
                 />
               </div>
-              <Button type="submit" variant="brand" className="h-14 w-full" disabled={pending !== null}>
+              <Button type="submit" variant="brand" className="h-12 w-full" disabled={pending !== null}>
                 {pending === "schedule" && <Loader2 className="animate-spin" />}
                 {pending === "schedule" ? "Scheduling…" : "Schedule"}
               </Button>
@@ -603,7 +603,7 @@ function AccountPicker({
             type="button"
             onClick={() => setReveal((r) => !r)}
             aria-label={reveal ? "Hide token" : "Show token"}
-            className="absolute right-0 top-0 flex h-14 w-11 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
+            className="absolute right-0 top-0 flex h-12 w-11 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
           >
             {reveal ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
           </button>

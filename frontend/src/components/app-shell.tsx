@@ -39,7 +39,7 @@ export async function AppShell({
     );
   }
 
-  const [{ themePreference, favoriteTabs, lightningBugMode }, hiddenPages] = await Promise.all([getUserPreferences(), hiddenPageHrefs()]);
+  const [{ favoriteTabs, lightningBugMode }, hiddenPages] = await Promise.all([getUserPreferences(), hiddenPageHrefs()]);
   const collapsed = parseSidebarState((await cookies()).get(SIDEBAR_COOKIE)?.value) === "collapsed";
 
   const pane = scroll === "pane";
@@ -60,7 +60,6 @@ export async function AppShell({
               image={user.image ?? null}
               access={user.access}
               hiddenPages={[...hiddenPages]}
-              initialTheme={themePreference}
               build={buildInfo()}
               impersonator={session.impersonator ?? null}
               defaultCollapsed={collapsed}

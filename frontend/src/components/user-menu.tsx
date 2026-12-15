@@ -4,20 +4,7 @@
 
 import { Fragment, useState, useTransition } from "react";
 import Link from "next/link";
-import {
-  ChevronDown,
-  ChevronsUpDown,
-  FlaskConical,
-  Laptop,
-  Loader2,
-  LogOut,
-  Moon,
-  ShieldCheck,
-  Sun,
-  Undo2,
-  VenetianMask,
-  type LucideIcon,
-} from "lucide-react";
+import { ChevronDown, ChevronsUpDown, FlaskConical, Loader2, LogOut, ShieldCheck, Undo2, VenetianMask } from "lucide-react";
 import { Avatar } from "@/components/avatar";
 import { useEmployeeSearch, useTestAccountSearch } from "@/components/employee-picker";
 import { Input } from "@/components/ui/input";
@@ -26,26 +13,15 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioIconItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { THEME_PREFERENCES, type ThemePreference } from "@/db/schema";
 import type { BuildInfo } from "@/lib/build-info";
 import { visibleSections } from "@/lib/nav";
 import { accessBadges, canImpersonate, type Access } from "@/lib/roles";
-import { applyTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
-import { setThemePreference } from "@/lib/user-settings";
 
 const SECTION_HEADING = "px-2 py-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground";
-
-const THEME_OPTIONS: { value: ThemePreference; label: string; Icon: LucideIcon }[] = [
-  { value: "light", label: "Light", Icon: Sun },
-  { value: "dark", label: "Dark", Icon: Moon },
-  { value: "system", label: "System default", Icon: Laptop },
-];
 
 export type MenuVariant = "header" | "sidebar" | "rail";
 
@@ -223,7 +199,6 @@ export function UserMenu({
   email,
   image,
   access,
-  initialTheme,
   build,
   signOutAction,
   impersonator = null,
@@ -235,7 +210,6 @@ export function UserMenu({
   email: string;
   image: string | null;
   access: Access;
-  initialTheme: ThemePreference;
   build: BuildInfo;
   signOutAction: () => Promise<void>;
   impersonator?: Impersonator | null;
@@ -244,19 +218,7 @@ export function UserMenu({
   hiddenPages?: string[];
   variant?: MenuVariant;
 }) {
-  const [theme, setTheme] = useState<ThemePreference>(initialTheme);
   const [, startTransition] = useTransition();
-
-  function chooseTheme(value: string) {
-    if (!THEME_PREFERENCES.includes(value as ThemePreference)) return;
-    const preference = value as ThemePreference;
-
-    setTheme(preference);
-    applyTheme(preference);
-    startTransition(() => {
-      void setThemePreference(preference);
-    });
-  }
 
   const badges = accessBadges(access);
   const sections = accountOnly ? [] : visibleSections(access, new Set(hiddenPages));
@@ -326,17 +288,6 @@ export function UserMenu({
         ))}
 
         <DropdownMenuSeparator />
-
-        <div className="flex items-center justify-between gap-2 px-2 py-1.5">
-          <span className="text-xs text-muted-foreground">Appearance</span>
-          <DropdownMenuRadioGroup value={theme} onValueChange={chooseTheme} className="flex items-center gap-0.5 rounded-lg bg-muted p-0.5">
-            {THEME_OPTIONS.map(({ value, label, Icon }) => (
-              <DropdownMenuRadioIconItem key={value} value={value} aria-label={label} title={label}>
-                <Icon />
-              </DropdownMenuRadioIconItem>
-            ))}
-          </DropdownMenuRadioGroup>
-        </div>
 
         {!impersonator && canImpersonate(access) && (
           <>

@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button";
 import { UserMenu } from "@/components/user-menu";
 import { buildInfo, deploymentEnvironment } from "@/lib/build-info";
 import { hiddenPageHrefs } from "@/lib/hidden-pages";
-import { getUserPreferences } from "@/lib/user-preferences";
 import { cn } from "@/lib/utils";
 import { VenetianMask } from "lucide-react";
 import type { Session } from "next-auth";
@@ -22,7 +21,6 @@ export async function SiteHeader({
   width?: string;
   sidebar?: boolean;
 }) {
-  const { themePreference } = await getUserPreferences();
   const environment = deploymentEnvironment();
 
   // No backdrop blur: the logo gear never stops turning, so a blurred header
@@ -89,7 +87,6 @@ export async function SiteHeader({
                 image={session.user.image ?? null}
                 access={session.user.access}
                 hiddenPages={[...(await hiddenPageHrefs())]}
-                initialTheme={themePreference}
                 build={buildInfo()}
                 impersonator={session.impersonator ?? null}
                 signOutAction={async () => {
