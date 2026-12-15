@@ -775,7 +775,11 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
             note: "1 lists only those with, or with anyone below them with, a track you still have to decide. Default 1",
           },
           { name: "page", type: "number", note: "1-based, 100 a page" },
-          { name: "as", type: "email", note: "a leader to read it as: only for someone with Edit on the event. Default you" },
+          {
+            name: "as",
+            type: "email",
+            note: "a leader to read it as: for someone with Edit on the event, or anyone in that leader's org, so a leader can share their list by its link. Default you",
+          },
         ],
         notes:
           "You decide, on each track you are a leader on, for everyone in your org whose nearest leader above on that track is you; a nearer leader's branch is listed with decides false and decidedBy naming them, and with unselected it is listed while still to decide. invited is false where the track's Ignored rules match them: they are not invited to it, decides is false, and nobody chooses for them there. decidesBelow is whether you decide for anyone below them on the track, invited there: whom a below choice for them reaches. In each slot, choice is what a leader saved, rule is where the track's rules alone put them (null for nowhere), and a slot is still to decide while both are null, setByStaff is false and you decide it. pending counts the people in your org with one; pendingBelow, those below each person. setByStaff is someone event staff picked for by hand on the roster, which no leader's choice changes. Being a leader opens nothing else of the event.",
@@ -783,7 +787,11 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           '{ eventId, eventName, status, startDate, leader: { email, fullName, title }, tracks: { id, name }[], pending: number, people: { email, fullName, title, reports: number, pending: boolean, pendingBelow: number, setByStaff: boolean, slots: { trackId, choice: "required" | "optional" | "no" | null, rule: "required" | "optional" | "ignored" | null, decides: boolean, invited: boolean, decidesBelow: boolean, decidedBy: string | null }[] }[], page: number, hasMore: boolean }',
         errors: [
           { status: 400, error: "invalid", when: "under, unselected or page is not that shape" },
-          { status: 404, error: "not_found", when: "no such event, or you are not a leader on any of its tracks" },
+          {
+            status: 404,
+            error: "not_found",
+            when: "no such event, you are not a leader on any of its tracks, or as names someone you may not act for",
+          },
           { status: 404, error: "not_in_org", when: "under is not you or anyone in your org" },
         ],
       },
@@ -798,7 +806,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           {
             name: "as",
             type: "email",
-            note: "a leader to save for: only for someone with Edit on the event, so staff can choose for a leader who has not; the save is recorded as theirs. Default you",
+            note: "a leader to save for: for someone with Edit on the event, so staff can choose for a leader who has not, or anyone in that leader's org, with the same rights as the leader, including for themselves; the save is recorded as the leader's choice, and the roster history names who made it and whose list they used. Default you",
           },
         ],
         notes:
@@ -829,7 +837,11 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
             error: "not_yours",
             when: "someone is not yours to decide on that track, has left, or was picked for by event staff; emails names them",
           },
-          { status: 404, error: "not_found", when: "no such event, or you are not a leader on any of its tracks" },
+          {
+            status: 404,
+            error: "not_found",
+            when: "no such event, you are not a leader on any of its tracks, or as names someone you may not act for",
+          },
           { status: 409, error: "complete", when: "the event is complete" },
         ],
       },

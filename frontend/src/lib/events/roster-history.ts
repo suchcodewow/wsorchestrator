@@ -196,8 +196,19 @@ export async function recordRosterDiff(
   for (const changes of choiceChanges.values())
     for (const c of changes.values()) for (const s of [c.was, c.now]) if (s) leaderEmails.add(s.leader);
   for (const choices of after.choices.values()) for (const c of Object.values(choices)) leaderEmails.add(c.leader);
-  const leaderNames = await namesOf([...leaderEmails]);
+  const actorEmail = actor?.email?.toLowerCase() ?? null;
+  // Names of the leaders, of whoever saved, and of the people whose choice moved: the history says who used whose list.
+  const leaderNames = await namesOf([...leaderEmails, ...(actorEmail ? [actorEmail] : []), ...choiceChanges.keys()]);
   const leaderName = (email: string) => leaderNames.get(email) ?? email;
+  /** Who saved a leader's choice when it was not the leader (a delegate in their org, or event staff), else null. */
+  const delegate = (leader: string): string | null =>
+    cause === "leader" && actorEmail && actorEmail !== leader ? (leaderNames.get(actorEmail) ?? actor?.name ?? actorEmail) : null;
+  /** The leader and the delegate behind someone's changed choice, if any, to say a roster change was theirs. */
+  const choiceBehind = (email: string | null) => {
+    const changed = email ? [...(choiceChanges.get(email)?.values() ?? [])].find((c) => c.now ?? c.was) : undefined;
+    const leader = (changed?.now ?? changed?.was)?.leader;
+    return leader ? { leader, by: delegate(leader) } : null;
+  };
 
   /** Why a track changed for someone when nobody did it by hand: a leader's choice on it, or else the rules. */
   const why = (email: string | null, trackId: string): string => {
@@ -205,6 +216,8 @@ export async function recordRosterDiff(
     const choice = email ? after.choices.get(email)?.[trackId] : undefined;
     const changed = email ? choiceChanges.get(email)?.get(trackId) : undefined;
     const by = changed?.now?.leader ?? changed?.was?.leader ?? choice?.leader;
+    const who = changed && by ? delegate(by) : null;
+    if (by && who) return ` by ${who} using ${leaderName(by)}'s list`;
     return by ? ` by ${leaderName(by)}'s leader choice` : " by the rules";
   };
 
@@ -235,7 +248,9 @@ export async function recordRosterDiff(
         cause === "hand"
           ? "Added to the roster by hand"
           : a.source === "leader"
-            ? "Put on the roster by a leader choice"
+            ? choiceBehind(a.email)?.by
+              ? `Put on the roster by ${choiceBehind(a.email)!.by} using ${leaderName(choiceBehind(a.email)!.leader)}'s list`
+              : "Put on the roster by a leader choice"
             : "Put on the roster by the rules";
       const tracks = trackList(a.tracks);
       add(tracks ? `${how}: ${tracks}` : how, stateNote({ ...a, tracks: {} }), { kind: "added", tracks: a.tracks, source: a.source });
@@ -249,7 +264,9 @@ export async function recordRosterDiff(
           : !b.active
             ? "Dropped from the roster: no longer active in HiBob"
             : choseNo?.now
-              ? `Dropped from the roster after ${leaderName(choseNo.now.leader)}'s leader choice`
+              ? delegate(choseNo.now.leader)
+                ? `Dropped from the roster after ${delegate(choseNo.now.leader)} set them to No using ${leaderName(choseNo.now.leader)}'s list`
+                : `Dropped from the roster after ${leaderName(choseNo.now.leader)}'s leader choice`
               : "Dropped from the roster: no track's rules include them any more";
       add(summary, stateNote(b, true), { kind: "dropped", tracks: b.tracks });
       continue;
@@ -296,19 +313,31 @@ export async function recordRosterDiff(
 
   // A leader's choice comes before what it did to the roster, so their history reads it below the effect, newest first.
   const choiceEntries: Entry[] = [];
-  const actorEmail = actor?.email?.toLowerCase() ?? null;
   for (const [email, changes] of choiceChanges)
     for (const t of sorted([...changes.keys()])) {
       const { was, now } = changes.get(t)!;
       const leader = (now ?? was)!.leader;
+      const by = delegate(leader);
+      const using = `using ${leaderName(leader)}'s list`;
       choiceEntries.push({
         rosterId: idOf.get(email) ?? null,
         email,
-        summary: now ? `Leader choice on ${trackName(t)}: ${CHOICE[now.choice]}` : `Leader choice on ${trackName(t)} taken back`,
-        note: [was && now ? `Was ${CHOICE[was.choice]}` : "", actorEmail && actorEmail !== leader ? `For ${leaderName(leader)}` : ""]
-          .filter(Boolean)
-          .join("; "),
-        detail: { kind: "leader_choice", track: t, was: was?.choice ?? null, now: now?.choice ?? null, leader },
+        summary: by
+          ? now
+            ? `${by} set ${leaderName(email)} to ${CHOICE[now.choice]} on ${trackName(t)} ${using}`
+            : `${by} took back ${leaderName(email)}'s choice on ${trackName(t)} ${using}`
+          : now
+            ? `Leader choice on ${trackName(t)}: ${CHOICE[now.choice]}`
+            : `Leader choice on ${trackName(t)} taken back`,
+        note: was && now ? `Was ${CHOICE[was.choice]}` : "",
+        detail: {
+          kind: "leader_choice",
+          track: t,
+          was: was?.choice ?? null,
+          now: now?.choice ?? null,
+          leader,
+          ...(by ? { by: actorEmail } : {}),
+        },
       });
     }
 
