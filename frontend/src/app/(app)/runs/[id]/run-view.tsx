@@ -425,6 +425,12 @@ const RESOURCE_ICONS: Record<string, LucideIcon> = {
 
 type Group = "workspace" | "harness" | "cloud";
 
+/** A cloud's Kubernetes cluster: shown as a spinner while it builds, with no count beside it. */
+const CLUSTER_KINDS = new Set(["gke_cluster", "aks_cluster", "eks_cluster"]);
+
+/** Whether a resource is still being built: a counted item short of its total. */
+const isBuilding = (r: RunResource) => r.done !== null && r.total !== null && r.done < r.total;
+
 const CLOUD_GROUPS: { id: string; name: string; kinds: string[]; accent: string }[] = [
   { id: "gcp", name: "Google Cloud", kinds: ["gcp_project", "gke_cluster"], accent: "text-blue-600 dark:text-blue-400" },
   { id: "azure", name: "Azure", kinds: ["azure_resource_group", "aks_cluster"], accent: "text-sky-600 dark:text-sky-400" },
@@ -476,8 +482,11 @@ function BuiltPanel({ run, resources }: { run: WorkshopRun; resources: RunResour
   const otherCloud = cloud.filter((r) => !knownCloud.has(r.kind));
   if (otherCloud.length > 0) cloudCards.push({ id: "other", name: "Other", kinds: [], accent: "text-violet-600", items: otherCloud });
 
-  // The arrows move while the build runs and sit still once it is done.
-  const flowing = building;
+  // The arrows move only where something is being built: the cloud arrow while
+  // a Kubernetes cluster builds, the accounts arrow the rest of the time the run
+  // is active. Both sit still once the build is done.
+  const clusterBuilding = building && cloud.some((r) => CLUSTER_KINDS.has(r.kind) && isBuilding(r));
+  const accountsFlowing = building && !clusterBuilding;
 
   return (
     <Panel
@@ -499,7 +508,7 @@ function BuiltPanel({ run, resources }: { run: WorkshopRun; resources: RunResour
           <div className="grid items-stretch gap-3 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:gap-0">
             {workspace.length > 0 ? <ToolCard group="workspace" items={workspace} /> : <div className="hidden lg:block" />}
             {workspace.length > 0 && harness.length > 0 ? (
-              <Connector label="Accounts added" active={flowing} direction="right" />
+              <Connector label="Accounts added" active={accountsFlowing} direction="right" />
             ) : (
               <div className="hidden lg:block" />
             )}
@@ -510,7 +519,7 @@ function BuiltPanel({ run, resources }: { run: WorkshopRun; resources: RunResour
             <>
               {workspace.length > 0 && (
                 <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
-                  <Connector label="Cloud access granted" active={flowing} direction="down" />
+                  <Connector label="Cloud access granted" active={clusterBuilding} direction="down" />
                 </div>
               )}
               <section className={cn("rounded-xl border p-3", GROUP_STYLE.cloud.tile)}>
@@ -660,6 +669,8 @@ function ResourceTile({ resource, group }: { resource: RunResource; group: Group
   const { done, total } = resource;
   const counted = done !== null && total !== null;
   const pending = counted && done < total;
+  // A cluster building has no count worth reading, only the spinner.
+  const showCount = counted && !CLUSTER_KINDS.has(resource.kind);
   const pct = counted && total > 0 ? Math.round((done / total) * 100) : 100;
 
   return (
@@ -681,7 +692,7 @@ function ResourceTile({ resource, group }: { resource: RunResource; group: Group
           {resource.detail && <div className="truncate font-mono text-xs text-muted-foreground">{resource.detail}</div>}
         </div>
 
-        {counted && (
+        {showCount && (
           <span className={cn("shrink-0 text-sm tnum", pending ? "text-muted-foreground" : "text-foreground")}>
             {done}
             <span className="text-muted-foreground">/{total}</span>
@@ -703,7 +714,7 @@ function ResourceTile({ resource, group }: { resource: RunResource; group: Group
           <CircleCheck className="size-4 shrink-0 text-emerald-600" />
         )}
       </div>
-      {counted && (
+      {showCount && (
         <div className="mt-2 h-1 overflow-hidden rounded-full bg-muted">
           <motion.div
             className={cn("h-full rounded-full", pending ? GROUP_STYLE[group].bar : "bg-emerald-500")}

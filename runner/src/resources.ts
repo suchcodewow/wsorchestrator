@@ -1,4 +1,4 @@
-import { recordResource, type Resource } from "./db.js";
+import { clearPendingResource, recordResource, type Resource } from "./db.js";
 
 /**
  * Turning a Terraform root's outputs into the items the run page lists.
@@ -80,6 +80,33 @@ const OUTPUT_RESOURCES: OutputResource[] = [
 ];
 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v.length > 0 ? v : undefined);
+
+/**
+ * Show a cloud's Kubernetes cluster as building before its apply returns.
+ *
+ * The outputs only exist once an apply finishes, so without this the run page
+ * has nothing to draw during the longest wait of a workshop's build. A counted
+ * row (0 of 1) is what the page shows as a spinner; the same kind and key are
+ * what `recordOutputResources` writes when the cluster exists, so it replaces
+ * this row rather than sitting beside it. Workshops only: a challenge builds a
+ * cluster per competitor, or none.
+ */
+const CLUSTER_PENDING = {
+  gcp: { key: "gke_cluster_name", kind: "gke_cluster", label: "GKE cluster" },
+  azure: { key: "aks_cluster_name", kind: "aks_cluster", label: "AKS cluster" },
+  aws: { key: "eks_cluster_name", kind: "eks_cluster", label: "EKS cluster" },
+} as const;
+
+export async function recordClusterBuilding(runId: string, cloud: keyof typeof CLUSTER_PENDING): Promise<void> {
+  const { key, kind, label } = CLUSTER_PENDING[cloud];
+  await recordResource(runId, { kind, key, label, detail: "Building", done: 0, total: 1 });
+}
+
+/** Take the building row back when the apply failed, so the page does not show a cluster still coming. */
+export async function clearClusterBuilding(runId: string, cloud: keyof typeof CLUSTER_PENDING): Promise<void> {
+  const { key, kind } = CLUSTER_PENDING[cloud];
+  await clearPendingResource(runId, kind, key);
+}
 
 /** How many entries a per-competitor output map has, if it is one. */
 function mapSize(v: unknown): number | undefined {
