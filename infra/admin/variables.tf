@@ -115,7 +115,7 @@ variable "deepgram_api_key" {
 }
 
 variable "anthropic_api_key" {
-  description = "Claude API key for Mimir's coaching chat. Stored in Secret Manager as anthropic-api-key and read by the app and, for writing videos, the mimir-studio job. Empty leaves the coach off: the Mimir library still works, and the coach says it is not set up."
+  description = "Claude API key for Mimir's coaching chat. Stored in Secret Manager as anthropic-api-key and read by the app, by the runner for Contribute's grouping and My Content recipes, and, for writing videos, the mimir-studio job. Empty leaves the coach off: the Mimir library still works, and the coach says it is not set up."
   type        = string
   sensitive   = true
   default     = ""

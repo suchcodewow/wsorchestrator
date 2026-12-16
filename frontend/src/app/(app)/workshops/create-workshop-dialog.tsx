@@ -43,6 +43,9 @@ import { useEffect, useState, type ReactNode } from "react";
 
 type FlagGroupChoice = { id: string; name: string; description: string; flags: string[]; mine: boolean };
 
+/** A My Content card switched on for new workshops, as GET /api/contribute/my-content?enabled=1 answers it. */
+type MyContentChoice = { id: string; name: string; keptCount: number };
+
 /** What GET /api/me/harness-tokens answers, as far as this form reads it. */
 type TokenChoices = { tokens: HarnessTokenSummary[]; choices: DeployChoices; configured: boolean };
 
@@ -89,6 +92,7 @@ const BOOKING_ERRORS: Record<string, string> = {
   harness_token_not_admin: "That Harness token does not administer its account.",
   unknown_template_source: "One of the ticked templates is no longer saved — reopen this form.",
   unknown_flag_group: "One of the ticked flag groups is gone — reopen this form.",
+  unknown_my_content: "One of the ticked My Content cards is switched off or empty — reopen this form.",
 };
 
 const COPY: Record<WorkshopMode, { title: string; description: string; noun: string; who: string }> = {
@@ -135,6 +139,8 @@ export function CreateWorkshopDialog({
   const [myOrgSecrets, setMyOrgSecrets] = useState(false);
   const [siteTemplates, setSiteTemplates] = useState(true);
   const [templateSourceIds, setTemplateSourceIds] = useState<string[]>([]);
+  const [myContent, setMyContent] = useState<MyContentChoice[]>([]);
+  const [myContentIds, setMyContentIds] = useState<string[]>([]);
   const [start, setStart] = useState("");
   const [pending, setPending] = useState<"now" | "schedule" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -155,6 +161,7 @@ export function CreateWorkshopDialog({
       setMyOrgSecrets(false);
       setSiteTemplates(true);
       setTemplateSourceIds([]);
+      setMyContentIds([]);
       setError(null);
     }
   }
@@ -172,6 +179,10 @@ export function CreateWorkshopDialog({
       .then((res) => (res.ok ? res.json() : null))
       .then((body: TokenChoices | null) => live && setTokenChoices(body))
       .catch(() => live && setTokenChoices(null));
+    fetch("/api/contribute/my-content?enabled=1")
+      .then((res) => (res.ok ? res.json() : { cards: [] }))
+      .then((body: { cards: MyContentChoice[] }) => live && setMyContent(body.cards))
+      .catch(() => live && setMyContent([]));
     return () => {
       live = false;
     };
@@ -245,6 +256,7 @@ export function CreateWorkshopDialog({
           myOrgSecrets,
           siteTemplates,
           templateSourceIds,
+          myContentCaptureIds: myContentIds,
           ...(startNow ? { startNow: true } : { scheduledStart: new Date(start).toISOString() }),
         }),
       });
@@ -460,6 +472,22 @@ export function CreateWorkshopDialog({
                           checked={templateSourceIds.includes(source.id)}
                           disabled={!source.usable}
                           onChange={() => setTemplateSourceIds(toggleIn(source.id))}
+                        />
+                      ))}
+                    </>
+                  )}
+
+                  {/* Only once there is a card to tick: most people have none. */}
+                  {myContent.length > 0 && (
+                    <>
+                      <Section title="My Content" />
+                      {myContent.map((card) => (
+                        <Tick
+                          key={card.id}
+                          label={card.name}
+                          count={card.keptCount}
+                          checked={myContentIds.includes(card.id)}
+                          onChange={() => setMyContentIds(toggleIn(card.id))}
                         />
                       ))}
                     </>

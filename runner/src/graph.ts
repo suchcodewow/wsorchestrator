@@ -153,6 +153,65 @@ export function armPath(link: string): string {
 }
 
 /**
+ * One write against Azure Resource Manager, for `armPut` and `armPost`. A
+ * failure throws with its status, and with Azure's own `code: message` when the
+ * body has one, so the caller can show what Azure said.
+ */
+async function armWrite<T>(method: "PUT" | "POST", path: string, body?: unknown): Promise<T | undefined> {
+  return withRetry(
+    async () => {
+      const res = await fetch(`${ARM}${path}`, {
+        method,
+        headers: {
+          Authorization: `Bearer ${await accessToken(ARM_SCOPE)}`,
+          ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+        },
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      const text = await res.text();
+      if (!res.ok) {
+        let message = text.slice(0, 300);
+        try {
+          const parsed = JSON.parse(text) as { error?: { code?: string; message?: string } };
+          if (parsed.error?.message) message = `${parsed.error.code ?? "error"}: ${parsed.error.message.slice(0, 600)}`;
+        } catch {
+          // Not JSON: the raw slice above is the best available.
+        }
+        throw new GraphError(`ARM ${method} ${path.split("?")[0]} — HTTP ${res.status}: ${message}`, res.status);
+      }
+      return text ? (JSON.parse(text) as T) : undefined;
+    },
+    { label: `Azure Resource Manager (${method} ${path.split("?")[0]})` },
+  );
+}
+
+/** One create-or-update against Azure Resource Manager. Undefined for an empty answer. */
+export function armPut<T>(path: string, body: unknown): Promise<T | undefined> {
+  return armWrite<T>("PUT", path, body);
+}
+
+/** One action against Azure Resource Manager, such as `listClusterAdminCredential`. */
+export function armPost<T>(path: string, body?: unknown): Promise<T | undefined> {
+  return armWrite<T>("POST", path, body);
+}
+
+/**
+ * The Entra application every AKS cluster with Entra ID integration accepts
+ * tokens for, the same for every tenant.
+ */
+const AKS_SERVER_SCOPE = "6dae42f8-4368-4678-94ff-3960e28e3630/.default";
+
+/**
+ * A token for an AKS cluster's API server as the runner's own principal, for a
+ * cluster whose local accounts are off and whose kubeconfig therefore names
+ * `kubelogin` rather than carrying a credential.
+ */
+export function aksAccessToken(): Promise<string> {
+  return accessToken(AKS_SERVER_SCOPE);
+}
+
+/**
  * One Graph call, retried through `withRetry` on the transient statuses.
  *
  * 404 and 409 are deliberately left alone by that helper (it rethrows anything

@@ -125,6 +125,10 @@ add it to the table above.
 | My Harness tokens | `GET /api/me/harness-tokens` |
 | My org secrets / templates / flags | `GET /api/me/org-secrets`, `GET /api/me/templates[?status=1]`, `GET /api/me/flag-groups` |
 | Create workshop → feature flags | `GET /api/runs/flag-groups` |
+| Contribute → Capture Content, and its Capture content dialog | `GET /api/contribute/captures`, `GET /api/contribute/workshops` |
+| A capture's Harness Org and cloud tabs | `GET /api/contribute/captures/[id]`, `GET /api/contribute/captures/[id]/changes?source=harness\|aws\|azure\|gcp` |
+| Contribute → My Content, and Create workshop → My Content | `GET /api/contribute/my-content[?enabled=1]` |
+| Contribute Settings → Recommendations | `GET /api/contribute/recommendations` |
 | My settings (theme, calendar scope) | `GET`/`PATCH /api/me` |
 | Account menu → View as an employee | `GET /api/me/impersonation`; the search is `GET /api/evals/employees?match=person` |
 | Users | `GET /api/users` |

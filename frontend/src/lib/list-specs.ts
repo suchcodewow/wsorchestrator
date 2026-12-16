@@ -335,6 +335,22 @@ export type OrgSecretSort = (typeof ORG_SECRET_LIST.sorts)[number];
 export const FLAG_GROUP_LIST = spec(["name", "flags", "updatedAt", "updatedBy"]);
 export type FlagGroupSort = (typeof FLAG_GROUP_LIST.sorts)[number];
 
+/** Contribute → Capture Content: the caller's captured workshops, the most recently updated first. */
+export const CAPTURE_LIST = spec(["updatedAt", "workshopName"], "desc");
+export type CaptureSort = (typeof CAPTURE_LIST.sorts)[number];
+
+/** One tab of a capture: its changes for one source, in the order the runner placed them. */
+export const CAPTURE_CHANGE_LIST = spec(["position", "title", "changeType"]);
+export type CaptureChangeSort = (typeof CAPTURE_CHANGE_LIST.sorts)[number];
+
+/** Contribute → My Content: the captures holding a kept change, the newest first, so a card stays put while it is renamed or switched. */
+export const MY_CONTENT_LIST = spec(["createdAt", "name"], "desc");
+export type MyContentSort = (typeof MY_CONTENT_LIST.sorts)[number];
+
+/** Contribute Settings → Recommendations: every change recommended for official content, the newest first. */
+export const RECOMMENDATION_LIST = spec(["choiceAt", "title", "source", "workshop", "recommendedBy"], "desc");
+export type RecommendationSort = (typeof RECOMMENDATION_LIST.sorts)[number];
+
 /** Survey Results: each daily survey with a response, newest bootcamp first. */
 export const SURVEY_RESULT_LIST = spec(["date", "average", "responses"], "desc");
 export type SurveyResultSort = (typeof SURVEY_RESULT_LIST.sorts)[number];

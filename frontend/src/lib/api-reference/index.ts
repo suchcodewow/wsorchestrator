@@ -10,6 +10,7 @@
 import { ACCOUNT_GROUPS } from "./account";
 import { ADMIN_GROUPS } from "./admin";
 import { CONTENT_GROUPS } from "./content";
+import { CONTRIBUTE_GROUPS } from "./contribute";
 import { WORKSHOP_GROUPS } from "./workshops";
 import { EVENTS_GROUPS } from "./events";
 import { GAMES_GROUPS } from "./games";
@@ -29,6 +30,7 @@ const byId = (groups: EndpointGroup[], id: string): EndpointGroup => {
 const ALL = [
   ...ACCOUNT_GROUPS,
   ...WORKSHOP_GROUPS,
+  ...CONTRIBUTE_GROUPS,
   ...EVENTS_GROUPS,
   ...CONTENT_GROUPS,
   ...ADMIN_GROUPS,
@@ -44,6 +46,7 @@ export const GROUPS: EndpointGroup[] = [
   "inbox",
   "workshops",
   "attendees",
+  "contribute",
   "components",
   "lab-workshops",
   "lab-guides",

@@ -82,8 +82,14 @@ export async function createScheduledRun(input: {
   featureFlagGroupIds?: string[];
   /** One of the organizer's saved tokens, already checked as theirs; null or absent is this deployment's own account. */
   harness?: { tokenId: string; accountId: string; accountName: string | null } | null;
-  /** Which org secrets and template sources go in; absent is the site's, as before these could be chosen. */
-  content?: { siteOrgSecrets: boolean; myOrgSecrets: boolean; siteTemplates: boolean; templateSourceIds: string[] };
+  /** Which org secrets, template sources and My Content cards go in; absent is the site's, as before these could be chosen. */
+  content?: {
+    siteOrgSecrets: boolean;
+    myOrgSecrets: boolean;
+    siteTemplates: boolean;
+    templateSourceIds: string[];
+    myContentCaptureIds?: string[];
+  };
   userId: string;
   scheduledStart: Date;
   ttlSeconds: number;

@@ -13,6 +13,7 @@
     "verify": "npm run typecheck && npm run test"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.132.1",
     "google-auth-library": "^9.15.0",
     "googleapis": "^173.0.0",
     "pg": "^8.13.1",

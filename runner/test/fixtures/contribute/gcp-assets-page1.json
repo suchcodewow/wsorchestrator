@@ -1,0 +1,95 @@
+{
+  "readTime": "2026-12-16T10:00:00.000000Z",
+  "assets": [
+    {
+      "name": "//storage.googleapis.com/ws-demo-3c6e-f909b8-labs",
+      "assetType": "storage.googleapis.com/Bucket",
+      "ancestors": ["projects/123456789012", "folders/522401695842", "organizations/1000"],
+      "resource": {
+        "version": "v1",
+        "location": "us-west1",
+        "parent": "//cloudresourcemanager.googleapis.com/projects/123456789012",
+        "data": {
+          "kind": "storage#bucket",
+          "id": "ws-demo-3c6e-f909b8-labs",
+          "name": "ws-demo-3c6e-f909b8-labs",
+          "selfLink": "https://www.googleapis.com/storage/v1/b/ws-demo-3c6e-f909b8-labs",
+          "projectNumber": "123456789012",
+          "metageneration": "3",
+          "location": "US-WEST1",
+          "storageClass": "STANDARD",
+          "etag": "CAM=",
+          "timeCreated": "2026-12-16T09:00:00.000Z",
+          "updated": "2026-12-16T09:30:00.000Z",
+          "iamConfiguration": { "uniformBucketLevelAccess": { "enabled": true, "lockedTime": "2027-03-16T09:00:00.000Z" } },
+          "labels": { "managed_by": "workshop-orchestrator" }
+        }
+      }
+    },
+    {
+      "name": "//compute.googleapis.com/projects/ws-demo-3c6e-f909b8/zones/us-west1-a/instances/lab-vm",
+      "assetType": "compute.googleapis.com/Instance",
+      "ancestors": ["projects/123456789012", "folders/522401695842", "organizations/1000"],
+      "resource": {
+        "location": "us-west1-a",
+        "data": {
+          "id": "4419927349011010101",
+          "name": "lab-vm",
+          "machineType": "https://www.googleapis.com/compute/v1/projects/ws-demo-3c6e-f909b8/zones/us-west1-a/machineTypes/e2-small",
+          "status": "RUNNING",
+          "creationTimestamp": "2026-12-16T09:10:00.000-08:00",
+          "lastStartTimestamp": "2026-12-16T09:10:30.000-08:00",
+          "cpuPlatform": "Intel Broadwell",
+          "labelFingerprint": "42WmSpB8rSM=",
+          "fingerprint": "pV4g1yqhsl0=",
+          "selfLink": "https://www.googleapis.com/compute/v1/projects/ws-demo-3c6e-f909b8/zones/us-west1-a/instances/lab-vm",
+          "serviceAccounts": [
+            { "email": "123456789012-compute@developer.gserviceaccount.com", "scopes": ["https://www.googleapis.com/auth/cloud-platform"] }
+          ],
+          "metadata": {
+            "fingerprint": "zTzQZhq9Ttk=",
+            "items": [
+              { "key": "startup-script", "value": "#!/bin/bash\necho hello" },
+              { "key": "db-password", "value": "hunter2" }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "//compute.googleapis.com/projects/ws-demo-3c6e-f909b8/zones/us-west1-a/instances/gke-k8s-demo-f909b8-default-pool-1a2b3c4d-xyz1",
+      "assetType": "compute.googleapis.com/Instance",
+      "ancestors": ["projects/123456789012"],
+      "resource": {
+        "data": { "name": "gke-k8s-demo-f909b8-default-pool-1a2b3c4d-xyz1", "labels": { "goog-gke-node": "" } }
+      }
+    },
+    {
+      "name": "//compute.googleapis.com/projects/ws-demo-3c6e-f909b8/zones/us-west1-a/disks/pvc-0e1f",
+      "assetType": "compute.googleapis.com/Disk",
+      "ancestors": ["projects/123456789012"],
+      "resource": {
+        "data": { "name": "pvc-0e1f", "labels": { "goog-gke-volume": "" } }
+      }
+    },
+    {
+      "name": "//serviceusage.googleapis.com/projects/123456789012/services/container.googleapis.com",
+      "assetType": "serviceusage.googleapis.com/Service",
+      "ancestors": ["projects/123456789012"],
+      "resource": { "data": { "name": "projects/123456789012/services/container.googleapis.com", "state": "ENABLED" } }
+    },
+    {
+      "name": "//container.googleapis.com/projects/ws-demo-3c6e-f909b8/zones/us-west1-a/clusters/k8s-demo-f909b8/k8s/namespaces/default/pods/web-0",
+      "assetType": "k8s.io/Pod",
+      "ancestors": ["projects/123456789012"],
+      "resource": { "data": { "metadata": { "name": "web-0" } } }
+    },
+    {
+      "name": "//compute.googleapis.com/projects/ws-demo-3c6e-f909b8",
+      "assetType": "compute.googleapis.com/Project",
+      "ancestors": ["projects/123456789012"],
+      "resource": { "data": { "commonInstanceMetadata": { "fingerprint": "abc=" } } }
+    }
+  ],
+  "nextPageToken": "page-2"
+}

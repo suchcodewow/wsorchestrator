@@ -1,4 +1,4 @@
-/** Starts the runner job that provisions or converges an event. */
+/** Starts the runner job that provisions or converges an event, or captures and prepares Contribute content. */
 
 import { and, eq } from "drizzle-orm";
 import { GoogleAuth } from "google-auth-library";
@@ -7,7 +7,10 @@ import { runLogs, workshopRuns } from "@/db/schema";
 import { localRun } from "@/lib/deployment";
 import { ownedBy, type Viewer } from "@/lib/runs";
 
-async function triggerRunnerJob(runId: string): Promise<void> {
+/** What one execution of the runner job is started with: its command, when not the image's default `run`, and its environment. */
+type RunnerOverride = { args?: string[]; env: { name: string; value: string }[] };
+
+async function startRunnerJob(override: RunnerOverride): Promise<void> {
   const job = process.env.TF_RUNNER_JOB;
   const project = process.env.GCP_ADMIN_PROJECT_ID;
   const region = process.env.GCP_REGION ?? "us-central1";
@@ -26,10 +29,32 @@ async function triggerRunnerJob(runId: string): Promise<void> {
     method: "POST",
     data: {
       overrides: {
-        containerOverrides: [{ env: [{ name: "RUN_ID", value: runId }] }],
+        containerOverrides: [override],
       },
     },
   });
+}
+
+async function triggerRunnerJob(runId: string): Promise<void> {
+  await startRunnerJob({ env: [{ name: "RUN_ID", value: runId }] });
+}
+
+/**
+ * Starts the runner's Contribute `capture` (read the workshop and fold what
+ * changed into the capture) or `prepare` (write the recipes for changes just
+ * kept as My Content). Never throws: when the job cannot be started, as
+ * locally where TF_RUNNER_JOB is unset, the capture stays queued or the change
+ * preparing, and the runner's scheduler tick picks it up after two minutes.
+ */
+export async function triggerContribute(command: "capture" | "prepare", captureId: string): Promise<boolean> {
+  try {
+    await startRunnerJob({ args: [command], env: [{ name: "CAPTURE_ID", value: captureId }] });
+    return true;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.warn(`Contribute: could not start the runner's ${command} for ${captureId} (${message}); the scheduler will pick it up.`);
+    return false;
+  }
 }
 
 export async function reprovisionRun(runId: string): Promise<boolean> {

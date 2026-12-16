@@ -2,7 +2,8 @@ import pg from "pg";
 import { PROVISION_LEAD_HOURS } from "./config.js";
 import { deploymentEnvironment, localRunClause } from "./environment.js";
 
-const pool = new pg.Pool({
+/** Exported for Contribute's own queries (`contribute/store.ts`); everything else goes through the functions here. */
+export const pool = new pg.Pool({
   connectionString: process.env.DATABASE_URL,
   max: 3,
 });
@@ -62,6 +63,8 @@ export type RunRow = {
   my_org_secrets: boolean;
   site_templates: boolean;
   template_source_ids: string[];
+  /** The My Content cards ticked when it was booked; see `deployMyContent`. */
+  my_content_capture_ids: string[];
 };
 
 const RUN_COLUMNS = `id, user_id, name, mode, slug, user_count, clouds, scenarios,
@@ -69,7 +72,8 @@ const RUN_COLUMNS = `id, user_id, name, mode, slug, user_count, clouds, scenario
                      harness_only, component_set_id, ttl_seconds, expires_at,
                      outputs, destroy_attempts, destroy_started_at, auto_retries,
                      feature_flag_group_ids, harness_token_id, harness_account_id,
-                     site_org_secrets, my_org_secrets, site_templates, template_source_ids`;
+                     site_org_secrets, my_org_secrets, site_templates, template_source_ids,
+                     my_content_capture_ids`;
 
 /**
  * One run, if this deployment may act on it. A run another deployment created —

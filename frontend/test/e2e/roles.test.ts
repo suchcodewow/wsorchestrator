@@ -585,6 +585,20 @@ const PAGES: Record<string, PageCase> = {
   "/workshop-settings/templates": { path: () => "/workshop-settings/templates", expect: gated(canManageWorkshopSettings) },
   "/workshop-settings/repos": { path: () => "/workshop-settings/repos", expect: gated(canManageWorkshopSettings) },
   "/workshop-settings/flags": { path: () => "/workshop-settings/flags", expect: gated(canManageWorkshopSettings) },
+  "/contribute": {
+    path: () => "/contribute",
+    expect: (a) => (canUseWorkshops(a) ? { to: "/contribute/capture" } : 404),
+  },
+  "/contribute/capture": { path: () => "/contribute/capture", expect: gated(canUseWorkshops) },
+  "/contribute/my-content": { path: () => "/contribute/my-content", expect: gated(canUseWorkshops) },
+  // Someone else's capture, or none, is not found.
+  "/contribute/<unknown>": { path: () => `/contribute/${MISSING}`, expect: () => 404 },
+  "/contribute/<unknown>/harness": { path: () => `/contribute/${MISSING}/harness`, expect: () => 404 },
+  "/contribute-settings": {
+    path: () => "/contribute-settings",
+    expect: (a) => (canManageWorkshopSettings(a) ? { to: "/contribute-settings/recommendations" } : 404),
+  },
+  "/contribute-settings/recommendations": { path: () => "/contribute-settings/recommendations", expect: gated(canManageWorkshopSettings) },
   "/admin-settings/timed-jobs": { path: () => "/admin-settings/timed-jobs", expect: gated(canManageTimedJobs) },
   "/admin-settings/enabled-pages": { path: () => "/admin-settings/enabled-pages", expect: gated(canManageEnabledPages) },
   "/me": { path: () => "/me", expect: (a) => ({ to: visibleMySettingsTabs(a)[0]!.href }) },
@@ -682,6 +696,17 @@ const ROUTES: RouteCase[] = [
   { method: "GET", path: "/api/runs/stranded", allowed: canManageBackups },
   { method: "GET", path: "/api/runs/calendar", allowed: canUseWorkshops },
   { method: "GET", path: "/api/runs/flag-groups", allowed: canCreateWorkshops },
+
+  // Contribute. Past the gate, a body with no workshop is refused and a capture or change that does not exist is not found.
+  { method: "GET", path: "/api/contribute/workshops", allowed: canUseWorkshops },
+  { method: "GET", path: "/api/contribute/captures", allowed: canUseWorkshops },
+  { method: "POST", path: "/api/contribute/captures", allowed: canUseWorkshops, body: () => ({}) },
+  { method: "GET", path: `/api/contribute/captures/${MISSING}`, allowed: canUseWorkshops },
+  { method: "PATCH", path: `/api/contribute/captures/${MISSING}`, allowed: canUseWorkshops, body: () => ({ myContentEnabled: true }) },
+  { method: "GET", path: `/api/contribute/captures/${MISSING}/changes?source=harness`, allowed: canUseWorkshops },
+  { method: "PATCH", path: `/api/contribute/changes/${MISSING}`, allowed: canUseWorkshops, body: () => ({ choice: "ignore" }) },
+  { method: "GET", path: "/api/contribute/my-content", allowed: canUseWorkshops },
+  { method: "GET", path: "/api/contribute/recommendations", allowed: canManageWorkshopSettings },
 
   // Platform
   { method: "GET", path: "/api/backups", allowed: canManageBackups, unconfigured: true, sessionOnly: true },

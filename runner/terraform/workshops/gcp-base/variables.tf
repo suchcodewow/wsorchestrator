@@ -27,9 +27,10 @@ variable "labels" {
 }
 
 variable "activate_apis" {
-  description = "APIs to enable in the workshop project. container.googleapis.com is needed for the GKE cluster, iam.googleapis.com for the Harness connector's service account and its key."
+  description = "APIs to enable in the workshop project. container.googleapis.com is needed for the GKE cluster, iam.googleapis.com for the Harness connector's service account and its key, cloudasset.googleapis.com for Contribute, which lists the project's resources billed to the project itself."
   type        = list(string)
   default = [
+    "cloudasset.googleapis.com",
     "compute.googleapis.com",
     "container.googleapis.com",
     "iam.googleapis.com",

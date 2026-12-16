@@ -5,7 +5,7 @@ export const WORKSHOP_GROUPS: EndpointGroup[] = [
     id: "workshops",
     title: "Workshops",
     intro:
-      "A workshop is a `Run` row: { id, userId, name, mode, slug, userCount, clouds, scenarios, status, scheduledStart, orgUnitPath, gcpProjectId, statePrefix, harnessOnly, componentSetId, featureFlagGroupIds, harnessTokenId, harnessAccountId, siteOrgSecrets, myOrgSecrets, siteTemplates, templateSourceIds, outputs, error, ttlSeconds, deleteRequested, expiresAt, destroyAttempts, destroyStartedAt, createdAt, destroyedAt, environment }. " +
+      "A workshop is a `Run` row: { id, userId, name, mode, slug, userCount, clouds, scenarios, status, scheduledStart, orgUnitPath, gcpProjectId, statePrefix, harnessOnly, componentSetId, featureFlagGroupIds, harnessTokenId, harnessAccountId, siteOrgSecrets, myOrgSecrets, siteTemplates, templateSourceIds, myContentCaptureIds, outputs, error, ttlSeconds, deleteRequested, expiresAt, destroyAttempts, destroyStartedAt, createdAt, destroyedAt, environment }. " +
       "`status` is one of scheduled, requested, provisioning, applying, ready, destroying, destroy_failed, destroyed, failed; `mode` is workshop or challenge; `clouds` holds aws, azure, gcp. " +
       "On the /api/runs/{id} routes a workshop you may not act on is a 404, never a 403.",
     endpoints: [
@@ -74,6 +74,11 @@ export const WORKSHOP_GROUPS: EndpointGroup[] = [
               note: "default []; UUIDs of your own template sources (GET /api/me/templates) to copy as well",
             },
             {
+              name: "myContentCaptureIds[]",
+              type: "string[]",
+              note: "default []; UUIDs of your own My Content cards that are switched on (GET /api/contribute/my-content?enabled=1), whose kept changes are built in after the official content",
+            },
+            {
               name: "scheduledStart",
               type: "ISO 8601 string",
               note: "UTC with a Z suffix; required unless `startNow` is true, and ignored when it is",
@@ -91,6 +96,7 @@ export const WORKSHOP_GROUPS: EndpointGroup[] = [
           },
           { status: 400, error: "unknown_flag_group", when: "a feature flag group id is neither the site's nor yours" },
           { status: 400, error: "unknown_template_source", when: "a template source id is not one of yours" },
+          { status: 400, error: "unknown_my_content", when: "a My Content id is not one of yours, is switched off, or keeps no change" },
           { status: 400, error: "unknown_harness_token", when: "`harnessTokenId` is not one of your saved tokens" },
           { status: 400, error: "harness_token_unreadable", when: "the saved token can no longer be decrypted; save it again" },
           { status: 400, error: "harness_token_not_admin", when: "the saved token does not administer its Harness account" },

@@ -69,6 +69,8 @@ import { allocateEmails, createAccount, createOrgUnit } from "./directory.js";
 import { recordOutputResources } from "./resources.js";
 import { mapConcurrent, summarize } from "./retry.js";
 import { displayName } from "./usernames.js";
+import { deployMyContent } from "./contribute/capture.js";
+import { takeStartSnapshot } from "./contribute/snapshot.js";
 import { applyCatalog } from "./components.js";
 import { copyOrgContent } from "./org-content.js";
 import { applyOrgSecrets } from "./org-secrets.js";
@@ -317,10 +319,20 @@ async function build(run: RunRow, unreachable: string | null): Promise<void> {
 
     // Keep the original expiry when re-provisioning a workshop that grew —
     // editing its config must not silently extend how long it lives.
+    // The organizer's own content from Contribute, after the official
+    // content it builds on. Only on a first build: a grow or a retry of a live
+    // workshop already has it. Best-effort, like the delegates.
+    const built = { ...run, outputs };
+    if (!run.expires_at && !run.harness_only) await deployMyContent(built);
+
     const expiresAt = run.expires_at ?? new Date(Date.now() + run.ttl_seconds * 1000);
     await setReady(runId, outputs, expiresAt);
     await log(runId, "system", `Ready. Auto-destroys at ${expiresAt.toISOString()}`);
     if (!run.expires_at) await notifyBuild(runId, "ready");
+    // What Contribute compares a later capture against: after My Content, so
+    // what the organizer chose to build in is part of the starting point, and
+    // after the notice, so nobody waits on it. Never throws.
+    if (!run.expires_at) await takeStartSnapshot(built);
   } catch (err) {
     // `summarize` keeps a transient-provider blob (e.g. a Google HTML "Error
     // 502" page) from being stored as the whole error — a short, attributed

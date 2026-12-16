@@ -27,9 +27,9 @@ function sidebar(a: Access): string[] {
 
 const HOME = ["[Home]", "Welcome"];
 
-const WORKSHOPS_USER = ["[Workshops]", "Workshop Guides", "Orchestrator"];
+const WORKSHOPS_USER = ["[Workshops]", "Workshop Guides", "Orchestrator", "Contribute"];
 const WORKSHOPS_MANAGER = [...WORKSHOPS_USER];
-const WORKSHOPS_ADMIN = [...WORKSHOPS_MANAGER, "Cloud Status", "Orchestrator Settings"];
+const WORKSHOPS_ADMIN = [...WORKSHOPS_MANAGER, "Cloud Status", "Orchestrator Settings", "Contribute Settings"];
 const ACCOUNT = ["[Account]", "My inbox", "My settings"];
 const EVENTS_USER = ["[Events]", "Events"];
 const EVENTS_ADMIN = [...EVENTS_USER, "Event Settings"];
@@ -204,6 +204,12 @@ describe("isNavItemActive", () => {
   test("eVals settings does not also light up the eVals entry", () => {
     assert.equal(isNavItemActive("/evals-settings", evals), false);
     assert.equal(isNavItemActive("/evals-settings", evalsSettings), true);
+  });
+
+  test("Contribute Settings does not also light up the Contribute entry", () => {
+    assert.equal(isNavItemActive("/contribute/capture", link("Contribute")), true);
+    assert.equal(isNavItemActive("/contribute-settings/recommendations", link("Contribute")), false);
+    assert.equal(isNavItemActive("/contribute-settings/recommendations", link("Contribute Settings")), true);
   });
 
   test("Coach Canary Settings does not also light up the Coach Canary entry", () => {
