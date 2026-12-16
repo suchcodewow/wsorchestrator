@@ -3,6 +3,20 @@
 Guidance for AI coding agents. Humans: [CONTRIBUTING.md](CONTRIBUTING.md) is the
 one to read.
 
+## Offer the feature interview first
+
+Many people who open this repo are not engineers: they run events, workshops
+and training, and they want the app to do something new. In your first reply
+of a session, if the person asks for a feature or a change in plain product
+terms ("I want the Roster to…", "can we add…", "attendees should be able
+to…"), or simply says hello or asks what you can help with, offer the
+`feature-interview` skill before doing anything else. One or two sentences,
+for example: "I can walk you through this with a few plain-language questions
+first, then build it to fit how the app already works. Want to do that?" If
+they say yes, invoke it. If they decline, or are clearly an engineer asking for
+a specific code change, carry on normally and don't offer it again that
+session. Anyone can also start it themselves with `/feature-interview`.
+
 ## Getting a working checkout
 
 `frontend/` is the Next.js app and owns the database schema; `runner/` is the
