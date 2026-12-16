@@ -1,0 +1,66 @@
+{
+  "readTime": "2026-12-16T10:00:00.000000Z",
+  "assets": [
+    {
+      "name": "//pubsub.googleapis.com/projects/ws-demo-3c6e-f909b8/topics/orders",
+      "assetType": "pubsub.googleapis.com/Topic",
+      "ancestors": ["projects/123456789012", "folders/522401695842"],
+      "resource": { "data": { "name": "projects/ws-demo-3c6e-f909b8/topics/orders", "messageRetentionDuration": "600s" } }
+    },
+    {
+      "name": "//iam.googleapis.com/projects/ws-demo-3c6e-f909b8/serviceAccounts/104222333444555666777/keys/9f8e7d",
+      "assetType": "iam.googleapis.com/ServiceAccountKey",
+      "ancestors": ["projects/123456789012"],
+      "resource": {
+        "data": { "name": "projects/ws-demo-3c6e-f909b8/serviceAccounts/harness@ws-demo-3c6e-f909b8.iam.gserviceaccount.com/keys/9f8e7d" }
+      }
+    },
+    {
+      "name": "//run.googleapis.com/projects/ws-demo-3c6e-f909b8/locations/us-west1/services/checkout",
+      "assetType": "run.googleapis.com/Service",
+      "ancestors": ["projects/123456789012"],
+      "resource": {
+        "location": "us-west1",
+        "data": {
+          "apiVersion": "serving.knative.dev/v1",
+          "kind": "Service",
+          "metadata": { "name": "checkout", "uid": "7f1c", "generation": 2, "resourceVersion": "AAX1" },
+          "spec": {
+            "template": {
+              "spec": {
+                "containers": [
+                  {
+                    "image": "us-docker.pkg.dev/ws-demo-3c6e-f909b8/apps/checkout:1",
+                    "env": [
+                      { "name": "LOG_LEVEL", "value": "debug" },
+                      { "name": "STRIPE_API_KEY", "value": "sk_test_abc" },
+                      {
+                        "name": "DB_PASS",
+                        "valueFrom": { "secretKeyRef": { "name": "projects/ws-demo-3c6e-f909b8/secrets/db", "key": "latest" } }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "status": { "conditions": [{ "type": "Ready", "status": "True" }] }
+        }
+      }
+    },
+    {
+      "name": "//iam.googleapis.com/projects/ws-demo-3c6e-f909b8/serviceAccounts/104222333444555666888",
+      "assetType": "iam.googleapis.com/ServiceAccount",
+      "ancestors": ["projects/123456789012"],
+      "resource": {
+        "data": {
+          "email": "uploader@ws-demo-3c6e-f909b8.iam.gserviceaccount.com",
+          "displayName": "Uploader",
+          "uniqueId": "104222333444555666888",
+          "privateKeyData": "-----BEGIN PRIVATE KEY-----\nMIIE...\n-----END PRIVATE KEY-----\n",
+          "oauth2ClientId": "104222333444555666888"
+        }
+      }
+    }
+  ]
+}

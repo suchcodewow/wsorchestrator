@@ -104,11 +104,13 @@ export function graphGet<T>(path: string): Promise<T | undefined> {
   return graph<T>("GET", path);
 }
 
-/** One read against Azure Resource Manager, for the routine checks. */
+const ARM = "https://management.azure.com";
+
+/** One read against Azure Resource Manager. A 404 throws, with its status. */
 export async function armGet<T>(path: string): Promise<T> {
   return withRetry(
     async () => {
-      const res = await fetch(`https://management.azure.com${path}`, {
+      const res = await fetch(`${ARM}${path}`, {
         headers: { Authorization: `Bearer ${await accessToken(ARM_SCOPE)}` },
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
@@ -118,6 +120,95 @@ export async function armGet<T>(path: string): Promise<T> {
     },
     { label: `Azure Resource Manager (GET ${path})` },
   );
+}
+
+/**
+ * One delete against Azure Resource Manager.
+ *
+ * Returns "accepted" when Azure took the delete, which for a resource group is
+ * a 202: Azure carries it out in the background and this does not wait for it,
+ * the way an AWS account close is not waited on. Returns "gone" for a 404, so a
+ * repeated teardown treats what it already deleted as done.
+ */
+export async function armDelete(path: string): Promise<"accepted" | "gone"> {
+  return withRetry(
+    async () => {
+      const res = await fetch(`${ARM}${path}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${await accessToken(ARM_SCOPE)}` },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      const text = await res.text();
+      if (res.status === 404) return "gone" as const;
+      if (!res.ok) throw new GraphError(`ARM DELETE ${path} — HTTP ${res.status}: ${text.slice(0, 300)}`, res.status);
+      return "accepted" as const;
+    },
+    { label: `Azure Resource Manager (DELETE ${path})` },
+  );
+}
+
+/** A Resource Manager `nextLink`, as the path `armGet` takes. */
+export function armPath(link: string): string {
+  return link.startsWith(ARM) ? link.slice(ARM.length) : link;
+}
+
+/**
+ * One write against Azure Resource Manager, for `armPut` and `armPost`. A
+ * failure throws with its status, and with Azure's own `code: message` when the
+ * body has one, so the caller can show what Azure said.
+ */
+async function armWrite<T>(method: "PUT" | "POST", path: string, body?: unknown): Promise<T | undefined> {
+  return withRetry(
+    async () => {
+      const res = await fetch(`${ARM}${path}`, {
+        method,
+        headers: {
+          Authorization: `Bearer ${await accessToken(ARM_SCOPE)}`,
+          ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+        },
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      const text = await res.text();
+      if (!res.ok) {
+        let message = text.slice(0, 300);
+        try {
+          const parsed = JSON.parse(text) as { error?: { code?: string; message?: string } };
+          if (parsed.error?.message) message = `${parsed.error.code ?? "error"}: ${parsed.error.message.slice(0, 600)}`;
+        } catch {
+          // Not JSON: the raw slice above is the best available.
+        }
+        throw new GraphError(`ARM ${method} ${path.split("?")[0]} — HTTP ${res.status}: ${message}`, res.status);
+      }
+      return text ? (JSON.parse(text) as T) : undefined;
+    },
+    { label: `Azure Resource Manager (${method} ${path.split("?")[0]})` },
+  );
+}
+
+/** One create-or-update against Azure Resource Manager. Undefined for an empty answer. */
+export function armPut<T>(path: string, body: unknown): Promise<T | undefined> {
+  return armWrite<T>("PUT", path, body);
+}
+
+/** One action against Azure Resource Manager, such as `listClusterAdminCredential`. */
+export function armPost<T>(path: string, body?: unknown): Promise<T | undefined> {
+  return armWrite<T>("POST", path, body);
+}
+
+/**
+ * The Entra application every AKS cluster with Entra ID integration accepts
+ * tokens for, the same for every tenant.
+ */
+const AKS_SERVER_SCOPE = "6dae42f8-4368-4678-94ff-3960e28e3630/.default";
+
+/**
+ * A token for an AKS cluster's API server as the runner's own principal, for a
+ * cluster whose local accounts are off and whose kubeconfig therefore names
+ * `kubelogin` rather than carrying a credential.
+ */
+export function aksAccessToken(): Promise<string> {
+  return accessToken(AKS_SERVER_SCOPE);
 }
 
 /**
@@ -268,4 +359,78 @@ export async function issueAccessPass(upn: string, opts: { lifetimeInMinutes: nu
 /** HTTP status of a Graph failure, for the callers' idempotency checks. */
 function statusOf(err: unknown): number | undefined {
   return err instanceof GraphError ? err.status : undefined;
+}
+
+/**
+ * Delete one attendee's Entra user. True if it was deleted, false if there was
+ * no such user, which is what a repeated teardown finds.
+ *
+ * Entra keeps a deleted user for 30 days before purging it, the same as a
+ * `tofu destroy` of the `azuread_user` did.
+ */
+export async function deleteEntraUser(upn: string): Promise<boolean> {
+  try {
+    await graph("DELETE", `/users/${encodeURIComponent(upn)}`);
+    return true;
+  } catch (err) {
+    if (statusOf(err) === 404) return false;
+    throw err;
+  }
+}
+
+/** An app registration, as far as teardown needs to know it. */
+export type EntraApplication = {
+  /** The object id, which is what Graph deletes by. */
+  id: string;
+  appId: string;
+  displayName: string;
+  description: string;
+};
+
+/**
+ * App registrations with exactly this display name.
+ *
+ * The orchestrator principal holds `Application.ReadWrite.OwnedBy`, so it sees
+ * and can delete only the registrations it owns. Graph enforces that on top of
+ * whatever the caller checks.
+ */
+export async function findApplications(displayName: string): Promise<EntraApplication[]> {
+  const filter = encodeURIComponent(`displayName eq '${displayName.replace(/'/g, "''")}'`);
+  const found = await graph<{ value?: Partial<EntraApplication>[] }>(
+    "GET",
+    `/applications?$filter=${filter}&$select=id,appId,displayName,description`,
+  );
+  return (found?.value ?? []).map((a) => ({
+    id: a.id ?? "",
+    appId: a.appId ?? "",
+    displayName: a.displayName ?? "",
+    description: a.description ?? "",
+  }));
+}
+
+/**
+ * Delete an app registration and its service principal. Deleting the
+ * registration also removes its client secret, which is what stops the
+ * credential Harness was given from working.
+ *
+ * The service principal goes first and on its own, so neither is left behind
+ * whichever way Graph treats a principal whose app has gone. A 404 on either
+ * means it is already gone.
+ */
+export async function deleteApplication(app: EntraApplication): Promise<void> {
+  const filter = encodeURIComponent(`appId eq '${app.appId.replace(/'/g, "''")}'`);
+  const principals = await graph<{ value?: { id?: string }[] }>("GET", `/servicePrincipals?$filter=${filter}&$select=id`);
+  for (const { id } of principals?.value ?? []) {
+    if (!id) continue;
+    try {
+      await graph("DELETE", `/servicePrincipals/${id}`);
+    } catch (err) {
+      if (statusOf(err) !== 404) throw err;
+    }
+  }
+  try {
+    await graph("DELETE", `/applications/${app.id}`);
+  } catch (err) {
+    if (statusOf(err) !== 404) throw err;
+  }
 }

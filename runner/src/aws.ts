@@ -279,3 +279,98 @@ export async function accountQuota(credentials: AwsCredentials): Promise<{ ok: t
   const value = (JSON.parse(reply.body) as { Quota?: { Value?: number } }).Quota?.Value;
   return typeof value === "number" ? { ok: true, value } : { ok: false, reply };
 }
+
+/**
+ * Any SigV4-signed request, for callers outside this file that need an API the
+ * helpers above do not cover (Contribute reads and builds through Cloud
+ * Control and EKS).
+ */
+export function awsSend(input: Omit<SignInput, "now">): Promise<AwsReply> {
+  return send(input);
+}
+
+/**
+ * Assume a role and keep the temporary credentials, which `assumeRole` drops.
+ * An hour is the longest `OrganizationAccountAccessRole` allows by default.
+ */
+export async function assumeRoleCredentials(
+  credentials: AwsCredentials,
+  roleArn: string,
+  sessionName = "workshop-runner",
+  durationSeconds = 3600,
+): Promise<{ ok: true; credentials: AwsCredentials } | { ok: false; reply: AwsReply }> {
+  const reply = await sts(credentials, {
+    Action: "AssumeRole",
+    RoleArn: roleArn,
+    RoleSessionName: sessionName,
+    DurationSeconds: String(durationSeconds),
+  });
+  const accessKeyId = reply.status === 200 ? xmlValue(reply.body, "AccessKeyId") : undefined;
+  const secretAccessKey = xmlValue(reply.body, "SecretAccessKey");
+  const sessionToken = xmlValue(reply.body, "SessionToken");
+  if (!accessKeyId || !secretAccessKey || !sessionToken) return { ok: false, reply };
+  return { ok: true, credentials: { accessKeyId, secretAccessKey, sessionToken } };
+}
+
+export type PresignInput = {
+  method: "GET" | "POST";
+  host: string;
+  path?: string;
+  query?: Record<string, string>;
+  /** Headers the eventual request must carry; each is signed. `host` always is. */
+  headers?: Record<string, string>;
+  region: string;
+  service: string;
+  credentials: AwsCredentials;
+  expiresSeconds: number;
+  /** S3 presigns with `UNSIGNED-PAYLOAD`; every other service hashes the empty body. */
+  payloadHash?: string;
+  now?: Date;
+};
+
+/** A SigV4 query-string-signed URL: the signature travels in the query instead of an Authorization header. */
+export function presignUrl(input: PresignInput): string {
+  const now = input.now ?? new Date();
+  const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
+  const date = amzDate.slice(0, 8);
+  const scope = `${date}/${input.region}/${input.service}/aws4_request`;
+
+  const lower: Record<string, string> = { host: input.host };
+  for (const [k, v] of Object.entries(input.headers ?? {})) lower[k.toLowerCase()] = v;
+  const names = Object.keys(lower).sort();
+  const canonicalHeaders = names.map((n) => `${n}:${lower[n].trim().replace(/\s+/g, " ")}\n`).join("");
+  const signedHeaders = names.join(";");
+
+  const query: Record<string, string> = {
+    ...(input.query ?? {}),
+    "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+    "X-Amz-Credential": `${input.credentials.accessKeyId}/${scope}`,
+    "X-Amz-Date": amzDate,
+    "X-Amz-Expires": String(input.expiresSeconds),
+    "X-Amz-SignedHeaders": signedHeaders,
+    ...(input.credentials.sessionToken ? { "X-Amz-Security-Token": input.credentials.sessionToken } : {}),
+  };
+  const canonicalQuery = Object.entries(query)
+    .map(([k, v]) => [uriEncode(k), uriEncode(v)])
+    .sort(([a, x], [b, y]) => (a === b ? (x < y ? -1 : 1) : a < b ? -1 : 1))
+    .map(([k, v]) => `${k}=${v}`)
+    .join("&");
+
+  const path = (input.path ?? "/")
+    .split("/")
+    .map((segment) => uriEncode(decodeURIComponent(segment)))
+    .join("/");
+
+  const canonicalRequest = [input.method, path, canonicalQuery, canonicalHeaders, signedHeaders, input.payloadHash ?? sha256("")].join(
+    "\n",
+  );
+  const stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha256(canonicalRequest)].join("\n");
+
+  const kDate = hmac(`AWS4${input.credentials.secretAccessKey}`, date);
+  const kRegion = hmac(kDate, input.region);
+  const kService = hmac(kRegion, input.service);
+  const kSigning = hmac(kService, "aws4_request");
+  const signature = crypto.createHmac("sha256", kSigning).update(stringToSign, "utf8").digest("hex");
+
+  return `https://${input.host}${path}?${canonicalQuery}&X-Amz-Signature=${signature}`;
+}

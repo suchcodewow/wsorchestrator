@@ -62,7 +62,7 @@ export type AssessmentsRole = (typeof ASSESSMENTS_ROLES)[number];
 export const assessmentsRole = pgEnum("evals_role", ASSESSMENTS_ROLES);
 
 /** The Events area's roles, lowest first. No role at all is no access, beyond the events someone is named on. */
-export const EVENTS_ROLES = ["viewer", "administrator"] as const;
+export const EVENTS_ROLES = ["manager", "administrator"] as const;
 export type EventsRole = (typeof EVENTS_ROLES)[number];
 
 export const eventsRole = pgEnum("events_role", EVENTS_ROLES);
@@ -195,7 +195,7 @@ export const WORKSHOP_LIMITS: Record<WorkshopMode, { maxUsers: number; defaultUs
   workshop: {
     maxUsers: MAX_USERS,
     defaultUsers: 10,
-    minClouds: 0,
+    minClouds: 1,
     maxClouds: CLOUDS.length,
   },
   challenge: { maxUsers: 8, defaultUsers: 1, minClouds: 1, maxClouds: 1 },
@@ -277,6 +277,13 @@ export const workshopRuns = pgTable(
     /** Whether the site's template sources are copied in, and which of the organizer's own. */
     siteTemplates: boolean("site_templates").notNull().default(true),
     templateSourceIds: uuid("template_source_ids").array().$type<string[]>().notNull().default([]),
+    /**
+     * The organizer's My Content cards ticked when it was booked: contribution
+     * captures whose kept changes are built in after the official content. Ids
+     * rather than a join table, like `featureFlagGroupIds`: one deleted since is
+     * skipped rather than failing the build.
+     */
+    myContentCaptureIds: uuid("my_content_capture_ids").array().$type<string[]>().notNull().default([]),
     outputs: jsonb("outputs"),
     error: text("error"),
     ttlSeconds: integer("ttl_seconds")
@@ -872,6 +879,146 @@ export type HarnessDeployedSecret = typeof harnessDeployedSecrets.$inferSelect;
  * have sent. Someone HiBob stops sending stays, marked inactive. Until 0034
  * this was `hibob_employees`.
  */
+/** Where a captured change lives, and which tab it shows on. */
+export const CAPTURE_SOURCES = ["harness", "aws", "azure", "gcp"] as const;
+export type CaptureSource = (typeof CAPTURE_SOURCES)[number];
+
+export const CAPTURE_SOURCE_LABELS: Record<CaptureSource, string> = {
+  harness: "Harness Org",
+  aws: "Amazon Web Services",
+  azure: "Azure",
+  gcp: "Google Cloud Platform",
+};
+
+/** queued: waiting for the runner; capturing: the runner is reading; ready: changes to review; failed: see `error`. */
+export const CAPTURE_STATUSES = ["queued", "capturing", "ready", "failed"] as const;
+export type CaptureStatus = (typeof CAPTURE_STATUSES)[number];
+
+/** What the person chose for one change. Ignore until they choose. */
+export const CHANGE_CHOICES = ["ignore", "recommend", "my_content"] as const;
+export type ChangeChoice = (typeof CHANGE_CHOICES)[number];
+
+export const CHANGE_CHOICE_LABELS: Record<ChangeChoice, string> = {
+  ignore: "Ignore",
+  recommend: "Recommend for official content",
+  my_content: "Add to My Content",
+};
+
+export const CHANGE_TYPES = ["added", "changed", "removed"] as const;
+export type ChangeType = (typeof CHANGE_TYPES)[number];
+
+/** preparing: the runner is turning the saved copy into a recipe; ready: it can be built; failed: see `recipe_error`. */
+export const RECIPE_STATUSES = ["preparing", "ready", "failed"] as const;
+export type RecipeStatus = (typeof RECIPE_STATUSES)[number];
+
+/**
+ * Everything a workshop held at one moment: its Harness org's own content and
+ * what is in its clouds, as the runner's readers saw it. `start` is taken when
+ * the workshop first finishes building; `latest` on every capture. Kept apart
+ * from `workshop_runs` because a snapshot can run to megabytes.
+ */
+export const workshopSnapshots = pgTable(
+  "workshop_snapshots",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => workshopRuns.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<"start" | "latest">().notNull(),
+    takenAt: timestamp("taken_at", { withTimezone: true }).notNull().defaultNow(),
+    /** `SnapshotItem[]` in `runner/src/contribute/types.ts`. */
+    items: jsonb("items").notNull().default([]),
+    /** What a reader could not read, so a missing item is not mistaken for a removed one. */
+    gaps: jsonb("gaps").notNull().default([]),
+  },
+  (t) => [uniqueIndex("workshop_snapshots_run_kind_idx").on(t.runId, t.kind)],
+);
+
+/**
+ * One workshop's card on Contribute: its captures, and the My Content card
+ * made of the changes kept from it. One per workshop, so a second capture
+ * updates this row rather than adding another.
+ */
+export const contributionCaptures = pgTable(
+  "contribution_captures",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Null once the workshop's row is gone; the card and its saved copies stay. */
+    runId: uuid("run_id").references(() => workshopRuns.id, { onDelete: "set null" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** The workshop's name when it was captured, shown on both tabs for as long as the card exists. */
+    workshopName: text("workshop_name").notNull(),
+    status: text("status").$type<CaptureStatus>().notNull().default("queued"),
+    error: text("error"),
+    /** Whether the comparison had the workshop's own starting point, or fell back to the official content. */
+    baseline: text("baseline").$type<"start" | "official">(),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+    capturedAt: timestamp("captured_at", { withTimezone: true }),
+    /** The My Content card's own name; the workshop's name when null. */
+    myContentName: text("my_content_name"),
+    myContentEnabled: boolean("my_content_enabled").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("contribution_captures_run_idx")
+      .on(t.runId)
+      .where(sql`${t.runId} is not null`),
+    index("contribution_captures_user_idx").on(t.userId, t.updatedAt),
+  ],
+);
+
+export const CONTRIBUTION_LIMITS = { myContentName: 120 } as const;
+
+/**
+ * One reviewable change on a capture: a card on one of its tabs. A chain (a
+ * new stage and the steps added to it) is one change whose `items` hold every
+ * piece; a step added to an official stage names that stage in
+ * `officialParent`, which shows greyed and cannot be removed.
+ */
+export const contributionChanges = pgTable(
+  "contribution_changes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    captureId: uuid("capture_id")
+      .notNull()
+      .references(() => contributionCaptures.id, { onDelete: "cascade" }),
+    source: text("source").$type<CaptureSource>().notNull(),
+    /** Stable across re-captures of the same workshop: how a change keeps its choice. */
+    changeKey: text("change_key").notNull(),
+    changeType: text("change_type").$type<ChangeType>().notNull(),
+    title: text("title").notNull(),
+    summary: text("summary").notNull().default(""),
+    /** `{ kind, name }` of the official item this change was made inside, or null. */
+    officialParent: jsonb("official_parent"),
+    /** The captured pieces: `{ kind, key, name, before, after }[]`, full copies with secrets removed. */
+    items: jsonb("items").notNull().default([]),
+    /** Hash of the pieces' content; a re-capture that finds it different updates the change. */
+    fingerprint: text("fingerprint").notNull(),
+    choice: text("choice").$type<ChangeChoice>().notNull().default("ignore"),
+    /** Gone: no longer in the workshop at the last capture; kept so the saved copy is not lost. */
+    present: boolean("present").notNull().default(true),
+    position: integer("position").notNull().default(0),
+    recipe: jsonb("recipe"),
+    recipeStatus: text("recipe_status").$type<RecipeStatus>(),
+    recipeError: text("recipe_error"),
+    choiceBy: text("choice_by").references(() => users.id, { onDelete: "set null" }),
+    choiceAt: timestamp("choice_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("contribution_changes_key_idx").on(t.captureId, t.changeKey),
+    index("contribution_changes_capture_idx").on(t.captureId, t.source, t.position),
+    index("contribution_changes_choice_idx").on(t.choice, t.choiceAt),
+  ],
+);
+
+export type ContributionCapture = typeof contributionCaptures.$inferSelect;
+export type ContributionChange = typeof contributionChanges.$inferSelect;
+
 export const employees = pgTable(
   "employees",
   {

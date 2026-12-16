@@ -7,7 +7,7 @@ import { EVENT_STATUS_FOR, createEvent, eventInputSchema, listEvents } from "@/l
 import { unreadableSource } from "@/lib/events/copy-check";
 import { EVENT_LIST } from "@/lib/list-specs";
 import { parseListQuery } from "@/lib/paging";
-import { canManageEvents, canSeeAllEvents, canUseEvents } from "@/lib/roles";
+import { canCreateEvents, canManageEvents, canSeeAllEvents, canUseEvents } from "@/lib/roles";
 
 export async function GET(req: Request) {
   const { error, user } = await requireCaller(req, canUseEvents);
@@ -23,14 +23,14 @@ export async function GET(req: Request) {
 }
 
 export const POST = audited(async function POST(req: Request) {
-  const { error, user } = await requireCaller(req, canManageEvents);
+  const { error, user } = await requireCaller(req, canCreateEvents);
   if (error) return error;
 
   const parsed = eventInputSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "invalid" }, { status: 400 });
   if (await unreadableSource(user, parsed.data.tracks)) return NextResponse.json({ error: "unknown_track" }, { status: 400 });
 
-  const created = await createEvent(user.id, parsed.data);
+  const created = await createEvent(user.id, parsed.data, canManageEvents(user.access) ? undefined : { email: user.email });
   if (!created.ok) return NextResponse.json({ error: created.error }, { status: EVENT_STATUS_FOR[created.error] });
   return NextResponse.json({ id: created.id }, { status: 201 });
 });

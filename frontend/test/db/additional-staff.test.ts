@@ -243,6 +243,30 @@ describe("one Additional Staff table for both", () => {
   });
 });
 
+describe("an Events Manager creating an event", () => {
+  const input = (staff: { email: string; level: "view" | "edit" | "admin" }[]) =>
+    eventInputSchema.parse({ name: "Managed event", tracks: [{ name: "Main", startDate: "2027-06-07", endDate: "2027-06-08" }], staff });
+
+  test("is made Admin of it, and so may change it and its staff", async () => {
+    const manager = await scope.createUser("manager", { ...PERSONAS.nobody, events: "manager" });
+    const created = await createEvent(manager.id, input([{ email: staffer, level: "view" }]), { email: manager.email });
+    assert.ok(created.ok, JSON.stringify(created));
+    const rows = await db.select().from(additionalStaff).where(eq(additionalStaff.eventId, created.id));
+    assert.deepEqual(rows.map((a) => [a.email, a.level]).sort(), [
+      [manager.email, "admin"],
+      [staffer, "view"],
+    ]);
+    assert.equal(await eventStaffNow(manager.email), "admin");
+    await db.delete(events).where(eq(events.id, created.id));
+  });
+
+  test("may not name anyone else Admin", async () => {
+    const manager = await scope.createUser("manager2", { ...PERSONAS.nobody, events: "manager" });
+    const refused = await createEvent(manager.id, input([{ email: staffer, level: "admin" }]), { email: manager.email });
+    assert.deepEqual(refused, { ok: false, error: "admin_only" });
+  });
+});
+
 describe("removing an event", () => {
   test("takes its mentions with it", async () => {
     await db.delete(events).where(eq(events.id, eventId));

@@ -76,8 +76,7 @@ function valuesOf(run: RunRow, email: string): GuideValues {
     org: str(outputs.harness_org) ?? project?.[2] ?? org?.[2],
     orgUrl,
     account: project?.[1] ?? org?.[1],
-    gcpProject:
-      str(map(outputs.gcp_projects)[email]) ?? str(outputs.gcp_project_id) ?? str(run.gcpProjectId) ?? str(outputs.sandbox_project_id),
+    gcpProject: str(map(outputs.gcp_projects)[email]) ?? str(outputs.gcp_project_id) ?? str(run.gcpProjectId),
     awsAccount: str(map(outputs.aws_accounts)[email]) ?? str(outputs.aws_account_id),
     awsRegion: str(outputs.aws_region) ?? DEFAULT_AWS_REGION,
   };

@@ -26,8 +26,9 @@ export type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
  *   scorer       Assessments Administrator, or anyone on the active bootcamp's Additional Staff (canScoreAssessments)
  *   videoFeedback Assessments Administrator for Coach Canary's videos, Training Administrator for the async recordings
  *   canaryWire   a people manager (by HiBob), or Assessments Viewer or above (canSeeCanaryWire)
- *   eventsUser   an Events Viewer or above, or anyone named on an event (canUseEvents)
- *   eventReader  View on that event, an Events Viewer or above (eventLevelFor)
+ *   eventsUser   an Events Manager or above, or anyone named on an event (canUseEvents)
+ *   eventsCreator an Events Manager or above (canCreateEvents)
+ *   eventReader  View on that event, an Events Manager or above (eventLevelFor)
  *   eventEditor  Edit on that event, or an Events Administrator (eventLevelFor)
  *   eventsAdmin  Events Administrator                   (canManageEvents, canManageEventSettings)
  *   rosterMember someone on that event's roster, for their own RSVP
@@ -62,6 +63,7 @@ export type AccessKey =
   | "videoFeedback"
   | "canaryWire"
   | "eventsUser"
+  | "eventsCreator"
   | "eventReader"
   | "eventEditor"
   | "eventsAdmin"
@@ -95,8 +97,9 @@ export const ACCESS_LABELS: Record<AccessKey, string> = {
   scorer: `${ASSESSMENTS_ROLE_LABELS.administrator}, or anyone on the active bootcamp's Additional Staff`,
   videoFeedback: `${ASSESSMENTS_ROLE_LABELS.administrator} for Coach Canary's videos, or ${TRAINING_ROLE_LABELS.administrator} for the async recordings`,
   canaryWire: `A people manager (someone HiBob has reporting to them), or an ${ASSESSMENTS_ROLE_LABELS.viewer} or above`,
-  eventsUser: `${EVENTS_ROLE_LABELS.viewer} or above, or anyone named on an event's Additional Staff`,
-  eventReader: `View or above on that event's Additional Staff, or ${EVENTS_ROLE_LABELS.viewer} or above`,
+  eventsUser: `${EVENTS_ROLE_LABELS.manager} or above, or anyone named on an event's Additional Staff`,
+  eventsCreator: `${EVENTS_ROLE_LABELS.manager} or above; the creator is made Admin of the event`,
+  eventReader: `View or above on that event's Additional Staff, or ${EVENTS_ROLE_LABELS.manager} or above`,
   eventEditor: `Edit or above on that event's Additional Staff, or ${EVENTS_ROLE_LABELS.administrator}`,
   eventsAdmin: EVENTS_ROLE_LABELS.administrator,
   rosterMember: "Someone on that event's roster, for their own RSVP",

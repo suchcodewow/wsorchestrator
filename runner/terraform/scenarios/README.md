@@ -34,9 +34,11 @@ Four layers, applied in order, each on its own state prefix under the run's:
 <state_prefix>/scenarios/<id>    scenarios/<id>                the issues
 ```
 
-Teardown runs in reverse. That order is not cosmetic: deleting a GCP project
-takes everything inside it with it, so the layers above have to go first or
-their state is left describing resources that no longer exist.
+When the run ends, nothing is destroyed layer by layer. The reaper deletes each
+competitor's environment outright (the GCP project, the AWS account or the
+Azure resource group), which takes every layer inside it, and then deletes the
+layers' state. A layer is destroyed on its own only when its scenario is
+switched off while the challenge is live.
 
 The cluster layer is built only when a selected scenario asks for one, and it
 is **not** destroyed when scenarios are switched off — unchecking an issue must

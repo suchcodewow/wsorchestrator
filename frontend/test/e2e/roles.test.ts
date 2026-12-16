@@ -72,6 +72,7 @@ import {
   canUseTraining,
   canViewAuditTrail,
   canUseEvents,
+  canCreateEvents,
   canManageEvents,
   canManageEventSettings,
   homePath,
@@ -585,6 +586,20 @@ const PAGES: Record<string, PageCase> = {
   "/workshop-settings/templates": { path: () => "/workshop-settings/templates", expect: gated(canManageWorkshopSettings) },
   "/workshop-settings/repos": { path: () => "/workshop-settings/repos", expect: gated(canManageWorkshopSettings) },
   "/workshop-settings/flags": { path: () => "/workshop-settings/flags", expect: gated(canManageWorkshopSettings) },
+  "/contribute": {
+    path: () => "/contribute",
+    expect: (a) => (canUseWorkshops(a) ? { to: "/contribute/capture" } : 404),
+  },
+  "/contribute/capture": { path: () => "/contribute/capture", expect: gated(canUseWorkshops) },
+  "/contribute/my-content": { path: () => "/contribute/my-content", expect: gated(canUseWorkshops) },
+  // Someone else's capture, or none, is not found.
+  "/contribute/<unknown>": { path: () => `/contribute/${MISSING}`, expect: () => 404 },
+  "/contribute/<unknown>/harness": { path: () => `/contribute/${MISSING}/harness`, expect: () => 404 },
+  "/contribute-settings": {
+    path: () => "/contribute-settings",
+    expect: (a) => (canManageWorkshopSettings(a) ? { to: "/contribute-settings/recommendations" } : 404),
+  },
+  "/contribute-settings/recommendations": { path: () => "/contribute-settings/recommendations", expect: gated(canManageWorkshopSettings) },
   "/admin-settings/timed-jobs": { path: () => "/admin-settings/timed-jobs", expect: gated(canManageTimedJobs) },
   "/admin-settings/enabled-pages": { path: () => "/admin-settings/enabled-pages", expect: gated(canManageEnabledPages) },
   "/me": { path: () => "/me", expect: (a) => ({ to: visibleMySettingsTabs(a)[0]!.href }) },
@@ -682,6 +697,17 @@ const ROUTES: RouteCase[] = [
   { method: "GET", path: "/api/runs/stranded", allowed: canManageBackups },
   { method: "GET", path: "/api/runs/calendar", allowed: canUseWorkshops },
   { method: "GET", path: "/api/runs/flag-groups", allowed: canCreateWorkshops },
+
+  // Contribute. Past the gate, a body with no workshop is refused and a capture or change that does not exist is not found.
+  { method: "GET", path: "/api/contribute/workshops", allowed: canUseWorkshops },
+  { method: "GET", path: "/api/contribute/captures", allowed: canUseWorkshops },
+  { method: "POST", path: "/api/contribute/captures", allowed: canUseWorkshops, body: () => ({}) },
+  { method: "GET", path: `/api/contribute/captures/${MISSING}`, allowed: canUseWorkshops },
+  { method: "PATCH", path: `/api/contribute/captures/${MISSING}`, allowed: canUseWorkshops, body: () => ({ myContentEnabled: true }) },
+  { method: "GET", path: `/api/contribute/captures/${MISSING}/changes?source=harness`, allowed: canUseWorkshops },
+  { method: "PATCH", path: `/api/contribute/changes/${MISSING}`, allowed: canUseWorkshops, body: () => ({ choice: "ignore" }) },
+  { method: "GET", path: "/api/contribute/my-content", allowed: canUseWorkshops },
+  { method: "GET", path: "/api/contribute/recommendations", allowed: canManageWorkshopSettings },
 
   // Platform
   { method: "GET", path: "/api/backups", allowed: canManageBackups, unconfigured: true, sessionOnly: true },
@@ -834,7 +860,7 @@ const ROUTES: RouteCase[] = [
   },
   // Events. On /api/events/{id}/… an event someone cannot open is a 404 for everyone, so an unknown id gets past every gate.
   { method: "GET", path: "/api/events", allowed: canUseEvents },
-  { method: "POST", path: "/api/events", allowed: canManageEvents, body: () => ({}) },
+  { method: "POST", path: "/api/events", allowed: canCreateEvents, body: () => ({}) },
   { method: "GET", path: "/api/events/track-sources", allowed: canUseEvents },
   { method: "GET", path: `/api/events/${MISSING}`, allowed: true },
   { method: "PATCH", path: `/api/events/${MISSING}`, allowed: true, body: () => ({}) },
@@ -1374,8 +1400,8 @@ describe("someone named on an event", () => {
       ["eventEditor", "DELETE", `/api/events/${editorEvent}`, undefined, 403],
       ["nobody", "GET", `/api/events/${guestEvent}`, undefined, 404],
       ["nobody", "GET", `/events/${guestEvent}/schedule`, undefined, 404],
-      ["eventsViewer", "GET", `/api/events/${guestEvent}`, undefined, 200],
-      ["eventsViewer", "PATCH", `/api/events/${guestEvent}`, { location: "e2e" }, 403],
+      ["eventsManager", "GET", `/api/events/${guestEvent}`, undefined, 200],
+      ["eventsManager", "PATCH", `/api/events/${guestEvent}`, { location: "e2e" }, 403],
     ];
     const wrong: string[] = [];
     for (const [who, method, path, body, want] of checks) {
@@ -1643,7 +1669,7 @@ describe("PATCH /api/users/:id", () => {
 
   test("an Events administrator sets Events roles, and only Events roles", async () => {
     const target = await scope.createUser("u_target_events", PERSONAS.operator);
-    assert.equal((await patch("eventsAdmin", target.id, { area: "events", role: "viewer" })).status, 200);
+    assert.equal((await patch("eventsAdmin", target.id, { area: "events", role: "manager" })).status, 200);
     assert.equal((await patch("eventsAdmin", target.id, { area: "workshop", role: "manager" })).status, 403);
     assert.equal((await patch("eventsAdmin", target.id, { area: "training", role: "viewer" })).status, 403);
     assert.equal((await patch("workshopAdmin", target.id, { area: "events", role: "administrator" })).status, 403);
@@ -1651,7 +1677,7 @@ describe("PATCH /api/users/:id", () => {
       workshop: "operator",
       training: null,
       assessments: null,
-      events: "viewer",
+      events: "manager",
       platform: false,
       activeBootcampStaff: false,
       manager: false,

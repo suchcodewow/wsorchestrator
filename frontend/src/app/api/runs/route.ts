@@ -22,6 +22,7 @@ import { audited } from "@/lib/audit";
 import { usableFlagGroupIds } from "@/lib/feature-flag-groups";
 import { workshopHarnessAccount } from "@/lib/harness-tokens";
 import { ownTemplateSourceIds } from "@/lib/harness-templates";
+import { usableMyContentIds } from "@/lib/contribute/captures";
 
 export async function GET(req: Request) {
   const caller = await sessionOrToken(req);
@@ -54,6 +55,7 @@ const createSchema = z
     myOrgSecrets: z.boolean().default(false),
     siteTemplates: z.boolean().default(true),
     templateSourceIds: z.array(z.string().uuid()).max(100).default([]),
+    myContentCaptureIds: z.array(z.string().uuid()).max(100).default([]),
     scheduledStart: z.string().datetime().optional(),
     startNow: z.boolean().optional(),
   })
@@ -131,6 +133,13 @@ export const POST = audited(async function POST(req: Request) {
     return NextResponse.json({ error: "unknown_template_source" }, { status: 400 });
   }
 
+  // The caller's own My Content cards that are switched on, refused rather than dropped like the sources.
+  const requestedContent = [...new Set(parsed.data.myContentCaptureIds)];
+  const myContentCaptureIds = await usableMyContentIds(caller.id, requestedContent);
+  if (myContentCaptureIds.length !== requestedContent.length) {
+    return NextResponse.json({ error: "unknown_my_content" }, { status: 400 });
+  }
+
   // Null deploys into this deployment's own Harness account.
   let harness: { tokenId: string; accountId: string; accountName: string | null } | null = null;
   if (parsed.data.harnessTokenId) {
@@ -155,6 +164,7 @@ export const POST = audited(async function POST(req: Request) {
       myOrgSecrets: parsed.data.myOrgSecrets,
       siteTemplates: parsed.data.siteTemplates,
       templateSourceIds,
+      myContentCaptureIds,
     },
     userId: caller.id,
     scheduledStart: startNow ? startNowScheduledStart() : new Date(scheduledStart!),

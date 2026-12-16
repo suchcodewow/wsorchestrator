@@ -86,6 +86,10 @@ locals {
   runner_secrets = concat(
     ["database-url", "auth-secret", "harness-api-key", "github-pat"],
     nonsensitive(var.harness_ff_token != "") ? ["harness-ff-token"] : [],
+    # Contribute asks Claude to group a capture's changes and write My Content
+    # recipes (runner/src/contribute/claude.ts). Without it changes are still
+    # saved, one card each, and cloud recipes fail with a reason.
+    nonsensitive(var.anthropic_api_key != "") ? ["anthropic-api-key"] : [],
     var.azure_subscription_id != "" ? ["azure-client-secret"] : [],
     var.aws_access_key_id != "" ? ["aws-access-key-id", "aws-secret-access-key"] : [],
   )

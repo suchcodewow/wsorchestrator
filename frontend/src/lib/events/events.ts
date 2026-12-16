@@ -438,8 +438,24 @@ async function guarded<T>(work: () => Promise<T>): Promise<T | Failure> {
   }
 }
 
-export async function createEvent(actorId: string, input: EventInput): Promise<{ ok: true; id: string } | Failure> {
+/**
+ * Creates an event. Pass `asManager` for an Events Manager, who may not name
+ * anyone else at Admin and is put on the event's Additional Staff at Admin
+ * themselves, so the event is theirs to administer. An Events Administrator
+ * passes nothing.
+ */
+export async function createEvent(
+  actorId: string,
+  input: EventInput,
+  asManager?: { email: string | null },
+): Promise<{ ok: true; id: string } | Failure> {
   noteAudit({ targetLabel: input.name });
+  let staff = input.staff;
+  if (asManager) {
+    if (staff.some((a) => a.level === "admin")) return { ok: false, error: "admin_only" };
+    const email = asManager.email?.toLowerCase();
+    if (email) staff = [...staff.filter((a) => a.email !== email), { email, level: "admin" }];
+  }
   const result = await guarded(() =>
     db.transaction(async (tx) => {
       const [row] = await tx
@@ -457,12 +473,12 @@ export async function createEvent(actorId: string, input: EventInput): Promise<{
         })
         .returning({ id: events.id });
       await setTracks(tx, row!.id, actorId, input.tracks);
-      await setStaff(tx, row!.id, actorId, input.staff, true);
+      await setStaff(tx, row!.id, actorId, staff, true);
       return { ok: true as const, id: row!.id };
     }),
   );
   if (!result.ok) return result;
-  noteAudit({ target: result.id, detail: { tracks: input.tracks.length, staff: input.staff.length } });
+  noteAudit({ target: result.id, detail: { tracks: input.tracks.length, staff: staff.length } });
   await refreshAfterSave(result.id);
   return result;
 }

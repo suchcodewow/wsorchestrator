@@ -5,6 +5,7 @@ import { routineChecks } from "./checks.js";
 import { interruptTerraform } from "./terraform.js";
 import { scrubDeployedSecrets } from "./scrub.js";
 import { importProduction } from "./import-production.js";
+import { contributeDue, prepareRecipes, runCapture } from "./contribute/capture.js";
 import { endPool, recordTimedJob, timedJobEnabled, timedJobLastStarted } from "./db.js";
 
 /**
@@ -103,6 +104,11 @@ async function main() {
         } catch (err) {
           failures.push(err);
         }
+        try {
+          await contributeDue();
+        } catch (err) {
+          failures.push(err);
+        }
         if (failures.length > 0) throw failures[0];
       }).catch((err: unknown) => failures.push(err));
       if (await routineChecksDue()) {
@@ -116,8 +122,26 @@ async function main() {
     case "import-production":
       await importProduction();
       break;
+    // Contribute: read a live workshop and fold what changed into its capture,
+    // then prepare whatever was already kept. Started by the app when someone
+    // presses Capture; the scheduler's tick picks up one that never started.
+    case "capture": {
+      const captureId = process.env.CAPTURE_ID;
+      if (!captureId) throw new Error("CAPTURE_ID env var is required for `capture`");
+      await runCapture(captureId);
+      break;
+    }
+    // Contribute: write the recipes for changes someone just added to My Content.
+    case "prepare": {
+      const captureId = process.env.CAPTURE_ID;
+      if (!captureId) throw new Error("CAPTURE_ID env var is required for `prepare`");
+      await prepareRecipes(captureId);
+      break;
+    }
     default:
-      throw new Error(`unknown command "${command}" (expected "run", "reap", "provision-due", or "import-production")`);
+      throw new Error(
+        `unknown command "${command}" (expected "run", "reap", "provision-due", "import-production", "capture", or "prepare")`,
+      );
   }
 }
 

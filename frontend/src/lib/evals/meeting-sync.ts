@@ -98,7 +98,7 @@ import { openSecret } from "@/lib/secret-box";
 import { classDate } from "@/lib/evals/attendance";
 import {
   alternativeHostsOf,
-  createMeeting,
+  createMeetingSkippingRefusedHosts,
   getMeeting,
   meetingNotOurs,
   setAlternativeHosts,
@@ -737,14 +737,15 @@ async function ensureOwnZoom(ctx: Context, meeting: MeetingSelection, occ: Occur
   ctx.log.note({ ...where, action: "zoom_replaced", detail: `The Zoom meeting in the invite is not hosted by ${ctx.zoomEmail}.` });
   if (ctx.dryRun || ctx.zoomCapped) return;
   let made: ZoomMeeting;
+  let skipped: string[] = [];
   try {
-    made = await createMeeting(zoom, {
+    ({ meeting: made, skipped } = await createMeetingSkippingRefusedHosts(zoom, {
       topic: event.summary!.trim(),
       startsAt: occ.startsAt,
       minutes: Math.max(1, Math.round((occ.endsAt.getTime() - occ.startsAt.getTime()) / 60_000)),
       timeZone: ctx.timeZone,
       alternativeHosts: wanted,
-    });
+    }));
   } catch (err) {
     if (err instanceof ZoomError && err.status === 429) {
       ctx.zoomCapped = true;
@@ -779,7 +780,7 @@ async function ensureOwnZoom(ctx: Context, meeting: MeetingSelection, occ: Occur
     .where(eq(meetingOccurrences.id, occ.id));
 
   const accepted = new Set(alternativeHostsOf(made));
-  const refused = wanted.filter((e) => !accepted.has(e));
+  const refused = [...new Set([...skipped, ...wanted.filter((e) => !accepted.has(e))])];
   if (refused.length > 0) noteOnce(ctx, `hosts:${refused.join()}`, hostsRefused(refused));
 }
 

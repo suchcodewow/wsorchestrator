@@ -1,8 +1,8 @@
 /**
  * Who may do what on one event. An Events Administrator may do anything on
- * every event, and an Events Viewer reads every one; anyone else reaches an
+ * every event, and an Events Manager reads every one and is Admin of those they create; anyone else reaches an
  * event only by being named on its Additional Staff, at the level it gives
- * them. Someone named there may also be an Events Viewer, and then has the
+ * them. Someone named there may also be an Events Manager, and then has the
  * higher of the two.
  */
 

@@ -9,7 +9,10 @@ data "azuread_client_config" "current" {}
 
 resource "azuread_application" "this" {
   display_name = var.name
-  description  = "Workshop Orchestrator: credentials for the event's Harness Azure connector."
+  # Teardown deletes the registration through Graph rather than Terraform, and
+  # deletes only one whose description starts "Workshop Orchestrator:" (see
+  # applicationDeleteRefusal in runner/src/azure-groups.ts).
+  description = "Workshop Orchestrator: credentials for the event's Harness Azure connector."
 
   # The orchestrator principal itself, and it is not optional. The tenant grants
   # it Application.ReadWrite.OwnedBy — rights over the apps it owns, nothing

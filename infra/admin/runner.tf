@@ -73,6 +73,8 @@ locals {
     # Turns on the feature flag groups a workshop was booked with; see
     # runner/src/feature-flags.ts. Without it the build skips them.
     nonsensitive(var.harness_ff_token != "") ? { HARNESS_FF_TOKEN = "harness-ff-token" } : {},
+    # Contribute's grouping and recipes; see the matching note in secrets.tf.
+    nonsensitive(var.anthropic_api_key != "") ? { ANTHROPIC_API_KEY = "anthropic-api-key" } : {},
     var.aws_access_key_id != "" ? {
       AWS_ACCESS_KEY_ID     = "aws-access-key-id"
       AWS_SECRET_ACCESS_KEY = "aws-secret-access-key"

@@ -604,7 +604,7 @@ questions) and a summary of the answers.
 | Role                     | Adds                                                            |
 | ------------------------ | --------------------------------------------------------------- |
 | *(none)*                 | Nothing. What everyone starts as.                               |
-| **Events Viewer**        | Reads every event.                                              |
+| **Events Manager**       | Reads every event; creates events and administers those.        |
 | **Events Administrator** | Creates, changes and removes events; sets everyone's Events role on **Manage users**; **Event Settings**. |
 
 Apart from the role, an event's **Access controls** name employees, or any

@@ -122,6 +122,30 @@ export function awsStateObjects(base: string, names: string[]): string[] {
   });
 }
 
+/**
+ * Which of the objects under a run's state prefix belong to its Azure layers:
+ * the base root (`<base>/azure/…`, the challenge's cluster layer at
+ * `<base>/azure/cluster/` included), the AKS delegates (`<base>/delegate/azure/`,
+ * `<base>/delegate-runner/azure/`) and Azure scenario layers
+ * (`<base>/scenarios/azure-…/`). Everything they describe was inside the run's
+ * resource groups or is deleted directly, so once those are gone they describe
+ * nothing.
+ */
+export function azureStateObjects(base: string, names: string[]): string[] {
+  const root = `${base}/`;
+  return names.filter((name) => {
+    if (!name.startsWith(root)) return false;
+    const rest = name.slice(root.length);
+    if (rest.startsWith("azure/") || rest.startsWith("delegate/azure/") || rest.startsWith("delegate-runner/azure/")) return true;
+    if (rest.startsWith("scenarios/")) {
+      const id = rest.split("/")[1] ?? "";
+      const scenario = scenarioById(id);
+      return scenario ? scenario.cloud === "azure" : id.startsWith("azure-");
+    }
+    return false;
+  });
+}
+
 const auth = new GoogleAuth({
   scopes: ["https://www.googleapis.com/auth/cloud-platform"],
 });

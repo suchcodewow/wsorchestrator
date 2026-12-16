@@ -62,9 +62,9 @@ import { openSecret, secretsConfigured } from "./secret-box.js";
  * Talking to two Harness accounts at once
  * ------------------------------------------------------------------ */
 
-type Json = Record<string, unknown>;
-type Query = Record<string, string | undefined>;
-type Reply = { status: number; text: string };
+export type Json = Record<string, unknown>;
+export type Query = Record<string, string | undefined>;
+export type Reply = { status: number; text: string };
 
 /**
  * One end of a copy: a token, the account it belongs to, and where in it.
@@ -130,9 +130,9 @@ function messageOf(body: string): string {
  * the secret-file endpoint takes one, and the boundary has to come from fetch.
  * It survives the retry loop because the parts are held in memory.
  */
-async function request(
+export async function request(
   token: string,
-  method: "GET" | "POST" | "PATCH",
+  method: "GET" | "POST" | "PATCH" | "PUT",
   path: string,
   query: Query,
   body?: Json | FormData | string,
@@ -175,9 +175,9 @@ async function request(
   return last;
 }
 
-const ok = (reply: Reply) => reply.status >= 200 && reply.status < 300;
+export const ok = (reply: Reply) => reply.status >= 200 && reply.status < 300;
 
-function dataOf<T>(reply: Reply): T | null {
+export function dataOf<T>(reply: Reply): T | null {
   try {
     return (JSON.parse(reply.text) as { data?: T }).data ?? null;
   } catch {
@@ -185,7 +185,7 @@ function dataOf<T>(reply: Reply): T | null {
   }
 }
 
-const detailOf = (reply: Reply) => (reply.status === 0 ? reply.text : `${messageOf(reply.text)} (HTTP ${reply.status})`);
+export const detailOf = (reply: Reply) => (reply.status === 0 ? reply.text : `${messageOf(reply.text)} (HTTP ${reply.status})`);
 
 const PAGE_SIZE = 100;
 
@@ -197,7 +197,7 @@ const MAX_PAGES = 20;
  * differently across Harness's list APIs — `pageIndex`/`pageSize` on the older
  * ones, `page`/`size` on the newer — so the caller says which.
  */
-async function listPages<T>(
+export async function listPages<T>(
   token: string,
   method: "GET" | "POST",
   path: string,
@@ -551,7 +551,11 @@ const listingFailed = (ctx: Copying, kind: string, detail: string) =>
  * carries 68 `builtin-example-policy-*` entries at the account level, and an
  * inheriting listing would have cloned all of them into every workshop org.
  */
-async function listPolicy<T>(token: string, path: string, query: Query): Promise<{ ok: true; items: T[] } | { ok: false; detail: string }> {
+export async function listPolicy<T>(
+  token: string,
+  path: string,
+  query: Query,
+): Promise<{ ok: true; items: T[] } | { ok: false; detail: string }> {
   const items: T[] = [];
 
   for (let page = 0; page < MAX_PAGES; page++) {
@@ -793,7 +797,7 @@ async function copyPolicySets(ctx: Copying): Promise<void> {
  * invisible to every attendee in the room. Faithfulness to the author's setting
  * would produce a filter that exists and cannot be used.
  */
-const FILTER_SERVICES: Record<string, readonly string[]> = {
+export const FILTER_SERVICES: Record<string, readonly string[]> = {
   "/ng/api/filters": ["Connector", "Environment", "EnvironmentGroup", "FileStore"],
   "/template/api/filters": ["Template"],
   "/pipeline/api/filters": ["PipelineSetup", "PipelineExecution"],

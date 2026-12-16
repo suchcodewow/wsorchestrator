@@ -222,11 +222,11 @@ export const PERSONAS = {
     participating: false,
     eventStaff: null,
   },
-  eventsViewer: {
+  eventsManager: {
     workshop: "none",
     training: null,
     assessments: null,
-    events: "viewer",
+    events: "manager",
     platform: false,
     activeBootcampStaff: false,
     bootcampStaff: null,

@@ -4,7 +4,7 @@
 # up (see run.ts): its own state, its own apply, so a delegate failure never
 # touches the cluster or fails the workshop. The cluster is read back with a
 # data source rather than shared state, keeping this fully decoupled from
-# whichever root (gcp-base or gcp-sandbox) created it.
+# the gcp-base root that created it.
 provider "google" {
   project = var.project_id
   region  = var.region

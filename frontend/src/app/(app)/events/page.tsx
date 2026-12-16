@@ -7,7 +7,7 @@ import { listEvents } from "@/lib/events/events";
 import { ruleGroupPicks } from "@/lib/events/rule-groups";
 import { EVENT_LIST } from "@/lib/list-specs";
 import { parseListQuery } from "@/lib/paging";
-import { canManageEvents, canSeeAllEvents, canUseEvents } from "@/lib/roles";
+import { canCreateEvents, canManageEvents, canSeeAllEvents, canUseEvents } from "@/lib/roles";
 import { facilityPicks } from "@/lib/scheduler/facilities";
 import { EventsView } from "./events-view";
 
@@ -23,10 +23,11 @@ export default async function EventsPage({ searchParams }: { searchParams: Promi
   const query = parseListQuery(params, EVENT_LIST);
   const showComplete = params.complete === "1";
   const canManage = canManageEvents(access);
+  const canCreate = canCreateEvents(access);
   const [page, facilities, ruleGroups] = await Promise.all([
     listEvents(query, { all: canSeeAllEvents(access), email: session.user.email ?? null }, showComplete),
-    canManage ? facilityPicks() : [],
-    canManage ? ruleGroupPicks() : [],
+    canCreate ? facilityPicks() : [],
+    canCreate ? ruleGroupPicks() : [],
   ]);
 
   return (
@@ -37,6 +38,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Promi
         showComplete={showComplete}
         page={page}
         canManage={canManage}
+        canCreate={canCreate}
         facilities={facilities}
         ruleGroups={ruleGroups}
       />

@@ -41,8 +41,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type RunOutputs = {
   gcp_project_id?: unknown;
   gcp_console_url?: unknown;
-  sandbox_project_id?: unknown;
-  sandbox_console_url?: unknown;
   azure_portal_url?: unknown;
   aws_account_id?: unknown;
   aws_account_alias?: unknown;
@@ -89,7 +87,6 @@ function linksOf(parts: Array<{ cloud: Cloud; url: string | null }>): CloudLink[
 
 function sharedLinks(outputs: RunOutputs, gcpProjectId: string | null): CloudLink[] {
   const project = str(outputs.gcp_project_id) ?? gcpProjectId;
-  const sandbox = str(outputs.sandbox_project_id);
   const awsAlias = str(outputs.aws_account_alias);
 
   return linksOf([
@@ -100,11 +97,7 @@ function sharedLinks(outputs: RunOutputs, gcpProjectId: string | null): CloudLin
     { cloud: "azure", url: str(outputs.azure_portal_url) },
     {
       cloud: "gcp",
-      url:
-        str(outputs.gcp_console_url) ??
-        (project && gcpConsoleUrl(project)) ??
-        str(outputs.sandbox_console_url) ??
-        (sandbox && gcpConsoleUrl(sandbox)),
+      url: str(outputs.gcp_console_url) ?? (project && gcpConsoleUrl(project)),
     },
   ]);
 }

@@ -43,11 +43,20 @@ import { useEffect, useState, type ReactNode } from "react";
 
 type FlagGroupChoice = { id: string; name: string; description: string; flags: string[]; mine: boolean };
 
+/** A My Content card switched on for new workshops, as GET /api/contribute/my-content?enabled=1 answers it. */
+type MyContentChoice = { id: string; name: string; keptCount: number };
+
 /** What GET /api/me/harness-tokens answers, as far as this form reads it. */
 type TokenChoices = { tokens: HarnessTokenSummary[]; choices: DeployChoices; configured: boolean };
 
 /** Every picker card in the form: one radius, clipped so a section header's fill follows the corners. */
 const CARD = "divide-y overflow-hidden rounded-2xl border";
+
+/** Ticked when the form opens: no cloud-wide quota stands in its way, and its resource groups are gone in minutes when a workshop ends. */
+const DEFAULT_CLOUD: Cloud = "azure";
+
+/** The default first, then the rest in their usual order. */
+const CLOUD_ORDER: Cloud[] = [DEFAULT_CLOUD, ...CLOUDS.filter((c) => c !== DEFAULT_CLOUD)];
 
 /** This deployment's own Harness account, which a workshop deploys into unless a saved token is picked. */
 const SITE_ACCOUNT = "site";
@@ -83,6 +92,7 @@ const BOOKING_ERRORS: Record<string, string> = {
   harness_token_not_admin: "That Harness token does not administer its account.",
   unknown_template_source: "One of the ticked templates is no longer saved — reopen this form.",
   unknown_flag_group: "One of the ticked flag groups is gone — reopen this form.",
+  unknown_my_content: "One of the ticked My Content cards is switched off or empty — reopen this form.",
 };
 
 const COPY: Record<WorkshopMode, { title: string; description: string; noun: string; who: string }> = {
@@ -119,7 +129,7 @@ export function CreateWorkshopDialog({
   const [name, setName] = useState("");
   const [userCount, setUserCount] = useState(String(limits.defaultUsers));
   const [ttlDays, setTtlDays] = useState(String(DEFAULT_TTL_DAYS));
-  const [clouds, setClouds] = useState<Cloud[]>([]);
+  const [clouds, setClouds] = useState<Cloud[]>([DEFAULT_CLOUD]);
   const [scenarios, setScenarios] = useState<ScenarioId[]>([]);
   const [flagGroups, setFlagGroups] = useState<FlagGroupChoice[] | null>(null);
   const [flagGroupIds, setFlagGroupIds] = useState<string[]>([]);
@@ -129,6 +139,8 @@ export function CreateWorkshopDialog({
   const [myOrgSecrets, setMyOrgSecrets] = useState(false);
   const [siteTemplates, setSiteTemplates] = useState(true);
   const [templateSourceIds, setTemplateSourceIds] = useState<string[]>([]);
+  const [myContent, setMyContent] = useState<MyContentChoice[]>([]);
+  const [myContentIds, setMyContentIds] = useState<string[]>([]);
   const [start, setStart] = useState("");
   const [pending, setPending] = useState<"now" | "schedule" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -141,7 +153,7 @@ export function CreateWorkshopDialog({
       setName("");
       setUserCount(String(limits.defaultUsers));
       setTtlDays(String(DEFAULT_TTL_DAYS));
-      setClouds([]);
+      setClouds([DEFAULT_CLOUD]);
       setScenarios([]);
       setFlagGroupIds([]);
       setAccount(SITE_ACCOUNT);
@@ -149,6 +161,7 @@ export function CreateWorkshopDialog({
       setMyOrgSecrets(false);
       setSiteTemplates(true);
       setTemplateSourceIds([]);
+      setMyContentIds([]);
       setError(null);
     }
   }
@@ -166,6 +179,10 @@ export function CreateWorkshopDialog({
       .then((res) => (res.ok ? res.json() : null))
       .then((body: TokenChoices | null) => live && setTokenChoices(body))
       .catch(() => live && setTokenChoices(null));
+    fetch("/api/contribute/my-content?enabled=1")
+      .then((res) => (res.ok ? res.json() : { cards: [] }))
+      .then((body: { cards: MyContentChoice[] }) => live && setMyContent(body.cards))
+      .catch(() => live && setMyContent([]));
     return () => {
       live = false;
     };
@@ -239,6 +256,7 @@ export function CreateWorkshopDialog({
           myOrgSecrets,
           siteTemplates,
           templateSourceIds,
+          myContentCaptureIds: myContentIds,
           ...(startNow ? { startNow: true } : { scheduledStart: new Date(start).toISOString() }),
         }),
       });
@@ -266,6 +284,7 @@ export function CreateWorkshopDialog({
   if (!Number.isInteger(countNum) || countNum < 1 || countNum > limits.maxUsers) missingNow.add("ws-users");
   const daysNum = Number(ttlDays);
   if (!Number.isInteger(daysNum) || daysNum < 1 || daysNum > MAX_TTL_DAYS) missingNow.add("ws-days");
+  if (clouds.length < limits.minClouds) missingNow.add("ws-clouds");
   const missingSchedule = new Set(missingNow);
   if (!start) missingSchedule.add("ws-start");
   const checkNow = useRequiredCheck(missingNow);
@@ -351,9 +370,15 @@ export function CreateWorkshopDialog({
                 </motion.div>
 
                 <motion.div variants={riseChild} className="grid gap-2">
-                  <div className={CARD} role={singleCloud ? "radiogroup" : "group"} aria-label="Clouds">
-                    <Section title={singleCloud ? "Cloud" : "Cloud(s) to provision attendee access (optional)"} />
-                    {CLOUDS.map((cloud) => (
+                  <p className="text-xs text-muted-foreground">Azure is recommended when the cloud doesn&rsquo;t matter.</p>
+                  <div
+                    className={cn(CARD, "aria-invalid:border-destructive", shake("ws-clouds"))}
+                    role={singleCloud ? "radiogroup" : "group"}
+                    aria-label="Clouds"
+                    {...flag("ws-clouds")}
+                  >
+                    <Section title={singleCloud ? "Cloud" : "Cloud(s) to provision attendee access"} />
+                    {CLOUD_ORDER.map((cloud) => (
                       <Tick
                         key={cloud}
                         type={singleCloud ? "radio" : "checkbox"}
@@ -447,6 +472,22 @@ export function CreateWorkshopDialog({
                           checked={templateSourceIds.includes(source.id)}
                           disabled={!source.usable}
                           onChange={() => setTemplateSourceIds(toggleIn(source.id))}
+                        />
+                      ))}
+                    </>
+                  )}
+
+                  {/* Only once there is a card to tick: most people have none. */}
+                  {myContent.length > 0 && (
+                    <>
+                      <Section title="My Content" />
+                      {myContent.map((card) => (
+                        <Tick
+                          key={card.id}
+                          label={card.name}
+                          count={card.keptCount}
+                          checked={myContentIds.includes(card.id)}
+                          onChange={() => setMyContentIds(toggleIn(card.id))}
                         />
                       ))}
                     </>
