@@ -23,6 +23,7 @@ import { employees, hibobSyncRuns, users, type HibobSyncStatus, type HibobSyncTr
 import { hibobAuthorization, toEmployeeRow } from "@/lib/evals/hibob-record";
 import { firstNameOf, preferredFullName } from "@/lib/logistics/intake-values";
 import { chainsToTop, orgUnder } from "@/lib/evals/org";
+import { removeLeaverAccess } from "@/lib/evals/leavers";
 import { refreshRostersAfterSync } from "@/lib/events/roster";
 import { getOrgLeaderEmail } from "@/lib/evals/settings";
 import { emailsWithOwnTimezone, slackTimezones } from "@/lib/evals/timezones";
@@ -329,6 +330,10 @@ export async function syncHibobEmployees(trigger: HibobSyncTrigger, actorId: str
 
     // Every event roster follows the employee list it was just given.
     await refreshRostersAfterSync();
+
+    // Whoever HiBob stopped sending a while ago loses their roles, sessions, tokens and places on staff lists; their history stays.
+    // A failure here does not undo a sync that succeeded: the next run finds the same people.
+    await removeLeaverAccess().catch((err) => console.error("hibob: could not remove a leaver's access", err));
 
     return { ok: true, runId, count: unique.length, skipped };
   } catch (err) {
