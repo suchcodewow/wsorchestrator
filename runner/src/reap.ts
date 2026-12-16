@@ -1,24 +1,18 @@
-import path from "node:path";
 import { resolveRunAccount } from "./run-account.js";
 import {
   azureCfg,
   gcpCfg,
   stateBucket,
-  TF_ROOT,
   challengeProjectMap,
   challengeResourceGroupMap,
   makeAwsAccountName,
   makeChallengeAwsAccountName,
-  makeClusterName,
   makeProjectId,
   makeResourceGroupName,
   makeHarnessIdentity,
-  regionFromLocation,
   withHarnessAccount,
 } from "./config.js";
-import { writeTfvars } from "./workspace.js";
 import { summarize } from "./retry.js";
-import { tfDestroy, tfInit } from "./terraform.js";
 import { deleteAccount, deleteOrgUnit } from "./directory.js";
 import { teardownOrder } from "./components.js";
 import {
@@ -72,7 +66,6 @@ import {
 } from "./gcp-projects.js";
 
 /** Grant-only config: revoking here removes attendee access, not the project. */
-const GCP_SANDBOX_TF_SOURCE = "workshops/gcp-sandbox";
 
 /**
  * Destroy every run that is due: past its end time, or explicitly deleted in
@@ -140,9 +133,6 @@ async function destroyRun(run: RunRow, harnessUnreachable: string | null): Promi
     if (run.harness_only) {
       // A sandbox run never ran Terraform, so there is no state to destroy and
       // no cloud to reach into. Its Harness org still goes, below.
-    } else if (run.clouds.length === 0) {
-      // No-cloud run: only attendee grants on the shared project to revoke.
-      await destroySandbox(run);
     } else {
       for (const cloud of run.clouds) {
         if (cloud === "gcp") {
@@ -382,41 +372,6 @@ async function removeHarnessUsers(run: RunRow, emails: string[]): Promise<void> 
 async function destroyGcp(run: RunRow): Promise<void> {
   const known = run.gcp_project_id ?? makeProjectId(run.slug, run.id);
   await deleteRunProjects(run, [known]);
-}
-
-/**
- * Revoke a no-cloud run's attendee grants on the shared long-lived project.
- * `terraform destroy` here removes only the `google_project_iam_member`
- * bindings this run added — the project is not managed by this config, so it
- * (and every other run's grants) is left running. Nothing here can delete it.
- */
-async function destroySandbox(run: RunRow): Promise<void> {
-  const cfg = gcpCfg();
-  if (!cfg.sandboxProjectId) {
-    // Never configured, so nothing was granted — nothing to revoke.
-    return;
-  }
-  const workDir = path.join(TF_ROOT, GCP_SANDBOX_TF_SOURCE);
-
-  // Accounts are still on record here — this runs before they are deleted — so
-  // the roster matches the grants Terraform is revoking.
-  const attendees = (await accountsFor(run.id)).map((a) => a.email);
-
-  await log(
-    run.id,
-    "system",
-    `Revoking ${attendees.length} attendee grant(s) and destroying the GKE cluster on the shared testing project ${cfg.sandboxProjectId} (the project itself stays running)`,
-  );
-  writeTfvars(workDir, cfg.sandboxProjectId, run.id, attendees, {
-    clusterName: makeClusterName(run.slug, run.id),
-    region: regionFromLocation(run.outputs?.gke_cluster_location),
-    // The shared project outlives the run, so this is the one teardown that
-    // has to name the account explicitly for it to be removed with everything
-    // else — and deleting it is what revokes the key Harness was given.
-    serviceAccountId: makeHarnessIdentity(run.slug, run.id),
-  });
-  await tfInit(workDir, cfg.stateBucket, run.state_prefix, (l) => log(run.id, l.stream, l.text));
-  await tfDestroy(workDir, (l) => log(run.id, l.stream, l.text));
 }
 
 /**

@@ -116,10 +116,9 @@ export function gcpCfg() {
     billingAccount: required("GCP_BILLING_ACCOUNT_ID"),
     adminProjectId: required("GCP_ADMIN_PROJECT_ID"),
     /**
-     * A single long-lived project that no-cloud runs grant their attendees
-     * access to instead of provisioning a throwaway one. Optional — only the
-     * no-cloud path needs it, so it stays empty unless configured, and that
-     * path fails with a clear message rather than a missing-var throw.
+     * The long-lived project no-cloud runs used to be granted, before every
+     * workshop had to choose a cloud. Nothing builds in it now; it is still
+     * read so the project-delete guard refuses it for as long as it exists.
      */
     sandboxProjectId: process.env.GCP_SANDBOX_PROJECT_ID ?? "",
     /**
@@ -561,9 +560,8 @@ export function makeProjectId(slug: string, runId: string): string {
  * and the AWS IAM user name are all this one string, so a workshop's three
  * credentials are recognisably the same workshop's.
  *
- * Carries the run's short suffix like the cluster name does, and for the same
- * reason: a no-cloud run's service account is created in the one shared sandbox
- * project, where several runs' accounts coexist. Shaped to GCP's rules, which
+ * Carries the run's short suffix like the cluster name does, so two workshops
+ * with the same name never share an identity. Shaped to GCP's rules, which
  * are the tightest of the three — 6-30 characters, starting with a letter and
  * ending with a letter or digit, which the `ws-` prefix and the hex suffix
  * cover at both ends. GCP also bars the same prohibited words from a service
@@ -583,8 +581,7 @@ export function makeHarnessIdentity(slug: string, runId: string): string {
 /**
  * Derive the workshop's GKE cluster name: starts with `k8s-` and reflects the
  * workshop, with the same short run suffix the project id uses. The suffix keeps
- * two runs from colliding — it matters most for no-cloud runs, which build
- * their clusters in the one shared sandbox project. GKE names must be
+ * two runs from colliding. GKE names must be
  * lowercase, start with a letter, and be at most 40 characters.
  */
 export function makeClusterName(slug: string, runId: string): string {

@@ -44,7 +44,7 @@ export const WORKSHOP_GROUPS: EndpointGroup[] = [
               name: "clouds[]",
               type: `("aws" | "azure" | "gcp")[]`,
               required: true,
-              note: "a workshop takes 0–3 clouds, a challenge exactly 1; duplicates are dropped",
+              note: "a workshop takes 1–3 clouds, a challenge exactly 1; duplicates are dropped",
             },
             {
               name: "scenarios[]",

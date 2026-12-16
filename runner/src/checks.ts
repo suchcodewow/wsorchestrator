@@ -226,20 +226,6 @@ const CHECKS: Check[] = [
     },
   },
   {
-    key: "gcp-sandbox-project",
-    label: "Shared GCP testing project",
-    needs: [],
-    preflight: true,
-    configured: () => has("GCP_SANDBOX_PROJECT_ID"),
-    run: async () => {
-      const id = gcpCfg().sandboxProjectId;
-      const res = await googleGet<{ state?: string }>(`https://cloudresourcemanager.googleapis.com/v3/projects/${encodeURIComponent(id)}`);
-      if (res.status === 200 && res.data?.state === "ACTIVE") return ok(id);
-      if (res.status === 200) return fail(`${id} is ${res.data?.state ?? "not active"}`, true);
-      return fail(`${id} answered HTTP ${res.status}`, refused(res.status) || res.status === 404);
-    },
-  },
-  {
     key: "aws-credentials",
     label: "AWS orchestrator key",
     needs: ["aws"],

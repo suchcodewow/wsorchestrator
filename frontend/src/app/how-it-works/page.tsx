@@ -279,8 +279,7 @@ export default async function HowItWorks() {
                         ))}
                       </div>
                       <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
-                        A workshop can also request <span className="font-medium text-foreground">no cloud</span> and share a long-lived
-                        sandbox project instead.
+                        Every workshop needs at least one cloud. Azure is recommended when the cloud doesn&rsquo;t matter.
                       </p>
                     </div>
                   )}

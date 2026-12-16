@@ -195,7 +195,7 @@ export const WORKSHOP_LIMITS: Record<WorkshopMode, { maxUsers: number; defaultUs
   workshop: {
     maxUsers: MAX_USERS,
     defaultUsers: 10,
-    minClouds: 0,
+    minClouds: 1,
     maxClouds: CLOUDS.length,
   },
   challenge: { maxUsers: 8, defaultUsers: 1, minClouds: 1, maxClouds: 1 },

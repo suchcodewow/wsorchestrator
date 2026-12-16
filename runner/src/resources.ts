@@ -32,15 +32,6 @@ const OUTPUT_RESOURCES: OutputResource[] = [
     label: "GCP project",
   },
   {
-    // The no-cloud path: the shared long-lived project, granted rather than
-    // created. Worth listing precisely because it is not this run's own —
-    // it says where the attendees actually ended up.
-    from: "sandbox_project_id",
-    urlFrom: "sandbox_console_url",
-    kind: "gcp_project",
-    label: "Shared GCP project",
-  },
-  {
     from: "gcp_projects",
     map: true,
     kind: "gcp_project",

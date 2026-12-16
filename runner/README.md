@@ -11,9 +11,7 @@ One container image, two entrypoints, run as **Cloud Run Jobs** under
   each cloud's container deleted outright, then its state, with no
   per-resource destroy: the run's GCP projects deleted, its AWS member accounts
   closed, its Azure resource groups deleted along with the attendees' Entra
-  users and the Harness app registration → `terraform destroy` only for a
-  no-cloud run's slice of the shared sandbox, which must outlive the run →
-  accounts deleted → OU deleted → `destroyed`. Cloud Scheduler fires this every few
+  users and the Harness app registration → accounts deleted → OU deleted → `destroyed`. Cloud Scheduler fires this every few
   minutes.
 - **`provision-due`** — cron entrypoint that claims `scheduled` runs whose start
   time is within the lead window (`PROVISION_LEAD_HOURS`, 2h by default) and
@@ -90,16 +88,14 @@ A run is self-describing: a name, an attendee count, and a set of clouds.
    | `aws`   | IAM user in the member account, AdministratorAccess ([`modules/harness-aws-user`](terraform/modules/harness-aws-user)) | text `aws_secret_access_key` | `aws`     |
 
    All three identities carry the same name (`makeHarnessIdentity`), so an
-   event's credentials are recognisably one event's. A no-cloud run gets the GCP
-   one in the shared sandbox project. The credentials **never land in the run's
+   event's credentials are recognisably one event's. The credentials **never land in the run's
    outputs** — each is stripped after the upload, so none is stored on the run or
    shown in the run page's raw outputs (the GCP service account address, the
    Azure client/tenant id and the AWS access key id do stay: identities, not
    credentials). Teardown deletes all three connectors and secrets, and the
    identities go too: the GCP one with the run's project, the AWS one with the
    run's account, and the Azure app registration deleted directly through Graph
-   (`reap.ts`). In the shared sandbox project, which outlives the run,
-   `terraform destroy` deletes the service account, which revokes its key.
+   (`reap.ts`).
 
    Each cloud has an off switch: `GCP_HARNESS_CONNECTOR_ENABLED=false`,
    `AZURE_HARNESS_CONNECTOR_ENABLED=false`, `AWS_HARNESS_CONNECTOR_ENABLED=false`

@@ -49,6 +49,12 @@ type TokenChoices = { tokens: HarnessTokenSummary[]; choices: DeployChoices; con
 /** Every picker card in the form: one radius, clipped so a section header's fill follows the corners. */
 const CARD = "divide-y overflow-hidden rounded-2xl border";
 
+/** Ticked when the form opens: no cloud-wide quota stands in its way, and its resource groups are gone in minutes when a workshop ends. */
+const DEFAULT_CLOUD: Cloud = "azure";
+
+/** The default first, then the rest in their usual order. */
+const CLOUD_ORDER: Cloud[] = [DEFAULT_CLOUD, ...CLOUDS.filter((c) => c !== DEFAULT_CLOUD)];
+
 /** This deployment's own Harness account, which a workshop deploys into unless a saved token is picked. */
 const SITE_ACCOUNT = "site";
 
@@ -119,7 +125,7 @@ export function CreateWorkshopDialog({
   const [name, setName] = useState("");
   const [userCount, setUserCount] = useState(String(limits.defaultUsers));
   const [ttlDays, setTtlDays] = useState(String(DEFAULT_TTL_DAYS));
-  const [clouds, setClouds] = useState<Cloud[]>([]);
+  const [clouds, setClouds] = useState<Cloud[]>([DEFAULT_CLOUD]);
   const [scenarios, setScenarios] = useState<ScenarioId[]>([]);
   const [flagGroups, setFlagGroups] = useState<FlagGroupChoice[] | null>(null);
   const [flagGroupIds, setFlagGroupIds] = useState<string[]>([]);
@@ -141,7 +147,7 @@ export function CreateWorkshopDialog({
       setName("");
       setUserCount(String(limits.defaultUsers));
       setTtlDays(String(DEFAULT_TTL_DAYS));
-      setClouds([]);
+      setClouds([DEFAULT_CLOUD]);
       setScenarios([]);
       setFlagGroupIds([]);
       setAccount(SITE_ACCOUNT);
@@ -266,6 +272,7 @@ export function CreateWorkshopDialog({
   if (!Number.isInteger(countNum) || countNum < 1 || countNum > limits.maxUsers) missingNow.add("ws-users");
   const daysNum = Number(ttlDays);
   if (!Number.isInteger(daysNum) || daysNum < 1 || daysNum > MAX_TTL_DAYS) missingNow.add("ws-days");
+  if (clouds.length < limits.minClouds) missingNow.add("ws-clouds");
   const missingSchedule = new Set(missingNow);
   if (!start) missingSchedule.add("ws-start");
   const checkNow = useRequiredCheck(missingNow);
@@ -351,9 +358,15 @@ export function CreateWorkshopDialog({
                 </motion.div>
 
                 <motion.div variants={riseChild} className="grid gap-2">
-                  <div className={CARD} role={singleCloud ? "radiogroup" : "group"} aria-label="Clouds">
-                    <Section title={singleCloud ? "Cloud" : "Cloud(s) to provision attendee access (optional)"} />
-                    {CLOUDS.map((cloud) => (
+                  <p className="text-xs text-muted-foreground">Azure is recommended when the cloud doesn&rsquo;t matter.</p>
+                  <div
+                    className={cn(CARD, "aria-invalid:border-destructive", shake("ws-clouds"))}
+                    role={singleCloud ? "radiogroup" : "group"}
+                    aria-label="Clouds"
+                    {...flag("ws-clouds")}
+                  >
+                    <Section title={singleCloud ? "Cloud" : "Cloud(s) to provision attendee access"} />
+                    {CLOUD_ORDER.map((cloud) => (
                       <Tick
                         key={cloud}
                         type={singleCloud ? "radio" : "checkbox"}

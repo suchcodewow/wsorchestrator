@@ -76,7 +76,7 @@ describe("WORKSHOP_LIMITS / limitsFor", () => {
     assert.deepEqual(limitsFor("workshop"), {
       maxUsers: MAX_USERS,
       defaultUsers: 10,
-      minClouds: 0,
+      minClouds: 1,
       maxClouds: CLOUDS.length,
     });
     assert.equal(MAX_USERS, 50);

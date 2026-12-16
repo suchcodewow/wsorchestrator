@@ -106,7 +106,7 @@ export function writeTfvars(
     serviceAccountId,
   }: {
     /**
-     * gcp-base and gcp-sandbox both build a GKE cluster and require this; it
+     * gcp-base builds a GKE cluster and requires this; it
      * is deterministic in (slug, runId), so provision and teardown pass the
      * same name and Terraform tears down exactly what it created.
      */

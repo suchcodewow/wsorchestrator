@@ -230,8 +230,8 @@ start `deploy_production` again yourself.
 
 **QA is not a sandbox either.** It shares the Harness account, the AWS
 organization, the Azure subscription and the Google Workspace with production.
-A QA workshop run creates real orgs, accounts and users. Prefer runs with no
-cloud, or GCP only. **Never copy production data into QA's database.** QA's
+A QA workshop run creates real orgs, accounts and users. Prefer Azure or GCP
+runs: AWS limits how many accounts can be closed each month. **Never copy production data into QA's database.** QA's
 reaper would then tear down production's live workshops, because the accounts
 are shared. The only exception is the import on QA's Backups page, which a
 person starts; do not start one yourself, and do not restore a production

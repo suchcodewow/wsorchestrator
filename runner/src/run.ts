@@ -128,7 +128,6 @@ const GCP_CHALLENGE_GKE_TF_SOURCE = "challenges/gcp-per-user-gke";
 const CHALLENGE_BASELINE_APIS = ["compute.googleapis.com"];
 
 /** Grant-only config: attendees get access to the shared long-lived project. */
-const GCP_SANDBOX_TF_SOURCE = "workshops/gcp-sandbox";
 
 /** Root config that creates the workshop's shared Azure resource group. */
 const AZURE_TF_SOURCE = "workshops/azure-base";
@@ -288,10 +287,6 @@ async function build(run: RunRow, unreachable: string | null): Promise<void> {
             ? `; ${first.pending.length} not exercised for want of a cloud ` + `credential (${first.pending.join(", ")})`
             : ""),
       );
-    } else if (run.clouds.length === 0) {
-      // No cloud selected — hand attendees the shared long-lived testing
-      // project instead of building (and later destroying) a throwaway one.
-      await merge(await provisionSandbox(run));
     } else {
       for (const cloud of run.clouds) {
         if (cloud === "gcp") {
@@ -397,11 +392,10 @@ async function installDelegates(run: RunRow, outputs: Record<string, unknown>): 
   type Target = { cloud: Cloud; source: string; vars: Record<string, unknown> };
   const targets: Target[] = [];
 
-  // GKE — a GCP workshop (gcp_project_id) or the no-cloud sandbox cluster
-  // (sandbox_project_id / the configured shared project).
+  // GKE — a GCP workshop's cluster, in its own project.
   const gkeName = str("gke_cluster_name");
   const gkeLoc = str("gke_cluster_location");
-  const gkeProject = str("gcp_project_id") ?? str("sandbox_project_id") ?? gcpCfg().sandboxProjectId;
+  const gkeProject = str("gcp_project_id");
   if (gkeName && gkeLoc && gkeProject) {
     targets.push({
       cloud: "gcp",
@@ -1149,58 +1143,6 @@ async function provisionGcp(run: RunRow): Promise<Record<string, unknown>> {
   );
   await applyGkeWithZoneFailover(run, workDir, (zone) =>
     writeTfvars(workDir, projectId, run.id, attendees, {
-      clusterName,
-      zoneLetter: zone,
-      region: gcpRegionFor(run),
-      serviceAccountId: harnessIdentityFor(run, "gcp"),
-    }),
-  );
-
-  return outputWithRetry(workDir);
-}
-
-/**
- * Grant the run's attendees editor on the shared long-lived project. Used when
- * a run has no cloud selected — a fast path for testing that skips creating and
- * later destroying a per-run project. The Terraform here only manages the
- * attendees' IAM bindings; it never touches the project, so teardown just
- * revokes the grants (see `destroySandbox`).
- */
-async function provisionSandbox(run: RunRow): Promise<Record<string, unknown>> {
-  const cfg = gcpCfg();
-  if (!cfg.sandboxProjectId) {
-    throw new Error(
-      "no cloud was selected, which grants attendees the shared testing " + "project, but GCP_SANDBOX_PROJECT_ID is not configured",
-    );
-  }
-  const workDir = path.join(TF_ROOT, GCP_SANDBOX_TF_SOURCE);
-  const clusterName = makeClusterName(run.slug, run.id);
-
-  // No project id is stored on the run: the shared project is not this run's to
-  // own, and keeping it out of `gcp_project_id` ensures no teardown path could
-  // ever mistake it for a per-run project to delete.
-  await setApplying(run.id, null);
-  await log(
-    run.id,
-    "system",
-    `No cloud selected — granting attendees access to the shared testing project ${cfg.sandboxProjectId} and building the GKE cluster ${clusterName} in it`,
-  );
-
-  // Read the accounts back rather than tracking which were just created, so a
-  // workshop that grew re-grants the whole roster and Terraform converges.
-  const attendees = (await accountsFor(run.id)).map((a) => a.email);
-
-  await log(run.id, "system", "terraform init");
-  await initWithRetry(run, workDir, cfg.stateBucket, run.state_prefix);
-
-  await log(
-    run.id,
-    "system",
-    `terraform apply — granting editor to ${attendees.length} attendee(s) and ` +
-      `building the GKE cluster ${clusterName} on ${cfg.sandboxProjectId}`,
-  );
-  await applyGkeWithZoneFailover(run, workDir, (zone) =>
-    writeTfvars(workDir, cfg.sandboxProjectId, run.id, attendees, {
       clusterName,
       zoneLetter: zone,
       region: gcpRegionFor(run),
