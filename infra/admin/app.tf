@@ -164,6 +164,13 @@ resource "google_cloud_run_v2_service" "app" {
           # its meetings are made through. The Zoom secret is secret-backed, below.
           var.google_meetings_account != "" ? { GOOGLE_USER = var.google_meetings_account } : {},
           var.zoom_client_id != "" ? { ZOOM_CLIENT_ID = var.zoom_client_id } : {},
+          # The Workday sync's API client and report. Its client secret and
+          # refresh token are secret-backed, below.
+          var.workday_client_id != "" ? {
+            WORKDAY_CLIENT_ID  = var.workday_client_id
+            WORKDAY_TOKEN_URL  = var.workday_token_url
+            WORKDAY_REPORT_URL = var.workday_report_url
+          } : {},
           # QA's production import: the job calls the app back to finish, with
           # an OIDC token that must carry this audience and runner-sa's email.
           # Unset (production) refuses every call. See production-import.tf.
@@ -226,6 +233,10 @@ resource "google_cloud_run_v2_service" "app" {
             MT_SECRET_KEY = "mindtickle-secret-key"
           } : {},
           var.zoom_client_id != "" ? { ZOOM_CLIENT_SECRET = "zoom-client-secret" } : {},
+          var.workday_client_id != "" ? {
+            WORKDAY_CLIENT_SECRET = "workday-client-secret"
+            WORKDAY_REFRESH_TOKEN = "workday-refresh-token"
+          } : {},
         )
         content {
           name = env.key

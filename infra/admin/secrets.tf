@@ -46,6 +46,8 @@ locals {
     var.mindtickle_company_id != "" ? ["mindtickle-api-key", "mindtickle-secret-key"] : [],
     # Gated on the Zoom app's client id, not the secret, as Slack's is.
     var.zoom_client_id != "" ? ["zoom-client-secret"] : [],
+    # Gated on the Workday client's id, as Zoom's is on its client id.
+    var.workday_client_id != "" ? ["workday-client-secret", "workday-refresh-token"] : [],
   )
 
   # id -> value, holding the (mostly sensitive) payloads. Only ever looked up by
@@ -72,6 +74,8 @@ locals {
     "mindtickle-api-key"         = var.mindtickle_api_key
     "mindtickle-secret-key"      = var.mindtickle_secret_key
     "zoom-client-secret"         = var.zoom_client_secret
+    "workday-client-secret"      = var.workday_client_secret
+    "workday-refresh-token"      = var.workday_refresh_token
   }
 
   # Secrets the runner/reaper/scheduler jobs read. The runner has no use for the
