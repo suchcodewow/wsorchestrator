@@ -212,6 +212,38 @@ variable "mindtickle_secret_key" {
   default     = ""
 }
 
+variable "workday_client_id" {
+  description = "Client id of the Workday API client the Workday sync (Admin Settings → Workday) reads the Sales Bootcamp report with. Not secret. Empty leaves the sync off: no env vars, no secrets, and the page says Workday isn't configured. Production and QA share one client."
+  type        = string
+  default     = ""
+}
+
+variable "workday_token_url" {
+  description = "Workday's OAuth token endpoint for workday_client_id. Not secret."
+  type        = string
+  default     = ""
+}
+
+variable "workday_report_url" {
+  description = "The address of the Workday Sales Bootcamp report, as JSON. Not secret."
+  type        = string
+  default     = ""
+}
+
+variable "workday_client_secret" {
+  description = "Client secret of the Workday API client. Stored in Secret Manager as workday-client-secret and read by the app alone."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "workday_refresh_token" {
+  description = "Refresh token of the Workday API client, exchanged for a short-lived access token each sync. Stored in Secret Manager as workday-refresh-token and read by the app alone. Production and QA share the one token."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
 variable "harness_base_url" {
   description = "Harness base URL. Change for a non-SaaS or non-prod cluster (e.g. https://app.harness.io/gratis)."
   type        = string
