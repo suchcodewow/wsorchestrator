@@ -8,10 +8,12 @@ One container image, two entrypoints, run as **Cloud Run Jobs** under
   (`terraform apply` per requested cloud) → `ready` (outputs + `expires_at`).
   Streams every Terraform line into `run_logs`.
 - **`reap`** — finds runs past `expires_at` (or failed) and destroys them:
-  the run's own GCP projects deleted outright, then their state (no
-  per-resource destroy: everything is inside the project) → `terraform destroy`
-  for Azure, AWS and a no-cloud run's slice of the shared sandbox → accounts
-  deleted → OU deleted → `destroyed`. Cloud Scheduler fires this every few
+  each cloud's container deleted outright, then its state, with no
+  per-resource destroy: the run's GCP projects deleted, its AWS member accounts
+  closed, its Azure resource groups deleted along with the attendees' Entra
+  users and the Harness app registration → `terraform destroy` only for a
+  no-cloud run's slice of the shared sandbox, which must outlive the run →
+  accounts deleted → OU deleted → `destroyed`. Cloud Scheduler fires this every few
   minutes.
 - **`provision-due`** — cron entrypoint that claims `scheduled` runs whose start
   time is within the lead window (`PROVISION_LEAD_HOURS`, 2h by default) and
@@ -81,11 +83,11 @@ A run is self-describing: a name, an attendee count, and a set of clouds.
    reach the workshop environment without anyone handling credentials, and
    `org.gcp` / `org.azure` / `org.aws` mean the same thing in every event.
 
-   | Cloud | Identity | Secret | Connector |
-   | --- | --- | --- | --- |
-   | `gcp` | service account, `roles/owner` on the project ([`modules/harness-sa`](terraform/modules/harness-sa)) | file `gcp_service_account` | `gcp` |
-   | `azure` | app registration, Owner on the resource group ([`modules/harness-azure-sp`](terraform/modules/harness-azure-sp)) | text `azure_client_secret` | `azure` |
-   | `aws` | IAM user in the member account, AdministratorAccess ([`modules/harness-aws-user`](terraform/modules/harness-aws-user)) | text `aws_secret_access_key` | `aws` |
+   | Cloud   | Identity                                                                                                               | Secret                       | Connector |
+   | ------- | ---------------------------------------------------------------------------------------------------------------------- | ---------------------------- | --------- |
+   | `gcp`   | service account, `roles/owner` on the project ([`modules/harness-sa`](terraform/modules/harness-sa))                   | file `gcp_service_account`   | `gcp`     |
+   | `azure` | app registration, Owner on the resource group ([`modules/harness-azure-sp`](terraform/modules/harness-azure-sp))       | text `azure_client_secret`   | `azure`   |
+   | `aws`   | IAM user in the member account, AdministratorAccess ([`modules/harness-aws-user`](terraform/modules/harness-aws-user)) | text `aws_secret_access_key` | `aws`     |
 
    All three identities carry the same name (`makeHarnessIdentity`), so an
    event's credentials are recognisably one event's. A no-cloud run gets the GCP
@@ -94,15 +96,16 @@ A run is self-describing: a name, an attendee count, and a set of clouds.
    shown in the run page's raw outputs (the GCP service account address, the
    Azure client/tenant id and the AWS access key id do stay: identities, not
    credentials). Teardown deletes all three connectors and secrets, and the
-   identities go too: the GCP one with the run's project, the others by
-   `terraform destroy`. In the shared sandbox project, which outlives the run,
+   identities go too: the GCP one with the run's project, the AWS one with the
+   run's account, and the Azure app registration deleted directly through Graph
+   (`reap.ts`). In the shared sandbox project, which outlives the run,
    `terraform destroy` deletes the service account, which revokes its key.
 
    Each cloud has an off switch: `GCP_HARNESS_CONNECTOR_ENABLED=false`,
    `AZURE_HARNESS_CONNECTOR_ENABLED=false`, `AWS_HARNESS_CONNECTOR_ENABLED=false`
    — off, that cloud's Terraform creates no identity at all. Two are worth
-   knowing about in advance, because in both cases the failure lands *inside the
-   apply that builds the environment* rather than merely skipping the connector:
+   knowing about in advance, because in both cases the failure lands _inside the
+   apply that builds the environment_ rather than merely skipping the connector:
    an organization enforcing `iam.disableServiceAccountKeyCreation` refuses the
    GCP key, and a tenant that has not granted the orchestrator principal
    `Application.ReadWrite.OwnedBy` (or Application Developer) refuses the Azure

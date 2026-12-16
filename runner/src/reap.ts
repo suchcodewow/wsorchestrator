@@ -1,8 +1,7 @@
-import { existsSync } from "node:fs";
 import path from "node:path";
 import { resolveRunAccount } from "./run-account.js";
 import {
-  cloudStatePrefix,
+  azureCfg,
   gcpCfg,
   stateBucket,
   TF_ROOT,
@@ -15,28 +14,11 @@ import {
   makeResourceGroupName,
   makeHarnessIdentity,
   regionFromLocation,
-  SCENARIO_CONCURRENCY,
   withHarnessAccount,
 } from "./config.js";
-import {
-  writeAzureChallengeTfvars,
-  writeAzureClusterTfvars,
-  writeAzureScenarioTfvars,
-  writeAzureTfvars,
-  writeTfvars,
-} from "./workspace.js";
-import {
-  appliedScenarios,
-  clusterStatePrefix,
-  competitorSlug,
-  hasScenarioRoot,
-  scenarioById,
-  scenarioStatePrefix,
-  scenarioTfSource,
-  scenarioWorkName,
-} from "./scenarios.js";
-import { mapConcurrent, summarize } from "./retry.js";
-import { tfDestroy, tfInit, warmProviderCache, withWorkDir } from "./terraform.js";
+import { writeTfvars } from "./workspace.js";
+import { summarize } from "./retry.js";
+import { tfDestroy, tfInit } from "./terraform.js";
 import { deleteAccount, deleteOrgUnit } from "./directory.js";
 import { teardownOrder } from "./components.js";
 import {
@@ -52,7 +34,6 @@ import {
 } from "./harness.js";
 import {
   accountsFor,
-  accountsWithPasswordsFor,
   deleteAccounts,
   deleteResources,
   claimDestroy,
@@ -63,14 +44,24 @@ import {
   setDestroyed,
   setDestroyFailed,
   setDestroyRetry,
-  type Cloud,
   type Component,
   type RunRow,
 } from "./db.js";
 import { decideDestroyFailure } from "./destroy-policy.js";
 import { awsErrorOf, callerIdentity, closeAccount, envCredentials, listOrganizationAccounts, planAccountClose } from "./aws.js";
 import {
+  applicationDeleteRefusal,
+  deleteResourceGroup,
+  getResourceGroup,
+  groupDeleteRefusal,
+  isDeleting,
+  searchRunResourceGroups,
+  type AzureGroup,
+} from "./azure-groups.js";
+import { deleteApplication, deleteEntraUser, findApplications, type EntraApplication } from "./graph.js";
+import {
   awsStateObjects,
+  azureStateObjects,
   deleteProject as deleteGcpProject,
   deleteStateObject,
   gcpStateObjects,
@@ -82,15 +73,6 @@ import {
 
 /** Grant-only config: revoking here removes attendee access, not the project. */
 const GCP_SANDBOX_TF_SOURCE = "workshops/gcp-sandbox";
-
-/** Root config that creates the workshop's shared Azure resource group. */
-const AZURE_TF_SOURCE = "workshops/azure-base";
-
-/** Root config that creates one Azure resource group per challenge competitor. */
-const AZURE_CHALLENGE_TF_SOURCE = "challenges/azure-per-user";
-
-/** Root config that creates one AKS cluster per challenge competitor. */
-const AZURE_CHALLENGE_AKS_TF_SOURCE = "challenges/azure-per-user-aks";
 
 /**
  * Destroy every run that is due: past its end time, or explicitly deleted in
@@ -304,7 +286,7 @@ async function destroyHarness(run: RunRow): Promise<void> {
 
   // Everything the component catalog put in the org, dependents first.
   //
-  // The credentials themselves die with the identities `terraform destroy` has
+  // The credentials themselves die with the identities the cloud teardown has
   // already removed, so this is about not leaving the org's contents behind it
   // — and Harness refuses to delete a secret a connector still references, so
   // the order is not merely tidy. `teardownOrder` is the apply order reversed,
@@ -548,163 +530,147 @@ async function deleteGcpState(run: RunRow): Promise<void> {
 }
 
 /**
- * Destroy whichever scenario layers a run has standing, in whichever shape each
- * declares.
- *
- * Driven by `outputs.scenarios_applied` — what is standing — unioned with what
- * the organizer last selected. The two differ when a scenario was unchecked and
- * the reprovision that would have removed it failed, and in that case it is the
- * standing one that has to go.
- *
- * **Best-effort throughout, deliberately.** Destroying the environment below
- * removes everything a scenario built anyway: deleting a GCP project, closing
- * an AWS account or removing an Azure resource group takes the contents with it.
- * What this pass buys is state that honestly says the resources are gone, and a
- * competitor's environment returned to working order if the run is somehow kept.
- * Neither is worth letting one wedged layer strand an entire challenge's
- * teardown, so a failure is logged and the next one runs.
- *
- * Per-competitor layers are destroyed concurrently, like they were applied.
+ * Tear down a workshop's Azure environment by deleting its resource group, the
+ * Azure counterpart of deleting a GCP project. The group holds the AKS cluster
+ * and every role assignment, so they go with it; the attendees' Entra users and
+ * the Harness app registration live outside it and are deleted directly. See
+ * `azure-groups.ts`.
  */
-async function destroyScenarioLayers(
-  run: RunRow,
-  cloud: Cloud,
-  ctx: {
-    emails: string[];
-    writeRoster: (workDir: string, scenarioId: string) => void;
-    writeOne: (workDir: string, scenarioId: string, email: string) => void;
-  },
-): Promise<void> {
-  const standing = [...new Set([...appliedScenarios(run.outputs), ...run.scenarios])];
-  if (standing.length === 0) return;
-
-  const bucket = stateBucket();
-  const line = (l: { stream: "stdout" | "stderr"; text: string }) => log(run.id, l.stream, l.text);
-
-  for (const id of standing) {
-    const scenario = scenarioById(id);
-
-    // A scenario the current build no longer ships, or one belonging to another
-    // cloud. Neither can be destroyed on its own; the environment teardown
-    // below is what actually removes what it built.
-    if (!scenario) {
-      await log(
-        run.id,
-        "stderr",
-        `Scenario ${id} is not in this build, so its layer could not be ` +
-          `destroyed on its own — destroying the environment removes what it built.`,
-      );
-      continue;
-    }
-    if (scenario.cloud !== cloud) continue;
-
-    // A cluster scenario has no layer of its own; the cluster teardown below is
-    // what removes what it asked for.
-    if (!hasScenarioRoot(scenario)) continue;
-
-    try {
-      await log(run.id, "system", `Destroying scenario ${id}`);
-
-      if (!scenario.perCompetitor) {
-        const workDir = path.join(TF_ROOT, scenarioTfSource(id));
-        ctx.writeRoster(workDir, id);
-        await tfInit(workDir, bucket, scenarioStatePrefix(run.state_prefix, id), line);
-        await tfDestroy(workDir, line);
-        continue;
-      }
-
-      await warmProviderCache(scenarioTfSource(id), bucket, scenarioStatePrefix(run.state_prefix, id));
-      await mapConcurrent(ctx.emails, SCENARIO_CONCURRENCY, async (email) => {
-        const slug = competitorSlug(email);
-        await withWorkDir(scenarioTfSource(id), scenarioWorkName(run.id, id, slug), async (workDir) => {
-          ctx.writeOne(workDir, id, email);
-          await tfInit(workDir, bucket, scenarioStatePrefix(run.state_prefix, id, slug), line);
-          await tfDestroy(workDir, line);
-        });
-      });
-    } catch (err) {
-      await log(
-        run.id,
-        "stderr",
-        `Scenario ${id} would not destroy (${summarize(err)}). Continuing — ` + `destroying the environment removes what it built.`,
-      );
-    }
-  }
-}
-
-/** Address -> temp-password map, matching the Azure tfvars provisioning wrote. */
-async function attendeePasswords(runId: string): Promise<Record<string, string>> {
-  const accounts = await accountsWithPasswordsFor(runId);
-  return Object.fromEntries(accounts.map((a) => [a.email, a.tempPassword]));
+async function destroyAzure(run: RunRow): Promise<void> {
+  await deleteRunAzure(run, {
+    mode: "workshop",
+    groups: [makeResourceGroupName(run.slug, run.id)],
+    // Accounts are still on record here — this runs before they are deleted.
+    emails: (await accountsFor(run.id)).map((a) => a.email),
+    // Deterministic in (slug, runId), so this names the app registration
+    // provisioning created. Deleting it is what revokes the client secret
+    // Harness was given.
+    harnessApp: makeHarnessIdentity(run.slug, run.id),
+  });
 }
 
 /**
- * Destroy a workshop's Azure environment — the resource group (which takes the
- * AKS cluster and everything in it with it) and the attendees' Entra users. The
- * tfvars are rebuilt deterministically, so `terraform destroy` tears down
- * exactly what `provisionAzure` created.
+ * A challenge's per-competitor resource groups, deleted the same way as a
+ * workshop's. Each holds the competitor's cluster and any scenario layer on it,
+ * so those go with the group, and nothing has to be destroyed layer by layer
+ * first. A challenge registers no Harness app.
  */
-async function destroyAzure(run: RunRow): Promise<void> {
-  const workDir = path.join(TF_ROOT, AZURE_TF_SOURCE);
-  const resourceGroup = makeResourceGroupName(run.slug, run.id);
-
-  await log(run.id, "system", `Destroying Azure resource group ${resourceGroup}`);
-  // Accounts are still on record here — this runs before they are deleted.
-  const attendees = await attendeePasswords(run.id);
-  writeAzureTfvars(
-    workDir,
-    run.id,
-    resourceGroup,
-    makeClusterName(run.slug, run.id),
-    attendees,
-    // Deterministic in (slug, runId), so this names the app registration
-    // provisioning created — for the same reason the cluster name is
-    // recomputed here. Deleting it is what revokes the client secret Harness
-    // was given.
-    makeHarnessIdentity(run.slug, run.id),
-  );
-  await tfInit(workDir, stateBucket(), cloudStatePrefix(run.state_prefix, "azure"), (l) => log(run.id, l.stream, l.text));
-  await tfDestroy(workDir, (l) => log(run.id, l.stream, l.text));
-}
-
-/** Tear down a challenge's per-competitor Azure resource groups and users. */
 async function destroyAzurePerUser(run: RunRow): Promise<void> {
-  const workDir = path.join(TF_ROOT, AZURE_CHALLENGE_TF_SOURCE);
-
-  const attendees = await attendeePasswords(run.id);
-  const groups = challengeResourceGroupMap(run.slug, run.id, Object.keys(attendees));
-
-  // Scenarios, then the clusters they sat on, then the resource groups — the
-  // reverse of provisioning, for the same reason as GCP: removing a resource
-  // group takes everything in it, and a layer destroyed afterwards would be
-  // reconciling against resources that no longer exist.
-  await destroyScenarioLayers(run, "azure", {
-    emails: Object.keys(groups),
-    writeRoster: (dir, id) => writeAzureScenarioTfvars(dir, run.id, id, groups, {}, {}),
-    writeOne: (dir, id, email) => writeAzureScenarioTfvars(dir, run.id, id, { [email]: groups[email] }, {}, {}),
+  const emails = (await accountsFor(run.id)).map((a) => a.email);
+  await deleteRunAzure(run, {
+    mode: "challenge",
+    groups: Object.values(challengeResourceGroupMap(run.slug, run.id, emails)),
+    emails,
+    harnessApp: null,
   });
-  await destroyAzureChallengeCluster(run, groups);
-
-  await log(run.id, "system", `Destroying ${Object.keys(groups).length} competitor Azure resource group(s)`);
-  writeAzureChallengeTfvars(workDir, run.id, groups, attendees);
-  await tfInit(workDir, stateBucket(), cloudStatePrefix(run.state_prefix, "azure"), (l) => log(run.id, l.stream, l.text));
-  await tfDestroy(workDir, (l) => log(run.id, l.stream, l.text));
 }
 
-/** Destroy a challenge's per-competitor AKS clusters, if a scenario built them. */
-async function destroyAzureChallengeCluster(run: RunRow, groups: Record<string, string>): Promise<void> {
-  // The recorded output is the "were there any" test, for the same reason GCP's
-  // is: a scenario dropped from the repo since the run was built would answer
-  // that question wrong, and what was recorded cannot.
-  if (!run.outputs?.aks_clusters) return;
+/**
+ * Delete a run's Azure resource groups and the Entra identities outside them,
+ * then the run's Azure state.
+ *
+ * `groups` holds the names the run computes. A tag search of the subscription
+ * adds any the run built that are no longer on its roster. Every group, and the
+ * Harness app registration, is checked before anything is deleted, so one that
+ * fails `groupDeleteRefusal` leaves everything standing for the person who
+ * reads why. The identities go before the groups so access stops at once;
+ * Azure then deletes the groups in the background, which is not waited on.
+ *
+ * Safe to repeat: a group already deleting or gone, and a user or app already
+ * gone, count as deleted.
+ */
+async function deleteRunAzure(
+  run: RunRow,
+  plan: { mode: "workshop" | "challenge"; groups: string[]; emails: string[]; harnessApp: string | null },
+): Promise<void> {
+  const cfg = azureCfg();
+  const sub = cfg.subscriptionId;
 
-  const workDir = path.join(TF_ROOT, AZURE_CHALLENGE_AKS_TF_SOURCE);
-  await log(run.id, "system", `Destroying ${Object.keys(groups).length} competitor AKS cluster(s)`);
-  writeAzureClusterTfvars(workDir, run.id, groups);
-  await tfInit(workDir, stateBucket(), clusterStatePrefix(cloudStatePrefix(run.state_prefix, "azure")), (l) =>
-    log(run.id, l.stream, l.text),
-  );
-  await tfDestroy(workDir, (l) => log(run.id, l.stream, l.text));
+  const found = new Map<string, AzureGroup | null>();
+  for (const name of plan.groups) found.set(name, await getResourceGroup(sub, name));
+  try {
+    for (const group of await searchRunResourceGroups(sub, run.id)) {
+      // AKS's node resource group can carry its cluster's tags. Azure owns it
+      // and removes it with the cluster, so it is not this run's to delete.
+      if (group.managedBy) continue;
+      found.set(group.name, group);
+    }
+  } catch (err) {
+    await log(
+      run.id,
+      "stdout",
+      `could not search the Azure subscription for this run's resource groups (${summarize(err)}); deleting the ${plan.groups.length} it records`,
+    );
+  }
+
+  const guard = { runId: run.id, mode: plan.mode, known: plan.groups };
+  const standing: string[] = [];
+  for (const [name, group] of found) {
+    if (!group) {
+      await log(run.id, "stdout", `Azure resource group ${name} does not exist — nothing to delete`);
+      continue;
+    }
+    const refusal = groupDeleteRefusal(group, guard);
+    if (refusal) throw new Error(`Refusing to delete Azure resource group ${name}: ${refusal}`);
+    if (isDeleting(group)) {
+      await log(run.id, "stdout", `Azure resource group ${name} is already being deleted`);
+      continue;
+    }
+    standing.push(name);
+  }
+
+  // Looked up when the run recorded one, or could have made one. A tenant that
+  // switched the connector off may not let the orchestrator read app
+  // registrations at all, and a run built there has none to delete.
+  let apps: EntraApplication[] = [];
+  if (plan.harnessApp && (run.outputs?.harness_azure_client_id || cfg.harnessConnectorEnabled)) {
+    apps = await findApplications(plan.harnessApp);
+    for (const app of apps) {
+      const refusal = applicationDeleteRefusal(app, plan.harnessApp);
+      if (refusal) throw new Error(`Refusing to delete Entra app registration ${app.appId}: ${refusal}`);
+    }
+  }
+
+  if (plan.emails.length > 0) {
+    await log(run.id, "system", `Deleting ${plan.emails.length} attendee Entra user(s)`);
+    for (const email of plan.emails) {
+      const deleted = await deleteEntraUser(email);
+      await log(run.id, "stdout", deleted ? `deleted Entra user ${email}` : `no Entra user for ${email} — nothing to delete`);
+    }
+  }
+
+  for (const app of apps) {
+    await log(run.id, "system", `Deleting Entra app registration ${app.displayName} (${app.appId}), which revokes Harness's client secret`);
+    await deleteApplication(app);
+  }
+
+  for (const name of standing) {
+    await log(run.id, "system", `Deleting Azure resource group ${name}, which removes everything in it`);
+    const outcome = await deleteResourceGroup(sub, name);
+    await log(
+      run.id,
+      "stdout",
+      outcome === "gone" ? `Azure resource group ${name} was already gone` : `Azure is deleting resource group ${name} in the background`,
+    );
+  }
+
+  await deleteAzureState(run);
+}
+
+/** Remove the run's Azure state, best-effort, as `deleteGcpState` does for GCP. */
+async function deleteAzureState(run: RunRow): Promise<void> {
+  const bucket = stateBucket();
+  try {
+    const names = azureStateObjects(run.state_prefix, await listStateObjects(bucket, `${run.state_prefix}/`));
+    for (const name of names) await deleteStateObject(bucket, name);
+    await log(run.id, "stdout", `deleted ${names.length} Azure state file(s)`);
+  } catch (err) {
+    await log(
+      run.id,
+      "stderr",
+      `Could not delete this run's Azure state under gs://${bucket}/${run.state_prefix}/ (${summarize(err)}). The resource groups are being deleted, so it describes nothing.`,
+    );
+  }
 }
 
 /**
