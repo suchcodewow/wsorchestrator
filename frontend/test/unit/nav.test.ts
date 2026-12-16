@@ -84,7 +84,7 @@ const EXPECTED_SIDEBAR: Record<Persona, string[]> = {
   // Named on one event's Access controls: Events, for the events they are on, and nothing else beyond what everyone has.
   eventEditor: [...HOME, ...EVENTS_USER, ...MIMIR_ONLY, ...ACCOUNT],
   eventGuest: [...HOME, ...EVENTS_USER, ...MIMIR_ONLY, ...ACCOUNT],
-  eventsViewer: [...HOME, ...EVENTS_USER, ...MIMIR_ONLY, ...ACCOUNT],
+  eventsManager: [...HOME, ...EVENTS_USER, ...MIMIR_ONLY, ...ACCOUNT],
   eventsAdmin: [...HOME, ...EVENTS_ADMIN, ...MIMIR_ONLY, ...ACCOUNT, "[Administration]", "Manage users"],
   platform: [
     ...HOME,

@@ -55,7 +55,7 @@ const TRAINING_RANK: Record<TrainingRole, number> = { viewer: 1, administrator: 
 
 const EVALS_RANK: Record<AssessmentsRole, number> = { viewer: 1, administrator: 2 };
 
-const EVENTS_RANK: Record<EventsRole, number> = { viewer: 1, administrator: 2 };
+const EVENTS_RANK: Record<EventsRole, number> = { manager: 1, administrator: 2 };
 
 const event = (min: WorkshopRole) => (a: Access) => a.platform || WORKSHOP_RANK[a.workshop] >= WORKSHOP_RANK[min];
 
@@ -131,8 +131,9 @@ const POLICY: Record<string, { actual: Check; expected: Check }> = {
   canManageIris: { actual: roles.canManageIris, expected: evals("administrator") },
 
   // Anyone named on an event opens Events, to see the events they are on.
-  canUseEvents: { actual: roles.canUseEvents, expected: (a) => events("viewer")(a) || a.eventStaff !== null },
-  canSeeAllEvents: { actual: roles.canSeeAllEvents, expected: events("viewer") },
+  canUseEvents: { actual: roles.canUseEvents, expected: (a) => events("manager")(a) || a.eventStaff !== null },
+  canSeeAllEvents: { actual: roles.canSeeAllEvents, expected: events("manager") },
+  canCreateEvents: { actual: roles.canCreateEvents, expected: events("manager") },
   canManageEvents: { actual: roles.canManageEvents, expected: events("administrator") },
   canManageEventSettings: { actual: roles.canManageEventSettings, expected: events("administrator") },
 
@@ -324,7 +325,7 @@ describe("homePath", () => {
             ? "/evals"
             : a.manager
               ? "/reporting/canary-wire"
-              : events("viewer")(a) || a.eventStaff !== null
+              : events("manager")(a) || a.eventStaff !== null
                 ? "/events"
                 : "/welcome";
       assert.equal(roles.homePath(a), want, describeAccess(a));

@@ -377,7 +377,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
             },
             { name: "trainingRole", type: `"viewer" | "administrator" | null`, note: "defaults to null" },
             { name: "assessmentsRole", type: `"viewer" | "administrator" | null`, note: "defaults to null" },
-            { name: "eventsRole", type: `"viewer" | "administrator" | null`, note: "defaults to null" },
+            { name: "eventsRole", type: `"manager" | "administrator" | null`, note: "defaults to null" },
             { name: "isPlatformAdmin", type: "boolean", note: "defaults to false" },
           ],
         },
@@ -413,8 +413,8 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
             },
             {
               name: "role",
-              type: `"viewer" | "administrator" | null`,
-              note: "required when area is training, assessments or events; null removes access. An Assessments Administrator also runs Diagnostic; who takes it is set by its Participants, not a role.",
+              type: `"viewer" | "administrator" | "manager" | null`,
+              note: "required when area is training, assessments or events (events takes manager or administrator, the others viewer or administrator); null removes access. An Assessments Administrator also runs Diagnostic; who takes it is set by its Participants, not a role.",
             },
             { name: "value", type: "boolean", note: "required when area is platform" },
           ],
@@ -475,7 +475,7 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
             },
             {
               name: "eventsRole",
-              type: `"viewer" | "administrator" | null`,
+              type: `"manager" | "administrator" | null`,
               note: "defaults to null",
             },
           ],

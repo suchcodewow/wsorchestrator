@@ -114,7 +114,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
     title: "Events",
     intro:
       "An event is one gathering at one place, with any number of tracks, a roster, a schedule and an RSVP. " +
-      "Events Viewers and above read every event and Events Administrators change any of them; anyone else reaches an event only through its Additional Staff, at view, edit or admin. " +
+      "Events Managers and above read every event and create them, with Admin on each they create, and Events Administrators change any of them; anyone else reaches an event only through its Additional Staff, at view, edit or admin. " +
       "Admin is edit plus the answers to sensitive RSVP questions. On the /api/events/{id} routes an event you cannot open is a 404, never a 403.",
     endpoints: [
       {
@@ -123,7 +123,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         summary: "Lists events, a page at a time.",
         access: "eventsUser",
         token: true,
-        notes: "Everyone below Events Viewer sees only the events they are named on. Complete events are left out unless complete=1.",
+        notes: "Everyone below Events Manager sees only the events they are named on. Complete events are left out unless complete=1.",
         query: [
           ...listQuery(EVENT_LIST.sorts, "the name or location", "desc"),
           { name: "complete", type: '"1"', note: "include complete events" },
@@ -133,8 +133,9 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
       {
         method: "POST",
         path: "/api/events",
-        summary: "Creates an event with its tracks and Additional Staff, and fills its roster from its tracks' rule groups.",
-        access: "eventsAdmin",
+        summary:
+          "Creates an event with its tracks and Additional Staff, and fills its roster from its tracks' rule groups. An Events Manager is added to its Additional Staff at Admin, and may not name anyone else at Admin.",
+        access: "eventsCreator",
         token: true,
         body: { kind: "json", fields: EVENT_BODY },
         returns: "201 { id }",

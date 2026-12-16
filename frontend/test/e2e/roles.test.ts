@@ -72,6 +72,7 @@ import {
   canUseTraining,
   canViewAuditTrail,
   canUseEvents,
+  canCreateEvents,
   canManageEvents,
   canManageEventSettings,
   homePath,
@@ -859,7 +860,7 @@ const ROUTES: RouteCase[] = [
   },
   // Events. On /api/events/{id}/… an event someone cannot open is a 404 for everyone, so an unknown id gets past every gate.
   { method: "GET", path: "/api/events", allowed: canUseEvents },
-  { method: "POST", path: "/api/events", allowed: canManageEvents, body: () => ({}) },
+  { method: "POST", path: "/api/events", allowed: canCreateEvents, body: () => ({}) },
   { method: "GET", path: "/api/events/track-sources", allowed: canUseEvents },
   { method: "GET", path: `/api/events/${MISSING}`, allowed: true },
   { method: "PATCH", path: `/api/events/${MISSING}`, allowed: true, body: () => ({}) },
@@ -1399,8 +1400,8 @@ describe("someone named on an event", () => {
       ["eventEditor", "DELETE", `/api/events/${editorEvent}`, undefined, 403],
       ["nobody", "GET", `/api/events/${guestEvent}`, undefined, 404],
       ["nobody", "GET", `/events/${guestEvent}/schedule`, undefined, 404],
-      ["eventsViewer", "GET", `/api/events/${guestEvent}`, undefined, 200],
-      ["eventsViewer", "PATCH", `/api/events/${guestEvent}`, { location: "e2e" }, 403],
+      ["eventsManager", "GET", `/api/events/${guestEvent}`, undefined, 200],
+      ["eventsManager", "PATCH", `/api/events/${guestEvent}`, { location: "e2e" }, 403],
     ];
     const wrong: string[] = [];
     for (const [who, method, path, body, want] of checks) {
@@ -1668,7 +1669,7 @@ describe("PATCH /api/users/:id", () => {
 
   test("an Events administrator sets Events roles, and only Events roles", async () => {
     const target = await scope.createUser("u_target_events", PERSONAS.operator);
-    assert.equal((await patch("eventsAdmin", target.id, { area: "events", role: "viewer" })).status, 200);
+    assert.equal((await patch("eventsAdmin", target.id, { area: "events", role: "manager" })).status, 200);
     assert.equal((await patch("eventsAdmin", target.id, { area: "workshop", role: "manager" })).status, 403);
     assert.equal((await patch("eventsAdmin", target.id, { area: "training", role: "viewer" })).status, 403);
     assert.equal((await patch("workshopAdmin", target.id, { area: "events", role: "administrator" })).status, 403);
@@ -1676,7 +1677,7 @@ describe("PATCH /api/users/:id", () => {
       workshop: "operator",
       training: null,
       assessments: null,
-      events: "viewer",
+      events: "manager",
       platform: false,
       activeBootcampStaff: false,
       manager: false,

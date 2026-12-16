@@ -1,6 +1,6 @@
 "use client";
 
-/** The events, active ones unless asked for complete ones too, and for an Events Administrator the means to create, change and remove them. */
+/** The events, active ones unless asked for complete ones too, and for an Events Manager the means to create one, and for an Events Administrator to change and remove them. */
 
 import { useState } from "react";
 import Link from "next/link";
@@ -23,6 +23,7 @@ export function EventsView({
   showComplete,
   page,
   canManage,
+  canCreate,
   facilities,
   ruleGroups,
 }: {
@@ -30,6 +31,7 @@ export function EventsView({
   showComplete: boolean;
   page: Page<EventRow>;
   canManage: boolean;
+  canCreate: boolean;
   facilities: { id: string; name: string }[];
   ruleGroups: { id: string; name: string }[];
 }) {
@@ -96,7 +98,7 @@ export function EventsView({
             Show complete
           </label>
         </div>
-        {canManage && (
+        {canCreate && (
           <Button variant="brand" onClick={() => open(null)}>
             <Plus />
             New event
@@ -201,12 +203,12 @@ export function EventsView({
         </div>
       </motion.div>
 
-      {canManage && (
+      {canCreate && (
         <EventDialog
           open={dialogOpen}
           onOpenChange={setDialogOpen}
           eventId={editing}
-          grantsAdmin
+          grantsAdmin={canManage}
           facilities={facilities}
           ruleGroups={ruleGroups}
           onSaved={(id) => (editing ? router.refresh() : router.push(`/events/${id}`))}

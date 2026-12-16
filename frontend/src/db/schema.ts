@@ -62,7 +62,7 @@ export type AssessmentsRole = (typeof ASSESSMENTS_ROLES)[number];
 export const assessmentsRole = pgEnum("evals_role", ASSESSMENTS_ROLES);
 
 /** The Events area's roles, lowest first. No role at all is no access, beyond the events someone is named on. */
-export const EVENTS_ROLES = ["viewer", "administrator"] as const;
+export const EVENTS_ROLES = ["manager", "administrator"] as const;
 export type EventsRole = (typeof EVENTS_ROLES)[number];
 
 export const eventsRole = pgEnum("events_role", EVENTS_ROLES);

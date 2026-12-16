@@ -101,13 +101,14 @@ export const ASSESSMENTS_ROLE_DESCRIPTIONS: Record<AssessmentsRole, string> = {
 export const NO_ASSESSMENTS_ACCESS_LABEL = "No assessments access";
 
 export const EVENTS_ROLE_LABELS: Record<EventsRole, string> = {
-  viewer: "Events Viewer",
+  manager: "Events Manager",
   administrator: "Events Administrator",
 };
 
 export const EVENTS_ROLE_DESCRIPTIONS: Record<EventsRole, string> = {
-  viewer: "Sees every event, its schedule, roster and RSVPs, without the answers marked sensitive.",
-  administrator: "Also creates and changes events, manages Event Settings, reads sensitive answers, and manages everyone's events role.",
+  manager:
+    "Sees every event, its schedule, roster and RSVPs, without the answers marked sensitive, and creates events, with administrator access to each one they create.",
+  administrator: "Also changes and removes any event, manages Event Settings, reads sensitive answers, and manages everyone's events role.",
 };
 
 export const NO_EVENTS_ACCESS_LABEL = "No events access";
@@ -276,13 +277,16 @@ export const canManageIris = (access: Access) => assessmentsAtLeast(access, "adm
 
 // The events area. What someone may do on one event is `eventLevelFor` in `lib/events/access.ts`.
 
-/** Opens Events: an Events Viewer or above, who sees every event, and anyone named on one, who sees those. */
-export const canUseEvents = (access: Access) => eventsAtLeast(access, "viewer") || access.eventStaff !== null;
+/** Opens Events: an Events Manager or above, who sees every event, and anyone named on one, who sees those. */
+export const canUseEvents = (access: Access) => eventsAtLeast(access, "manager") || access.eventStaff !== null;
 
 /** Sees every event, whether or not they are named on it. */
-export const canSeeAllEvents = (access: Access) => eventsAtLeast(access, "viewer");
+export const canSeeAllEvents = (access: Access) => eventsAtLeast(access, "manager");
 
-/** Creates and removes events, grants an event's admin level, and changes any event. */
+/** Creates events. An Events Manager is made Admin of each event they create. */
+export const canCreateEvents = (access: Access) => eventsAtLeast(access, "manager");
+
+/** Removes events, grants an event's admin level, and changes any event. */
 export const canManageEvents = (access: Access) => eventsAtLeast(access, "administrator");
 
 /** Event Settings: the RSVP templates and the rule groups. */
