@@ -466,7 +466,6 @@ export const NOUNS = [
   "wolverine",
   "wombat",
   "wren",
-  "xylophone",
   "yak",
   "yogurt",
   "zephyr",
