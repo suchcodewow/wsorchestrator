@@ -893,6 +893,19 @@ export async function recordResource(runId: string, r: Resource) {
 }
 
 /**
+ * Take back a resource recorded as still building, when what was building
+ * failed. A finished resource (no count, or done) is left alone, so a retry's
+ * failure never erases a cluster that already stands.
+ */
+export async function clearPendingResource(runId: string, kind: string, key: string) {
+  await pool.query(
+    `delete from run_resources
+      where run_id = $1 and kind = $2 and key = $3 and done is not null and total is not null and done < total`,
+    [runId, kind, key],
+  );
+}
+
+/**
  * Forget what a run built. Called at the end of a teardown: the table says
  * what is standing right now, so rows that outlived their resources would have
  * the page claim a cluster that is gone.

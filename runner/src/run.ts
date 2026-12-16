@@ -66,7 +66,7 @@ import {
 } from "./classify.js";
 import { issueAccessPass, tapPolicy } from "./graph.js";
 import { allocateEmails, createAccount, createOrgUnit } from "./directory.js";
-import { recordOutputResources } from "./resources.js";
+import { clearClusterBuilding, recordClusterBuilding, recordOutputResources } from "./resources.js";
 import { mapConcurrent, summarize } from "./retry.js";
 import { displayName } from "./usernames.js";
 import { deployMyContent } from "./contribute/capture.js";
@@ -292,11 +292,41 @@ async function build(run: RunRow, unreachable: string | null): Promise<void> {
     } else {
       for (const cloud of run.clouds) {
         if (cloud === "gcp") {
-          await merge(run.mode === "challenge" ? await provisionGcpPerUser(run) : await provisionGcp(run));
+          if (run.mode === "challenge") {
+            await merge(await provisionGcpPerUser(run));
+          } else {
+            await recordClusterBuilding(run.id, "gcp");
+            await merge(
+              await provisionGcp(run).catch(async (err) => {
+                await clearClusterBuilding(run.id, "gcp");
+                throw err;
+              }),
+            );
+          }
         } else if (cloud === "azure") {
-          await merge(run.mode === "challenge" ? await provisionAzurePerUser(run) : await provisionAzure(run));
+          if (run.mode === "challenge") {
+            await merge(await provisionAzurePerUser(run));
+          } else {
+            await recordClusterBuilding(run.id, "azure");
+            await merge(
+              await provisionAzure(run).catch(async (err) => {
+                await clearClusterBuilding(run.id, "azure");
+                throw err;
+              }),
+            );
+          }
         } else if (cloud === "aws") {
-          await merge(run.mode === "challenge" ? await provisionAwsPerUser(run) : await provisionAws(run));
+          if (run.mode === "challenge") {
+            await merge(await provisionAwsPerUser(run));
+          } else {
+            await recordClusterBuilding(run.id, "aws");
+            await merge(
+              await provisionAws(run).catch(async (err) => {
+                await clearClusterBuilding(run.id, "aws");
+                throw err;
+              }),
+            );
+          }
         }
       }
     }
