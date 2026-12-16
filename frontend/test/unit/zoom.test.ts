@@ -7,6 +7,7 @@ import {
   alternativeHostsOf,
   authorizationUrl,
   createMeeting,
+  createMeetingSkippingRefusedHosts,
   exchangeCode,
   grantedScopes,
   meetingNotOurs,
@@ -165,4 +166,43 @@ test("a meeting someone else hosts is told apart from a token that cannot read i
   assert.equal(meetingNotOurs(new ZoomError(400, 4711, "Zoom GET /meetings/1 answered 400: Invalid token."), true), false);
   assert.equal(meetingNotOurs(new ZoomError(500, null, "boom"), true), false);
   assert.equal(meetingNotOurs(new Error("x"), true), false);
+});
+
+test("a create Zoom refuses over one alternative host is tried again without that host", async () => {
+  const sent: { hosts: string }[] = [];
+  globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+    const hosts = (JSON.parse(String(init?.body)) as { settings: { alternative_hosts?: string } }).settings.alternative_hosts ?? "";
+    sent.push({ hosts });
+    if (hosts.includes("geoffrey@harness.io")) {
+      return new Response(
+        JSON.stringify({
+          code: 1114,
+          message: 'Unable to assign "Geoffrey@harness.io" as an alternative host because the user cannot be selected at this time',
+        }),
+        { status: 400, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    return new Response(JSON.stringify({ id: 2, join_url: "https://zoom.us/j/2" }), {
+      status: 201,
+      headers: { "Content-Type": "application/json" },
+    });
+  }) as typeof fetch;
+  const zoom = zoomClient(async () => "token");
+  const input = { topic: "t", startsAt: new Date("2026-11-10T18:30:00Z"), minutes: 30, timeZone: "UTC" };
+
+  const made = await createMeetingSkippingRefusedHosts(zoom, { ...input, alternativeHosts: ["a@harness.io", "geoffrey@harness.io"] });
+  assert.deepEqual(made.skipped, ["geoffrey@harness.io"]);
+  assert.equal(made.meeting.id, 2);
+  assert.deepEqual(
+    sent.map((s) => s.hosts),
+    ["a@harness.io;geoffrey@harness.io", "a@harness.io"],
+  );
+
+  // A refusal about a host that was not asked for, or any other error, is not retried.
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify({ code: 1, message: "boom" }), {
+      status: 400,
+      headers: { "Content-Type": "application/json" },
+    })) as typeof fetch;
+  await assert.rejects(createMeetingSkippingRefusedHosts(zoom, { ...input, alternativeHosts: ["a@harness.io"] }));
 });

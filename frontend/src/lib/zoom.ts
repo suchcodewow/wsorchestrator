@@ -254,6 +254,36 @@ export function createMeeting(
   });
 }
 
+/** The address Zoom would not assign as an alternative host, from its 400 on a create or update, or null for any other error. */
+export function refusedHostOf(err: unknown): string | null {
+  if (!(err instanceof ZoomError) || err.status !== 400) return null;
+  const m = /Unable to assign "([^"]+)" as an alternative host/i.exec(err.message);
+  return m ? m[1].trim().toLowerCase() : null;
+}
+
+/**
+ * `createMeeting`, but Zoom refuses the whole create when one alternative host
+ * cannot be assigned, so each address it names is left off and the create is
+ * tried again. `skipped` lists those left off; the meeting is made without them.
+ */
+export async function createMeetingSkippingRefusedHosts(
+  zoom: ZoomClient,
+  input: Parameters<typeof createMeeting>[1],
+): Promise<{ meeting: ZoomMeeting; skipped: string[] }> {
+  let hosts = [...input.alternativeHosts];
+  const skipped: string[] = [];
+  for (;;) {
+    try {
+      return { meeting: await createMeeting(zoom, { ...input, alternativeHosts: hosts }), skipped };
+    } catch (err) {
+      const refused = refusedHostOf(err);
+      if (!refused || !hosts.some((h) => h.trim().toLowerCase() === refused)) throw err;
+      hosts = hosts.filter((h) => h.trim().toLowerCase() !== refused);
+      skipped.push(refused);
+    }
+  }
+}
+
 export async function setAlternativeHosts(zoom: ZoomClient, id: string, emails: readonly string[]): Promise<void> {
   await zoom.call("PATCH", `/meetings/${encodeURIComponent(id)}`, { settings: { alternative_hosts: emails.join(";") } });
 }
