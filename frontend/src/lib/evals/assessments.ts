@@ -15,6 +15,7 @@ import { and, asc, eq, inArray, isNotNull, isNull, notInArray, sql } from "drizz
 import { z } from "zod";
 import { db } from "@/db";
 import {
+  ASSESSMENT_WEIGHT,
   EVALS_ASSESSMENT_AUDIENCES,
   EVALS_ASSESSMENT_LIMITS,
   EVALS_ASSESSMENT_STAGES,
@@ -37,6 +38,8 @@ export type AssessmentRow = {
   stage: EvalsAssessmentStage;
   audience: EvalsAssessmentAudience;
   active: boolean;
+  /** How much it counts in Live Sessions' weighted score against the class's other assessments. */
+  weight: number;
   updatedAt: Date;
   /** Criteria still asked. */
   criteria: number;
@@ -92,6 +95,7 @@ export async function listAssessments(
       stage: evalsAssessments.stage,
       audience: evalsAssessments.audience,
       active: evalsAssessments.active,
+      weight: evalsAssessments.weight,
       updatedAt: evalsAssessments.updatedAt,
       criteria: criteriaCount,
       submissions: submissionCount,
@@ -128,6 +132,7 @@ export async function getAssessment(id: string): Promise<AssessmentDetail | null
       stage: evalsAssessments.stage,
       audience: evalsAssessments.audience,
       active: evalsAssessments.active,
+      weight: evalsAssessments.weight,
       createdAt: evalsAssessments.createdAt,
       updatedAt: evalsAssessments.updatedAt,
       submissions: submissionCount,
@@ -161,6 +166,13 @@ export const assessmentSchema = z.object({
   stage: z.enum(EVALS_ASSESSMENT_STAGES),
   audience: z.enum(EVALS_ASSESSMENT_AUDIENCES),
   active: z.boolean(),
+  /** How much it counts in Live Sessions' weighted score: 2 counts double 1. */
+  weight: z
+    .number()
+    .min(ASSESSMENT_WEIGHT.min)
+    .max(ASSESSMENT_WEIGHT.max)
+    .refine((n) => Number(n.toFixed(ASSESSMENT_WEIGHT.decimals)) === n, { message: `at most ${ASSESSMENT_WEIGHT.decimals} decimal place` })
+    .default(ASSESSMENT_WEIGHT.default),
   /** In the order the form asks them. An `id` keeps an existing criterion; without one it is new. */
   criteria: z
     .array(
@@ -197,6 +209,7 @@ export async function createAssessment(actorId: string, input: AssessmentInput):
         stage: input.stage,
         audience: input.audience,
         active: input.active,
+        weight: input.weight,
         createdBy: actorId,
       })
       .returning({ id: evalsAssessments.id, name: evalsAssessments.name });
@@ -279,6 +292,7 @@ export async function updateAssessment(id: string, input: AssessmentInput): Prom
         stage: input.stage,
         audience: input.audience,
         active: input.active,
+        weight: input.weight,
         updatedAt: new Date(),
       })
       .where(eq(evalsAssessments.id, id))

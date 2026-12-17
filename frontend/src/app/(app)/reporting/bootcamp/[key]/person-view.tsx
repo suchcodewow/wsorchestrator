@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { riseChild, staggerParent } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import type { PersonEmployee, PersonReview, PersonSubmission } from "@/lib/reporting/bootcamp";
+import type { TrackFilter } from "@/lib/list-specs";
 import type { ClassSummary, ReleaseStage } from "@/lib/reporting/bootcamp-values";
 import type { PersonCoachCanary, PersonDiagnostic } from "@/lib/reporting/person-training";
 import { formatDate } from "@/lib/format-values";
@@ -37,6 +38,8 @@ export type ViewPerson = {
   key: string;
   email: string;
   employee: PersonEmployee | null;
+  /** Their track as eVals assesses them, which decides whether PG counts. */
+  track: TrackFilter | null;
   classes: Record<ReleaseStage, ClassSummary>;
   records: { submissions: ViewSubmission[]; reviews: ViewReview[] } | null;
   diagnostic: PersonDiagnostic | null;
@@ -205,7 +208,13 @@ export function PersonView({
           )}
 
           <EditSessionProvider value={session.register}>
-            <SubmissionGroups personKey={person.key} submissions={records.submissions} reviews={records.reviews} editing={editing} />
+            <SubmissionGroups
+              personKey={person.key}
+              track={person.track}
+              submissions={records.submissions}
+              reviews={records.reviews}
+              editing={editing}
+            />
           </EditSessionProvider>
           {records.submissions.length === 0 && (
             <p className="rounded-2xl border bg-card px-5 py-8 text-center text-sm text-muted-foreground shadow-sm">

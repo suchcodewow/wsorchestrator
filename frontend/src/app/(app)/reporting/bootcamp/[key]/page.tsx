@@ -14,10 +14,11 @@ import {
   listLiveSessions,
   liveSessionsContext,
   liveSessionsFilters,
+  rankedByDefault,
   readerOf,
   type BootcampReader,
 } from "@/lib/reporting/bootcamp";
-import { isReleaseStage } from "@/lib/reporting/bootcamp-values";
+import { isReleaseStage, isScoreMode } from "@/lib/reporting/bootcamp-values";
 import { canManageBootcampRecords } from "@/lib/roles";
 import { PersonView } from "./person-view";
 
@@ -56,9 +57,9 @@ async function stepsFor(
   key: string,
   carried: URLSearchParams,
 ) {
-  const query = parseListQuery(list, BOOTCAMP_RECORD_LIST);
   const context = await liveSessionsContext(reader);
   const filters = liveSessionsFilters(context, (name) => list[name]);
+  const query = rankedByDefault(reader, filters, parseListQuery(list, BOOTCAMP_RECORD_LIST), list.sort);
   const page = query.page;
   const fetchPage = (n: number) => listLiveSessions(reader, context, filters, { ...query, page: n });
   const { prev, next } = await neighbours(fetchPage, page, key);
@@ -93,6 +94,7 @@ export default async function BootcampPersonPage({
   if (isReleaseStage(list.stage)) back.set("stage", list.stage);
   if (isHistoryStatus(list.status)) back.set("status", list.status);
   if (isTrackFilter(list.track)) back.set("track", list.track);
+  if (isScoreMode(list.weights)) back.set("weights", list.weights);
 
   const carried = new URLSearchParams();
   for (const [k, v] of Object.entries(list)) if (typeof v === "string") carried.set(k, v);
@@ -108,6 +110,7 @@ export default async function BootcampPersonPage({
         key: person.key,
         email: person.email,
         employee: person.employee,
+        track: person.track,
         classes: person.classes,
         records: records && {
           submissions: records.submissions.map((s) => ({

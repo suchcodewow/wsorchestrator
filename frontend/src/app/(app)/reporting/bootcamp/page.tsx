@@ -17,6 +17,7 @@ import {
   listLiveSessions,
   liveSessionsContext,
   liveSessionsFilters,
+  rankedByDefault,
   readerOf,
 } from "@/lib/reporting/bootcamp";
 import { BootcampView } from "./bootcamp-view";
@@ -30,9 +31,9 @@ export default async function BootcampPage({ searchParams }: { searchParams: Pro
   const reader = readerOf({ access, email: session.user.email ?? null, id: session.user.id });
 
   const params = await searchParams;
-  const query = parseListQuery(params, BOOTCAMP_RECORD_LIST);
   const context = await liveSessionsContext(reader);
   const filters = liveSessionsFilters(context, (name) => params[name]);
+  const query = rankedByDefault(reader, filters, parseListQuery(params, BOOTCAMP_RECORD_LIST), params.sort);
   const [records, counts, classCounts] = await Promise.all([
     listLiveSessions(reader, context, filters, query),
     bootcampRecordCounts(reader, { context, filters }),

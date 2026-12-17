@@ -22,6 +22,7 @@ import { db } from "@/db";
 import { bootcampRegistrations, employees, evalsAssessmentCriteria, intakeResponses, type EmployeeTrack } from "@/db/schema";
 import { register } from "@/lib/cohorts/registrations";
 import {
+  assessmentSchema,
   createAssessment,
   deleteAssessment,
   getAssessment,
@@ -74,6 +75,7 @@ const input = (over: Partial<AssessmentInput> = {}): AssessmentInput => ({
   stage: "bootcamp",
   audience: "both",
   active: true,
+  weight: 1,
   criteria: [
     { name: "Discovery", description: "Asks before telling" },
     { name: "Demo", description: "" },
@@ -147,6 +149,18 @@ describe("assessments", () => {
     assert.equal(after.criteria[0]!.id, demo!.id);
     const gone = await db.select().from(evalsAssessmentCriteria).where(eq(evalsAssessmentCriteria.id, discovery!.id));
     assert.deepEqual(gone, []);
+  });
+
+  test("keeps an assessment's weight, which starts at 1 and can be set from 0.1 to 100", async () => {
+    const a = await made();
+    assert.equal(a.weight, 1);
+    assert.ok((await updateAssessment(a.id, { ...input(), criteria: a.criteria.map((c) => ({ ...c })), weight: 2.5 })).ok);
+    assert.equal((await getAssessment(a.id))!.weight, 2.5);
+    assert.equal((await made({ weight: 3 })).weight, 3);
+    for (const bad of [0, -1, 100.1, 1.25]) {
+      assert.equal(assessmentSchema.safeParse({ ...input(), weight: bad }).success, false, `${bad} is refused`);
+    }
+    assert.equal(assessmentSchema.parse({ ...input(), weight: undefined }).weight, 1, "left out, it is 1");
   });
 
   test("an id from another assessment is refused", async () => {

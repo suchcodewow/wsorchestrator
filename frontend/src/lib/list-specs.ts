@@ -125,11 +125,14 @@ export function isTrackFilter(value: unknown): value is TrackFilter {
 }
 
 /** Reporting → Live Sessions: everyone with a released BTC or INT the caller may see, newest first. */
-export const BOOTCAMP_RECORD_LIST = spec(["date", "fullName", "level", "bootcampScore", "intermediateScore"], "desc");
+export const BOOTCAMP_RECORD_LIST = spec(
+  ["date", "fullName", "level", "bootcampScore", "intermediateScore", "participation", "rank"],
+  "desc",
+);
 export type BootcampRecordSort = (typeof BOOTCAMP_RECORD_LIST.sorts)[number];
 
 /** Reporting → Live Sessions' current cohort, above the history; its sort and page are prefixed `cohort`. */
-export const BOOTCAMP_COHORT_LIST = spec(["fullName", "stage", "averageScore", "date"]);
+export const BOOTCAMP_COHORT_LIST = spec(["fullName", "stage", "averageScore", "participation", "rank", "date"]);
 export type BootcampCohortSort = (typeof BOOTCAMP_COHORT_LIST.sorts)[number];
 export const BOOTCAMP_COHORT_PREFIX = "cohort";
 
