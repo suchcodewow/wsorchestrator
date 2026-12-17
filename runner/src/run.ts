@@ -54,9 +54,10 @@ import {
   unknownScenarios,
   type Scenario,
 } from "./scenarios.js";
-import { tfApply, tfDestroy, tfForceUnlock, tfInit, tfOutput, warmProviderCache, withWorkDir, type TfLine } from "./terraform.js";
+import { tfApply, tfDestroy, tfForceUnlock, tfImport, tfInit, tfOutput, warmProviderCache, withWorkDir, type TfLine } from "./terraform.js";
 import {
   applyAttemptOutcome,
+  existingResourcesToImport,
   freshRetryBudget,
   isGkeCapacityError,
   isPermanentBuildFailure,
@@ -980,6 +981,9 @@ async function applyWithRetry(
   const failover = opts.zones;
   let zone = 0;
   failover?.writeVarsForZone(failover.zones[zone]);
+  // Each address and id is imported once: an import that did not cure the
+  // refusal must fall through to the ordinary policy, not loop.
+  const imported = new Set<string>();
 
   for (;;) {
     const held: string[] = [];
@@ -1012,6 +1016,30 @@ async function applyWithRetry(
         zone++;
         failover.writeVarsForZone(failover.zones[zone]);
         continue;
+      }
+
+      if (action === "apply") {
+        const missing = existingResourcesToImport(stderr).filter((r) => !imported.has(`${r.address}\u0000${r.id}`));
+        if (missing.length > 0) {
+          await log(
+            run.id,
+            "system",
+            `terraform apply stopped because ${missing.length} resource(s) already exist in the cloud but not in state ` +
+              `(an earlier attempt was interrupted while creating them); importing ${missing.map((r) => r.address).join(", ")}.`,
+          );
+          await replay(run.id, held, "stdout");
+          let brought = 0;
+          for (const r of missing) {
+            imported.add(`${r.address}\u0000${r.id}`);
+            try {
+              await tfImport(workDir, r.address, r.id, tfLine(run));
+              brought++;
+            } catch (importErr) {
+              await log(run.id, "stderr", `could not import ${r.address}: ${summarize(importErr)}`);
+            }
+          }
+          if (brought > 0) continue;
+        }
       }
 
       const outcome = applyAttemptOutcome(stderr, spent);

@@ -398,6 +398,36 @@ export function applyAttemptOutcome(stderr: string, spent: Readonly<Record<Apply
   return { action: "retry", kind, delayMs };
 }
 
+/** A resource the cloud already has that a failed apply's state never recorded. */
+export type ExistingResource = { address: string; id: string };
+
+/**
+ * The resources an apply failed to create because they already exist.
+ *
+ * An apply killed or timed out while a resource is still being created leaves
+ * it in the cloud with nothing in state, and every retry then plans to create
+ * it again and is refused: the azurerm provider says "a resource with the ID
+ * "…" already exists - to be managed via Terraform this resource needs to be
+ * imported into the State", and the failure never clears by waiting. Importing
+ * what the message names brings state level with the cloud, and the next apply
+ * carries on from there. Run 9b0021b2 (Azure addons, 2026-12-16) lost an AKS
+ * cluster this way.
+ *
+ * Each error block names the id in its first line and the resource address on
+ * its `with <address>,` line; a block with no address is skipped.
+ */
+export function existingResourcesToImport(stderr: string): ExistingResource[] {
+  const found: ExistingResource[] = [];
+  const seen = new Set<string>();
+  for (const m of stderr.matchAll(/a resource with the ID "([^"]+)" already exists[^\n]*\n(?:[^\n]*\n)*?\s*with (\S.*?),\s*(?:\n|$)/g)) {
+    const key = `${m[2]}\u0000${m[1]}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    found.push({ address: m[2], id: m[1] });
+  }
+  return found;
+}
+
 /** The lock id out of OpenTofu's "Lock Info" block, if it printed one. */
 export function staleLockId(text: string): string | undefined {
   const info = text.split(/lock info:/i)[1];

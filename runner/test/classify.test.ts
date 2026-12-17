@@ -14,6 +14,7 @@ import assert from "node:assert/strict";
 import {
   AWS_ACCOUNT_WARMUP_SIGNATURES,
   applyFailureKind,
+  existingResourcesToImport,
   isGkeCapacityError,
   isPermanentBuildFailure,
   isSelfClearingDestroyFailure,
@@ -234,5 +235,33 @@ describe("the corpus itself", () => {
       assert.match(f.date, /^\d{4}-\d{2}-\d{2}$/, `${f.id} needs a real date`);
       assert.ok(f.because.length > 40, `${f.id} needs a real explanation`);
     }
+  });
+});
+
+describe("existingResourcesToImport", () => {
+  for (const f of expecting("import-existing")) {
+    test(`names what to import from ${f.id} (${f.run}, ${f.date})`, () => {
+      const [only, ...rest] = existingResourcesToImport(f.message);
+      assert.equal(rest.length, 0, f.because);
+      assert.equal(only.address, "module.aks.azurerm_kubernetes_cluster.this");
+      assert.match(only.id, /^\/subscriptions\/.+\/managedClusters\/k8s-azure-addons-9b0021$/);
+    });
+  }
+
+  test("reads every block of a multi-error failure, and an indexed address", () => {
+    const two =
+      'Error: a resource with the ID "/a/1" already exists - to be managed via Terraform this resource needs to be imported into the State.\n' +
+      '  with azurerm_thing.many["x y"],\n  on main.tf line 1:\n\n' +
+      'Error: a resource with the ID "/b/2" already exists - to be managed via Terraform this resource needs to be imported into the State.\n' +
+      "  with module.m.azurerm_other.this,\n  on main.tf line 9:";
+    assert.deepEqual(existingResourcesToImport(two), [
+      { address: 'azurerm_thing.many["x y"]', id: "/a/1" },
+      { address: "module.m.azurerm_other.this", id: "/b/2" },
+    ]);
+  });
+
+  test("ignores every other failure", () => {
+    for (const f of expecting("fail")) assert.deepEqual(existingResourcesToImport(f.message), [], f.id);
+    assert.deepEqual(existingResourcesToImport(""), []);
   });
 });
