@@ -1,8 +1,9 @@
 "use client";
 
 /**
- * An event's Slack channel: the switch, off until turned on; the channel's
- * name, made from the event's until changed; Preview, a dry run of Sync now;
+ * An event's Slack channels: the switch, off until turned on; the event's
+ * channel and each track's, each named from the event's or track's own until
+ * changed and each public, private or off; Preview, a dry run of Sync now;
  * Sync now, which creates the channel if it is missing and invites everyone on
  * the roster not yet in it; and every sync and preview, each opening on what
  * it did, and to whom.
@@ -20,7 +21,8 @@ import { Button } from "@/components/ui/button";
 import { confirmDialog } from "@/components/ui/confirm";
 import { FloatingField } from "@/components/ui/floating-field";
 import type { EventSlackSettings } from "@/lib/events/slack";
-import { CHANNEL_NAME } from "@/lib/events/slack-values";
+import { CHANNEL_NAME, SLACK_CHANNEL_MODES, type SlackChannelMode } from "@/lib/events/slack-values";
+import { cn } from "@/lib/utils";
 import type { SlackSyncSort } from "@/lib/list-specs";
 import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
@@ -28,6 +30,7 @@ import { formatWhen } from "@/lib/format-values";
 import { RunResult, type SlackRun } from "@/app/(app)/scheduler/active/slack/slack-view";
 
 const ERRORS: Record<string, string> = {
+  unknown_track: "A track changed — reload the page.",
   invalid: "A channel name is lowercase letters, digits, hyphens and underscores, starting with a letter or digit.",
   off: "Turn Slack on for this event first.",
   not_configured: "Slack is not connected — add the app on Scheduler → Active bootcamp → Slack.",
@@ -35,6 +38,52 @@ const ERRORS: Record<string, string> = {
   slack_error: "Slack refused the sync.",
   forbidden: "Your access changed — reload the page.",
   not_found: "This event no longer exists.",
+};
+
+const MODE_LABEL: Record<SlackChannelMode, string> = { public: "Public", private: "Private", off: "Off" };
+
+/** Public, private or off, in the bordered pill the page's switches sit in. */
+function ModeToggle({
+  label,
+  value,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  value: SlackChannelMode;
+  disabled: boolean;
+  onChange: (mode: SlackChannelMode) => void;
+}) {
+  return (
+    <div role="radiogroup" aria-label={label} className="inline-flex rounded-lg border bg-card p-0.5 shadow-xs">
+      {SLACK_CHANNEL_MODES.map((mode) => (
+        <button
+          key={mode}
+          type="button"
+          role="radio"
+          aria-checked={value === mode}
+          disabled={disabled}
+          onClick={() => value !== mode && onChange(mode)}
+          className={cn(
+            "cursor-pointer rounded-md px-3 py-1.5 text-sm outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
+            "disabled:cursor-not-allowed disabled:opacity-50",
+            value === mode ? "bg-muted font-medium text-foreground" : "text-muted-foreground enabled:hover:text-foreground",
+          )}
+        >
+          {MODE_LABEL[mode]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+type PatchBody = {
+  enabled?: boolean;
+  rsvpReminders?: boolean;
+  leaderReminders?: boolean;
+  channel?: string;
+  channelMode?: SlackChannelMode;
+  tracks?: { id: string; channel?: string; mode?: SlackChannelMode }[];
 };
 
 const message = (body: { error?: string; detail?: string } | null, status: number) => {
@@ -58,18 +107,45 @@ export function EventSlackView({
   const router = useRouter();
   const rowLink = useRowLink();
   const sortProps = { sort: query.sort, dir: query.dir };
-  const [channel, setChannel] = useState(settings.channel || settings.defaultChannel);
-  const [busy, setBusy] = useState<"switch" | "channel" | "reminders" | "sync" | "preview" | null>(null);
+  /** Each channel's name as typed, by "event" or the track's id. */
+  const [typedNames, setTypedNames] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const runsHref = (id: string) => `/events/${eventId}/slack/${id}`;
   const shown = settings.channel || settings.defaultChannel;
-  const typed = channel.trim().toLowerCase();
-  const changed = typed !== shown;
+  // A channel row: what is set, what its name is made from, what is typed (the set name until edited) and whether that differs.
+  const rows = [
+    { key: "event", label: "Event channel", set: shown, base: settings.defaultChannel, mode: settings.channelMode },
+    ...settings.tracks.map((t) => ({
+      key: t.id,
+      label: t.name,
+      set: t.channel || t.defaultChannel,
+      base: t.defaultChannel,
+      mode: t.mode,
+    })),
+  ].map((r) => {
+    const typed = (typedNames[r.key] ?? r.set).trim().toLowerCase();
+    return { ...r, text: typedNames[r.key] ?? r.set, typed, changed: typed !== r.set };
+  });
+  const changed = rows.some((r) => r.changed);
 
-  async function save(
-    patch: { enabled?: boolean; rsvpReminders?: boolean; leaderReminders?: boolean; channel?: string },
-    what: "switch" | "channel" | "reminders",
-  ) {
+  /** Saves one channel's name or mode; a name equal to the one made from its own is kept blank, so it follows a rename. */
+  function saveChannel(key: string, change: { name?: string; mode?: SlackChannelMode }) {
+    const base = rows.find((r) => r.key === key)!.base;
+    const channel = change.name === undefined ? undefined : change.name === base ? "" : change.name;
+    const done = () =>
+      setTypedNames((n) => {
+        const rest = { ...n };
+        delete rest[key];
+        return rest;
+      });
+    if (key === "event") {
+      return save({ ...(channel !== undefined && { channel }), ...(change.mode && { channelMode: change.mode }) }, key, done);
+    }
+    return save({ tracks: [{ id: key, ...(channel !== undefined && { channel }), ...(change.mode && { mode: change.mode }) }] }, key, done);
+  }
+
+  async function save(patch: PatchBody, what: string, done?: () => void) {
     setBusy(what);
     setError(null);
     try {
@@ -80,7 +156,10 @@ export function EventSlackView({
       });
       const body = await res.json().catch(() => null);
       if (!res.ok) setError(message(body, res.status));
-      else router.refresh();
+      else {
+        done?.();
+        router.refresh();
+      }
     } catch {
       setError("Could not reach the server.");
     } finally {
@@ -94,7 +173,12 @@ export function EventSlackView({
       settings.live &&
       !(await confirmDialog({
         title: "Sync Slack now?",
-        description: `#${shown} is created if Slack has no channel of that name, and everyone on the roster not in it is invited. No one is removed.`,
+        description: `${rows
+          .filter((r) => r.mode !== "off")
+          .map((r) => `#${r.set}`)
+          .join(
+            ", ",
+          )} ${rows.filter((r) => r.mode !== "off").length === 1 ? "is" : "are"} created if Slack has no channel of that name, and everyone who belongs in each and is not in it is invited. No one is removed.`,
         confirmLabel: "Sync",
       }))
     ) {
@@ -171,34 +255,45 @@ export function EventSlackView({
             />
           </div>
         )}
-        <form
-          className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!CHANNEL_NAME.test(typed)) return setError(ERRORS.invalid!);
-            // The event's own name's channel is kept as blank, so it follows a renamed event.
-            void save({ channel: typed === settings.defaultChannel ? "" : typed }, "channel");
-          }}
-        >
-          <FloatingField
-            id="slack-channel"
-            label="Channel"
-            wrapperClassName="max-w-sm min-w-0 flex-1"
-            value={channel}
-            disabled={!canManage}
-            maxLength={80}
-            onChange={(e) => setChannel(e.target.value)}
-            className="font-mono"
-          />
-          <div className="flex min-w-0 items-center justify-end gap-2">
-            {canManage && changed && (
-              <Button type="submit" size="sm" variant="outline" disabled={busy !== null}>
-                {busy === "channel" && <Loader2 className="animate-spin" />}
-                Save
-              </Button>
-            )}
-          </div>
-        </form>
+        {rows.map((r) => (
+          <form
+            key={r.key}
+            className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!CHANNEL_NAME.test(r.typed)) return setError(ERRORS.invalid!);
+              void saveChannel(r.key, { name: r.typed });
+            }}
+          >
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
+              <span className="w-40 shrink-0 truncate text-sm font-medium" title={r.label}>
+                {r.label}
+              </span>
+              <FloatingField
+                id={`slack-channel-${r.key}`}
+                label="Channel"
+                wrapperClassName="max-w-sm min-w-0 flex-1"
+                value={r.text}
+                disabled={!canManage || r.mode === "off"}
+                maxLength={80}
+                onChange={(e) => setTypedNames((n) => ({ ...n, [r.key]: e.target.value }))}
+                className="font-mono"
+              />
+              {canManage && r.changed && (
+                <Button type="submit" size="sm" variant="outline" disabled={busy !== null}>
+                  {busy === r.key && <Loader2 className="animate-spin" />}
+                  Save
+                </Button>
+              )}
+            </div>
+            <ModeToggle
+              label={`${r.label} channel`}
+              value={r.mode}
+              disabled={!canManage || busy !== null}
+              onChange={(mode) => void saveChannel(r.key, { mode })}
+            />
+          </form>
+        ))}
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5">
           <span className="text-sm text-muted-foreground">
             {!settings.connected ? "Slack is not connected" : settings.live ? "Slack sync is live" : "Slack sync is in dry run"}
@@ -219,7 +314,7 @@ export function EventSlackView({
                 variant="brand"
                 size="sm"
                 disabled={syncing || !settings.enabled || changed || (settings.live && !settings.connected)}
-                title={!settings.enabled ? "Turn Slack on first" : changed ? "Save the channel's name first" : undefined}
+                title={!settings.enabled ? "Turn Slack on first" : changed ? "Save the channel names first" : undefined}
                 onClick={() => void sync(false)}
               >
                 {busy === "sync" || (settings.running && busy === null) ? <Loader2 className="animate-spin" /> : <RefreshCw />}
