@@ -17,7 +17,9 @@
  * Optional puts the person on the track as that, and No keeps them off it. Its
  * Ignored groups beat a choice: whom they match is not invited to the track,
  * and no leader can put them on it. A track with a Leader Choice puts on only
- * whom its groups or its leaders do.
+ * whom its groups or its leaders do. Each of its leaders is required on it
+ * themselves, whatever its groups or another leader's choice say: someone who
+ * chooses for their org on a track attends it.
  *
  * Someone added by hand is in the space picked for them, and neither the rules
  * nor a leader moves or removes them (`roster.ts`).
@@ -104,8 +106,11 @@ type RuleSource = { match: RuleMatch; rules: EventRule[] };
 /** Each space's groups as rules to match, for one track. */
 export type SpaceRules = Record<RosterSpace, RuleSource[]>;
 
-/** One track's rules, by its id, and whether it has a Leader Choice: leaders, or choices they saved. */
-export type TrackRules = { trackId: string; rules: SpaceRules; chooses: boolean };
+/**
+ * One track's rules, by its id, whether it has a Leader Choice (leaders, or choices they saved), and its leaders'
+ * emails, lowercased, each of whom it requires.
+ */
+export type TrackRules = { trackId: string; rules: SpaceRules; chooses: boolean; leaders: string[] };
 
 /** Whether a track's spaces put anyone on: a Required or Optional group. Ignored alone only takes people off. */
 export const includesAnyone = (rules: SpaceRules): boolean => rules.required.length + rules.optional.length > 0;
@@ -132,6 +137,13 @@ export async function eventTrackRules(eventId: string): Promise<TrackRules[]> {
        and (exists (select 1 from ${eventTrackLeaders} l where l.track_id = t.id)
             or exists (select 1 from ${eventLeaderChoices} c where c.track_id = t.id))`);
   const chooses = new Set(choosing.rows.map((r) => r.id));
+  const leaderRows = await db
+    .select({ trackId: eventTrackLeaders.trackId, email: eventTrackLeaders.email })
+    .from(eventTrackLeaders)
+    .where(inArray(eventTrackLeaders.trackId, ids))
+    .limit(EVENT_LIMITS.trackLeaders * EVENT_LIMITS.tracks);
+  const leaders = new Map<string, string[]>();
+  for (const r of leaderRows) leaders.set(r.trackId, [...(leaders.get(r.trackId) ?? []), r.email]);
   const rows = await db
     .select({
       trackId: eventTrackGroups.trackId,
@@ -160,7 +172,7 @@ export async function eventTrackRules(eventId: string): Promise<TrackRules[]> {
   for (const r of teams) heads.set(r.trackId, [...(heads.get(r.trackId) ?? []), r.email]);
   for (const [trackId, values] of heads)
     byTrack.get(trackId)?.required.push({ match: "any", rules: [{ id: "teams", field: "reportsUpTo", operator: "is_or_under", values }] });
-  return tracks.map((t) => ({ trackId: t.id, rules: byTrack.get(t.id)!, chooses: chooses.has(t.id) }));
+  return tracks.map((t) => ({ trackId: t.id, rules: byTrack.get(t.id)!, chooses: chooses.has(t.id), leaders: leaders.get(t.id) ?? [] }));
 }
 
 /** An employee row matching any of `groups`, or false for none. */
@@ -198,14 +210,26 @@ export const choiceOn = (trackId: string, email: SQL): SQL =>
 /** An employee row a track's Ignored group matches: not invited to it, whatever a leader chose. */
 export const ignoredOn = (rules: SpaceRules): SQL => sql`coalesce(${anyOf(rules.ignored)}, false)`;
 
-/** An employee row a track puts on now: by a leader's choice where there is one, by its rules otherwise; never someone it ignores. */
-function onTrackNow(t: TrackRules): SQL {
-  return sql`(${notIgnored(t.rules)} and coalesce(${choiceOn(t.trackId, sql`${employees.email}`)} <> 'no', ${onTrack(t.rules)}))`;
+/** An employee row that is one of a track's leaders, whom it always requires; false for a track with none. */
+export function leaderOnTrack(t: Pick<TrackRules, "leaders">): SQL {
+  if (t.leaders.length === 0) return sql`false`;
+  return sql`(lower(${employees.email}) in (${sql.join(
+    t.leaders.map((e) => sql`${e.toLowerCase()}`),
+    sql`, `,
+  )}))`;
 }
 
-/** An employee row a track requires now: by a leader's choice where there is one, by its rules otherwise; never someone it ignores. */
+/**
+ * An employee row a track puts on now: one of its leaders; else by a leader's choice where there is one, by its
+ * rules otherwise; never someone it ignores who is not a leader.
+ */
+function onTrackNow(t: TrackRules): SQL {
+  return sql`(${leaderOnTrack(t)} or (${notIgnored(t.rules)} and coalesce(${choiceOn(t.trackId, sql`${employees.email}`)} <> 'no', ${onTrack(t.rules)})))`;
+}
+
+/** An employee row a track requires now: one of its leaders, or as `onTrackNow` decides with Required in place of on. */
 function requiredNow(t: TrackRules): SQL {
-  return sql`(${notIgnored(t.rules)} and coalesce(${choiceOn(t.trackId, sql`${employees.email}`)} = 'required', ${requiredOnTrack(t.rules)}))`;
+  return sql`(${leaderOnTrack(t)} or (${notIgnored(t.rules)} and coalesce(${choiceOn(t.trackId, sql`${employees.email}`)} = 'required', ${requiredOnTrack(t.rules)})))`;
 }
 
 /**

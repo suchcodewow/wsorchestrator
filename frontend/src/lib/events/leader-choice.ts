@@ -10,7 +10,8 @@
  * Each person is decided by the nearest leader above them on that track, read
  * from their `company_chain`, so a leader under another leader owns their own
  * branch, and the one above sees it without changing it. A leader is never in
- * their own org.
+ * their own org. A track's own leaders are required on it, so nobody chooses
+ * for them there.
  *
  * Someone's slot on a track is decided once a leader chose for it, or the
  * track's rules place them (Required, Optional or Ignored), or event staff
@@ -46,7 +47,7 @@ import { eventLevelFor } from "@/lib/events/access";
 import { atLeast } from "@/lib/events/levels";
 import { refreshRoster } from "@/lib/events/roster";
 import { withRosterHistory } from "@/lib/events/roster-history";
-import { choiceOn, eventTrackRules, ignoredOn, ruleStatus, type TrackRules } from "@/lib/events/roster-spaces";
+import { choiceOn, eventTrackRules, ignoredOn, leaderOnTrack, ruleStatus, type TrackRules } from "@/lib/events/roster-spaces";
 import { PAGE_SIZE, pageWindow, toPage, type Page } from "@/lib/paging";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -72,7 +73,12 @@ function setByStaff(eventId: string): SQL {
 function undecidedOn(eventId: string, t: TrackRules, leader?: string): SQL {
   const owner = leader ? sql`${ownerOn(t.trackId)} = ${leader}` : sql`${ownerOn(t.trackId)} is not null`;
   return sql`(${owner} and ${choiceOn(t.trackId, sql`${employees.email}`)} is null and ${ruleStatus(t.rules)} is null
-              and not ${setByStaff(eventId)})`;
+              and not ${leaderOnTrack(t)} and not ${setByStaff(eventId)})`;
+}
+
+/** Whether a leader may choose for an employee row on a track: it invites them, and they are not one of its leaders, who are required on it. */
+function choosableOn(t: TrackRules): SQL {
+  return sql`(not ${ignoredOn(t.rules)} and not ${leaderOnTrack(t)})`;
 }
 
 const either = (conditions: SQL[]): SQL => (conditions.length === 0 ? sql`false` : sql`(${sql.join(conditions, sql` or `)})`);
@@ -236,6 +242,8 @@ export type LeaderSlot = {
   decides: boolean;
   /** False when the track's Ignored rules match them: they are not invited to it, and nobody chooses for them there. */
   invited: boolean;
+  /** One of the track's own leaders, so required on it whatever anyone chooses. */
+  leads: boolean;
   /** Whether this leader decides for anyone below them on it: whom choosing for their whole team reaches. */
   decidesBelow: boolean;
   /** The nearer leader who decides it instead, by name; null when this leader does. */
@@ -290,7 +298,7 @@ export async function leaderOrg(
   const pendingAny = either(tracks.map((t) => undecidedOn(eventId, t)));
   const slots = tracks.map(
     (t, i) => sql`jsonb_build_object('choice', ${choiceOn(t.trackId, sql`${employees.email}`)}, 'rule', ${ruleStatus(t.rules)},
-                                     'owner', ${ownerOn(t.trackId)},
+                                     'owner', ${ownerOn(t.trackId)}, 'leads', ${leaderOnTrack(t)},
                                      'below', exists (select 1 from ${sql.raw(`mine_${i}`)} m where ${placeIn(sql`${employees.email}`, sql`m.chain`)} > 0))
               as ${sql.raw(`slot_${i}`)}`,
   );
@@ -298,7 +306,7 @@ export async function leaderOrg(
   const mine = tracks.map(
     (t, i) => sql`, ${sql.raw(`mine_${i}`)} as (
       select ${employees.companyChain} as chain from ${employees}
-       where ${employees.active} and ${ownerOn(t.trackId)} = ${me} and not ${ignoredOn(t.rules)})`,
+       where ${employees.active} and ${ownerOn(t.trackId)} = ${me} and ${choosableOn(t)})`,
   );
   const below = placeIn(sql`${employees.email}`, sql`p.chain`);
   const { rows } = await db.execute<Record<string, unknown>>(sql`
@@ -349,15 +357,22 @@ export async function leaderOrg(
     pendingBelow: r.pending_below as number,
     setByStaff: r.set_by_staff as boolean,
     slots: tracks.map((t, i) => {
-      const slot = r[`slot_${i}`] as { choice: LeaderChoice | null; rule: RosterSpace | null; owner: string | null; below: boolean };
-      const invited = slot.rule !== "ignored";
-      const decides = invited && slot.owner === me;
+      const slot = r[`slot_${i}`] as {
+        choice: LeaderChoice | null;
+        rule: RosterSpace | null;
+        owner: string | null;
+        leads: boolean;
+        below: boolean;
+      };
+      const invited = slot.leads || slot.rule !== "ignored";
+      const decides = invited && !slot.leads && slot.owner === me;
       return {
         trackId: t.trackId,
-        choice: slot.choice,
-        rule: slot.rule,
+        choice: slot.leads ? null : slot.choice,
+        rule: slot.leads ? "required" : slot.rule,
         decides,
         invited,
+        leads: slot.leads,
         decidesBelow: slot.below,
         decidedBy: slot.owner && slot.owner !== me ? (ownerNames.get(slot.owner) ?? slot.owner) : null,
       };
@@ -474,7 +489,7 @@ export async function saveLeaderChoices(
     const t = tracks[index.get(op.trackId)!]!;
     const { rows } = await db.execute<{ email: string }>(sql`
       select ${employees.email} as email from ${employees}
-       where ${employees.active} and ${ownerOn(t.trackId)} = ${me} and not ${ignoredOn(t.rules)} and not ${setByStaff(eventId)}
+       where ${employees.active} and ${ownerOn(t.trackId)} = ${me} and ${choosableOn(t)} and not ${setByStaff(eventId)}
          and ${placeIn(sql`${op.under}`, sql`${employees.companyChain}`)} > 0`);
     for (const r of rows) final.set(`${op.trackId} ${r.email}`, { email: r.email, trackId: op.trackId, choice: op.choice });
   }
@@ -490,7 +505,7 @@ export async function saveLeaderChoices(
     const { rows } = await db.execute<{ email: string; choice: LeaderChoice | null; rule: string | null }>(sql`
       select ${employees.email} as email, ${choiceOn(c.from, sql`${employees.email}`)} as choice, ${ruleStatus(source.rules)} as rule
         from ${employees}
-       where ${employees.active} and ${ownerOn(c.to)} = ${me} and not ${ignoredOn(target.rules)} and not ${setByStaff(eventId)}
+       where ${employees.active} and ${ownerOn(c.to)} = ${me} and ${choosableOn(target)} and not ${setByStaff(eventId)}
          and (${choiceOn(c.from, sql`${employees.email}`)} is not null or ${ruleStatus(source.rules)} in ('required', 'optional')
               ${named.length > 0 ? sql`or ${inArray(employees.email, [...new Set(named)])}` : sql``})`);
     for (const r of rows) {
@@ -505,7 +520,7 @@ export async function saveLeaderChoices(
 
   const people = [...new Set(input.choices.map((c) => c.email))];
   if (people.length > 0) {
-    const owned = tracks.map((t, i) => sql`(${ownerOn(t.trackId)} = ${me} and not ${ignoredOn(t.rules)}) as ${sql.raw(`mine_${i}`)}`);
+    const owned = tracks.map((t, i) => sql`(${ownerOn(t.trackId)} = ${me} and ${choosableOn(t)}) as ${sql.raw(`mine_${i}`)}`);
     const { rows } = await db.execute<Record<string, unknown>>(sql`
       select ${employees.email} as email, ${setByStaff(eventId)} as set_by_staff, ${sql.join(owned, sql`, `)}
         from ${employees}

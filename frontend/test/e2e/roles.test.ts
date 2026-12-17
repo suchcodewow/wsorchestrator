@@ -271,6 +271,7 @@ const PAGES: Record<string, PageCase> = {
   // Anyone signed in is told whether an RSVP is theirs.
   "/rsvp/<unknown>": { path: () => `/rsvp/${MISSING}`, expect: () => 200 },
   "/leader-choice/<unknown>": { path: () => `/leader-choice/${MISSING}`, expect: () => 200 },
+  "/team-details/<unknown>": { path: () => `/team-details/${MISSING}`, expect: () => 200 },
   "/scheduler-settings": {
     path: () => "/scheduler-settings",
     expect: (a) => (canManageTrainingSettings(a) ? { to: SCHEDULER_SETTINGS_TABS[0]!.href } : 404),
@@ -892,6 +893,7 @@ const ROUTES: RouteCase[] = [
   { method: "PATCH", path: `/api/events/${MISSING}/rsvp/me`, allowed: true, body: () => ({}) },
   { method: "GET", path: `/api/events/${MISSING}/leader-choice`, allowed: true },
   { method: "PUT", path: `/api/events/${MISSING}/leader-choice`, allowed: true, body: () => ({}) },
+  { method: "GET", path: `/api/events/${MISSING}/team-details`, allowed: true },
   { method: "GET", path: `/api/events/${MISSING}/slack`, allowed: true },
   { method: "PATCH", path: `/api/events/${MISSING}/slack`, allowed: true, body: () => ({}) },
   { method: "POST", path: `/api/events/${MISSING}/slack/sync`, allowed: true },
@@ -1296,6 +1298,7 @@ const ROUTES: RouteCase[] = [
   { method: "GET", path: "/api/welcome/live-training", allowed: true },
   { method: "GET", path: "/api/welcome/next-classes", allowed: canUseEvals },
   { method: "GET", path: "/api/welcome/upcoming-sessions", allowed: true },
+  { method: "GET", path: "/api/welcome/upcoming-events", allowed: true },
   { method: "GET", path: "/api/me/impersonation", allowed: true, sessionOnly: true },
   { method: "POST", path: "/api/me/impersonation", allowed: canImpersonate, body: () => ({}), sessionOnly: true },
   // Nobody here is impersonating anyone, so ending it changes nothing.
