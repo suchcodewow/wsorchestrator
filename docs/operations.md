@@ -346,8 +346,8 @@ Each run does the following for each picked meeting
   added by hand, or by the meeting's owner, stays.
 - **Replies.** It reads each guest's reply back from the event.
 - **Zoom meetings.** Zoom reports who joined only for a meeting the connected
-  Zoom user hosts, so each upcoming occurrence a cohort member is on is held in
-  one of that user's meetings.
+  Zoom user hosts, so every upcoming occurrence with a Zoom link, whether or not
+  anyone is invited to it yet, is held in one of that user's meetings.
   - If the invite's Zoom link is to a meeting that user already hosts, it is
     kept, and any meeting facilitator who is not yet one of its alternative
     hosts is added.

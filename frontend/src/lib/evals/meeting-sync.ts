@@ -943,10 +943,9 @@ async function syncMeeting(ctx: Context, meeting: MeetingSelection): Promise<voi
     }
   }
 
-  // An occurrence a cohort member is on is held in a meeting the connected Zoom user hosts, with the facilitators as its hosts.
-  for (const occ of upcoming) {
-    if ((membersOn.get(occ.id)?.size ?? 0) > 0) await ensureOwnZoom(ctx, meeting, occ);
-  }
+  // Every upcoming occurrence with a Zoom link is held in a meeting the connected Zoom user hosts, with the facilitators as its hosts,
+  // whether or not anyone is invited to it yet, so a link is never left on someone else's meeting waiting for a guest.
+  for (const occ of upcoming) await ensureOwnZoom(ctx, meeting, occ);
 
   if (!ctx.dryRun) await db.update(meetingSelections).set({ syncedAt: ctx.now }).where(eq(meetingSelections.id, meeting.id));
 }
