@@ -27,7 +27,7 @@
 
 import "server-only";
 
-import { and, desc, eq, inArray, isNull, lt, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lt, ne, or, sql, type SQL } from "drizzle-orm";
 import { employeeName } from "@/lib/employee-name";
 import { db } from "@/db";
 import {
@@ -40,6 +40,7 @@ import {
   slackSyncRuns,
   employees,
   events,
+  eventTracks,
   users,
   type SlackSyncAction,
   type SlackSyncScope,
@@ -73,8 +74,8 @@ import { forgetTestArtifact, getTestGroup, outboundCohort, recordTestArtifact, t
 import type { SlackSyncChangeSort, SlackSyncSort } from "@/lib/list-specs";
 import { pageWindow, toPage, type ListQuery, type Page } from "@/lib/paging";
 import { orderFor, searchAny } from "@/lib/paging-sql";
-import { rosterEmails } from "@/lib/events/roster";
-import { eventChannelName } from "@/lib/events/slack-values";
+import { meetingGuestsByTrack, rosterEmails } from "@/lib/events/roster";
+import { eventChannelName, type SlackChannelMode } from "@/lib/events/slack-values";
 import { heldClasses } from "@/lib/scheduler/timeline";
 import { nextBootcamp } from "@/lib/evals/tracks";
 import { activeBootcamp } from "@/lib/scheduler/bootcamps";
@@ -258,7 +259,7 @@ export async function resolveSlackUsers(slack: SlackClient, emails: string[]): P
   return ids;
 }
 
-type ListedChannel = { id: string; name: string; is_member?: boolean; is_archived?: boolean };
+type ListedChannel = { id: string; name: string; is_member?: boolean; is_archived?: boolean; is_private?: boolean };
 
 /** The unarchived channels of `types` among `names`, by name, from one pass over the list; a private one is listed only if the app is in it. */
 async function findChannels(slack: SlackClient, names: readonly string[], types = "public_channel"): Promise<Map<string, ListedChannel>> {
@@ -277,6 +278,9 @@ async function findChannels(slack: SlackClient, names: readonly string[], types 
   } while (cursor && found.size < wanted.size);
   return found;
 }
+
+const wrongVisibility = (isPrivate: boolean) =>
+  `The channel already exists as a ${isPrivate ? "private" : "public"} channel, which the app cannot change; choose another name.`;
 
 /** Everyone in a channel, by Slack user id. */
 export async function channelMembers(slack: SlackClient, channelId: string): Promise<Set<string>> {
@@ -298,15 +302,19 @@ export async function channelMembers(slack: SlackClient, channelId: string): Pro
  * Each channel's id, the bot in it: the stored id while Slack still has it
  * unarchived, else the channel of that name, else a new one. In a dry run
  * nothing is created or joined, and a channel still to be created has a null
- * id. A channel Slack refuses is logged and left out.
+ * id. A channel Slack refuses is logged and left out. A channel with
+ * `private` is made private, and found among the private channels the app is
+ * in; one that already exists with the other visibility is logged and left
+ * out, since an app cannot change it.
  */
 async function ensureChannels(
   slack: SlackClient,
-  channels: readonly Pick<CohortChannel, "name">[],
+  channels: readonly (Pick<CohortChannel, "name"> & { private?: boolean })[],
   dryRun: boolean,
   log: RunLog,
 ): Promise<Map<string, string | null>> {
   const names = channels.map((c) => c.name);
+  const privateNames = new Set(channels.filter((c) => c.private).map((c) => c.name));
   const stored = new Map((await db.select().from(slackChannels).where(inArray(slackChannels.name, names))).map((r) => [r.name, r]));
 
   const ids = new Map<string, string | null>();
@@ -324,6 +332,10 @@ async function ensureChannels(
         channel: row.slackChannelId,
       });
       if (channel.is_archived) throw new SlackError("conversations.info", "is_archived");
+      if (channel.is_private !== undefined && channel.is_private !== privateNames.has(name)) {
+        log.note({ channelName: name, action: "failed", detail: wrongVisibility(channel.is_private) });
+        continue;
+      }
       ids.set(name, channel.id);
       isMember.set(name, channel.is_member ?? false);
     } catch (err) {
@@ -344,7 +356,7 @@ async function ensureChannels(
     try {
       const { channel } = await slack.call<{ channel: ListedChannel }>("conversations.create", {
         name,
-        is_private: "false",
+        is_private: privateNames.has(name) ? "true" : "false",
       });
       await db.insert(slackChannels).values({ name, slackChannelId: channel.id, created: true }).onConflictDoNothing();
       log.note({ channelName: name, action: "created" });
@@ -358,7 +370,11 @@ async function ensureChannels(
   }
 
   if (toList.length > 0) {
-    const found = await findChannels(slack, toList);
+    const publicNames = toList.filter((n) => !privateNames.has(n));
+    const privateOnes = toList.filter((n) => privateNames.has(n));
+    const found = new Map<string, ListedChannel>();
+    if (publicNames.length > 0) for (const [n, ch] of await findChannels(slack, publicNames)) found.set(n, ch);
+    if (privateOnes.length > 0) for (const [n, ch] of await findChannels(slack, privateOnes, "private_channel")) found.set(n, ch);
     for (const name of toList) {
       const ch = found.get(name);
       if (ch) {
@@ -369,11 +385,13 @@ async function ensureChannels(
         log.note({ channelName: name, action: "created" });
         ids.set(name, null);
       } else {
-        // Taken, yet not among the unarchived public channels.
+        // Taken, yet not among the unarchived channels of its kind that the app can see.
         log.note({
           channelName: name,
           action: "failed",
-          detail: "A private or archived channel already has this name; rename it, or make it public and unarchive it.",
+          detail: privateNames.has(name)
+            ? "A public channel, or a private one the app is not in, or an archived one, already has this name; rename it, or choose another name."
+            : "A private or archived channel already has this name; rename it, or make it public and unarchive it.",
         });
       }
     }
@@ -914,44 +932,89 @@ export async function runEventSlackSync(
   { preview = false }: { preview?: boolean } = {},
 ): Promise<SlackSyncResult | { ok: false; runId: null; error: "not_found" | "off" }> {
   const [event] = await db
-    .select({ name: events.name, slackEnabled: events.slackEnabled, slackChannel: events.slackChannel })
+    .select({
+      name: events.name,
+      status: events.status,
+      slackEnabled: events.slackEnabled,
+      slackChannel: events.slackChannel,
+      slackChannelMode: events.slackChannelMode,
+    })
     .from(events)
     .where(eq(events.id, eventId));
   if (!event) return { ok: false, runId: null, error: "not_found" };
-  if (!event.slackEnabled && !preview) return { ok: false, runId: null, error: "off" };
+  // An inactive event is no longer managed: nothing syncs, preview included.
+  if (event.status !== "active" || (!event.slackEnabled && !preview)) return { ok: false, runId: null, error: "off" };
   const dryRun = preview || !(await getSlackSyncLive());
   const runId = await startRun("manual", actorId, dryRun, "event", eventId);
   if (!runId) return { ok: false, runId: null, error: "already_running" };
 
   const log = new RunLog(runId);
   const notes: string[] = [];
-  const channel = { name: event.slackChannel || eventChannelName(event.name) };
   try {
+    // The event's channel, then each track's: those not off, each name once.
+    const trackRows = await db
+      .select({ id: eventTracks.id, name: eventTracks.name, channel: eventTracks.slackChannel, mode: eventTracks.slackChannelMode })
+      .from(eventTracks)
+      .where(and(eq(eventTracks.eventId, eventId), ne(eventTracks.slackChannelMode, "off")))
+      .orderBy(asc(eventTracks.position), asc(eventTracks.name))
+      .limit(100);
+    const wantedChannels: { name: string; mode: Exclude<SlackChannelMode, "off">; trackId: string | null }[] = [];
+    if (event.slackChannelMode !== "off") {
+      wantedChannels.push({ name: event.slackChannel || eventChannelName(event.name), mode: event.slackChannelMode, trackId: null });
+    }
+    for (const t of trackRows) {
+      const name = t.channel || eventChannelName(t.name);
+      if (t.mode === "off") continue;
+      if (wantedChannels.some((c) => c.name === name)) {
+        log.note({
+          channelName: name,
+          action: "failed",
+          detail: `The track ${t.name} has the same channel name as another of this event's.`,
+        });
+        continue;
+      }
+      wantedChannels.push({ name, mode: t.mode, trackId: t.id });
+    }
+    if (wantedChannels.length === 0) notes.push("Every channel is off.");
     const token = await slackToken();
     if (!token && !dryRun) {
       await finishRun(runId, "failed", { error: LOGGED.not_configured });
       return { ok: false, runId, error: "not_configured" };
     }
-    const emails = (await rosterEmails(eventId)).map((e) => e.toLowerCase());
+    // Who each channel holds: the event's, everyone on the roster; a track's, those on it not saying they are not coming.
+    const emailsOf = new Map<string, string[]>();
+    if (wantedChannels.length > 0) {
+      const everyone = (await rosterEmails(eventId)).map((e) => e.toLowerCase());
+      const byTrack = wantedChannels.some((c) => c.trackId) ? await meetingGuestsByTrack(eventId) : new Map<string, string[]>();
+      for (const c of wantedChannels) emailsOf.set(c.name, c.trackId ? (byTrack.get(c.trackId) ?? []) : everyone);
+    }
+    const emails = [...new Set([...emailsOf.values()].flat())];
     let unfinished = false;
     try {
       if (!token) {
         // A dry run with Slack not connected cannot see who is in the channel already.
         notes.push(OFFLINE_NOTE);
-        for (const email of emails) log.note({ channelName: channel.name, action: "invited", email });
-      } else {
+        for (const c of wantedChannels)
+          for (const email of emailsOf.get(c.name) ?? []) log.note({ channelName: c.name, action: "invited", email });
+      } else if (wantedChannels.length > 0) {
         const slack = slackClient(token, deadline);
         await slack.call("auth.test", {});
         const ids = await resolveSlackUsers(slack, emails);
-        const wanted = new Map<string, string>();
-        for (const email of emails) {
-          const id = ids.get(email);
-          if (id) wanted.set(id, email);
-          else log.note({ channelName: channel.name, action: "not_in_slack", email });
+        const channelIds = await ensureChannels(
+          slack,
+          wantedChannels.map((c) => ({ name: c.name, private: c.mode === "private" })),
+          dryRun,
+          log,
+        );
+        for (const c of wantedChannels) {
+          const wanted = new Map<string, string>();
+          for (const email of emailsOf.get(c.name) ?? []) {
+            const id = ids.get(email);
+            if (id) wanted.set(id, email);
+            else log.note({ channelName: c.name, action: "not_in_slack", email });
+          }
+          if (channelIds.has(c.name)) await syncChannel(slack, c, channelIds.get(c.name) ?? null, wanted, dryRun, log, true);
         }
-        const channelIds = await ensureChannels(slack, [channel], dryRun, log);
-        if (channelIds.has(channel.name))
-          await syncChannel(slack, channel, channelIds.get(channel.name) ?? null, wanted, dryRun, log, true);
       }
     } catch (err) {
       if (err instanceof SlackOutOfTime) unfinished = true;
@@ -961,7 +1024,7 @@ export async function runEventSlackSync(
         return { ok: false, runId, error: "slack_error", detail: err.message };
       } else throw err;
     }
-    if (emails.length === 0) notes.push("No one on the roster has an email to invite.");
+    if (emails.length === 0 && wantedChannels.length > 0) notes.push("No one on the roster has an email to invite.");
     await log.flush();
     await finishRun(runId, "succeeded", { ...log.tally, unfinished, notes });
     return { ok: true, runId, status: "succeeded", dryRun, unfinished, notes, ...log.tally };

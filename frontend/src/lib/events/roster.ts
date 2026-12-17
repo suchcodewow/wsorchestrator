@@ -996,6 +996,7 @@ export async function refreshRostersUsing(ruleGroupId: string): Promise<number> 
     select e.id from ${events} e
      where exists (select 1 from ${eventTracks} t join ${eventTrackGroups} g on g.track_id = t.id
                     where t.event_id = e.id and g.rule_group_id = ${ruleGroupId})
+       and e.status = 'active'
      order by e.start_date desc
      limit ${PAGE_SIZE}`);
   for (const r of rows.rows) await refreshRoster(r.id, "rules");
@@ -1012,7 +1013,7 @@ export async function refreshRostersAfterSync(): Promise<void> {
     await markLeavers();
     const { rows } = await db.execute<{ id: string }>(sql`
       select id from ${events}
-       where start_date >= current_date - 30
+       where start_date >= current_date - 30 and status = 'active'
        order by start_date
        limit ${PAGE_SIZE}`);
     for (const r of rows) await refreshRoster(r.id, "sync");

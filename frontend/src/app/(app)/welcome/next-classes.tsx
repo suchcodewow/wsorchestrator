@@ -10,7 +10,7 @@ import { MEETING_TRACK_LABELS } from "@/lib/evals/meeting-plan";
 import type { NextClasses as NextClassesData } from "@/lib/next-classes";
 import { cn } from "@/lib/utils";
 import { LocalWhen } from "./local-when";
-import { formatRange } from "./upcoming-sessions";
+import { formatRange } from "./upcoming-events";
 
 const STAGE_LABELS = { bootcamp: "Bootcamp", intermediate: "Intermediate" } as const;
 

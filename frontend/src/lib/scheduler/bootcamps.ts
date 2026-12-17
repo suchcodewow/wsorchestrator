@@ -145,8 +145,8 @@ export const bootcampEndDateSql = sql<string>`(${bootcamps.startDate} + greatest
   coalesce(${bootcamps.intStartDay} + ${bootcamps.intDays} - 1, 0),
   1) - 1)`;
 
-/** The bootcamps that are not complete and whose last day is today or later, soonest first. */
-export async function upcomingBootcamps(): Promise<UpcomingBootcamp[]> {
+/** The bootcamps that are not complete and whose last day is today or later, soonest first: at most `limit`. */
+export async function upcomingBootcamps(limit = UPCOMING_LIMIT): Promise<UpcomingBootcamp[]> {
   const endDate = bootcampEndDateSql;
   return db
     .select({
@@ -159,7 +159,7 @@ export async function upcomingBootcamps(): Promise<UpcomingBootcamp[]> {
     .from(bootcamps)
     .where(and(ne(bootcamps.status, "complete"), sql`${endDate} >= current_date`))
     .orderBy(asc(bootcamps.startDate))
-    .limit(UPCOMING_LIMIT);
+    .limit(limit);
 }
 
 /** One bootcamp and its Additional Staff, or null. */

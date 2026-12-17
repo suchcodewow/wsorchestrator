@@ -18,3 +18,7 @@ export function eventChannelName(name: string): string {
     .replace(/-+$/, "");
   return made || "event";
 }
+
+/** What a channel is made as: `public`, `private`, or `off` for none. */
+export const SLACK_CHANNEL_MODES = ["public", "private", "off"] as const;
+export type SlackChannelMode = (typeof SLACK_CHANNEL_MODES)[number];

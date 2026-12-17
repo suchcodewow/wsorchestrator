@@ -10,6 +10,10 @@
  * made afterwards beats either. Everything is held here until Save, which
  * says how many people it will set and stays in view at the top while
  * scrolling.
+ *
+ * Given a Team Details summary instead, it is the same chart read-only: where
+ * the roster puts each person on the leader's own tracks, with nothing to
+ * choose or save.
  */
 
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
@@ -27,6 +31,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { LeaderOrgRow, LeaderSlot, LeaderSummary } from "@/lib/events/leader-choice";
+import type { TeamSummary } from "@/lib/events/team-details";
 import type { Page } from "@/lib/paging";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
@@ -63,7 +68,7 @@ export function LeaderChoiceView({
   initial,
   onBehalfOf = null,
 }: {
-  summary: LeaderSummary;
+  summary: LeaderSummary | TeamSummary;
   initial: Page<LeaderOrgRow>;
   /** The leader's name when event staff are choosing for them. */
   onBehalfOf?: string | null;
@@ -71,9 +76,11 @@ export function LeaderChoiceView({
   const root = summary.leader.email;
   /** Added to every request while choosing for another leader. */
   const asQuery: Record<string, string> = onBehalfOf ? { as: summary.leader.email } : {};
-  const locked = summary.status !== "active";
-  const [unselected, setUnselected] = useState(true);
-  const [pendingCount, setPendingCount] = useState(summary.pending);
+  /** Team Details: the chart to look at, with nothing to choose. */
+  const viewOnly = "invited" in summary;
+  const locked = viewOnly || summary.status !== "active";
+  const [unselected, setUnselected] = useState(!viewOnly);
+  const [pendingCount, setPendingCount] = useState("pending" in summary ? summary.pending : 0);
   const [levels, setLevels] = useState<Map<string, Level>>(
     () => new Map([[root, { rows: initial.rows, page: initial.page, hasMore: initial.hasMore, loading: false }]]),
   );
@@ -92,10 +99,10 @@ export function LeaderChoiceView({
     setLevels((m) => new Map(m).set(under, { ...(m.get(under) ?? { rows: [], page: 1, hasMore: false }), loading: true }));
     try {
       const params = new URLSearchParams({ under, unselected: onlyUnselected ? "1" : "0", page: String(page), ...asQuery });
-      const res = await fetch(`/api/events/${summary.eventId}/leader-choice?${params}`);
-      const body = res.ok ? ((await res.json()) as { people: LeaderOrgRow[]; page: number; hasMore: boolean; pending: number }) : null;
+      const res = await fetch(`/api/events/${summary.eventId}/${viewOnly ? "team-details" : "leader-choice"}?${params}`);
+      const body = res.ok ? ((await res.json()) as { people: LeaderOrgRow[]; page: number; hasMore: boolean; pending?: number }) : null;
       if (!body) throw new Error(String(res.status));
-      setPendingCount(body.pending);
+      if (body.pending !== undefined) setPendingCount(body.pending);
       setLevels((m) => {
         const before = page > 1 ? (m.get(under)?.rows ?? []) : [];
         return new Map(m).set(under, { rows: [...before, ...body.people], page: body.page, hasMore: body.hasMore, loading: false });
@@ -314,6 +321,7 @@ export function LeaderChoiceView({
               tracks={tracks}
               open={!folded.has(row.email)}
               locked={locked}
+              viewOnly={viewOnly}
               unselected={unselected}
               resolve={resolve}
               onToggle={() => toggle(row.email)}
@@ -347,7 +355,7 @@ export function LeaderChoiceView({
   /** "Copy all →": puts `track`'s choices on the next track for everyone, folded away or not. */
   function copyButton(track: { id: string; name: string }, label: string) {
     const next = tracks[tracks.findIndex((t) => t.id === track.id) + 1];
-    if (!next) return null;
+    if (!next || viewOnly) return null;
     const active = copies.some((c) => c.from === track.id && c.to === next.id);
     return (
       <button
@@ -401,9 +409,11 @@ export function LeaderChoiceView({
         <div className="space-y-1">
           <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">{summary.eventName}</h1>
           <p className="text-sm text-muted-foreground">
-            {pendingCount === 0
-              ? `Everyone in ${onBehalfOf ? "their" : "your"} org is decided`
-              : `${pendingCount} ${pendingCount === 1 ? "person" : "people"} in ${onBehalfOf ? "their" : "your"} org to decide`}
+            {"invited" in summary
+              ? `${summary.invited} in your org invited`
+              : pendingCount === 0
+                ? `Everyone in ${onBehalfOf ? "their" : "your"} org is decided`
+                : `${pendingCount} ${pendingCount === 1 ? "person" : "people"} in ${onBehalfOf ? "their" : "your"} org to decide`}
             {" · "}
             {summary.leader.fullName}
             {onBehalfOf && " · choosing using their list"}
@@ -418,66 +428,71 @@ export function LeaderChoiceView({
 
         <div>
           {/* Save and the column labels stay in view however far down the org a leader scrolls. */}
-          <div className="sticky top-14 z-30 rounded-t-2xl border bg-card">
-            <div className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5 sm:px-5">
-              <label className="flex items-center gap-2.5 text-sm font-medium">
-                Unselected only
-                <PillSwitch
-                  label={unselected ? "On" : "Off"}
-                  on={unselected}
-                  onChange={(on) => {
-                    setUnselected(on);
-                    reloadAll(on);
-                  }}
-                />
-              </label>
-              <div className="flex items-center gap-2">
-                <Button type="button" variant="outline" disabled={changes === 0 || saving} onClick={() => void revert()}>
-                  <Undo2 />
-                  Revert
-                </Button>
-                <Button type="button" variant="brand" disabled={changes === 0 || saving || locked} onClick={() => void save()}>
-                  {saving ? <Loader2 className="animate-spin" /> : <Save />}
-                  Save{changes > 0 && ` (${changes})`}
-                </Button>
-              </div>
-            </div>
-            {wide && (
-              <div
-                className="relative grid items-end gap-3 px-5 py-2.5 text-xs font-medium text-muted-foreground"
-                style={{ gridTemplateColumns: columns }}
-              >
-                <TrackDividers count={tracks.length} />
-                <span>{summary.leader.fullName}&apos;s org</span>
-                {tracks.map((t) => (
-                  <div key={t.id} className="grid gap-1">
-                    {tracks.length > 1 && (
-                      <div className="flex items-center justify-center gap-2">
-                        <span className="truncate text-foreground">{t.name}</span>
-                        {copyButton(t, "Copy all →")}
+          {(!viewOnly || wide) && (
+            <div className="sticky top-14 z-30 rounded-t-2xl border bg-card">
+              {!viewOnly && (
+                <div className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5 sm:px-5">
+                  <label className="flex items-center gap-2.5 text-sm font-medium">
+                    Unselected only
+                    <PillSwitch
+                      label={unselected ? "On" : "Off"}
+                      on={unselected}
+                      onChange={(on) => {
+                        setUnselected(on);
+                        reloadAll(on);
+                      }}
+                    />
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <Button type="button" variant="outline" disabled={changes === 0 || saving} onClick={() => void revert()}>
+                      <Undo2 />
+                      Revert
+                    </Button>
+                    <Button type="button" variant="brand" disabled={changes === 0 || saving || locked} onClick={() => void save()}>
+                      {saving ? <Loader2 className="animate-spin" /> : <Save />}
+                      Save{changes > 0 && ` (${changes})`}
+                    </Button>
+                  </div>
+                </div>
+              )}
+              {wide && (
+                <div
+                  className="relative grid items-end gap-3 px-5 py-2.5 text-xs font-medium text-muted-foreground"
+                  style={{ gridTemplateColumns: columns }}
+                >
+                  <TrackDividers count={tracks.length} />
+                  <span>{summary.leader.fullName}&apos;s org</span>
+                  {tracks.map((t) => (
+                    <div key={t.id} className="grid gap-1">
+                      {tracks.length > 1 && (
+                        <div className="flex items-center justify-center gap-2">
+                          <span className="truncate text-foreground">{t.name}</span>
+                          {copyButton(t, "Copy all →")}
+                        </div>
+                      )}
+                      <div className="grid grid-cols-3 text-center">
+                        {CHOICES.map((c) => (
+                          <span key={c.id}>{c.label}</span>
+                        ))}
                       </div>
-                    )}
-                    <div className="grid grid-cols-3 text-center">
-                      {CHOICES.map((c) => (
-                        <span key={c.id}>{c.label}</span>
-                      ))}
                     </div>
-                  </div>
-                ))}
-                <span className="self-center">Everyone</span>
-                {tracks.map((t) => (
-                  <div key={t.id} className="grid grid-cols-3 justify-items-center">
-                    {CHOICES.map((c) => (
-                      <Fragment key={c.id}>{allButton({ track: t, choice: c })}</Fragment>
+                  ))}
+                  {!viewOnly && <span className="self-center">Everyone</span>}
+                  {!viewOnly &&
+                    tracks.map((t) => (
+                      <div key={t.id} className="grid grid-cols-3 justify-items-center">
+                        {CHOICES.map((c) => (
+                          <Fragment key={c.id}>{allButton({ track: t, choice: c })}</Fragment>
+                        ))}
+                      </div>
                     ))}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-          <div className="relative rounded-b-2xl border border-t-0 bg-card shadow-sm">
+                </div>
+              )}
+            </div>
+          )}
+          <div className={cn("relative border bg-card shadow-sm", viewOnly && !wide ? "rounded-2xl" : "rounded-b-2xl border-t-0")}>
             {wide && <TrackDividers count={tracks.length} />}
-            {!wide && (
+            {!wide && !viewOnly && (
               <div className="space-y-2 border-b px-3 py-2.5">
                 <div className="text-xs font-medium text-muted-foreground">Set everyone</div>
                 {tracks.map((t) => (
@@ -545,6 +560,7 @@ function PersonRow({
   tracks,
   open,
   locked,
+  viewOnly,
   unselected,
   resolve,
   onToggle,
@@ -561,6 +577,8 @@ function PersonRow({
   tracks: { id: string; name: string }[];
   open: boolean;
   locked: boolean;
+  /** Team Details: nothing here is anyone's to choose, so nothing says why not. */
+  viewOnly: boolean;
   /** Only people still waiting are listed: a leader shown just to reach them has nothing left to choose. */
   unselected: boolean;
   /** What the row shows on a track, and whether that is changed here. */
@@ -632,15 +650,18 @@ function PersonRow({
         // A pick of their own, a copy onto the track or everyone below someone above them reaches them only where this leader may choose for them.
         const { value: shown, changed } = resolve(row, slot.trackId, path);
         // Why the choices are greyed out, shown on hover.
-        const why = !readOnly
-          ? null
-          : row.setByStaff
-            ? "Set by event staff, so it can't be changed here."
-            : !slot.decides
-              ? slot.decidedBy
-                ? `${slot.decidedBy} decides for them.`
-                : "Not yours to decide."
-              : "This event is complete, so choices can no longer change.";
+        const why =
+          !readOnly || viewOnly
+            ? null
+            : slot.leads
+              ? "A leader on this track, so required on it."
+              : row.setByStaff
+                ? "Set by event staff, so it can't be changed here."
+                : !slot.decides
+                  ? slot.decidedBy
+                    ? `${slot.decidedBy} decides for them.`
+                    : "Not yours to decide."
+                  : "This event is complete, so choices can no longer change.";
         const radio = (c: { id: LeaderChoice; label: string }) => (
           <input
             key={c.id}

@@ -19,6 +19,7 @@ export const PATCH = audited(async function PATCH(req: Request, { params }: IdPa
   if (!parsed.success) return NextResponse.json({ error: "invalid" }, { status: 400 });
   const saved = await saveEventSlackSettings(gate.eventId, parsed.data);
   if (saved === "not_found") return NextResponse.json({ error: "not_found" }, { status: 404 });
+  if (saved === "unknown_track") return NextResponse.json({ error: "unknown_track" }, { status: 400 });
   if (saved === "off") return NextResponse.json({ error: "off" }, { status: 409 });
   return NextResponse.json(await eventSlackSettings(gate.eventId));
 });

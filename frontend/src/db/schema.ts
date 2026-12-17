@@ -4763,6 +4763,8 @@ export const events = pgTable(
     slackEnabled: boolean("slack_enabled").notNull().default(false),
     /** Its Slack channel's name; blank for the one made from its own name (`eventChannelName`). */
     slackChannel: text("slack_channel").notNull().default(""),
+    /** Whether its channel is made `public`, `private`, or not at all (`off`): Sync now makes none while `off`. */
+    slackChannelMode: text("slack_channel_mode").$type<"public" | "private" | "off">().notNull().default("public"),
     /** Its daily RSVP reminders, direct messages to everyone on the roster who has not answered; only ever on while Slack is. */
     slackRsvpReminders: boolean("slack_rsvp_reminders").notNull().default(false),
     /** The America/New_York day its reminders last went out, so a retried tick does not message anyone twice. */
@@ -4771,6 +4773,8 @@ export const events = pgTable(
     slackLeaderReminders: boolean("slack_leader_reminders").notNull().default(false),
     /** The America/New_York day the leader reminders last went out. */
     slackLeaderRemindedOn: date("slack_leader_reminded_on", { mode: "string" }),
+    /** The America/New_York day Val last told the administrators that every track has wrapped up while the event is still active. */
+    slackWrapupRemindedOn: date("slack_wrapup_reminded_on", { mode: "string" }),
     /** Its Meetings tab's switch: the sync makes a Google meeting for each full day of each track while it is on. */
     meetingsEnabled: boolean("meetings_enabled").notNull().default(false),
     /** Whether Google emails guests about its meetings' invites and changes; off, silent, until turned on. */
@@ -4791,6 +4795,7 @@ export const events = pgTable(
     check("events_slack_reminders_check", sql`not ${t.slackRsvpReminders} or ${t.slackEnabled}`),
     check("events_slack_leader_reminders_check", sql`not ${t.slackLeaderReminders} or ${t.slackEnabled}`),
     check("events_slack_channel_check", sql`${t.slackChannel} = '' or ${t.slackChannel} ~ '^[a-z0-9][a-z0-9_-]{0,79}$'`),
+    check("events_slack_channel_mode_check", sql`${t.slackChannelMode} in ('public', 'private', 'off')`),
     check(
       "events_hotel_check",
       sql`(${t.hotelFrom} is null) = (${t.hotelTo} is null) and (${t.hotelFrom} is null or ${t.hotelTo} > ${t.hotelFrom})`,
@@ -4838,10 +4843,16 @@ export const eventTracks = pgTable(
     meetingFirstDayStart: text("meeting_first_day_start").notNull().default("07:00"),
     /** When its Google meeting on its last day ends, `HH:MM` in the event's time zone. */
     meetingLastDayEnd: text("meeting_last_day_end").notNull().default("17:00"),
+    /** Its Slack channel's name; blank for the one made from the track's name (`eventChannelName`). */
+    slackChannel: text("slack_channel").notNull().default(""),
+    /** Whether its channel is made `public`, `private`, or not at all (`off`, until someone turns it on). */
+    slackChannelMode: text("slack_channel_mode").$type<"public" | "private" | "off">().notNull().default("off"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     index("event_tracks_event_idx").on(t.eventId, t.position),
+    check("event_tracks_slack_channel_check", sql`${t.slackChannel} = '' or ${t.slackChannel} ~ '^[a-z0-9][a-z0-9_-]{0,79}$'`),
+    check("event_tracks_slack_channel_mode_check", sql`${t.slackChannelMode} in ('public', 'private', 'off')`),
     check("event_tracks_days_check", sql`${t.days} between 1 and 30 and ${t.startDay} between 1 and 60`),
     check(
       "event_tracks_meeting_times_check",

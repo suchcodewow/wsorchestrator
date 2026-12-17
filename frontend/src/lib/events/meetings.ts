@@ -592,6 +592,7 @@ export async function runEventMeetingsSync(
   const [event] = await db
     .select({
       enabled: events.meetingsEnabled,
+      status: events.status,
       sendUpdates: events.meetingsSendUpdates,
       startDate: events.startDate,
       location: events.location,
@@ -599,7 +600,8 @@ export async function runEventMeetingsSync(
     .from(events)
     .where(eq(events.id, eventId));
   if (!event) return { ok: false, runId: null, error: "not_found" };
-  if (!event.enabled && !preview) return { ok: false, runId: null, error: "off" };
+  // An inactive event is no longer managed: no meetings are made, changed or removed, preview included.
+  if (event.status !== "active" || (!event.enabled && !preview)) return { ok: false, runId: null, error: "off" };
 
   const today = easternDay();
   const tracks = await db.select().from(eventTracks).where(eq(eventTracks.eventId, eventId)).orderBy(eventTracks.position).limit(100);

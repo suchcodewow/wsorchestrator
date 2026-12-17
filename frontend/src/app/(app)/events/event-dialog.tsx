@@ -21,7 +21,7 @@ import { EmployeePicker } from "@/components/employee-picker";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { FloatingField, FloatingSelect } from "@/components/ui/floating-field";
-import { EVENT_ACCESS_LEVELS, EVENT_LIMITS, EVENT_STATUSES, type EventAccessLevel, type EventStatus } from "@/db/schema";
+import { EVENT_ACCESS_LEVELS, EVENT_LIMITS, type EventAccessLevel, type EventStatus } from "@/db/schema";
 import type { EventDetail, TrackRow, TrackSource } from "@/lib/events/events";
 import { ACCESS_LEVEL_LABELS } from "@/lib/events/levels";
 import { INTERNATIONAL_EARLY_DAYS, MAX_EARLY_ARRIVAL_ZONES } from "@/lib/events/regions";
@@ -366,28 +366,47 @@ function EventForm({
           className="contents"
         >
           <DialogBody className="grid gap-6">
-            <div role="tablist" aria-label="Event sections" className="inline-flex w-fit rounded-lg border bg-card p-0.5 shadow-xs">
-              {(
-                [
-                  ["info", "Event info"],
-                  ["tracks", "Tracks"],
-                ] as const
-              ).map(([k, label]) => (
-                <button
-                  key={k}
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === k}
-                  onClick={() => setTab(k)}
-                  className={cn(
-                    "rounded-md px-3 py-1.5 text-sm transition-colors",
-                    tab === k ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
-                    check.tab(k === "info" ? infoBad : tracksBad),
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <div role="tablist" aria-label="Event sections" className="inline-flex w-fit rounded-lg border bg-card p-0.5 shadow-xs">
+                {(
+                  [
+                    ["info", "Event info"],
+                    ["tracks", "Tracks"],
+                  ] as const
+                ).map(([k, label]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === k}
+                    onClick={() => setTab(k)}
+                    className={cn(
+                      "rounded-md px-3 py-1.5 text-sm transition-colors",
+                      tab === k ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
+                      check.tab(k === "info" ? infoBad : tracksBad),
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={status === "active"}
+                aria-label="Event active"
+                title={status === "active" ? "Active: syncs and reminders run" : "Inactive: nothing runs for this event"}
+                onClick={() => setStatus(status === "active" ? "complete" : "active")}
+                className={cn(
+                  "inline-flex items-center gap-2 rounded-full border px-3 py-1 text-sm font-medium transition-colors",
+                  status === "active"
+                    ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                    : "border-border bg-muted text-muted-foreground",
+                )}
+              >
+                <span className={cn("size-2 rounded-full", status === "active" ? "bg-emerald-500" : "bg-muted-foreground/50")} />
+                {EVENT_STATUS_LABELS[status]}
+              </button>
             </div>
 
             {tab === "info" && (
@@ -424,7 +443,7 @@ function EventForm({
                   </FloatingSelect>
                 </motion.div>
 
-                <motion.div variants={riseChild} className={cn("grid gap-3", eventId && "sm:grid-cols-[1fr_12rem]")}>
+                <motion.div variants={riseChild} className="grid gap-3">
                   <FloatingSelect
                     id="ev-facility"
                     label="Facility"
@@ -438,15 +457,6 @@ function EventForm({
                       </option>
                     ))}
                   </FloatingSelect>
-                  {eventId && (
-                    <FloatingSelect id="ev-status" label="Status" value={status} onChange={(e) => setStatus(e.target.value as EventStatus)}>
-                      {EVENT_STATUSES.map((value) => (
-                        <option key={value} value={value}>
-                          {EVENT_STATUS_LABELS[value]}
-                        </option>
-                      ))}
-                    </FloatingSelect>
-                  )}
                 </motion.div>
 
                 <motion.div variants={riseChild} className="flex flex-wrap items-center gap-x-2 gap-y-2 text-sm">

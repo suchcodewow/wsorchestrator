@@ -3,7 +3,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { CHANNEL_NAME, eventChannelName } from "@/lib/events/slack-values";
+import { CHANNEL_NAME, SLACK_CHANNEL_MODES, eventChannelName } from "@/lib/events/slack-values";
 
 describe("eventChannelName", () => {
   test("lowercases the name and makes each run of anything else a hyphen", () => {
@@ -19,5 +19,11 @@ describe("eventChannelName", () => {
       assert.ok(made.length <= 80);
     }
     assert.equal(eventChannelName("!!!"), "event");
+  });
+});
+
+describe("SLACK_CHANNEL_MODES", () => {
+  test("are public, private and off", () => {
+    assert.deepEqual([...SLACK_CHANNEL_MODES], ["public", "private", "off"]);
   });
 });

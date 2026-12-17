@@ -58,7 +58,11 @@ const EVENT_BODY: Field[] = [
     type: "number",
     note: "how many time zones away that is, 0 to 14: their UTC offset from the event's must exceed it; default 3",
   },
-  { name: "status", type: '"active" | "complete"', note: "set by hand, any number active at once; default active" },
+  {
+    name: "status",
+    type: '"active" | "complete"',
+    note: 'set by hand, any number active at once; default active. "complete" shows as Inactive: no sync, reminder or Slack message runs for it',
+  },
   { name: "facilityId", type: "string | null", note: "a Scheduler settings facility, whose rooms its sessions use" },
   {
     name: "tracks",
@@ -784,9 +788,9 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           },
         ],
         notes:
-          "You decide, on each track you are a leader on, for everyone in your org whose nearest leader above on that track is you; a nearer leader's branch is listed with decides false and decidedBy naming them, and with unselected it is listed while still to decide. invited is false where the track's Ignored rules match them: they are not invited to it, decides is false, and nobody chooses for them there. decidesBelow is whether you decide for anyone below them on the track, invited there: whom a below choice for them reaches. In each slot, choice is what a leader saved, rule is where the track's rules alone put them (null for nowhere), and a slot is still to decide while both are null, setByStaff is false and you decide it. pending counts the people in your org with one; pendingBelow, those below each person. setByStaff is someone event staff picked for by hand on the roster, which no leader's choice changes. Being a leader opens nothing else of the event.",
+          "You decide, on each track you are a leader on, for everyone in your org whose nearest leader above on that track is you; a nearer leader's branch is listed with decides false and decidedBy naming them, and with unselected it is listed while still to decide. invited is false where the track's Ignored rules match them: they are not invited to it, decides is false, and nobody chooses for them there. leads is true where they are a leader on the track themselves: they are required on it, choice is null, rule is required, and nobody chooses for them there. decidesBelow is whether you decide for anyone below them on the track, invited there: whom a below choice for them reaches. In each slot, choice is what a leader saved, rule is where the track's rules alone put them (null for nowhere), and a slot is still to decide while both are null, setByStaff is false and you decide it. pending counts the people in your org with one; pendingBelow, those below each person. setByStaff is someone event staff picked for by hand on the roster, which no leader's choice changes. Being a leader opens nothing else of the event.",
         returns:
-          '{ eventId, eventName, status, startDate, leader: { email, fullName, title }, tracks: { id, name }[], pending: number, people: { email, fullName, title, reports: number, pending: boolean, pendingBelow: number, setByStaff: boolean, slots: { trackId, choice: "required" | "optional" | "no" | null, rule: "required" | "optional" | "ignored" | null, decides: boolean, invited: boolean, decidesBelow: boolean, decidedBy: string | null }[] }[], page: number, hasMore: boolean }',
+          '{ eventId, eventName, status, startDate, leader: { email, fullName, title }, tracks: { id, name }[], pending: number, people: { email, fullName, title, reports: number, pending: boolean, pendingBelow: number, setByStaff: boolean, slots: { trackId, choice: "required" | "optional" | "no" | null, rule: "required" | "optional" | "ignored" | null, decides: boolean, invited: boolean, leads: boolean, decidesBelow: boolean, decidedBy: string | null }[] }[], page: number, hasMore: boolean }',
         errors: [
           { status: 400, error: "invalid", when: "under, unselected or page is not that shape" },
           {
@@ -794,6 +798,27 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
             error: "not_found",
             when: "no such event, you are not a leader on any of its tracks, or as names someone you may not act for",
           },
+          { status: 404, error: "not_in_org", when: "under is not you or anyone in your org" },
+        ],
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/team-details",
+        summary: "Reads who in your org is on an event's roster, on the tracks you are on yourself: Leader Choice's list, to read.",
+        access: "teamLeader",
+        token: true,
+        params: [EVENT_ID],
+        query: [
+          { name: "under", type: "email", note: "whose direct reports to list: you, or anyone in your org. Default you" },
+          { name: "page", type: "number", note: "1-based, 100 a page" },
+        ],
+        notes:
+          "For a people manager (someone still at the company reporting to them) with a place on the event's roster that is not excluded and has not left. tracks are only the tracks of that place. In each slot, choice is their attendance on the roster for that track, or no where they are not on it; decides, decidesBelow and leads are false, invited is true, and rule and decidedBy are null. invited at the top counts the people in your org on any of those tracks. It changes nothing.",
+        returns:
+          '{ eventId, eventName, status, startDate, leader: { email, fullName, title }, tracks: { id, name }[], invited: number, people: { email, fullName, title, reports: number, pending: boolean, pendingBelow: number, setByStaff: boolean, slots: { trackId, choice: "required" | "optional" | "no" | null, rule: null, decides: false, invited: true, leads: false, decidesBelow: false, decidedBy: null }[] }[], page: number, hasMore: boolean }',
+        errors: [
+          { status: 400, error: "invalid", when: "under or page is not that shape" },
+          { status: 404, error: "not_found", when: "no such event, you manage nobody, or you are not on its roster" },
           { status: 404, error: "not_in_org", when: "under is not you or anyone in your org" },
         ],
       },
@@ -859,15 +884,15 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         access: "eventReader",
         token: true,
         notes:
-          "rsvpReminders is whether Daily RSVP Reminders are on: each day, everyone on the roster, required or optional, with no RSVP yet is sent a Slack message with a link to it; it is only ever on while enabled is. leaderReminders is whether Daily Leader Reminders are on: each day until the event starts, each leader in a track's Leader Choice with anyone in their org still to decide is sent a Slack message with a link to their Leader Choice page; it too is only ever on while enabled is. channel is blank while the event uses defaultChannel, the name made from its own (lowercased, with each run of anything but letters and digits made a hyphen). live is whether the Slack sync is live (PUT /api/settings/slack-mode); in dry run, Sync now only logs what it would do. connected is whether Slack is connected; running whether one of this event's syncs is under way.",
+          "rsvpReminders is whether Daily RSVP Reminders are on: each day, everyone on the roster, required or optional, with no RSVP yet is sent a Slack message with a link to it; it is only ever on while enabled is. leaderReminders is whether Daily Leader Reminders are on: each day until the event starts, each leader in a track's Leader Choice with anyone in their org still to decide is sent a Slack message with a link to their Leader Choice page; it too is only ever on while enabled is. channel is blank while the event uses defaultChannel, the name made from its own (lowercased, with each run of anything but letters and digits made a hyphen). channelMode is whether the event's own channel is made public, private, or not at all (off). tracks lists each track's channel: channel is blank while the track uses defaultChannel, the name made from the track's own, and mode is public, private or off (off until turned on). live is whether the Slack sync is live (PUT /api/settings/slack-mode); in dry run, Sync now only logs what it would do. connected is whether Slack is connected; running whether one of this event's syncs is under way.",
         params: [EVENT_ID],
         returns:
-          "{ enabled: boolean, rsvpReminders: boolean, leaderReminders: boolean, channel, defaultChannel, live: boolean, connected: boolean, running: boolean }",
+          '{ enabled: boolean, rsvpReminders: boolean, leaderReminders: boolean, channel, defaultChannel, channelMode: "public" | "private" | "off", tracks: { id, name, channel, defaultChannel, mode: "public" | "private" | "off" }[], live: boolean, connected: boolean, running: boolean }',
       },
       {
         method: "PATCH",
         path: "/api/events/{id}/slack",
-        summary: "Turns the event's Slack channel on or off, or names it.",
+        summary: "Turns the event's Slack on or off, names its channels, and sets each channel public, private or off.",
         access: "eventEditor",
         token: true,
         params: [EVENT_ID],
@@ -886,12 +911,27 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
               type: "string",
               note: "the channel's name, as Slack takes it: lowercase letters, digits, hyphens and underscores, starting with a letter or digit, up to 80; blank for the one made from the event's name",
             },
+            {
+              name: "channelMode",
+              type: "string",
+              note: "public, private or off: whether the event's own channel is made public, private, or not at all",
+            },
+            {
+              name: "tracks",
+              type: "{ id: string, channel?: string, mode?: string }[]",
+              note: "track channels to change, up to 100: each track's id, its channel name (blank for the one made from the track's name) and its mode, public, private or off",
+            },
           ],
         },
         returns:
-          "{ enabled: boolean, rsvpReminders: boolean, leaderReminders: boolean, channel, defaultChannel, live: boolean, connected: boolean, running: boolean }",
+          '{ enabled: boolean, rsvpReminders: boolean, leaderReminders: boolean, channel, defaultChannel, channelMode: "public" | "private" | "off", tracks: { id, name, channel, defaultChannel, mode: "public" | "private" | "off" }[], live: boolean, connected: boolean, running: boolean }',
         errors: [
-          { status: 400, error: "invalid", when: "no field is given, or channel is not a name Slack takes" },
+          {
+            status: 400,
+            error: "invalid",
+            when: "no field is given, or a channel is not a name Slack takes, or a mode is not public, private or off",
+          },
+          { status: 400, error: "unknown_track", when: "tracks names a track that is not this event's" },
           { status: 409, error: "off", when: "rsvpReminders or leaderReminders is turned on while the event's Slack is off" },
         ],
       },
@@ -902,7 +942,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         access: "eventEditor",
         token: true,
         notes:
-          "Everyone on the roster with an email is invited, but the excluded and those who have left; anyone Slack has no account for is logged as not_in_slack, outside guests among them. No one is ever removed. The channel is public. The run is logged, and GET /api/events/{id}/slack/runs/{runId} says what it did, and to whom. In dry run, or with preview, it changes nothing and logs what it would do; a dry run with Slack not connected lists everyone as one to invite. With preview it runs whether or not the event's switch is on. Allows 300 seconds; Slack's rate limits can stop it part-way, when unfinished is true.",
+          "Everyone on the roster with an email is invited, but the excluded and those who have left; anyone Slack has no account for is logged as not_in_slack, outside guests among them. No one is ever removed. Each channel not off is made, public or private as set: the event's channel holds everyone on the roster, a track's holds those on that track who have not said they are not coming. The run is logged, and GET /api/events/{id}/slack/runs/{runId} says what it did, and to whom. In dry run, or with preview, it changes nothing and logs what it would do; a dry run with Slack not connected lists everyone as one to invite. With preview it runs whether or not the event's switch is on. Allows 300 seconds; Slack's rate limits can stop it part-way, when unfinished is true.",
         params: [EVENT_ID],
         body: { kind: "json", fields: [{ name: "preview", type: "boolean", note: "true for a dry run whether or not the sync is live" }] },
         returns:
