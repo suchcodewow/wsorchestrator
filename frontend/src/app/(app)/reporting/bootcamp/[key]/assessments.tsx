@@ -21,7 +21,7 @@ import { AiCommentsButton } from "@/components/ai-comments-button";
 import { ParticipationMarks } from "@/components/participation/participation-dialog";
 import { FloatingField, FloatingTextarea } from "@/components/ui/floating-field";
 import { Textarea } from "@/components/ui/textarea";
-import { BOOTCAMP_EXAM, BOOTCAMP_SCORE, EVALS_ASSESSMENT_LIMITS } from "@/db/schema";
+import { BOOTCAMP_EXAM, BOOTCAMP_PG, BOOTCAMP_SCORE, EVALS_ASSESSMENT_LIMITS } from "@/db/schema";
 import { DEFAULT_PARTICIPATION_SCORE } from "@/lib/evals/participation-values";
 import {
   CONSTRUCTIVE_REQUIRED_NOTE,
@@ -32,7 +32,17 @@ import {
   requiredFeedback,
   wholeScore,
 } from "@/lib/evals/assessment-values";
-import { examAverage, examScore, type OverallSide, type ReleaseStage } from "@/lib/reporting/bootcamp-values";
+import type { TrackFilter } from "@/lib/list-specs";
+import {
+  countsPg,
+  examAverage,
+  formatRanked,
+  pgPending,
+  unweightedScore,
+  weightedScore,
+  type OverallSide,
+  type ReleaseStage,
+} from "@/lib/reporting/bootcamp-values";
 import { cn } from "@/lib/utils";
 import { formatDate, formatScore, formatWhen } from "@/lib/format-values";
 import { Field } from "../class-card";
@@ -189,27 +199,45 @@ function latestVersion(a: string | null, b: string | null): string | null {
 }
 
 /**
- * A class's assessment averages as saved, their mean, and its overall score,
- * the exams counted as one more assessment as in the manager's view.
+ * A class's assessments as saved, Participation left out, their plain mean,
+ * its Participation score, and its weighted and unweighted scores, as the
+ * lists and the manager's view work them out.
  */
-function classScores(items: ViewSubmission[], review: ViewReview | null) {
-  const scored = items.flatMap((s) => (s.averageScore === null ? [] : [s.averageScore]));
-  const exams = review ? examAverage(review.entranceExam, review.exitExam) : null;
+function classScores(items: ViewSubmission[], review: ViewReview | null, track: TrackFilter | null) {
+  const counted = items.filter((s) => s.builtIn === null && s.averageScore !== null);
+  const scored = counted.map((s) => s.averageScore!);
+  const pgPoints = review?.pgPoints ?? null;
+  const parts = {
+    assessments: counted.map((s) => ({ score: s.averageScore!, weight: s.weight })),
+    entrance: review?.entranceExam ?? null,
+    exit: review?.exitExam ?? null,
+    pgPoints,
+    topPg: review?.topPg ?? null,
+    withPg: countsPg(items[0]!.stage, track, pgPoints),
+    // A class's scores are final once it is released.
+    final: items.some((s) => s.released),
+  };
   return {
     scored,
     average: averageScore(scored),
-    overall: averageScore(exams === null ? scored : [...scored, examScore(exams)]),
+    participation: items.find((s) => s.builtIn === "participation")?.averageScore ?? null,
+    weighted: weightedScore(parts),
+    unweighted: unweightedScore(parts),
+    pgCounts: parts.withPg,
+    pending: pgPending(parts),
   };
 }
 
 /** One card per class someone was assessed in: INT before BTC, each newest bootcamp first, as fetched. */
 export function SubmissionGroups({
   personKey,
+  track,
   submissions,
   reviews,
   editing,
 }: {
   personKey: string;
+  track: TrackFilter | null;
   submissions: ViewSubmission[];
   reviews: ViewReview[];
   editing: boolean;
@@ -232,6 +260,7 @@ export function SubmissionGroups({
         <ClassGroup
           key={key}
           personKey={personKey}
+          track={track}
           first={first}
           items={items}
           review={reviews.find((r) => r.bootcampId === first.bootcamp.id && r.stage === first.stage) ?? null}
@@ -250,6 +279,7 @@ export function SubmissionGroups({
  */
 function ClassGroup({
   personKey,
+  track,
   first,
   items,
   review,
@@ -257,6 +287,7 @@ function ClassGroup({
   collapsible,
 }: {
   personKey: string;
+  track: TrackFilter | null;
   first: ViewSubmission;
   items: ViewSubmission[];
   review: ViewReview | null;
@@ -264,7 +295,7 @@ function ClassGroup({
   collapsible: boolean;
 }) {
   const [open, setOpen] = useState(!collapsible);
-  const { scored, average, overall } = classScores(items, review);
+  const { scored, average, participation, weighted, unweighted, pgCounts, pending } = classScores(items, review, track);
   const bodyId = `class-${first.bootcamp.id}-${first.stage}`;
   const toggle = () => setOpen((was) => !was);
 
@@ -300,7 +331,9 @@ function ClassGroup({
             {open && (
               <p className="text-xs text-muted-foreground">
                 {STAGE_LABELS[first.stage]} average {formatScore(average)} over {scored.length}{" "}
-                {scored.length === 1 ? "assessment" : "assessments"}
+                {scored.length === 1 ? "assessment" : "assessments"} · unweighted {formatRanked(unweighted)} · Participation{" "}
+                {formatRanked(participation)}, in neither · {pgCounts ? "60% assessments, 10% each exam, 20% PG" : "60% assessments, 20% each exam"}
+                {pending && " · PG pending: counted without it until the class is released, then as 0"}
               </p>
             )}
           </div>
@@ -314,9 +347,9 @@ function ClassGroup({
                 Not released
               </Badge>
             ))}
-          <span className="text-xl font-medium tabular-nums">
-            {formatScore(overall)}
-            {overall !== null && <span className="text-sm text-muted-foreground"> / {BOOTCAMP_SCORE.max}</span>}
+          <span className="text-xl font-medium tabular-nums" title="The weighted score">
+            {formatRanked(weighted)}
+            {weighted !== null && <span className="text-sm text-muted-foreground"> / 4</span>}
           </span>
         </div>
       </div>
@@ -328,13 +361,14 @@ function ClassGroup({
             bootcampId={first.bootcamp.id}
             stage={first.stage}
             review={review}
+            pg={pgCounts || first.stage === "bootcamp"}
             sources={{
               positive: items.some((s) => s.positiveFeedback.trim()),
               constructive: items.some((s) => s.constructiveFeedback.trim()),
             }}
           />
         ) : (
-          <ClassReviewRow review={review} />
+          <ClassReviewRow review={review} pg={pgCounts} />
         )}
         {items.map((s) =>
           editing ? (
@@ -709,21 +743,29 @@ function FeedbackBox({
 
 const percent = (n: number | null) => (n === null ? "—" : `${n}%`);
 
-/** The exams' average, and at the right where it falls on the scale, sized as an assessment's score; dashes until both are in. */
+/** The exams' average; a dash until both are in. */
 function ExamAverage({ entrance, exit }: { entrance: number | null; exit: number | null }) {
-  const average = examAverage(entrance, exit);
   return (
-    <div className="flex items-start justify-between gap-4">
-      <Field label="Exam average">
-        <span className="tabular-nums">{percent(average)}</span>
-      </Field>
-      <span className="text-xl font-medium tabular-nums">{average === null ? "—" : examScore(average)}</span>
-    </div>
+    <Field label="Exam average">
+      <span className="tabular-nums">{percent(examAverage(entrance, exit))}</span>
+    </Field>
   );
 }
 
-/** A class's overall feedback and exams, as entered. */
-function ClassReviewRow({ review }: { review: ViewReview | null }) {
+/** A Bootcamp Sales rep's PG points, and their share of the class's top. */
+function PgShown({ points, top }: { points: number | null; top: number | null }) {
+  return (
+    <Field label="Pipeline Generation">
+      <span className="tabular-nums">
+        {points === null ? "—" : `${points} ${points === 1 ? "point" : "points"}`}
+        {points !== null && top ? <span className="text-muted-foreground"> · {((points / top) * 100).toFixed(2)}% of the top</span> : null}
+      </span>
+    </Field>
+  );
+}
+
+/** A class's overall feedback, exams and, with `pg`, PG, as entered. */
+function ClassReviewRow({ review, pg }: { review: ViewReview | null; pg: boolean }) {
   return (
     <section className="space-y-3 px-5 py-3">
       <dl className="grid gap-3">
@@ -737,7 +779,7 @@ function ClassReviewRow({ review }: { review: ViewReview | null }) {
           <span className="whitespace-pre-line">{review?.otherNotes || "—"}</span>
         </Field>
       </dl>
-      <dl className="grid gap-3 sm:grid-cols-3">
+      <dl className={cn("grid gap-3", pg ? "sm:grid-cols-4" : "sm:grid-cols-3")}>
         <Field label="Entrance exam">
           <span className="tabular-nums">{percent(review?.entranceExam ?? null)}</span>
         </Field>
@@ -745,9 +787,17 @@ function ClassReviewRow({ review }: { review: ViewReview | null }) {
           <span className="tabular-nums">{percent(review?.exitExam ?? null)}</span>
         </Field>
         <ExamAverage entrance={review?.entranceExam ?? null} exit={review?.exitExam ?? null} />
+        {pg && <PgShown points={review?.pgPoints ?? null} top={review?.topPg ?? null} />}
       </dl>
     </section>
   );
+}
+
+/** What is typed as PG points: null when blank, NaN when it is no number of points to one decimal place. */
+function parsePg(typed: string): number | null {
+  if (typed.trim() === "") return null;
+  const n = Number(typed);
+  return Number.isFinite(n) && n >= BOOTCAMP_PG.min && n <= BOOTCAMP_PG.max && Number(n.toFixed(BOOTCAMP_PG.decimals)) === n ? n : NaN;
 }
 
 /** What is typed as an exam: null when blank, NaN when it is no percentage to one decimal place. */
@@ -777,12 +827,15 @@ function ClassReviewForm({
   bootcampId,
   stage,
   review,
+  pg,
   sources,
 }: {
   personKey: string;
   bootcampId: string;
   stage: ReleaseStage;
   review: ViewReview | null;
+  /** Whether to ask for PG points: a Bootcamp class, where Sales have them. */
+  pg: boolean;
   /** Whether any assessment here has saved feedback on each side. */
   sources: Record<OverallSide, boolean>;
 }) {
@@ -794,9 +847,13 @@ function ClassReviewForm({
   const [notes, setNotes] = useState(review?.otherNotes ?? "");
   const [entranceTyped, setEntranceTyped] = useState(review?.entranceExam == null ? "" : String(review.entranceExam));
   const [exitTyped, setExitTyped] = useState(review?.exitExam == null ? "" : String(review.exitExam));
+  const [pgTyped, setPgTyped] = useState(review?.pgPoints == null ? "" : String(review.pgPoints));
   const entrance = parseExam(entranceTyped);
   const exit = parseExam(exitTyped);
-  const valid = !Number.isNaN(entrance) && !Number.isNaN(exit);
+  const pgPoints = parsePg(pgTyped);
+  const examsValid = !Number.isNaN(entrance) && !Number.isNaN(exit);
+  const pgValid = !Number.isNaN(pgPoints);
+  const valid = examsValid && pgValid;
   // What was last saved, which changes are measured against, and the version the next save revises.
   const [base, setBase] = useState({
     positive: review?.positiveFeedback ?? "",
@@ -804,6 +861,7 @@ function ClassReviewForm({
     notes: review?.otherNotes ?? "",
     entrance: review?.entranceExam ?? null,
     exit: review?.exitExam ?? null,
+    pgPoints: review?.pgPoints ?? null,
   });
   const revised = useRef(review?.updatedAt ?? null);
   const changed =
@@ -811,11 +869,12 @@ function ClassReviewForm({
     constructive !== base.constructive ||
     notes !== base.notes ||
     entrance !== base.entrance ||
-    exit !== base.exit;
+    exit !== base.exit ||
+    pgPoints !== base.pgPoints;
   const id = `${bootcampId}-${stage}`;
 
-  usePendingEdit(`review-${id}`, changed, valid, JSON.stringify([positive, constructive, notes, entranceTyped, exitTyped]), async () => {
-    const sent = { positive, constructive, notes, entrance, exit };
+  usePendingEdit(`review-${id}`, changed, valid, JSON.stringify([positive, constructive, notes, entranceTyped, exitTyped, pgTyped]), async () => {
+    const sent = { positive, constructive, notes, entrance, exit, pgPoints };
     const saved = await save(
       `/api/reporting/bootcamp/people/${encodeURIComponent(personKey)}/review`,
       {
@@ -826,6 +885,7 @@ function ClassReviewForm({
         otherNotes: notes,
         entranceExam: entrance,
         exitExam: exit,
+        pgPoints,
         revises: revised.current,
       },
       "PUT",
@@ -892,16 +952,45 @@ function ClassReviewForm({
         </p>
       )}
       <FeedbackBox id={`${id}-other-notes`} label="Other notes" value={notes} onChange={setNotes} note={null} />
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className={cn("grid gap-3", pg ? "sm:grid-cols-4" : "sm:grid-cols-3")}>
         <ExamInput id={`${id}-entrance`} label="Entrance exam" value={entranceTyped} onChange={setEntranceTyped} />
         <ExamInput id={`${id}-exit`} label="Exit exam" value={exitTyped} onChange={setExitTyped} />
         <dl className="self-end">
-          <ExamAverage entrance={valid ? entrance : null} exit={valid ? exit : null} />
+          <ExamAverage entrance={examsValid ? entrance : null} exit={examsValid ? exit : null} />
         </dl>
+        {pg && (
+          <div className="flex items-center gap-1.5">
+            <div className="flex-1">
+              <FloatingField
+                id={`${id}-pg`}
+                label="PG points"
+                type="number"
+                inputMode="decimal"
+                min={BOOTCAMP_PG.min}
+                max={BOOTCAMP_PG.max}
+                step={0.1}
+                value={pgTyped}
+                aria-invalid={!pgValid}
+                onChange={(e) => setPgTyped(e.target.value)}
+                className="tnum"
+              />
+            </div>
+          </div>
+        )}
       </div>
-      {!valid && (
+      {pg && (
+        <p className="text-xs text-muted-foreground">
+          Pipeline Generation is for Bootcamp Sales reps: their points count 20% of the score, as a share of the class&apos;s top.
+        </p>
+      )}
+      {!examsValid && (
         <p className="text-sm text-muted-foreground">
           Exams run from {BOOTCAMP_EXAM.min} to {BOOTCAMP_EXAM.max}%, to one decimal place.
+        </p>
+      )}
+      {!pgValid && (
+        <p className="text-sm text-muted-foreground">
+          PG points run from {BOOTCAMP_PG.min} to {BOOTCAMP_PG.max.toLocaleString()}, to one decimal place.
         </p>
       )}
       {error && (

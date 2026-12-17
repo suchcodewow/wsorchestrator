@@ -2749,12 +2749,18 @@ export const evalsAssessments = pgTable(
     active: boolean("active").notNull().default(true),
     /** Set on the app's own assessments, which stay inactive so no judge is offered them, and which eVals Settings leaves out. */
     builtIn: text("built_in").$type<EvalsBuiltInAssessment>(),
+    /**
+     * How much it counts in Live Sessions' weighted score, against the class's other
+     * assessments: 2 counts double 1. Unweighted scores ignore it.
+     */
+    weight: doublePrecision("weight").notNull().default(1),
     createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     index("evals_assessments_stage_idx").on(t.stage, t.active),
+    check("evals_assessments_weight_check", sql`${t.weight} > 0 and ${t.weight} <= 100`),
     uniqueIndex("evals_assessments_built_in_idx")
       .on(t.builtIn, t.stage)
       .where(sql`${t.builtIn} is not null`),
@@ -2868,6 +2874,12 @@ export type EvalsSubmissionScore = typeof evalsSubmissionScores.$inferSelect;
 /** The range an entrance or exit exam is scored in, as a percentage. */
 export const BOOTCAMP_EXAM = { min: 0, max: 100, decimals: 1 } as const;
 
+/** The range a Bootcamp Sales rep's Pipeline Generation points are entered in. */
+export const BOOTCAMP_PG = { min: 0, max: 10000, decimals: 1 } as const;
+
+/** The range an assessment's weight is set in, one decimal place. */
+export const ASSESSMENT_WEIGHT = { min: 0.1, max: 100, decimals: 1, default: 1 } as const;
+
 /**
  * An administrator's overall view of one attendee in one class: the overall
  * feedback a manager reads under the scorecard, and the entrance and exit
@@ -2889,6 +2901,8 @@ export const bootcampClassReviews = pgTable(
     /** Percentages, to one decimal place; null until entered. */
     entranceExam: doublePrecision("entrance_exam"),
     exitExam: doublePrecision("exit_exam"),
+    /** A Bootcamp Sales rep's Pipeline Generation points, to one decimal place; null until entered. */
+    pgPoints: doublePrecision("pg_points"),
     /** Whoever saved it last. */
     updatedBy: text("updated_by").references(() => users.id, { onDelete: "set null" }),
     /** Also the version an edit must name. */
@@ -2900,6 +2914,7 @@ export const bootcampClassReviews = pgTable(
     check("bootcamp_class_reviews_stage_check", sql`${t.stage} in ('bootcamp', 'intermediate')`),
     check("bootcamp_class_reviews_entrance_check", sql`${t.entranceExam} between 0 and 100`),
     check("bootcamp_class_reviews_exit_check", sql`${t.exitExam} between 0 and 100`),
+    check("bootcamp_class_reviews_pg_check", sql`${t.pgPoints} between 0 and 10000`),
   ],
 );
 

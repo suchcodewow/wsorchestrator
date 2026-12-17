@@ -6,7 +6,10 @@
  * latest released bootcamp, and for an Assessments Viewer the class still
  * being judged they are in. It opens on those graduates; a viewer can switch
  * to that class, which shows its members with their score there. One search,
- * the filters and a row opening that person.
+ * the filters and a row opening that person. An Assessments Viewer sees each
+ * score to two decimal places with the person's rank, best first, and can switch
+ * every score between weighted and unweighted; Participation has its own column
+ * and is in neither.
  */
 
 import { useTransition } from "react";
@@ -21,7 +24,7 @@ import type { BootcampRecordSort, HistoryStatus, TrackFilter } from "@/lib/list-
 import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
 import type { BootcampRecordCounts, BootcampRecordRow, CardViewer, LiveSessionsFilters } from "@/lib/reporting/bootcamp";
-import { cohortMonth, type ReleaseStage } from "@/lib/reporting/bootcamp-values";
+import { cohortMonth, formatRanked, type ReleaseStage, type ScoreMode } from "@/lib/reporting/bootcamp-values";
 import { cn } from "@/lib/utils";
 import { formatDate, formatWholeScore, formatWhen } from "@/lib/format-values";
 import { LevelChip } from "./class-card";
@@ -45,10 +48,19 @@ type Column = { column: BootcampRecordSort; label: string; className?: string };
 
 const COLUMNS: Column[] = [
   { column: "fullName", label: "Name" },
-  { column: "level", label: "Most Recent Class", className: "w-44 whitespace-nowrap" },
-  { column: "bootcampScore", label: "BTC Score", className: "w-32 whitespace-nowrap" },
-  { column: "intermediateScore", label: "INT Score", className: "w-32 whitespace-nowrap" },
-  { column: "date", label: "Session Date", className: "w-40 whitespace-nowrap" },
+  { column: "level", label: "Most Recent Class", className: "w-36 whitespace-nowrap" },
+  { column: "bootcampScore", label: "BTC Score", className: "w-28 whitespace-nowrap" },
+  { column: "intermediateScore", label: "INT Score", className: "w-28 whitespace-nowrap" },
+  { column: "participation", label: "Participation", className: "w-32 whitespace-nowrap" },
+  { column: "date", label: "Session Date", className: "w-32 whitespace-nowrap" },
+];
+
+/** An Assessments Viewer's extra first column: where each person ranks in their class and track. */
+const RANK_COLUMN: Column = { column: "rank", label: "Rank", className: "w-32 whitespace-nowrap" };
+
+const MODES: { mode: ScoreMode; label: string; title: string }[] = [
+  { mode: "weighted", label: "Weighted", title: "Each assessment at its weight, then 60% certifications, 20% each exam and 20% PG for Bootcamp Sales" },
+  { mode: "unweighted", label: "Unweighted", title: "Every assessment, each exam and PG counted the same" },
 ];
 
 /** A quiet eye beside the name of someone whose card the reader has opened; hovered, it names everyone who opened it. */
@@ -156,8 +168,11 @@ function FilterChip({
 
 const Count = ({ n }: { n: number }) => <span className="font-medium tabular-nums text-foreground">{n.toLocaleString()}</span>;
 
-/** A whole-number score, orange at 1 or 2 and green at 4; empty before the class is attended or scored. */
-function ScoreCell({ score }: { score: number | null }) {
+/**
+ * A score, orange at 1 or 2 and green at 4 as it rounds; empty before the class
+ * is attended or scored. A whole number for a manager, two decimals for `exact`.
+ */
+function ScoreCell({ score, exact = false }: { score: number | null; exact?: boolean }) {
   if (score === null) return null;
   const whole = Number(formatWholeScore(score));
   return (
@@ -167,7 +182,7 @@ function ScoreCell({ score }: { score: number | null }) {
         whole === 4 && "font-medium text-green-600 dark:text-green-400",
       )}
     >
-      {formatWholeScore(score)}
+      {exact ? formatRanked(score) : formatWholeScore(score)}
     </span>
   );
 }
@@ -206,6 +221,11 @@ export function BootcampView({
   // Pressing the one shown shows everyone; the graduates are where the page opens, so leaving them is said outright.
   const toggleShow = (value: "graduates" | "class") => set({ show: show === value ? "all" : value, stage: null, status: null });
   const toggle = (name: "stage" | "status" | "track", value: string) => set({ [name]: filters[name] === value ? null : value });
+  // Weighted is the default, so it leaves no mark in the address.
+  const chooseMode = (mode: ScoreMode) => set({ weights: mode === "weighted" ? null : mode });
+  // Rank means something only among a class's own people, and only an Assessments Viewer sees it.
+  const ranked = everyone && show !== "all";
+  const columns = ranked ? [RANK_COLUMN, ...COLUMNS] : COLUMNS;
 
   const stageChips =
     show === "graduates" && graduates && graduates.stages.length > 1
@@ -218,7 +238,7 @@ export function BootcampView({
   const narrowed = Boolean(query.q || filters.status || filters.track || filters.stage);
 
   return (
-    <motion.div variants={staggerParent(0.05)} initial="hidden" animate="show" className="max-w-5xl space-y-6">
+    <motion.div variants={staggerParent(0.05)} initial="hidden" animate="show" className="max-w-6xl space-y-6">
       <motion.div variants={riseChild} className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1.5">
           <h2 className="text-xl font-medium tracking-tight">Live Sessions</h2>
@@ -288,15 +308,24 @@ export function BootcampView({
               </FilterChip>
             ))}
           </ChipGroup>
+          {everyone && (
+            <ChipGroup label="Scores">
+              {MODES.map(({ mode, label, title }) => (
+                <FilterChip key={mode} on={filters.mode === mode} disabled={pending} title={title} onClick={() => chooseMode(mode)}>
+                  {label}
+                </FilterChip>
+              ))}
+            </ChipGroup>
+          )}
         </div>
 
         <TooltipProvider>
           <div className="overflow-hidden rounded-2xl border bg-card shadow-sm">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-200 table-fixed text-sm">
+              <table className="w-full min-w-240 table-fixed text-sm">
                 <thead>
                   <tr className={HEADER_ROW}>
-                    {COLUMNS.map(({ column, label, className }) => (
+                    {columns.map(({ column, label, className }) => (
                       <SortHeader key={column} column={column} sort={query.sort} dir={query.dir} className={className}>
                         {label}
                       </SortHeader>
@@ -309,6 +338,22 @@ export function BootcampView({
                     const href = hrefFor(p.key);
                     return (
                       <tr key={`${p.email}:${p.level}`} className={LINK_ROW} onClick={rowLink(href)}>
+                        {ranked && (
+                          <td className="px-5 py-2.5 whitespace-nowrap tabular-nums text-muted-foreground">
+                            {p.pgPending ? (
+                              <span className="text-xs" title="No PG points yet, so they are not ranked until the class is released or points are entered">
+                                PG pending
+                              </span>
+                            ) : p.rank === null ? (
+                              ""
+                            ) : (
+                              <>
+                                <span className="font-medium text-foreground">#{p.rank}</span>
+                                {p.track && <span className="ml-1.5 text-xs">{p.track === "sales" ? "Sales" : "Engineer"}</span>}
+                              </>
+                            )}
+                          </td>
+                        )}
                         <td className="px-5 py-2.5 font-medium">
                           <Link href={href} className="outline-none group-hover:underline focus-visible:underline">
                             {p.fullName ?? <span className="font-normal text-muted-foreground">{p.email}</span>}
@@ -319,10 +364,15 @@ export function BootcampView({
                           <LevelChip level={p.level} />
                         </td>
                         <td className="px-5 py-2.5 whitespace-nowrap tabular-nums">
-                          <ScoreCell score={p.bootcampScore} />
+                          <span className={cn(p.pgPending && "opacity-60")} title={p.pgPending ? "Provisional: counted without PG" : undefined}>
+                            <ScoreCell score={p.bootcampScore} exact={everyone} />
+                          </span>
                         </td>
                         <td className="px-5 py-2.5 whitespace-nowrap tabular-nums">
-                          <ScoreCell score={p.intermediateScore} />
+                          <ScoreCell score={p.intermediateScore} exact={everyone} />
+                        </td>
+                        <td className="px-5 py-2.5 whitespace-nowrap tabular-nums text-muted-foreground">
+                          {p.participation === null ? "" : everyone ? formatRanked(p.participation) : formatWholeScore(p.participation)}
                         </td>
                         <td className="px-5 py-2.5 whitespace-nowrap tabular-nums text-muted-foreground">{formatDate(p.date)}</td>
                         <td className="px-3 py-2.5">
@@ -333,7 +383,7 @@ export function BootcampView({
                   })}
                   {records.rows.length === 0 && (
                     <tr>
-                      <td colSpan={COLUMNS.length + 1} className="px-5 py-8 text-center text-muted-foreground">
+                      <td colSpan={columns.length + 1} className="px-5 py-8 text-center text-muted-foreground">
                         {narrowed
                           ? "No one matches."
                           : records.page > 1

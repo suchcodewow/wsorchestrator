@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { FloatingField, FloatingSelect, FloatingTextarea } from "@/components/ui/floating-field";
 import { useRequiredCheck } from "@/components/use-required-check";
 import {
+  ASSESSMENT_WEIGHT,
   EVALS_ASSESSMENT_AUDIENCES,
   EVALS_ASSESSMENT_LIMITS,
   EVALS_ASSESSMENT_STAGES,
@@ -52,6 +53,7 @@ export function AssessmentEditor({ assessment }: { assessment: Detail | null }) 
   const [stage, setStage] = useState<EvalsAssessmentStage>(assessment?.stage ?? "bootcamp");
   const [audience, setAudience] = useState<EvalsAssessmentAudience>(assessment?.audience ?? "both");
   const [active, setActive] = useState(assessment?.active ?? true);
+  const [weightTyped, setWeightTyped] = useState(String(assessment?.weight ?? ASSESSMENT_WEIGHT.default));
   const [criteria, setCriteria] = useState<Draft[]>(
     assessment?.criteria.map((c) => ({ key: c.id, ...c })) ?? [{ key: newKey(), name: "", description: "", scored: false }],
   );
@@ -101,6 +103,7 @@ export function AssessmentEditor({ assessment }: { assessment: Detail | null }) 
       stage,
       audience,
       active,
+      weight: Number(weightTyped),
       criteria: criteria.map(({ id, name, description }) => ({ id, name, description })),
     };
     const body = assessment
@@ -189,6 +192,23 @@ export function AssessmentEditor({ assessment }: { assessment: Detail | null }) 
                 </option>
               ))}
             </FloatingSelect>
+          </div>
+          <div className="space-y-1">
+            <FloatingField
+              id="assessment-weight"
+              label="Weight"
+              type="number"
+              inputMode="decimal"
+              min={ASSESSMENT_WEIGHT.min}
+              max={ASSESSMENT_WEIGHT.max}
+              step={0.1}
+              value={weightTyped}
+              onChange={(e) => setWeightTyped(e.target.value)}
+            />
+            <p className="text-xs text-muted-foreground">
+              How much this counts in Live Sessions&apos; weighted score, against the session&apos;s other assessments: 2 counts double
+              1. Changing it re-scores everyone, including past bootcamps. The unweighted score ignores it.
+            </p>
           </div>
           <label className="flex items-center gap-2 text-sm">
             <input

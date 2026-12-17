@@ -259,6 +259,7 @@ describe("generating", () => {
       stage: "bootcamp",
       audience: "both",
       active: true,
+      weight: 1,
       criteria: [{ name: "Demo", description: "" }],
     });
     assert.ok(saved.ok);

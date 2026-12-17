@@ -70,6 +70,7 @@ import {
   unscoredAttendees,
   type BootcampReader,
 } from "@/lib/reporting/bootcamp";
+import { countsPg, weightedScore } from "@/lib/reporting/bootcamp-values";
 import { pendingOverall, suggestOverallFeedback } from "@/lib/reporting/overall-feedback";
 import {
   countReleaseNoticeMessages,
@@ -293,7 +294,14 @@ describe("who a reader sees", () => {
     assert.equal(person?.records, null);
     assert.deepEqual(person?.classes.bootcamp, {
       date: "2026-03-02",
+      // One assessment and nothing else in: it is the whole score, weighted or not.
       score: 2.8,
+      unweightedScore: 2.8,
+      participation: null,
+      entranceExam: null,
+      exitExam: null,
+      pg: null,
+      pgPending: false,
       exercises: [{ name: "bootcamp attendance", score: 2.8, feedback: null }],
       positiveFeedback: "",
       constructiveFeedback: "",
@@ -667,7 +675,7 @@ describe("a class's overall review", () => {
     return row!.bootcampId;
   }
 
-  test("shows a manager its feedback and exam average, the exams counting as one more exercise", async () => {
+  test("shows a manager its feedback and exams, the exams weighing 40% of an Intermediate score", async () => {
     const leadBootcamp = await leadIntermediate();
     const input = classReviewSchema.parse({
       bootcampId: leadBootcamp,
@@ -677,6 +685,7 @@ describe("a class's overall review", () => {
       otherNotes: "Out sick on day two",
       entranceExam: 90,
       exitExam: 94,
+      pgPoints: null,
       revises: null,
     });
     const saved = await saveClassReview(admin.id, `${SCOPED}lead`, input);
@@ -684,8 +693,11 @@ describe("a class's overall review", () => {
     assert.equal(saved.review.examAverage, 92);
 
     const person = await getBootcampPerson(manager(), `${SCOPED}lead`);
-    // 3.4 from the assessment and 3 from a 92% exam average.
-    assert.equal(person?.classes.intermediate.score, 3.2);
+    // 0.6 × 3.4 for the assessment, 0.2 × 3.6 and 0.2 × 3.76 for the exams (90% and 94% of 4).
+    assert.equal(person?.classes.intermediate.score, 3.51);
+    assert.equal(person?.classes.intermediate.unweightedScore, 3.59, "every item counts the same: (3.4 + 3.6 + 3.76) / 3");
+    assert.equal(person?.classes.intermediate.entranceExam, 90);
+    assert.equal(person?.classes.intermediate.pg, null, "there is no PG at Intermediate");
     assert.equal(person?.classes.intermediate.positiveFeedback, "Strong demos");
     assert.equal(person?.classes.intermediate.constructiveFeedback, "Slow down");
     assert.equal(person?.classes.intermediate.examAverage, 92);
@@ -699,7 +711,7 @@ describe("a class's overall review", () => {
       [{ entranceExam: 90, exitExam: 94 }],
     );
 
-    // One exam alone counts for nothing.
+    // One exam alone counts at its own share, the rest weighed up to fill the other's place.
     const halfway = await saveClassReview(admin.id, `${SCOPED}lead`, {
       ...input,
       exitExam: null,
@@ -707,7 +719,7 @@ describe("a class's overall review", () => {
     });
     assert.ok(halfway.ok);
     const after = await getBootcampPerson(manager(), `${SCOPED}lead`);
-    assert.equal(after?.classes.intermediate.score, 3.4);
+    assert.equal(after?.classes.intermediate.score, 3.45);
     assert.equal(after?.classes.intermediate.examAverage, null);
   });
 
@@ -735,6 +747,7 @@ describe("a class's overall review", () => {
       otherNotes: "",
       entranceExam: 80,
       exitExam: 80,
+      pgPoints: null,
     };
     assert.deepEqual(await saveClassReview(admin.id, `${SCOPED}lead`, { ...input, revises: null }), {
       ok: false,
@@ -749,10 +762,10 @@ describe("a class's overall review", () => {
     assert.equal(classReviewSchema.safeParse({ ...input, exitExam: 90.25, revises: null }).success, false);
   });
 
-  test("counts the exams in the graduates' average", async () => {
+  test("weighs the assessments and the exams into the graduates' score, as weightedScore does", async () => {
     const average = async () => (await table(viewer())).rows.find((r) => r.email === emailOf("newcomer"))!.bootcampScore;
     const scores = await db
-      .select({ score: evalsSubmissions.averageScore })
+      .select({ score: evalsSubmissions.averageScore, weight: evalsAssessments.weight, builtIn: evalsAssessments.builtIn })
       .from(evalsSubmissions)
       .innerJoin(evalsAssessments, eq(evalsAssessments.id, evalsSubmissions.assessmentId))
       .where(
@@ -762,7 +775,9 @@ describe("a class's overall review", () => {
           eq(evalsAssessments.stage, "bootcamp"),
         ),
       );
-    const counted = scores.flatMap((x) => (x.score === null ? [] : [x.score]));
+    // Participation is shown apart and counts for nothing.
+    const counted = scores.flatMap((x) => (x.score === null || x.builtIn !== null ? [] : [{ score: x.score, weight: x.weight }]));
+    const track = (await getBootcampPerson(viewer(), `${SCOPED}newcomer`))!.track;
 
     const saved = await saveClassReview(admin.id, `${SCOPED}newcomer`, {
       bootcampId,
@@ -772,12 +787,68 @@ describe("a class's overall review", () => {
       otherNotes: "",
       entranceExam: 79,
       exitExam: 80,
+      pgPoints: null,
       revises: null,
     });
     assert.ok(saved.ok);
-    // 79.5% is below 80%, so the exams score 1.
-    const expected = Math.round(((counted.reduce((a, b) => a + b, 0) + 1) * 10) / (counted.length + 1)) / 10;
-    assert.equal(await average(), expected);
+    // Its scores are final once its Bootcamp class is released; PG still blank is then 0, and until then pending.
+    const [boot] = await db.select({ released: bootcamps.btcReleasedAt }).from(bootcamps).where(eq(bootcamps.id, bootcampId));
+    const parts = {
+      assessments: counted,
+      entrance: 79,
+      exit: 80,
+      pgPoints: null,
+      topPg: null,
+      withPg: countsPg("bootcamp", track, null),
+      final: boot!.released !== null,
+    };
+    assert.equal(await average(), weightedScore(parts));
+  });
+
+  test("a sales rep's blank PG is pending, unranked and counted without it, until the class is released; then it is 0", async () => {
+    const id = `${SCOPED}newcomer`;
+    const [{ track: wasTrack } = { track: null }] = await db.select({ track: employees.track }).from(employees).where(eq(employees.id, id));
+    await db.update(employees).set({ track: "sales" }).where(eq(employees.id, id));
+    const review = { bootcampId, stage: "bootcamp" as const, attendeeEmail: emailOf("newcomer"), entranceExam: 80, exitExam: 80, pgPoints: null };
+    await db
+      .insert(bootcampClassReviews)
+      .values(review)
+      .onConflictDoUpdate({
+        target: [bootcampClassReviews.bootcampId, bootcampClassReviews.stage, bootcampClassReviews.attendeeEmail],
+        set: { entranceExam: 80, exitExam: 80, pgPoints: null },
+      });
+    const submissions = await db
+      .select({ score: evalsSubmissions.averageScore, weight: evalsAssessments.weight, builtIn: evalsAssessments.builtIn })
+      .from(evalsSubmissions)
+      .innerJoin(evalsAssessments, eq(evalsAssessments.id, evalsSubmissions.assessmentId))
+      .where(and(eq(evalsSubmissions.bootcampId, bootcampId), eq(evalsSubmissions.attendeeEmail, emailOf("newcomer"))));
+    const assessments = submissions.flatMap((x) => (x.score === null || x.builtIn !== null ? [] : [{ score: x.score, weight: x.weight }]));
+    const parts = { assessments, entrance: 80, exit: 80, pgPoints: null, topPg: null, withPg: true };
+    const mine = async (params: Record<string, string> = {}) => (await table(viewer(), params)).rows.find((r) => r.email === emailOf("newcomer"))!;
+    // Whatever an earlier test left its release as, which this puts back.
+    const [found] = await db
+      .select({ at: bootcamps.btcReleasedAt, by: bootcamps.btcReleasedBy })
+      .from(bootcamps)
+      .where(eq(bootcamps.id, bootcampId));
+    try {
+      // Not released: the class is still being judged, so PG is pending.
+      await db.update(bootcamps).set({ btcReleasedAt: null, btcReleasedBy: null }).where(eq(bootcamps.id, bootcampId));
+      const pending = await mine({ show: "class" });
+      assert.equal(pending.pgPending, true);
+      assert.equal(pending.rank, null, "unranked while pending");
+      assert.equal(pending.bootcampScore, weightedScore({ ...parts, final: false }));
+
+      // Released: still blank, so it counts as 0, and they are ranked.
+      await db.update(bootcamps).set({ btcReleasedAt: new Date(), btcReleasedBy: admin.id }).where(eq(bootcamps.id, bootcampId));
+      const final = await mine();
+      assert.equal(final.pgPending, false);
+      assert.equal(final.bootcampScore, weightedScore({ ...parts, final: true }));
+      assert.ok(final.rank !== null, "ranked once final");
+      assert.ok(final.bootcampScore! < pending.bootcampScore!, "a blank PG as 0 costs them against counting it out");
+    } finally {
+      await db.update(bootcamps).set({ btcReleasedAt: found!.at, btcReleasedBy: found!.by }).where(eq(bootcamps.id, bootcampId));
+      await db.update(employees).set({ track: wasTrack }).where(eq(employees.id, id));
+    }
   });
 
   test("the graduates narrow to a class they hold, and ignore one they do not", async () => {
