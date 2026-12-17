@@ -6,6 +6,9 @@
  * A slot is still to decide until a leader chose for it, the track's rules
  * place them, or event staff picked for them by hand. A choice beats the
  * rules on the roster; someone new in a leader's org is to decide at once.
+ * A track's own leaders are required on it, so nobody chooses for them there.
+ * Team Details shows a people leader on the roster their org on their own
+ * tracks, to read.
  */
 
 import "../support/test-env";
@@ -22,6 +25,7 @@ import { ruleGroupInputSchema } from "@/lib/events/fields";
 import { actingLeader, leaderOrg, leaderSummary, leadersAwaiting, saveLeaderChoices } from "@/lib/events/leader-choice";
 import { leaderReminderText } from "@/lib/events/leader-reminder-values";
 import { createRuleGroup } from "@/lib/events/rule-groups";
+import { teamOrg, teamSummary } from "@/lib/events/team-details";
 import { addEmployee } from "@/lib/events/roster";
 import { listRosterHistory } from "@/lib/events/roster-history";
 import { PERSONAS } from "../support/access";
@@ -104,19 +108,24 @@ describe("Leader Choice", () => {
 
   test("gives each person to the nearest leader above them, the rules deciding whom they place", async () => {
     assert.equal(await leaderSummary(eventId, ic1), null);
-    assert.equal((await leaderSummary(eventId, boss))!.pending, 2, "ic1 and mgr; ruled is placed by the rules, ic2 is mgr's");
+    assert.equal((await leaderSummary(eventId, boss))!.pending, 1, "ic1; ruled is placed by the rules, mgr leads Main, ic2 is mgr's");
     assert.equal((await leaderSummary(eventId, mgr))!.pending, 1);
 
     const org = await leaderOrg(eventId, boss, boss, true, 1);
     assert.ok(org.ok);
-    assert.deepEqual(org.page.rows.map((r) => r.email).sort(), [ic1, mgr].sort());
-    const mgrRow = org.page.rows.find((r) => r.email === mgr)!;
-    assert.equal(mgrRow.reports, 1);
-    assert.equal(mgrRow.pendingBelow, 0, "ic2 is mgr's to decide, not boss's");
+    assert.deepEqual(org.page.rows.map((r) => r.email).sort(), [ic1, mgr].sort(), "mgr leads Main, but ic2 below is still to decide");
 
     const all = await leaderOrg(eventId, boss, boss, false, 1);
     assert.ok(all.ok);
     assert.equal(all.page.rows.find((r) => r.email === ruled)!.slots[0]!.rule, "required");
+    const mgrRow = all.page.rows.find((r) => r.email === mgr)!;
+    assert.equal(mgrRow.reports, 1);
+    assert.equal(mgrRow.pendingBelow, 0, "ic2 is mgr's to decide, not boss's");
+    const { leads, decides, invited, rule, choice } = mgrRow.slots[0]!;
+    assert.deepEqual(
+      { leads, decides, invited, rule, choice },
+      { leads: true, decides: false, invited: true, rule: "required", choice: null },
+    );
 
     const below = await leaderOrg(eventId, boss, mgr, false, 1);
     assert.ok(below.ok);
@@ -130,7 +139,7 @@ describe("Leader Choice", () => {
     assert.deepEqual(
       (await leadersAwaiting(eventId)).map((l) => [l.email, l.people]),
       [
-        [boss, 2],
+        [boss, 1],
         [mgr, 1],
       ],
     );
@@ -141,18 +150,21 @@ describe("Leader Choice", () => {
       choices: [{ email: ic2, trackId: mainId, choice: "required" }],
     });
     assert.deepEqual(notMine, { ok: false, error: "not_yours", emails: [ic2] });
+    const aLeader = await saveLeaderChoices(eventId, boss, leaderUser.id, {
+      choices: [{ email: mgr, trackId: mainId, choice: "no" }],
+    });
+    assert.deepEqual(aLeader, { ok: false, error: "not_yours", emails: [mgr] }, "mgr leads Main, so is required on it");
 
     assert.ok((await rosterRow(ruled)) !== null, "the rules put ruled on");
     const saved = await saveLeaderChoices(eventId, boss, leaderUser.id, {
       choices: [
         { email: ic1, trackId: mainId, choice: "optional" },
-        { email: mgr, trackId: mainId, choice: "no" },
         { email: ruled, trackId: mainId, choice: "no" },
       ],
     });
-    assert.deepEqual(saved, { ok: true, dryRun: false, people: 3, saved: 3, cleared: 0, pending: 0 });
+    assert.deepEqual(saved, { ok: true, dryRun: false, people: 2, saved: 2, cleared: 0, pending: 0 });
     assert.deepEqual(await rosterRow(ic1), { source: "leader", attendance: "optional" });
-    assert.equal(await rosterRow(mgr), null);
+    assert.equal((await rosterRow(mgr))?.attendance, "required", "a leader is required on their own track");
     assert.equal(await rosterRow(ruled), null, "a leader's No beats the rules");
 
     assert.deepEqual(
@@ -181,23 +193,23 @@ describe("Leader Choice", () => {
   });
 
   test("sets everyone below someone at once, a choice for one person beating it", async () => {
-    // Boss decides ic1, mgr and ruled on Main; ic2 is mgr's, and ic3 was added by staff.
+    // Boss decides ic1 and ruled on Main; mgr leads it, ic2 is mgr's, and ic3 was added by staff.
     const preview = await saveLeaderChoices(eventId, boss, leaderUser.id, {
       choices: [],
       below: [{ under: boss, trackId: mainId, choice: "required" }],
       dryRun: true,
     });
-    assert.deepEqual(preview, { ok: true, dryRun: true, people: 3, saved: 3, cleared: 0, pending: 0 });
+    assert.deepEqual(preview, { ok: true, dryRun: true, people: 2, saved: 2, cleared: 0, pending: 0 });
     assert.deepEqual(await rosterRow(ic1), { source: "leader", attendance: "optional" }, "a dry run saves nothing");
 
     const saved = await saveLeaderChoices(eventId, boss, leaderUser.id, {
-      choices: [{ email: mgr, trackId: mainId, choice: "no" }],
+      choices: [{ email: ic1, trackId: mainId, choice: "no" }],
       below: [{ under: boss, trackId: mainId, choice: "required" }],
     });
-    assert.ok(saved.ok && saved.people === 3, JSON.stringify(saved));
-    assert.deepEqual(await rosterRow(ic1), { source: "leader", attendance: "required" });
+    assert.ok(saved.ok && saved.people === 2, JSON.stringify(saved));
+    assert.equal(await rosterRow(ic1), null, "the one choice beats everyone below");
     assert.deepEqual(await rosterRow(ruled), { source: "rule", attendance: "required" });
-    assert.equal(await rosterRow(mgr), null, "the one choice beats everyone below");
+    assert.equal((await rosterRow(mgr))?.attendance, "required", "nobody's choice reaches a leader on their own track");
 
     const nestedBranch = await saveLeaderChoices(eventId, boss, leaderUser.id, {
       choices: [],
@@ -243,7 +255,11 @@ describe("Leader Choice", () => {
     const { invited, decides } = everyone.page.rows.find((r) => r.email === ic1)!.slots[0]!;
     assert.deepEqual({ invited, decides }, { invited: false, decides: false });
     const mgrSlot = everyone.page.rows.find((r) => r.email === mgr)!.slots[0]!;
-    assert.deepEqual([mgrSlot.decides, mgrSlot.decidesBelow], [true, false], "boss sets mgr, but mgr's team is mgr's");
+    assert.deepEqual(
+      [mgrSlot.decides, mgrSlot.decidesBelow, mgrSlot.leads],
+      [false, false, true],
+      "mgr leads Day, and mgr's team is mgr's",
+    );
 
     const underMgr = await leaderOrg(created.id, boss, mgr, true, 1);
     assert.ok(underMgr.ok);
@@ -261,7 +277,7 @@ describe("Leader Choice", () => {
       below: [{ under: boss, trackId: dayId, choice: "required" }],
       choices: [],
     });
-    assert.ok(all.ok && all.people === 3, JSON.stringify(all));
+    assert.ok(all.ok && all.people === 2, JSON.stringify(all));
     assert.equal(await onRoster(ic1), false, "nobody's choice puts on whom the track ignores");
     assert.equal(await onRoster(mgr), true);
   });
@@ -294,7 +310,7 @@ describe("Leader Choice", () => {
       (await saveLeaderChoices(created.id, boss, leaderUser.id, { choices: [{ email: ic1, trackId: first, choice: "required" }] })).ok,
     );
     const preview = await saveLeaderChoices(created.id, boss, leaderUser.id, {
-      choices: [{ email: mgr, trackId: first, choice: "no" }],
+      choices: [{ email: ic3, trackId: first, choice: "no" }],
       copy: [{ from: first, to: second }],
       dryRun: true,
     });
@@ -302,22 +318,22 @@ describe("Leader Choice", () => {
     assert.deepEqual(await chosen(second), {}, "a dry run saves nothing");
 
     const saved = await saveLeaderChoices(created.id, boss, leaderUser.id, {
-      choices: [{ email: mgr, trackId: first, choice: "no" }],
+      choices: [{ email: ic3, trackId: first, choice: "no" }],
       copy: [{ from: first, to: second }],
     });
     assert.ok(saved.ok, JSON.stringify(saved));
-    assert.deepEqual(await chosen(first), { [ic1]: "required", [mgr]: "no" });
-    assert.deepEqual(await chosen(second), { [mgr]: "no" }, "ic1 is not invited to Second, so nothing is copied for them");
+    assert.deepEqual(await chosen(first), { [ic1]: "required", [ic3]: "no" });
+    assert.deepEqual(await chosen(second), { [ic3]: "no" }, "ic1 is not invited to Second, so nothing is copied for them");
 
     // A choice made for Second in the same save beats the copy, and copying again replaces what was there.
     const overwrite = await saveLeaderChoices(created.id, boss, leaderUser.id, {
-      choices: [{ email: mgr, trackId: second, choice: "optional" }],
+      choices: [{ email: ic3, trackId: second, choice: "optional" }],
       copy: [{ from: first, to: second }],
     });
     assert.ok(overwrite.ok, JSON.stringify(overwrite));
-    assert.deepEqual(await chosen(second), { [mgr]: "optional" });
+    assert.deepEqual(await chosen(second), { [ic3]: "optional" });
     assert.ok((await saveLeaderChoices(created.id, boss, leaderUser.id, { choices: [], copy: [{ from: first, to: second }] })).ok);
-    assert.deepEqual(await chosen(second), { [mgr]: "no" });
+    assert.deepEqual(await chosen(second), { [ic3]: "no" });
     // A whole team picked for on Second beats the copy onto it, in whatever order they were made.
     const team = await saveLeaderChoices(created.id, boss, leaderUser.id, {
       choices: [],
@@ -325,7 +341,7 @@ describe("Leader Choice", () => {
       copy: [{ from: first, to: second }],
     });
     assert.ok(team.ok, JSON.stringify(team));
-    assert.equal((await chosen(second))[mgr], "optional");
+    assert.equal((await chosen(second))[ic3], "optional");
     assert.deepEqual(await saveLeaderChoices(created.id, boss, leaderUser.id, { choices: [], copy: [{ from: first, to: mainId }] }), {
       ok: false,
       error: "unknown_track",
@@ -386,6 +402,27 @@ describe("Leader Choice", () => {
       written.some((r) => r.summary === "Dropped from the roster after ic1 employee set them to No using boss employee's list"),
       written.map((r) => r.summary).join(" | "),
     );
+  });
+
+  test("shows a people leader on the roster their org on their own tracks, to read", async () => {
+    assert.equal(await teamSummary(eventId, ic1), null, "ic1 manages nobody");
+    assert.equal(await teamSummary(eventId, top), null, "top is not on the roster");
+    assert.ok((await addEmployee(eventId, admin.id, top, [mainId])).ok);
+    const summary = await teamSummary(eventId, top);
+    assert.ok(summary);
+    assert.deepEqual(
+      summary.tracks.map((t) => t.id),
+      [mainId],
+    );
+    const below = await teamOrg(summary, top, 1);
+    assert.ok(below);
+    assert.deepEqual(
+      below.rows.map((r) => [r.email, r.slots[0]!.decides, r.slots[0]!.choice]),
+      [[boss, false, "required"]],
+      "boss leads Main",
+    );
+    assert.deepEqual((await teamOrg(summary, ic1, 1))?.rows, [], "ic1 has nobody below them");
+    assert.equal(await teamOrg(summary, `outside-${scope}@example.com`, 1), null, "not in top's org");
   });
 
   test("reminds with the facts exactly, whatever Val's line says", () => {

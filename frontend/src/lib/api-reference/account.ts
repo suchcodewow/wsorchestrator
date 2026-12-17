@@ -279,6 +279,18 @@ export const ACCOUNT_GROUPS: EndpointGroup[] = [
       },
       {
         method: "GET",
+        path: "/api/welcome/upcoming-events",
+        summary:
+          "Returns what the Welcome page's Upcoming Events card shows: every active event and bootcamp that has not ended, soonest first, whatever your roles.",
+        access: "signedIn",
+        token: true,
+        notes:
+          "At most 100. An event's title is its name with its tracks in brackets; a bootcamp's says which classes it holds. invited is, for an event, whether you have a place on its roster that is not excluded and has not left; for a bootcamp, whether it is the next Bootcamp or Intermediate class for your stage in the current cohort. rsvpHref is your RSVP page while the event's RSVP is open. team, on an event, is Leader Choice where you are a leader on any of its tracks, else Team Details where you are invited and manage someone.",
+        returns:
+          '{ events: { kind: "event" | "bootcamp", id, title, startDate: "YYYY-MM-DD", endDate: "YYYY-MM-DD", invited: boolean, rsvpHref: string | null, team: { kind: "leader-choice" | "team-details", href } | null }[] }',
+      },
+      {
+        method: "GET",
         path: "/api/me/impersonation",
         summary: "Returns whom you are viewing the app as, if anyone.",
         access: "signedIn",

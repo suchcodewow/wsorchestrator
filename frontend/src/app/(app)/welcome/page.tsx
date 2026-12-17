@@ -1,5 +1,5 @@
 /**
- * The front door, for everyone: the upcoming bootcamps; for someone in
+ * The front door, for everyone: the upcoming events and bootcamps; for someone in
  * Assessments, the Google Meetings and the next class for Bootcamp and for
  * Intermediate; for someone in Training or Assessments, the steps of running a live training session,
  * each with where it stands now; then Coach Canary, since everyone can use it. The sidebar has every other page.
@@ -16,10 +16,10 @@ import { mapSummary } from "@/lib/mimir/map/summary";
 import { canSeeLiveTraining, liveTraining } from "@/lib/live-training";
 import { nextClasses } from "@/lib/next-classes";
 import { canManageEvalsSettings, canSeeCurrentCohort, canUseEvals, canUseMimir } from "@/lib/roles";
-import { upcomingBootcamps } from "@/lib/scheduler/bootcamps";
+import { upcomingEvents } from "@/lib/upcoming-events";
 import { LiveTrainingSteps } from "./live-training";
 import { NextClasses } from "./next-classes";
-import { UpcomingSessions } from "./upcoming-sessions";
+import { UpcomingEvents } from "./upcoming-events";
 
 export const metadata: Metadata = { title: "Welcome" };
 
@@ -35,7 +35,7 @@ export default async function WelcomePage() {
     mimir ? mapSummary(session.user.id) : null,
     canUseEvals(access) ? nextClasses() : null,
     canSeeLiveTraining(access) ? liveTraining(access) : null,
-    upcomingBootcamps(),
+    upcomingEvents(session.user.email),
   ]);
   const firstName = session.user.name?.split(" ")[0];
 
@@ -48,7 +48,7 @@ export default async function WelcomePage() {
         </p>
       </div>
 
-      <UpcomingSessions sessions={upcoming} />
+      <UpcomingEvents items={upcoming} />
 
       {classes && (
         <NextClasses

@@ -69,6 +69,7 @@ export type AccessKey =
   | "eventsAdmin"
   | "rosterMember"
   | "eventLeader"
+  | "teamLeader"
   | "userAdmin"
   | "pageAdmin"
   | "platform"
@@ -104,6 +105,7 @@ export const ACCESS_LABELS: Record<AccessKey, string> = {
   eventsAdmin: EVENTS_ROLE_LABELS.administrator,
   rosterMember: "Someone on that event's roster, for their own RSVP",
   eventLeader: "Someone in a Leader Choice of one of that event's tracks, for their own org",
+  teamLeader: "A people manager on that event's roster, for their own org on their own tracks",
   userAdmin: "An administrator in any area",
   pageAdmin: "The administrator of the page: whoever can open the settings its sidebar entry leads to, else its area's administrator",
   platform: PLATFORM_ADMIN_LABEL,

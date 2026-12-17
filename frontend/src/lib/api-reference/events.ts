@@ -788,9 +788,9 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           },
         ],
         notes:
-          "You decide, on each track you are a leader on, for everyone in your org whose nearest leader above on that track is you; a nearer leader's branch is listed with decides false and decidedBy naming them, and with unselected it is listed while still to decide. invited is false where the track's Ignored rules match them: they are not invited to it, decides is false, and nobody chooses for them there. decidesBelow is whether you decide for anyone below them on the track, invited there: whom a below choice for them reaches. In each slot, choice is what a leader saved, rule is where the track's rules alone put them (null for nowhere), and a slot is still to decide while both are null, setByStaff is false and you decide it. pending counts the people in your org with one; pendingBelow, those below each person. setByStaff is someone event staff picked for by hand on the roster, which no leader's choice changes. Being a leader opens nothing else of the event.",
+          "You decide, on each track you are a leader on, for everyone in your org whose nearest leader above on that track is you; a nearer leader's branch is listed with decides false and decidedBy naming them, and with unselected it is listed while still to decide. invited is false where the track's Ignored rules match them: they are not invited to it, decides is false, and nobody chooses for them there. leads is true where they are a leader on the track themselves: they are required on it, choice is null, rule is required, and nobody chooses for them there. decidesBelow is whether you decide for anyone below them on the track, invited there: whom a below choice for them reaches. In each slot, choice is what a leader saved, rule is where the track's rules alone put them (null for nowhere), and a slot is still to decide while both are null, setByStaff is false and you decide it. pending counts the people in your org with one; pendingBelow, those below each person. setByStaff is someone event staff picked for by hand on the roster, which no leader's choice changes. Being a leader opens nothing else of the event.",
         returns:
-          '{ eventId, eventName, status, startDate, leader: { email, fullName, title }, tracks: { id, name }[], pending: number, people: { email, fullName, title, reports: number, pending: boolean, pendingBelow: number, setByStaff: boolean, slots: { trackId, choice: "required" | "optional" | "no" | null, rule: "required" | "optional" | "ignored" | null, decides: boolean, invited: boolean, decidesBelow: boolean, decidedBy: string | null }[] }[], page: number, hasMore: boolean }',
+          '{ eventId, eventName, status, startDate, leader: { email, fullName, title }, tracks: { id, name }[], pending: number, people: { email, fullName, title, reports: number, pending: boolean, pendingBelow: number, setByStaff: boolean, slots: { trackId, choice: "required" | "optional" | "no" | null, rule: "required" | "optional" | "ignored" | null, decides: boolean, invited: boolean, leads: boolean, decidesBelow: boolean, decidedBy: string | null }[] }[], page: number, hasMore: boolean }',
         errors: [
           { status: 400, error: "invalid", when: "under, unselected or page is not that shape" },
           {
@@ -798,6 +798,27 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
             error: "not_found",
             when: "no such event, you are not a leader on any of its tracks, or as names someone you may not act for",
           },
+          { status: 404, error: "not_in_org", when: "under is not you or anyone in your org" },
+        ],
+      },
+      {
+        method: "GET",
+        path: "/api/events/{id}/team-details",
+        summary: "Reads who in your org is on an event's roster, on the tracks you are on yourself: Leader Choice's list, to read.",
+        access: "teamLeader",
+        token: true,
+        params: [EVENT_ID],
+        query: [
+          { name: "under", type: "email", note: "whose direct reports to list: you, or anyone in your org. Default you" },
+          { name: "page", type: "number", note: "1-based, 100 a page" },
+        ],
+        notes:
+          "For a people manager (someone still at the company reporting to them) with a place on the event's roster that is not excluded and has not left. tracks are only the tracks of that place. In each slot, choice is their attendance on the roster for that track, or no where they are not on it; decides, decidesBelow and leads are false, invited is true, and rule and decidedBy are null. invited at the top counts the people in your org on any of those tracks. It changes nothing.",
+        returns:
+          '{ eventId, eventName, status, startDate, leader: { email, fullName, title }, tracks: { id, name }[], invited: number, people: { email, fullName, title, reports: number, pending: boolean, pendingBelow: number, setByStaff: boolean, slots: { trackId, choice: "required" | "optional" | "no" | null, rule: null, decides: false, invited: true, leads: false, decidesBelow: false, decidedBy: null }[] }[], page: number, hasMore: boolean }',
+        errors: [
+          { status: 400, error: "invalid", when: "under or page is not that shape" },
+          { status: 404, error: "not_found", when: "no such event, you manage nobody, or you are not on its roster" },
           { status: 404, error: "not_in_org", when: "under is not you or anyone in your org" },
         ],
       },
