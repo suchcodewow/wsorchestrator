@@ -38,7 +38,7 @@ import type { MeetingSelectionSort, MeetingSyncSort } from "@/lib/list-specs";
 import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
 import { cn } from "@/lib/utils";
-import { formatDate, formatWhen } from "@/lib/format-values";
+import { formatWhen } from "@/lib/format-values";
 import { FacilitatorsSection } from "./facilitators-section";
 import { MeetingDialog, type EditableMeeting } from "./meeting-dialog";
 import { confirmDialog } from "@/components/ui/confirm";
@@ -176,7 +176,7 @@ const VIEWS = [
 export function GoogleMeetingsView({ overview, list }: { overview: Overview; list: List }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { connection, zoom, facilitators, live, testGroup, cutoff, lastLiveSync, legacyMeetings } = overview;
+  const { connection, zoom, facilitators, live, testGroup, lastLiveSync, legacyMeetings } = overview;
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<EditableMeeting | null>(null);
@@ -258,11 +258,6 @@ export function GoogleMeetingsView({ overview, list }: { overview: Overview; lis
       <motion.div variants={riseChild} className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
           <h2 className="text-xl font-medium tracking-tight">Google Meetings</h2>
-          <p className="text-sm text-muted-foreground">
-            <span className="font-medium text-foreground">{plural(overview.meetingCount, "meeting")}</span>
-            {connection ? <>, invites from {connection.email}</> : <>, and no Google account connected</>}
-            {lastLiveSync && <> · last live sync {formatWhen(lastLiveSync.finishedAt)}</>}
-          </p>
         </div>
         <div className="flex flex-wrap gap-2">
           {/* In dry run every sync is already a preview; live, this is the way to see one first. */}
@@ -347,23 +342,17 @@ export function GoogleMeetingsView({ overview, list }: { overview: Overview; lis
           </div>
         )}
         <FacilitatorsSection facilitators={facilitators} />
-        <div className="space-y-0.5 px-5 py-4">
-          <p className="font-medium">Invite window</p>
-          <p className="text-muted-foreground">
-            {cutoff
-              ? `Occurrences before ${formatDate(cutoff)}, when the active bootcamp starts. Anyone who misses one is invited to the next; with none left, the Cohort tab shows a red mark.`
-              : "No bootcamp is active in the Scheduler, so each sync skips itself."}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5">
-          <span className="flex items-center gap-2 font-medium">
-            Mode
-            {live ? <Badge>Live</Badge> : <Badge variant="secondary">Dry run</Badge>}
-          </span>
-          <Link href="/admin-settings/connectors" className="text-muted-foreground hover:text-foreground hover:underline">
-            Set on Admin Settings → External Connectors
-          </Link>
-        </div>
+        {!(live && connection) && (
+          <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5">
+            <span className="flex items-center gap-2 font-medium">
+              Mode
+              {live ? <Badge>Live</Badge> : <Badge variant="secondary">Dry run</Badge>}
+            </span>
+            <Link href="/admin-settings/connectors" className="text-muted-foreground hover:text-foreground hover:underline">
+              Set on Admin Settings → External Connectors
+            </Link>
+          </div>
+        )}
         {legacyMeetings > 0 && (
           <div className="flex items-start gap-2 px-5 py-4 text-muted-foreground">
             <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
