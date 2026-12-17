@@ -263,16 +263,40 @@ export function awsCfg() {
 }
 
 /**
+ * The ordered Azure regions to try: `AZURE_LOCATIONS` (comma-separated) if set,
+ * else the single `AZURE_LOCATION`, else Central US with South Central US as
+ * the backup. East US is not a default because it has had frequent capacity
+ * trouble.
+ */
+export function azureLocations(env: NodeJS.ProcessEnv = process.env): string[] {
+  const list = (env.AZURE_LOCATIONS ?? "")
+    .split(",")
+    .map((l) => l.trim().toLowerCase())
+    .filter((l) => l.length > 0);
+  if (list.length > 0) return [...new Set(list)];
+  const single = env.AZURE_LOCATION?.trim().toLowerCase();
+  return single ? [single] : ["centralus", "southcentralus"];
+}
+
+/**
  * Azure config, read lazily like `gcpCfg`. The azurerm/azuread providers read
  * the service-principal credentials from the ARM_ / AZURE_ env vars
  * themselves, so the runner only needs to know which subscription and tenant to
  * build in, where, and which verified domain attendee sign-ins use.
  */
 export function azureCfg() {
+  const locations = azureLocations();
   return {
     subscriptionId: required("AZURE_SUBSCRIPTION_ID"),
     tenantId: required("AZURE_TENANT_ID"),
-    location: process.env.AZURE_LOCATION ?? "eastus",
+    /**
+     * Regions to build a workshop's AKS cluster in, in order: the first is
+     * the default, and each later one is tried only when the one before it
+     * could not give us the cluster (see `isAzureCapacityError`).
+     */
+    locations,
+    /** The primary region; what everything that is not failover-aware uses. */
+    location: locations[0],
     /**
      * The app registration the runner signs into Microsoft Graph as, to issue
      * Temporary Access Passes (`graph.ts`). Read from the same `ARM_*` pair the

@@ -16,7 +16,11 @@ export async function GET(req: Request) {
   return NextResponse.json({ captures: rows, page, hasMore });
 }
 
-const startSchema = z.object({ runId: z.string().uuid() });
+const startSchema = z.object({
+  runId: z.string().uuid(),
+  /** The Harness projects to read; every project in the org when left out. */
+  projects: z.array(z.string().min(1).max(128)).max(100).optional(),
+});
 
 export const POST = audited(async function POST(req: Request) {
   const { error, user } = await requireCaller(req, canUseWorkshops);
@@ -24,9 +28,10 @@ export const POST = audited(async function POST(req: Request) {
 
   const parsed = startSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "invalid_body" }, { status: 400 });
-  noteAudit({ detail: { runId: parsed.data.runId } });
+  const projects = parsed.data.projects ? [...new Set(parsed.data.projects)] : null;
+  noteAudit({ detail: { runId: parsed.data.runId, projects } });
 
-  const result = await startCapture(user.id, parsed.data.runId);
+  const result = await startCapture(user.id, parsed.data.runId, projects);
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: CONTRIBUTE_STATUS[result.error] });
   noteAudit({ target: result.capture.id, targetLabel: result.capture.workshopName });
   return NextResponse.json(

@@ -22,9 +22,9 @@ import {
   type RawChange,
 } from "../src/contribute/diff.js";
 import { cardsFrom, changeId } from "../src/contribute/group.js";
-import { comparableYaml, madeByOrchestrator, placeholderOrg } from "../src/contribute/harness-org.js";
+import { comparableYaml, itemKey, madeByOrchestrator, placeholderOrg } from "../src/contribute/harness-org.js";
 import { fillPlaceholders, fillString, unfilled } from "../src/contribute/placeholders.js";
-import { cloudOf, orderRecipes } from "../src/contribute/recipe.js";
+import { cloudOf, harnessIdentifier, orderRecipes, prepareRecipe } from "../src/contribute/recipe.js";
 import type { Recipe, SnapshotItem } from "../src/contribute/types.js";
 
 const item = (key: string, body: unknown, extra: Partial<SnapshotItem> = {}): SnapshotItem => ({
@@ -72,6 +72,13 @@ describe("reading a Harness org", () => {
     assert.equal(comparableYaml(source), "template:\n  name: build\n  type: Stage");
   });
 
+  test("an item's key names its project, so the same id in two projects is two items", () => {
+    assert.equal(itemKey("connector", "git"), "connector:git");
+    assert.equal(itemKey("db_instance", "dev", "orders"), "db_instance:orders/dev");
+    assert.equal(itemKey("db_instance", "dev", "orders", "attendee_jdoe"), "db_instance:attendee_jdoe:orders/dev");
+    assert.notEqual(itemKey("pipeline", "build", undefined, "a"), itemKey("pipeline", "build", undefined, "b"));
+  });
+
   test("the copy's provenance tag marks what the build made", () => {
     assert.equal(madeByOrchestrator({ tags: { managed_by: "workshop-orchestrator" } }), true);
     assert.equal(madeByOrchestrator({ tags: { team: "x" } }), false);
@@ -104,6 +111,16 @@ describe("diffSnapshots", () => {
     assert.equal(isAttendeeCopy({ key: "x", name: "y", group: "ns_jdoe" }, ["jdoe"]), true);
     assert.equal(isAttendeeCopy({ key: "connector:jdoey", name: "jdoey" }, ["jdoe"]), false);
     assert.equal(isAttendeeCopy({ key: "connector:ab", name: "ab" }, ["ab"]), false);
+  });
+
+  test("content in a project is kept even when it is named after an attendee", () => {
+    const inProject = item("pipeline:attendee_jdoe:jdoe_build", { yaml: "x" }, { project: "attendee_jdoe" });
+    const atOrg = item("connector:jdoe-git", { a: 1 });
+    const changes = diffSnapshots([], [inProject, atOrg], { attendeeNames: ["jdoe"] });
+    assert.deepEqual(
+      changes.map((c) => [c.key, c.project]),
+      [["pipeline:attendee_jdoe:jdoe_build", "attendee_jdoe"]],
+    );
   });
 
   test("against official content, what the build made is not an addition", () => {
@@ -268,6 +285,41 @@ describe("recipes", () => {
     const ids = (rs: Recipe[]) => rs.map((r) => (r.type === "harness" ? r.identifier : r.type));
     assert.deepEqual(ids(orderRecipes([stage, step])), ["hello_step@v1", "demo_stage@v1"]);
     assert.deepEqual(ids(orderRecipes([stage, similar])), ["demo_stage@v1", "hello@v1"], "hello_step does not reference hello");
+  });
+
+  test("a project's content builds into its project, an attendee's into every attendee's, once", async () => {
+    const added = (key: string, project?: string) => ({
+      ...itemOf(change(key)),
+      ...(project ? { project } : {}),
+      body: { yaml: "pipeline:\n  projectIdentifier: {{harness_project_id}}\n" },
+    });
+    assert.equal(harnessIdentifier({ key: "db_instance:shared:orders/dev", kind: "db_instance", project: "shared" }), "orders/dev");
+    const recipes = await prepareRecipe(
+      "harness",
+      "Build pipeline",
+      [
+        added("pipeline:attendee_a:build", "attendee_a"),
+        added("pipeline:attendee_b:build", "attendee_b"),
+        added("pipeline:shared:build", "shared"),
+      ],
+      { attendeeProjects: new Set(["attendee_a", "attendee_b"]) },
+    );
+    assert.deepEqual(
+      recipes.map((r) => (r.type === "harness" ? [r.identifier, r.project, r.attendees ?? false] : r.type)),
+      [
+        ["build", "attendee_a", true],
+        ["build", "shared", false],
+      ],
+    );
+  });
+
+  test("a database instance comes after its schema", () => {
+    const schema: Recipe = { type: "harness", kind: "db_schema", identifier: "orders", body: {} };
+    const instance: Recipe = { type: "harness", kind: "db_instance", identifier: "orders/dev", body: { schema: "orders" } };
+    assert.deepEqual(
+      orderRecipes([instance, schema]).map((r) => (r.type === "harness" ? r.kind : r.type)),
+      ["db_schema", "db_instance"],
+    );
   });
 
   test("each recipe names the cloud it needs", () => {

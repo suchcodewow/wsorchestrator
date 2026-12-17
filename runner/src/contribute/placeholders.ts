@@ -29,6 +29,7 @@ export const PLACEHOLDER_NAMES = [
   "aws_account_id",
   "aws_region",
   "cluster_name",
+  "harness_project_id",
 ] as const;
 
 const PLACEHOLDER = new RegExp(`\\{\\{\\s*(${PLACEHOLDER_NAMES.join("|")})\\s*\\}\\}`, "g");

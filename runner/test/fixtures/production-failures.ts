@@ -37,6 +37,8 @@ export type Expectation =
   | "retry-propagation"
   /** Release the lock a killed attempt left, then re-apply. */
   | "unlock-stale"
+  /** Import what the message names into state, then re-apply: an interrupted attempt built it and never recorded it. */
+  | "import-existing"
   /** Succeed: the API is refusing because the desired state already holds. */
   | "already-satisfied"
   /** Stop and report: a real misconfiguration a retry cannot fix. */
@@ -440,6 +442,27 @@ export const PRODUCTION_FAILURES: readonly ProductionFailure[] = [
       "this, each after `deleteOrgUnit` had already deleted every member it could list — most likely " +
       "Directory not yet having stopped counting the deleted users. The OU delete now waits two minutes, and a teardown that " +
       "still meets it is given the next reaper tick rather than flagged.",
+  },
+  /* ---------------------------------------------------------------- *
+   * OpenTofu state — a resource built by an attempt that never recorded it
+   * ---------------------------------------------------------------- */
+  {
+    id: "azurerm-aks-already-exists-not-in-state",
+    run: "azure-addons",
+    date: "2026-12-16",
+    message:
+      'Error: a resource with the ID "/subscriptions/d1c57856-b895-4fba-a0c9-7dad7fdc4cf7/resourceGroups/ws-azure-addons-9b0021/providers/Microsoft.ContainerService/managedClusters/k8s-azure-addons-9b0021" ' +
+      "already exists - to be managed via Terraform this resource needs to be imported into the State. " +
+      'Please see the resource documentation for "azurerm_kubernetes_cluster" for more information\n' +
+      "  with module.aks.azurerm_kubernetes_cluster.this,\n" +
+      '  on ../../modules/aks/main.tf line 11, in resource "azurerm_kubernetes_cluster" "this":\n' +
+      '  11: resource "azurerm_kubernetes_cluster" "this" {',
+    expect: "import-existing",
+    because:
+      "The first apply was interrupted about three minutes into creating the AKS cluster, so the cluster " +
+      "existed in Azure with no entry in state. Every retry (23:57, 00:03, 00:12) planned to create it, was " +
+      "refused with this, was read as unrecognised, and the run failed. Waiting never helps; importing the " +
+      "named resource under the address on the `with` line does.",
   },
 ];
 

@@ -10,6 +10,7 @@
  * required if any track requires them. A track with no Required or Optional
  * group puts nobody on, and takes everyone on the roster.
  *
+ * A track's Required Teams are Required groups too: each person named, and everyone who reports up to them.
  * Beside the three spaces, a track's Leader Choice names people who manage
  * someone; each decides for their own org on that track (`leader-choice.ts`).
  * A leader's choice beats the track's Required and Optional groups: Required or
@@ -35,6 +36,7 @@ import {
   eventRuleGroups,
   eventTrackGroups,
   eventTrackLeaders,
+  eventTrackTeams,
   eventTracks,
   type EventRule,
   type RosterSpace,
@@ -148,6 +150,16 @@ export async function eventTrackRules(eventId: string): Promise<TrackRules[]> {
     .limit(EVENT_LIMITS.spaceGroups * ROSTER_SPACES.length * EVENT_LIMITS.tracks);
   const byTrack = new Map(tracks.map((t) => [t.id, { required: [], optional: [], ignored: [] } as SpaceRules]));
   for (const r of rows) byTrack.get(r.trackId)?.[r.space].push({ match: r.match, rules: r.rules });
+  // A track's Required Teams is one more Required group: everyone who is, or reports up to, any of its heads.
+  const teams = await db
+    .select({ trackId: eventTrackTeams.trackId, email: eventTrackTeams.email })
+    .from(eventTrackTeams)
+    .where(inArray(eventTrackTeams.trackId, ids))
+    .limit(EVENT_LIMITS.trackTeams * EVENT_LIMITS.tracks);
+  const heads = new Map<string, string[]>();
+  for (const r of teams) heads.set(r.trackId, [...(heads.get(r.trackId) ?? []), r.email]);
+  for (const [trackId, values] of heads)
+    byTrack.get(trackId)?.required.push({ match: "any", rules: [{ id: "teams", field: "reportsUpTo", operator: "is_or_under", values }] });
   return tracks.map((t) => ({ trackId: t.id, rules: byTrack.get(t.id)!, chooses: chooses.has(t.id) }));
 }
 

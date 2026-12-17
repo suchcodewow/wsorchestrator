@@ -62,13 +62,14 @@ const EVENT_BODY: Field[] = [
   { name: "facilityId", type: "string | null", note: "a Scheduler settings facility, whose rooms its sessions use" },
   {
     name: "tracks",
-    type: "{ id?, name, startDate, endDate, hotel?: boolean, spaces?: { required?: string[], optional?: string[], ignored?: string[] }, leaders?: string[], copyFrom? }[]",
+    type: "{ id?, name, startDate, endDate, hotel?: boolean, spaces?: { required?: string[], optional?: string[], ignored?: string[] }, teams?: string[], leaders?: string[], copyFrom? }[]",
     required: true,
     note:
       `1 to ${EVENT_LIMITS.tracks}, in order. Give a track's id to keep it, its schedule and who is on it; a track left out is removed with its schedule. ` +
       `startDate and endDate are YYYY-MM-DD, its first and last days, at most ${EVENT_LIMITS.trackDays} days apart; the event has no dates of its own and runs from its earliest track's first day, which every track starts within ${EVENT_LIMITS.trackStart} days of. ` +
       "A track's sessions keep their day of the track, so moving its dates moves its schedule; days a shorter track no longer has lose their sessions. " +
       `spaces are the rule groups in each of the track's spaces, up to ${EVENT_LIMITS.spaceGroups} each, a group in one space of a track at most: whom an Ignored group matches is left off the track, whatever else matches them; of the rest, anyone a Required group matches is required on it, and anyone only an Optional one matches is optional. The roster is everyone some track puts on, required if any track requires them; a track with no Required or Optional group and no leaders takes the whole roster. Left out, a track has no groups. ` +
+      `teams is the track's Required Teams, up to ${EVENT_LIMITS.trackTeams} emails: each person named, and everyone who reports up to them, is required on the track, as a Required group would make them; an Ignored group or a leader's choice still beats it, and it counts as a Required group for whether the track takes the whole roster. Left out, a track keeps its teams, and a new one has none. ` +
       `leaders is the track's Leader Choice, up to ${EVENT_LIMITS.trackLeaders} emails, each someone newly named must have someone still at the company reporting to them: each decides on the track, through GET and PUT /api/events/{id}/leader-choice, for everyone in their org the nearest leader above is them, and their choice beats the track's Required and Optional rules; whom its Ignored rules match is not invited to it, and no leader chooses for them there. Left out, a track keeps its leaders, and a new one has none. copyFrom, on a new track, is another event's track whose sessions it starts with. hotel is whether Harness books a hotel for everyone attending the track, on its days: from the day before it starts (two for someone far from the event's time zone, if it allows) to the day after it ends. Left out, a track keeps its own, and a new one has none.`,
   },
   {

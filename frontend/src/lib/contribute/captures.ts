@@ -30,6 +30,8 @@ import {
   type RecipeStatus,
 } from "@/db/schema";
 import { localRun } from "@/lib/deployment";
+import { listHarnessProjects } from "@/lib/harness-platform";
+import { harnessTokenSecret } from "@/lib/harness-tokens";
 import type { CaptureChangeSort, CaptureSort, MyContentSort, RecommendationSort } from "@/lib/list-specs";
 import { PAGE_SIZE, pageWindow, toPage, type ListQuery, type Page } from "@/lib/paging";
 import { orderFor, searchAny } from "@/lib/paging-sql";
@@ -37,7 +39,7 @@ import { triggerContribute } from "@/lib/trigger";
 import { isUuid } from "@/lib/utils";
 
 export type ContributeError =
-  "invalid_body" | "invalid_name" | "invalid_source" | "not_found" | "not_capturable" | "removal_only_recommend";
+  "invalid_body" | "invalid_name" | "invalid_source" | "not_found" | "not_capturable" | "removal_only_recommend" | "harness_unreadable";
 
 export const CONTRIBUTE_STATUS: Record<ContributeError, number> = {
   invalid_body: 400,
@@ -46,6 +48,7 @@ export const CONTRIBUTE_STATUS: Record<ContributeError, number> = {
   removal_only_recommend: 400,
   not_found: 404,
   not_capturable: 409,
+  harness_unreadable: 502,
 };
 
 /* ------------------------------------------------------------------ */
@@ -63,6 +66,8 @@ export type CaptureSummary = {
   capturedAt: string | null;
   myContentName: string | null;
   myContentEnabled: boolean;
+  /** The Harness projects it reads; every project in the org when null. */
+  projects: string[] | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -78,6 +83,7 @@ const summarize = (c: ContributionCapture): CaptureSummary => ({
   capturedAt: c.capturedAt?.toISOString() ?? null,
   myContentName: c.myContentName,
   myContentEnabled: c.myContentEnabled,
+  projects: c.projects,
   createdAt: c.createdAt.toISOString(),
   updatedAt: c.updatedAt.toISOString(),
 });
@@ -123,6 +129,34 @@ export async function capturableWorkshops(userId: string): Promise<CapturableWor
   }));
 }
 
+export type CaptureProject = { identifier: string; name: string };
+
+export type CaptureProjectsResult = { ok: true; projects: CaptureProject[] } | { ok: false; error: ContributeError; detail?: string };
+
+/**
+ * The projects in a capturable workshop's Harness org, read live from Harness
+ * with the token the workshop was built with: the organizer's saved one, or
+ * this deployment's own. At most a page, sorted by name.
+ */
+export async function captureProjects(userId: string, runId: string): Promise<CaptureProjectsResult> {
+  if (!isUuid(runId)) return { ok: false, error: "not_found" };
+  const [run] = await db
+    .select({ outputs: workshopRuns.outputs, harnessTokenId: workshopRuns.harnessTokenId })
+    .from(workshopRuns)
+    .where(and(eq(workshopRuns.id, runId), capturableBy(userId)));
+  if (!run) return { ok: false, error: "not_found" };
+
+  const org = (run.outputs as { harness_org?: unknown } | null)?.harness_org;
+  if (typeof org !== "string" || !org) return { ok: true, projects: [] };
+
+  const token = run.harnessTokenId ? await harnessTokenSecret(userId, run.harnessTokenId) : (process.env.HARNESS_API_KEY ?? null);
+  if (!token) return { ok: false, error: "harness_unreadable", detail: "The workshop's Harness token cannot be opened." };
+
+  const listed = await listHarnessProjects(token, org);
+  if (!listed.ok) return { ok: false, error: "harness_unreadable", detail: listed.detail ?? listed.error };
+  return { ok: true, projects: listed.scopes.slice(0, PAGE_SIZE) };
+}
+
 const CAPTURE_SORTS = {
   updatedAt: contributionCaptures.updatedAt,
   workshopName: sql`lower(${contributionCaptures.workshopName})`,
@@ -164,7 +198,7 @@ export type StartCaptureResult =
  * workshop, so asking again re-queues the same capture and its changes keep
  * their choices. A capture already waiting or under way is left alone.
  */
-export async function startCapture(userId: string, runId: string): Promise<StartCaptureResult> {
+export async function startCapture(userId: string, runId: string, projects: string[] | null = null): Promise<StartCaptureResult> {
   if (!isUuid(runId)) return { ok: false, error: "not_found" };
   const run = await db.query.workshopRuns.findFirst({
     where: and(eq(workshopRuns.id, runId), eq(workshopRuns.userId, userId), localRun()),
@@ -176,11 +210,11 @@ export async function startCapture(userId: string, runId: string): Promise<Start
   const now = new Date();
   const [row] = await db
     .insert(contributionCaptures)
-    .values({ runId, userId, workshopName: run.name, status: "queued", requestedAt: now })
+    .values({ runId, userId, workshopName: run.name, status: "queued", requestedAt: now, projects })
     .onConflictDoUpdate({
       target: contributionCaptures.runId,
       targetWhere: sql`${contributionCaptures.runId} is not null`,
-      set: { status: "queued", error: null, requestedAt: now, workshopName: run.name, updatedAt: now },
+      set: { status: "queued", error: null, requestedAt: now, workshopName: run.name, projects, updatedAt: now },
       setWhere: notInArray(contributionCaptures.status, ["queued", "capturing"]),
     })
     // xmax is 0 only on a row this statement inserted.
@@ -318,14 +352,14 @@ const CHANGE_SORTS = {
 } as const;
 
 /**
- * One page of one source's changes on the caller's capture, in the order the
- * runner placed them. The search matches a change's title or summary. Null
- * when the capture is not theirs.
+ * One page of one source's changes on the caller's capture (every source's,
+ * when none is named), in the order the runner placed them. The search matches
+ * a change's title or summary. Null when the capture is not theirs.
  */
 export async function listChanges(
   userId: string,
   captureId: string,
-  source: CaptureSource,
+  source: CaptureSource | null,
   query: ListQuery<CaptureChangeSort>,
 ): Promise<Page<ChangeRow> | null> {
   if (!isUuid(captureId)) return null;
@@ -342,7 +376,7 @@ export async function listChanges(
     .where(
       and(
         eq(contributionChanges.captureId, captureId),
-        eq(contributionChanges.source, source),
+        source ? eq(contributionChanges.source, source) : undefined,
         searchAny(query.q, [contributionChanges.title, contributionChanges.summary]),
       ),
     )

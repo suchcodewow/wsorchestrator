@@ -8,7 +8,7 @@ import { readCluster } from "./kubernetes.js";
 import type { ClusterConnection, CloudReader, Snapshot, SnapshotGap, SnapshotItem } from "./types.js";
 
 /**
- * A whole workshop at one moment: its Harness org's own level, everything in
+ * A whole workshop at one moment: its Harness org's own level and its projects, everything in
  * each of its clouds, and each cloud's cluster. Readers that cannot finish
  * leave a gap and the rest is still taken, so a capture never loses the parts
  * it could read because of the part it could not.
@@ -29,20 +29,27 @@ export type SnapshotKind = "start" | "latest";
 /**
  * `madeByBuild` is the keys the copy or the catalog tagged as theirs. It is not
  * stored: only a capture of a workshop with no starting point needs it, to tell
- * the build's own content from what someone added.
+ * the build's own content from what someone added. `projects` is the Harness
+ * projects that were read: those asked for, or every one in the org when
+ * `opts.projects` is null or left out.
  */
-export async function takeSnapshot(run: RunRow, opts: { harness?: boolean } = {}): Promise<Snapshot & { madeByBuild: Set<string> }> {
+export async function takeSnapshot(
+  run: RunRow,
+  opts: { harness?: boolean; projects?: string[] | null } = {},
+): Promise<Snapshot & { madeByBuild: Set<string>; projects: string[] }> {
   const items: SnapshotItem[] = [];
   const gaps: SnapshotGap[] = [];
   let madeByBuild = new Set<string>();
+  let projects: string[] = [];
   const say = (message: string) => log(run.id, "system", message);
 
   if (opts.harness !== false) {
     try {
-      const org = await readWorkshopOrg(orgIdentifier(run.name, run.id));
+      const org = await readWorkshopOrg(orgIdentifier(run.name, run.id), opts.projects ?? null);
       items.push(...org.items);
       gaps.push(...org.gaps);
       madeByBuild = org.tagged;
+      projects = org.projects;
     } catch (err) {
       gaps.push({ source: "harness", detail: err instanceof Error ? err.message : String(err) });
     }
@@ -74,7 +81,7 @@ export async function takeSnapshot(run: RunRow, opts: { harness?: boolean } = {}
     }
   }
 
-  return { takenAt: new Date().toISOString(), items, gaps, madeByBuild };
+  return { takenAt: new Date().toISOString(), items, gaps, madeByBuild, projects };
 }
 
 export async function saveSnapshot(runId: string, kind: SnapshotKind, snapshot: Snapshot): Promise<void> {

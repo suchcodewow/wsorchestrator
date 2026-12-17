@@ -184,7 +184,9 @@ already a target there; there is deliberately no override. `HARNESS_FF_BASE_URL`
 `HARNESS_FF_ACCOUNT_ID`, `HARNESS_FF_ORG` and `HARNESS_FF_PROJECT` override the
 FFOperations target the `harnessevents.ps1` reference uses.
 
-Azure adds `AZURE_SUBSCRIPTION_ID`, `AZURE_TENANT_ID`, `AZURE_LOCATION`, and
+Azure adds `AZURE_SUBSCRIPTION_ID`, `AZURE_TENANT_ID`, `AZURE_LOCATIONS` (comma-separated, in order: the first is the default and
+the rest are tried when it cannot provide the AKS cluster; defaults to
+`centralus,southcentralus`), and
 optionally `AZURE_USER_DOMAIN` (the verified domain attendee UPNs use, defaulting
 to the Workspace domain so the Azure sign-in string matches the Google one). The
 `azurerm`/`azuread` providers authenticate themselves from `ARM_SUBSCRIPTION_ID`,

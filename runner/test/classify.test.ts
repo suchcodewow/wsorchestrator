@@ -14,11 +14,14 @@ import assert from "node:assert/strict";
 import {
   AWS_ACCOUNT_WARMUP_SIGNATURES,
   applyFailureKind,
+  existingResourcesToImport,
+  isAzureCapacityError,
   isGkeCapacityError,
   isPermanentBuildFailure,
   isSelfClearingDestroyFailure,
   staleLockId,
 } from "../src/classify.js";
+import { azureLocations } from "../src/config.js";
 import { PRODUCTION_FAILURES, expecting, failure } from "./fixtures/production-failures.js";
 
 /** What each expectation in the corpus means for an apply. */
@@ -234,5 +237,68 @@ describe("the corpus itself", () => {
       assert.match(f.date, /^\d{4}-\d{2}-\d{2}$/, `${f.id} needs a real date`);
       assert.ok(f.because.length > 40, `${f.id} needs a real explanation`);
     }
+  });
+});
+
+describe("existingResourcesToImport", () => {
+  for (const f of expecting("import-existing")) {
+    test(`names what to import from ${f.id} (${f.run}, ${f.date})`, () => {
+      const [only, ...rest] = existingResourcesToImport(f.message);
+      assert.equal(rest.length, 0, f.because);
+      assert.equal(only.address, "module.aks.azurerm_kubernetes_cluster.this");
+      assert.match(only.id, /^\/subscriptions\/.+\/managedClusters\/k8s-azure-addons-9b0021$/);
+    });
+  }
+
+  test("reads every block of a multi-error failure, and an indexed address", () => {
+    const two =
+      'Error: a resource with the ID "/a/1" already exists - to be managed via Terraform this resource needs to be imported into the State.\n' +
+      '  with azurerm_thing.many["x y"],\n  on main.tf line 1:\n\n' +
+      'Error: a resource with the ID "/b/2" already exists - to be managed via Terraform this resource needs to be imported into the State.\n' +
+      "  with module.m.azurerm_other.this,\n  on main.tf line 9:";
+    assert.deepEqual(existingResourcesToImport(two), [
+      { address: 'azurerm_thing.many["x y"]', id: "/a/1" },
+      { address: "module.m.azurerm_other.this", id: "/b/2" },
+    ]);
+  });
+
+  test("ignores every other failure", () => {
+    for (const f of expecting("fail")) assert.deepEqual(existingResourcesToImport(f.message), [], f.id);
+    assert.deepEqual(existingResourcesToImport(""), []);
+  });
+});
+
+describe("isAzureCapacityError", () => {
+  const capacity = [
+    'Error: creating Kubernetes Cluster: Code="AllocationFailed" Message="Allocation failed. We do not have sufficient capacity for the requested VM size in this region."',
+    'Code="SkuNotAvailable" Message="The requested VM size Standard_D4as_v6 is currently not available in location \'centralus\'."',
+    'Code="ZonalAllocationFailed" Message="Allocation failed in zone 1."',
+    'Code="OverconstrainedAllocationRequest" Message="Allocation failed."',
+    'Code="InsufficientVCPUQuota" Message="Insufficient regional vcpu quota left for location centralus."',
+    "waiting for creation of Kubernetes Cluster: context deadline exceeded",
+  ];
+  for (const text of capacity) {
+    test(`moves region on: ${text.slice(0, 50)}`, () => assert.ok(isAzureCapacityError(text)));
+  }
+
+  test("does not move region on a failure any region would repeat", () => {
+    assert.ok(!isAzureCapacityError('Error: authorization failed: Code="AuthorizationFailed"'));
+    assert.ok(!isAzureCapacityError("Error: Unsupported argument"));
+    assert.ok(!isAzureCapacityError(""));
+  });
+});
+
+describe("azureLocations", () => {
+  test("defaults to Central US with South Central US as backup", () => {
+    assert.deepEqual(azureLocations({}), ["centralus", "southcentralus"]);
+  });
+  test("reads an ordered, trimmed, de-duplicated list", () => {
+    assert.deepEqual(azureLocations({ AZURE_LOCATIONS: " CentralUS, southcentralus ,centralus" }), ["centralus", "southcentralus"]);
+  });
+  test("still honours a single AZURE_LOCATION", () => {
+    assert.deepEqual(azureLocations({ AZURE_LOCATION: "westus2" }), ["westus2"]);
+  });
+  test("AZURE_LOCATIONS wins over AZURE_LOCATION", () => {
+    assert.deepEqual(azureLocations({ AZURE_LOCATIONS: "eastus2", AZURE_LOCATION: "westus2" }), ["eastus2"]);
   });
 });

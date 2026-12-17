@@ -11,5 +11,5 @@ export default async function CapturePage({ searchParams }: { searchParams: Prom
   const session = await auth();
   if (!session?.user) redirect(await signInPath());
   const query = parseListQuery(await searchParams, CAPTURE_LIST);
-  return <CaptureView page={await listCaptures(session.user.id, query)} />;
+  return <CaptureView page={await listCaptures(session.user.id, query)} query={query} />;
 }

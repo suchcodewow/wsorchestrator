@@ -156,8 +156,11 @@ describe("Leader Choice", () => {
     assert.equal(await rosterRow(ruled), null, "a leader's No beats the rules");
 
     assert.deepEqual(
-      (await leadersAwaiting(eventId)).map((l) => l.email),
-      [mgr],
+      (await leadersAwaiting(eventId)).map((l) => [l.email, l.people]),
+      [
+        [mgr, 1],
+        [boss, 0],
+      ],
     );
 
     // Taken back, the rules decide again.
@@ -367,10 +370,7 @@ describe("Leader Choice", () => {
     assert.ok((await save("required")).ok, "a delegate may even choose for themselves, and for anyone else the leader decides");
     const first = await history();
     assert.ok(first.includes("ic1 employee set ic3 employee to Required on Main using boss employee's list"), first.join(" | "));
-    assert.ok(
-      first.some((l) => l.startsWith("Put on the roster by ic1 employee using boss employee's list")),
-      first.join(" | "),
-    );
+    assert.ok(!first.some((l) => l.startsWith("Put on the roster")), "the choice's own line already says they were put on the roster");
 
     assert.ok((await save("optional")).ok);
     const second = await history();

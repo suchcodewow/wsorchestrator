@@ -51,14 +51,17 @@ type SelectProps = Omit<React.ComponentProps<"button">, "value" | "onChange" | "
   required?: boolean;
   /** The down arrow; off where the trigger is drawn as something else, such as a plus button. */
   caret?: boolean;
+  /** Shown on the trigger while no option is chosen, without being an option in the list. */
+  placeholder?: React.ReactNode;
 };
 
-export function Select({ value, onChange, children, className, disabled, required, caret = true, ...props }: SelectProps) {
+export function Select({ value, onChange, children, className, disabled, required, caret = true, placeholder, ...props }: SelectProps) {
   const entries: Entry[] = [];
   collect(children, entries);
   const options = entries.filter((e): e is Extract<Entry, { kind: "option" }> => e.kind === "option");
   const current = String(value ?? "");
-  const shown = options.find((o) => o.value === current) ?? options[0];
+  const chosen = options.find((o) => o.value === current);
+  const shown = chosen ?? (placeholder === undefined ? options[0] : undefined);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -67,7 +70,7 @@ export function Select({ value, onChange, children, className, disabled, require
         {...props}
         className={cn(INLINE_SELECT, "flex items-center justify-between gap-2 text-left", className)}
       >
-        <span className="truncate">{shown?.label}</span>
+        <span className="truncate">{chosen || placeholder === undefined ? shown?.label : placeholder}</span>
         {caret && <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" sideOffset={2} className="min-w-(--radix-dropdown-menu-trigger-width) max-w-96">

@@ -4,7 +4,7 @@ import type { EndpointGroup } from "./types";
 
 const CAPTURE =
   "Capture { id, runId: string | null, workshopName, status, error: string | null, baseline: " +
-  '"start" | "official" | null, requestedAt, capturedAt: string | null, myContentName: string | null, myContentEnabled: boolean, createdAt, updatedAt }';
+  '"start" | "official" | null, requestedAt, capturedAt: string | null, myContentName: string | null, myContentEnabled: boolean, projects: string[] | null, createdAt, updatedAt }';
 
 const CHANGE =
   "Change { id, captureId, source, changeType, title, summary, officialParent: { key, kind, name } | null, items: { key, kind, name, group?, type, body, before?, hash }[], choice, present: boolean, position, recipeStatus: " +
@@ -35,6 +35,25 @@ export const CONTRIBUTE_GROUPS: EndpointGroup[] = [
       },
       {
         method: "GET",
+        path: "/api/contribute/workshops/{id}/projects",
+        summary: "Lists the Harness projects in one of your capturable workshops.",
+        access: "contributor",
+        token: true,
+        params: [{ name: "id", type: "string", required: true, note: "workshop UUID from GET /api/contribute/workshops" }],
+        notes:
+          "Read live from Harness with the token the workshop was built with, attendees' projects included; sorted by name, at most 100. Empty when the workshop has no Harness org.",
+        returns: "{ projects: { identifier, name }[] }",
+        errors: [
+          { status: 404, error: "not_found", when: "no such workshop, not yours, or not capturable" },
+          {
+            status: 502,
+            error: "harness_unreadable",
+            when: "the workshop's token cannot be opened, or Harness refused the list; `detail` says which",
+          },
+        ],
+      },
+      {
+        method: "GET",
         path: "/api/contribute/captures",
         summary: "Lists your captured workshops, the most recently updated first.",
         access: "contributor",
@@ -49,16 +68,23 @@ export const CONTRIBUTE_GROUPS: EndpointGroup[] = [
         access: "contributor",
         token: true,
         notes:
-          "Queues the capture and starts the runner's Cloud Run job, which reads the workshop's Harness org and its clouds (attendee projects are left out) and compares them with how the workshop started. " +
+          "Queues the capture and starts the runner's Cloud Run job, which reads the workshop's Harness org, the chosen projects in it, and its clouds, and compares them with how the workshop started. " +
           "A workshop has one capture: capturing it again re-queues the same one, and its changes keep their choices. One already queued or capturing is returned unchanged with `already: true`. " +
           "If the job cannot be started now, `started` is false and the runner's scheduler picks the capture up within a few minutes.",
         body: {
           kind: "json",
-          fields: [{ name: "runId", type: "string", required: true, note: "UUID of a workshop from GET /api/contribute/workshops" }],
+          fields: [
+            { name: "runId", type: "string", required: true, note: "UUID of a workshop from GET /api/contribute/workshops" },
+            {
+              name: "projects",
+              type: "string[]",
+              note: "project identifiers from GET /api/contribute/workshops/{id}/projects, at most 100; every project in the org when left out",
+            },
+          ],
         },
         returns: `201 for a first capture, else 200: { capture: ${CAPTURE}, already: boolean, started: boolean }`,
         errors: [
-          { status: 400, error: "invalid_body", when: "`runId` is missing or not a UUID" },
+          { status: 400, error: "invalid_body", when: "`runId` is missing or not a UUID, or `projects` is not a list of identifiers" },
           { status: 404, error: "not_found", when: "no such workshop, or not yours" },
           { status: 409, error: "not_capturable", when: "the workshop is a challenge, or is not ready" },
         ],
@@ -101,17 +127,22 @@ export const CONTRIBUTE_GROUPS: EndpointGroup[] = [
       {
         method: "GET",
         path: "/api/contribute/captures/{id}/changes",
-        summary: "Lists one source's changes on one of your captures.",
+        summary: "Lists the changes on one of your captures, one source's or every source's.",
         access: "contributor",
         token: true,
         notes: "`items` hold full copies of each captured piece, with secrets removed.",
         params: [{ name: "id", type: "string", required: true, note: "capture UUID" }],
         query: [
-          { name: "source", type: '"harness" | "aws" | "azure" | "gcp"', required: true, note: "which tab's changes" },
+          {
+            name: "source",
+            type: '"harness" | "aws" | "azure" | "gcp"',
+            required: false,
+            note: "which tab's changes; omit for every source's",
+          },
           ...listQuery(CAPTURE_CHANGE_LIST.sorts, "a change's title or summary"),
         ],
         returns: `{ changes: ${CHANGE}[], ${PAGE_FIELDS} }`,
-        errors: [{ status: 400, error: "invalid_source", when: "`source` is missing or not one of the four" }, NOT_YOURS],
+        errors: [{ status: 400, error: "invalid_source", when: "`source` is given but is not one of the four" }, NOT_YOURS],
       },
       {
         method: "PATCH",

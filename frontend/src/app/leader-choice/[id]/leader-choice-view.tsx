@@ -2,8 +2,8 @@
 
 /**
  * A leader's org chart from them down, with Required, Optional and No for each
- * person on each track they decide on. Managers start folded and open one
- * level at a time, as far down as the org goes. Unselected only, as it starts,
+ * person on each track they decide on. Managers start open, as far down
+ * as the org goes, and fold with their caret. Unselected only, as it starts,
  * shows only those still to decide and the managers above them. All, at the
  * top, picks for everyone the leader decides on a track, and a manager's Set
  * team for everyone below them, loaded yet or not; a choice for one person
@@ -77,7 +77,9 @@ export function LeaderChoiceView({
   const [levels, setLevels] = useState<Map<string, Level>>(
     () => new Map([[root, { rows: initial.rows, page: initial.page, hasMore: initial.hasMore, loading: false }]]),
   );
-  const [open, setOpen] = useState<Set<string>>(new Set());
+  // Every manager starts open; this holds the ones folded away.
+  const [folded, setFolded] = useState<Set<string>>(new Set());
+  const requested = useRef(new Set<string>([root]));
   const [edits, setEdits] = useState<Map<string, Edit>>(new Map());
   const [below, setBelow] = useState<Below[]>([]);
   const [copies, setCopies] = useState<Copy[]>([]);
@@ -110,8 +112,24 @@ export function LeaderChoiceView({
   /** Loads again everything open, after a save or the toggle. */
   function reloadAll(onlyUnselected: boolean) {
     setLevels(new Map());
-    for (const under of [root, ...open]) void load(under, 1, onlyUnselected);
+    requested.current = new Set([root]);
+    void load(root, 1, onlyUnselected);
   }
+
+  // Opens every manager as their rows arrive, so each level loads without a click.
+  useEffect(() => {
+    const walk = (under: string) => {
+      for (const row of levels.get(under)?.rows ?? []) {
+        if (row.reports === 0 || folded.has(row.email)) continue;
+        if (!levels.has(row.email) && !requested.current.has(row.email)) {
+          requested.current.add(row.email);
+          void load(row.email, 1);
+        } else walk(row.email);
+      }
+    };
+    walk(root);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [levels, folded]);
 
   // Leaving with choices not saved asks first.
   useEffect(() => {
@@ -194,8 +212,7 @@ export function LeaderChoiceView({
   }
 
   function toggle(email: string) {
-    if (!open.has(email) && !levels.has(email)) void load(email, 1);
-    setOpen((s) => {
+    setFolded((s) => {
       const next = new Set(s);
       if (next.has(email)) next.delete(email);
       else next.add(email);
@@ -295,14 +312,15 @@ export function LeaderChoiceView({
               wide={wide}
               path={path}
               tracks={tracks}
-              open={open.has(row.email)}
+              open={!folded.has(row.email)}
               locked={locked}
+              unselected={unselected}
               resolve={resolve}
               onToggle={() => toggle(row.email)}
               onChoose={choose}
               onChooseBelow={chooseBelow}
             />
-            {open.has(row.email) && row.reports > 0 && renderLevel(row.email, depth + 1, [...path, row.email])}
+            {!folded.has(row.email) && row.reports > 0 && renderLevel(row.email, depth + 1, [...path, row.email])}
           </Fragment>
         ))}
         {level.rows.length === 0 && !level.loading && depth > 0 && (
@@ -527,6 +545,7 @@ function PersonRow({
   tracks,
   open,
   locked,
+  unselected,
   resolve,
   onToggle,
   onChoose,
@@ -542,6 +561,8 @@ function PersonRow({
   tracks: { id: string; name: string }[];
   open: boolean;
   locked: boolean;
+  /** Only people still waiting are listed: a leader shown just to reach them has nothing left to choose. */
+  unselected: boolean;
   /** What the row shows on a track, and whether that is changed here. */
   resolve: (row: LeaderOrgRow, trackId: string, path: string[]) => { value: LeaderChoice | null; changed: boolean };
   onToggle: () => void;
@@ -569,11 +590,6 @@ function PersonRow({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <span className="truncate text-sm font-medium">{row.fullName}</span>
-            {row.pendingBelow > 0 && (
-              <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs text-amber-700 tabular-nums dark:text-amber-300">
-                {row.pendingBelow} to decide
-              </span>
-            )}
           </div>
           {row.title && <div className="truncate text-xs text-muted-foreground">{row.title}</div>}
         </div>
@@ -610,6 +626,7 @@ function PersonRow({
       </div>
       {row.slots.map((slot) => {
         // Not invited to this track: nothing to choose, so the cell stays empty.
+        if (unselected && row.reports > 0 && (slot.choice ?? slot.rule) !== null) return wide ? <span key={slot.trackId} /> : null;
         if (!slot.invited) return wide ? <span key={slot.trackId} aria-label="Not invited" /> : null;
         const readOnly = locked || !slot.decides || row.setByStaff;
         // A pick of their own, a copy onto the track or everyone below someone above them reaches them only where this leader may choose for them.

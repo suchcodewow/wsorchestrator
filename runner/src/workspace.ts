@@ -48,12 +48,12 @@ function gcpLayerVars(runId: string, region: string) {
 }
 
 /** Settings both Azure root configs take. */
-function azureCommonVars(runId: string) {
+function azureCommonVars(runId: string, location?: string) {
   const cfg = azureCfg();
   return {
     subscription_id: cfg.subscriptionId,
     tenant_id: cfg.tenantId,
-    location: cfg.location,
+    location: location ?? cfg.location,
     run_id: runId,
     labels: labels(runId),
   };
@@ -360,9 +360,11 @@ export function writeAzureTfvars(
    * one; empty — when the connector is switched off — registers none.
    */
   harnessIdentity = "",
+  /** Region to build in; the configured primary when omitted. */
+  location?: string,
 ) {
   write(workDir, {
-    ...azureCommonVars(runId),
+    ...azureCommonVars(runId, location),
     resource_group_name: resourceGroupName,
     cluster_name: clusterName,
     service_principal_name: harnessIdentity,

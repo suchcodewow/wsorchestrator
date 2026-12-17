@@ -1003,6 +1003,30 @@ describe("Sync Now", () => {
     assert.deepEqual(fake.writes(), []);
   });
 
+  test("every upcoming occurrence is moved to the connected user's Zoom, even one nobody is invited to yet", async () => {
+    await connect();
+    const id = await pick();
+    const link = `https://harness-io.zoom.us/j/${ZOOM_ID}?pwd=x`;
+    event("e1", 1, NAME, { location: link });
+    event("e2", 8, NAME, { location: link });
+    await sync_ok();
+
+    const rows = await db
+      .select({ eventId: meetingOccurrences.eventId, zoom: meetingOccurrences.zoomMeetingId })
+      .from(meetingOccurrences)
+      .where(eq(meetingOccurrences.meetingId, id));
+    const members = (eventId: string) => fake.guests(eventId).includes(salesEmail);
+    assert.ok(members("e1") && !members("e2"), "only the next occurrence has a cohort member");
+    assert.equal(fake.zoomMeetings.size, 2, "each occurrence got its own meeting");
+    for (const eventId of ["e1", "e2"]) {
+      assert.ok(
+        [...fake.zoomMeetings.values()].some((m) => m.join_url === fake.events.get(eventId)!.location),
+        `${eventId} moved`,
+      );
+      assert.notEqual(rows.find((r) => r.eventId === eventId)!.zoom, ZOOM_ID);
+    }
+  });
+
   test("a facilitator added later becomes an alternative host of the meeting the sync made", async () => {
     await connect();
     await pick();

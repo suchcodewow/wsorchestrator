@@ -105,6 +105,11 @@ describe("contribute", () => {
       (await listChanges(alice.id, capture!.id, "harness", page1(CAPTURE_CHANGE_LIST)))?.rows.map((c) => c.id),
       [added.id, removed.id],
     );
+    assert.equal(await listChanges(bob.id, capture!.id, null, page1(CAPTURE_CHANGE_LIST)), null);
+    assert.deepEqual(
+      (await listChanges(alice.id, capture!.id, null, page1(CAPTURE_CHANGE_LIST)))?.rows.map((c) => c.id),
+      [added.id, removed.id],
+    );
     assert.deepEqual(await setChoice(bob.id, added.id, "recommend"), { ok: false, error: "not_found" });
     assert.equal(await updateCapture(bob.id, capture!.id, { myContentEnabled: true }), null);
   });

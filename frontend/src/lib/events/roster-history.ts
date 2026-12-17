@@ -253,6 +253,9 @@ export async function recordRosterDiff(
               : "Put on the roster by a leader choice"
             : "Put on the roster by the rules";
       const tracks = trackList(a.tracks);
+      // Someone a leader's choice put on the roster: that choice's own line already says so.
+      if (cause === "leader" && a.source === "leader" && a.email && choiceChanges.has(a.email) && !stateNote({ ...a, tracks: {} }))
+        continue;
       add(tracks ? `${how}: ${tracks}` : how, stateNote({ ...a, tracks: {} }), { kind: "added", tracks: a.tracks, source: a.source });
       continue;
     }
@@ -497,14 +500,10 @@ export async function listRosterHistory(eventId: string, rosterId: string, page:
         by: r.by ?? (person.name || "Themself"),
       };
     }
-    return {
-      id: r.id,
-      at,
-      cause: r.cause,
-      summary: r.summary,
-      note: r.note,
-      by: r.by ?? (r.cause === "hibob" || r.cause === "sync" ? "HiBob" : "System"),
-    };
+    const by = r.by ?? (r.cause === "hibob" || r.cause === "sync" ? "HiBob" : "System");
+    // The row already says who, so "Shawn Pearson: Shawn Pearson set…" drops the second name.
+    const summary = [`${by} set `, `${by} took back `].some((p) => r.summary.startsWith(p)) ? r.summary.slice(by.length + 1) : r.summary;
+    return { id: r.id, at, cause: r.cause, summary, note: r.note, by };
   });
   return toPage(changes, page);
 }

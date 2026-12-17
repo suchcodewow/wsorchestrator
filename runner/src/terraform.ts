@@ -109,6 +109,11 @@ export function tfApply(cwd: string, onLine?: OnLine) {
   return exec(["apply", "-input=false", "-no-color", "-auto-approve", "-var-file=terraform.tfvars.json"], cwd, onLine);
 }
 
+/** Record a resource that already exists in the cloud in state, under the address the configuration gives it. */
+export function tfImport(cwd: string, address: string, id: string, onLine?: OnLine) {
+  return exec(["import", "-input=false", "-no-color", "-var-file=terraform.tfvars.json", address, id], cwd, onLine);
+}
+
 /**
  * Release a state lock by id. Only ever called with a lock left by an execution
  * that lost its run's build claim — see `applyAttemptOutcome` in `classify.ts`.
