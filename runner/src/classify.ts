@@ -45,6 +45,27 @@ export const GKE_CAPACITY_SIGNATURES = [
   "context deadline exceeded",
 ] as const;
 
+/**
+ * Azure apply failures that mean "this region can't give us the AKS cluster
+ * right now", so the runner should try the next region in `AZURE_LOCATIONS`.
+ * Narrower than `CAPACITY_SIGNATURES` on purpose: a region-specific quota
+ * refusal is included because another region has its own quota, but nothing
+ * that would fail identically anywhere.
+ */
+export const AZURE_REGION_CAPACITY_SIGNATURES = [
+  "allocationfailed",
+  "zonalallocationfailed",
+  "overconstrainedallocationrequest",
+  "skunotavailable",
+  "insufficient capacity",
+  "insufficientvcpuquota",
+  "context deadline exceeded",
+] as const;
+
+export function isAzureCapacityError(text: string): boolean {
+  return has(text, AZURE_REGION_CAPACITY_SIGNATURES);
+}
+
 export function isGkeCapacityError(text: string): boolean {
   return has(text, GKE_CAPACITY_SIGNATURES);
 }

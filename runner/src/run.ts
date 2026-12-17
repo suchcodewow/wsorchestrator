@@ -59,6 +59,7 @@ import {
   applyAttemptOutcome,
   existingResourcesToImport,
   freshRetryBudget,
+  isAzureCapacityError,
   isGkeCapacityError,
   isPermanentBuildFailure,
   isPermanentFailure,
@@ -947,6 +948,12 @@ type ZoneFailover = {
   writeVarsForZone: (zone: string) => void;
 };
 
+/** Region failover for a root that builds an AKS cluster. */
+type LocationFailover = {
+  locations: string[];
+  writeVarsForLocation: (location: string) => void;
+};
+
 /**
  * Apply (or destroy) a root, retrying everything a retry can fix.
  *
@@ -970,17 +977,25 @@ type ZoneFailover = {
  * With `zones`, a GKE stockout first moves the cluster to the next zone (see
  * `GKE_CAPACITY_SIGNATURES`); only once every zone has been tried does capacity
  * become a wait, and the walk then starts again from the first zone.
+ *
+ * With `locations`, an Azure capacity failure does the same one level up: the
+ * root is re-applied in the next region. The resource group is in state, so a
+ * changed location makes Terraform replace it, which also removes whatever the
+ * failed attempt left in the old region.
  */
 async function applyWithRetry(
   run: RunRow,
   workDir: string,
-  opts: { action?: "apply" | "destroy"; zones?: ZoneFailover } = {},
+  opts: { action?: "apply" | "destroy"; zones?: ZoneFailover; locations?: LocationFailover } = {},
 ): Promise<void> {
   const action = opts.action ?? "apply";
   const spent = freshRetryBudget();
   const failover = opts.zones;
   let zone = 0;
   failover?.writeVarsForZone(failover.zones[zone]);
+  const regions = opts.locations;
+  let region = 0;
+  regions?.writeVarsForLocation(regions.locations[region]);
   // Each address and id is imported once: an import that did not cure the
   // refusal must fall through to the ordinary policy, not loop.
   const imported = new Set<string>();
@@ -1001,6 +1016,9 @@ async function applyWithRetry(
       if (failover && zone > 0) {
         await log(run.id, "system", `GKE cluster created in ${failover.region}-${failover.zones[zone]}.`);
       }
+      if (regions && region > 0) {
+        await log(run.id, "system", `Azure environment created in ${regions.locations[region]}.`);
+      }
       return;
     } catch (err) {
       const stderr = held.join("\n");
@@ -1015,6 +1033,18 @@ async function applyWithRetry(
         await replay(run.id, held, "stdout");
         zone++;
         failover.writeVarsForZone(failover.zones[zone]);
+        continue;
+      }
+
+      if (regions && action === "apply" && region < regions.locations.length - 1 && isAzureCapacityError(stderr)) {
+        await log(
+          run.id,
+          "system",
+          `Azure region ${regions.locations[region]} could not provide the AKS cluster; retrying in ${regions.locations[region + 1]}.`,
+        );
+        await replay(run.id, held, "stdout");
+        region++;
+        regions.writeVarsForLocation(regions.locations[region]);
         continue;
       }
 
@@ -1068,6 +1098,10 @@ async function applyWithRetry(
         zone = 0;
         failover.writeVarsForZone(failover.zones[zone]);
       }
+      if (regions && outcome.kind === "capacity") {
+        region = 0;
+        regions.writeVarsForLocation(regions.locations[region]);
+      }
       await wait(outcome.delayMs);
     }
   }
@@ -1081,6 +1115,12 @@ async function applyWithRetry(
  */
 async function replay(runId: string, lines: string[], stream: "stdout" | "stderr"): Promise<void> {
   for (const text of lines) await log(runId, stream, text);
+}
+
+/** The region a built Azure workshop's cluster is in, if it has been built. */
+function azureLocationFor(run: RunRow): string | undefined {
+  const loc = run.outputs?.aks_cluster_location;
+  return typeof loc === "string" && loc.length > 0 ? loc.toLowerCase() : undefined;
 }
 
 /** Zone letter from a location like "us-west1-c" (region "us-west1"). */
@@ -1648,7 +1688,9 @@ async function provisionAzure(run: RunRow): Promise<Record<string, unknown>> {
   await log(run.id, "system", `Provisioning Azure resource group ${resourceGroup}`);
 
   const attendees = await attendeePasswords(run.id);
-  writeAzureTfvars(workDir, run.id, resourceGroup, clusterName, attendees, harnessIdentityFor(run, "azure"));
+  const identity = harnessIdentityFor(run, "azure");
+  const writeVarsForLocation = (location: string) =>
+    writeAzureTfvars(workDir, run.id, resourceGroup, clusterName, attendees, identity, location);
 
   await log(run.id, "system", "terraform init");
   await initWithRetry(run, workDir, stateBucket(), cloudStatePrefix(run.state_prefix, "azure"));
@@ -1660,7 +1702,11 @@ async function provisionAzure(run: RunRow): Promise<Record<string, unknown>> {
       `Entra user(s), the AKS cluster ${clusterName}, the Harness app ` +
       `registration, and Contributor grants`,
   );
-  await applyWithRetry(run, workDir);
+  // A built workshop stays in the region it was built in: moving the resource
+  // group would destroy the cluster the room is working in. A new one walks
+  // `AZURE_LOCATIONS` in order.
+  const pinned = azureLocationFor(run);
+  await applyWithRetry(run, workDir, { locations: { locations: pinned ? [pinned] : azureCfg().locations, writeVarsForLocation } });
 
   // After the apply, because a pass is issued against a user that has to exist.
   await issueAzureAccessPasses(run, Object.keys(attendees));

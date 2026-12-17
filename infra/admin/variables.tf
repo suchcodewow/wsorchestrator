@@ -297,10 +297,10 @@ variable "azure_client_secret" {
   sensitive   = true
 }
 
-variable "azure_location" {
-  description = "Default Azure region for workshop resource groups and AKS clusters."
+variable "azure_locations" {
+  description = "Comma-separated Azure regions for workshop resource groups and AKS clusters, in order. The first is the default; each later one is tried only when the one before it cannot provide the cluster."
   type        = string
-  default     = "eastus"
+  default     = "centralus,southcentralus"
 }
 
 variable "azure_infra_resource_groups" {

@@ -349,26 +349,38 @@ const CHECKS: Check[] = [
     preflight: true,
     configured: () => has("AZURE_SUBSCRIPTION_ID") && has("ARM_CLIENT_SECRET"),
     run: async (run) => {
-      const { subscriptionId, location } = azureCfg();
+      const { subscriptionId, locations } = azureCfg();
       // Only a workshop builds a cluster at the start; a challenge's clusters
       // are its scenarios', and are counted the same way per competitor.
       const clusters = !run ? 1 : run.mode === "challenge" ? (run.scenarios.length > 0 ? run.user_count : 0) : 1;
       if (clusters === 0) return ok("this build makes no cluster");
-      const res = await armGet<{ value?: { name?: { value?: string }; currentValue?: number; limit?: number }[] }>(
-        `/subscriptions/${subscriptionId}/providers/Microsoft.Compute/locations/${location}/usages?api-version=2023-09-01`,
-      );
       const needed = clusters * AKS_VCPUS_PER_WORKSHOP;
-      const rows = ["cores", AKS_VM_FAMILY].map((name) => {
-        const row = res.value?.find((u) => u.name?.value === name);
-        return { name, left: row ? (row.limit ?? 0) - (row.currentValue ?? 0) : undefined, row };
-      });
-      const short = rows.filter((r) => r.left !== undefined && r.left < needed);
-      const summary = rows.map((r) => (r.row ? `${r.name} ${r.row.currentValue}/${r.row.limit}` : `${r.name} not listed`)).join(", ");
-      if (short.length > 0) return fail(`${summary} in ${location}: no room for ${needed} more vCPU(s)`, true);
-      if (rows.some((r) => r.left !== undefined && r.left < needed + 2 * AKS_VCPUS_PER_WORKSHOP)) {
-        return warn(`${summary} in ${location}: room for fewer than three more clusters`);
+      // A build falls back to the next region, so it only fails when none has
+      // room; the first region with room is the one to report.
+      const results = [];
+      for (const location of locations) {
+        const res = await armGet<{ value?: { name?: { value?: string }; currentValue?: number; limit?: number }[] }>(
+          `/subscriptions/${subscriptionId}/providers/Microsoft.Compute/locations/${location}/usages?api-version=2023-09-01`,
+        );
+        const rows = ["cores", AKS_VM_FAMILY].map((name) => {
+          const row = res.value?.find((u) => u.name?.value === name);
+          return { name, left: row ? (row.limit ?? 0) - (row.currentValue ?? 0) : undefined, row };
+        });
+        const short = rows.some((r) => r.left !== undefined && r.left < needed);
+        const summary = rows.map((r) => (r.row ? `${r.name} ${r.row.currentValue}/${r.row.limit}` : `${r.name} not listed`)).join(", ");
+        const tight = rows.some((r) => r.left !== undefined && r.left < needed + 2 * AKS_VCPUS_PER_WORKSHOP);
+        results.push({ location, short, tight, summary });
       }
-      return ok(`${summary} in ${location}`);
+      const usable = results.filter((r) => !r.short);
+      if (usable.length === 0) {
+        return fail(results.map((r) => `${r.summary} in ${r.location}`).join("; ") + `: no room for ${needed} more vCPU(s)`, true);
+      }
+      const best = usable[0];
+      if (best.tight && usable.every((r) => r.tight)) {
+        return warn(`${best.summary} in ${best.location}: room for fewer than three more clusters`);
+      }
+      const unusable = results.filter((r) => r.short).map((r) => r.location);
+      return ok(`${best.summary} in ${best.location}` + (unusable.length > 0 ? ` (no room in ${unusable.join(", ")})` : ""));
     },
   },
   {

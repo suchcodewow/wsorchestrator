@@ -27,7 +27,7 @@ locals {
     # for different names.
     AZURE_SUBSCRIPTION_ID = var.azure_subscription_id
     AZURE_TENANT_ID       = var.azure_tenant_id
-    AZURE_LOCATION        = var.azure_location
+    AZURE_LOCATIONS       = var.azure_locations
     ARM_SUBSCRIPTION_ID   = var.azure_subscription_id
     ARM_TENANT_ID         = var.azure_tenant_id
     ARM_CLIENT_ID         = var.azure_client_id

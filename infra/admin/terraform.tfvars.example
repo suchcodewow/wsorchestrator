@@ -44,7 +44,7 @@ azure_subscription_id = "00000000-0000-0000-0000-000000000000"
 azure_tenant_id       = "00000000-0000-0000-0000-000000000000"
 azure_client_id       = "00000000-0000-0000-0000-000000000000"
 azure_client_secret   = "replace-me"
-azure_location        = "eastus"
+azure_locations       = "centralus,southcentralus"
 # Resource groups the Cloud Status page should treat as permanent fixtures.
 # Rarely needed: a group the orchestrator never tagged is already reported as
 # unmanaged rather than orphaned.
