@@ -23,6 +23,7 @@ import { runAllEventMeetings } from "@/lib/events/meetings";
 import { runActiveBootcampMeetings } from "@/lib/scheduler/bootcamp-meetings";
 import { runEventLeaderReminders } from "@/lib/events/leader-reminders";
 import { runEventRsvpReminders } from "@/lib/events/rsvp-reminders";
+import { runEventWrapupReminders } from "@/lib/events/wrapup-reminders";
 import { REMINDER_STATUS_FOR, runDiagnosticReminders } from "@/lib/iris/reminders";
 import { runTeamReplies } from "@/lib/val/dispatch";
 import { runWeeklyDigest } from "@/lib/weekly-digest";
@@ -104,15 +105,26 @@ export const TIMED_JOB_RUNS: Record<string, TimedJobRun> = {
       const result = await runEventRsvpReminders(deadline, appUrl);
       // Daily Leader Reminders go out on the same tick, after the RSVP reminders.
       const leaders = await runEventLeaderReminders(deadline, appUrl);
-      if (result.events === 0 && result.note === null && leaders.events === 0 && leaders.note === null)
+      // And the wrap-up reminders, to the administrators of an event whose tracks are all over but which is still active.
+      const wrapup = await runEventWrapupReminders(deadline, appUrl);
+      if (
+        result.events === 0 &&
+        result.note === null &&
+        leaders.events === 0 &&
+        leaders.note === null &&
+        wrapup.events === 0 &&
+        wrapup.note === null
+      )
         return NextResponse.json({ skipped: "No event had reminders due" });
-      return NextResponse.json({ ...result, leaders });
+      return NextResponse.json({ ...result, leaders, wrapup });
     },
     describe: (body) => {
       if (typeof body.messaged !== "number") return null;
       let summary = `${body.messaged} reminded, ${body.notInSlack} not in Slack, ${body.failed} failed`;
       const leaders = body.leaders as { messaged?: unknown } | undefined;
       if (leaders && typeof leaders.messaged === "number" && leaders.messaged > 0) summary += `; ${leaders.messaged} leaders reminded`;
+      const wrapup = body.wrapup as { messaged?: unknown } | undefined;
+      if (wrapup && typeof wrapup.messaged === "number" && wrapup.messaged > 0) summary += `; ${wrapup.messaged} wrap-up reminders`;
       return body.dryRun === true ? `Dry run: ${summary}` : summary;
     },
   },

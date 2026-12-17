@@ -58,7 +58,11 @@ const EVENT_BODY: Field[] = [
     type: "number",
     note: "how many time zones away that is, 0 to 14: their UTC offset from the event's must exceed it; default 3",
   },
-  { name: "status", type: '"active" | "complete"', note: "set by hand, any number active at once; default active" },
+  {
+    name: "status",
+    type: '"active" | "complete"',
+    note: 'set by hand, any number active at once; default active. "complete" shows as Inactive: no sync, reminder or Slack message runs for it',
+  },
   { name: "facilityId", type: "string | null", note: "a Scheduler settings facility, whose rooms its sessions use" },
   {
     name: "tracks",

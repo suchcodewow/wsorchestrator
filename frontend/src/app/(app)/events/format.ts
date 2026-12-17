@@ -2,7 +2,7 @@
 
 import type { EventStatus } from "@/db/schema";
 
-export const EVENT_STATUS_LABELS: Record<EventStatus, string> = { active: "Active", complete: "Complete" };
+export const EVENT_STATUS_LABELS: Record<EventStatus, string> = { active: "Active", complete: "Inactive" };
 
 const DAY = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 const DAY_YEAR = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
