@@ -22,7 +22,15 @@ import type { CaptureSource, Recipe, SnapshotGap, SnapshotItem } from "./types.j
  *     after its official content.
  */
 
-type CaptureRow = { id: string; run_id: string | null; user_id: string; workshop_name: string; status: string };
+type CaptureRow = {
+  id: string;
+  run_id: string | null;
+  user_id: string;
+  workshop_name: string;
+  status: string;
+  /** The Harness projects ticked in the Capture dialog; every one when null. */
+  projects: string[] | null;
+};
 
 const setCapture = (id: string, fields: Record<string, unknown>) => {
   const keys = Object.keys(fields);
@@ -139,7 +147,7 @@ async function saveCards(captureId: string, cards: Card[]): Promise<{ added: num
 
 export async function runCapture(captureId: string): Promise<void> {
   const { rows } = await pool.query<CaptureRow>(
-    `select id, run_id, user_id, workshop_name, status from contribution_captures where id = $1`,
+    `select id, run_id, user_id, workshop_name, status, projects from contribution_captures where id = $1`,
     [captureId],
   );
   const capture = rows[0];
@@ -163,10 +171,15 @@ export async function runCapture(captureId: string): Promise<void> {
     if (!account.ok) return fail(account.reason);
 
     await withHarnessAccount(account.account, async () => {
-      const latest = await takeSnapshot(run);
+      const latest = await takeSnapshot(run, { projects: capture.projects });
       await saveSnapshot(run.id, "latest", latest);
 
-      const start = await loadSnapshot(run.id, "start");
+      // The starting point holds every project; only the ones read now are compared, or each
+      // project left unticked would show everything in it as removed.
+      const read = new Set(latest.projects);
+      const inScope = (i: SnapshotItem) => !i.project || read.has(i.project);
+      const stored = await loadSnapshot(run.id, "start");
+      const start = stored && { ...stored, items: stored.items.filter(inScope) };
       const names = await attendeeNames(run);
       let changes;
       let baseline: "start" | "official";
@@ -174,7 +187,13 @@ export async function runCapture(captureId: string): Promise<void> {
       const suffix = run.id.replace(/-/g, "").slice(0, 6);
       if (start) {
         baseline = "start";
-        changes = diffSnapshots(generalizeSuffix(start.items, suffix), generalizeSuffix(latest.items, suffix), { attendeeNames: names });
+        // A starting point saved before projects were read has none, so what the build put in a
+        // project is told from what someone added by its tag, as with the official content.
+        const startHasProjects = stored!.items.some((i) => i.project);
+        changes = diffSnapshots(generalizeSuffix(start.items, suffix), generalizeSuffix(latest.items, suffix), {
+          attendeeNames: names,
+          ...(startHasProjects ? {} : { madeByBuild: latest.madeByBuild }),
+        });
       } else {
         baseline = "official";
         const official = await officialBaseline(run);
@@ -229,9 +248,11 @@ export async function prepareRecipes(captureId: string): Promise<void> {
       order by ch.position`,
     [captureId],
   );
+  const runIds = [...new Set(rows.map((r) => r.run_id).filter((id): id is string => !!id))];
+  const attendeeProjects = new Set((await Promise.all(runIds.map(accountsFor))).flat().map(({ email }) => projectIdentifier(email)));
   for (const change of rows) {
     try {
-      const recipe = await prepareRecipe(change.source, change.title, change.items);
+      const recipe = await prepareRecipe(change.source, change.title, change.items, { attendeeProjects });
       await pool.query(
         `update contribution_changes set recipe = $2::jsonb, recipe_status = 'ready', recipe_error = null, updated_at = now() where id = $1`,
         [change.id, JSON.stringify(recipe)],

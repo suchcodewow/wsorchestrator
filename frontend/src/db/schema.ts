@@ -956,6 +956,8 @@ export const contributionCaptures = pgTable(
     baseline: text("baseline").$type<"start" | "official">(),
     requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
     capturedAt: timestamp("captured_at", { withTimezone: true }),
+    /** The Harness projects this capture reads, as ticked in the Capture dialog; every project in the org when null. */
+    projects: text("projects").array(),
     /** The My Content card's own name; the workshop's name when null. */
     myContentName: text("my_content_name"),
     myContentEnabled: boolean("my_content_enabled").notNull().default(false),

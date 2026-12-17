@@ -38,6 +38,8 @@ export type SnapshotItem = {
   name: string;
   /** A Kubernetes namespace, an Azure resource group, a Harness environment: whatever it sits inside, if anything. */
   group?: string;
+  /** The Harness project it is in, for project-level content; absent at the org's own level. */
+  project?: string;
   /**
    * Its full configuration, with secret values removed and the fields that
    * change on their own (etags, timestamps, status, resource versions)
@@ -105,12 +107,18 @@ export type Placeholders = {
   aws_region?: string;
   /** The cluster's name, on whichever cloud has one. */
   cluster_name?: string;
+  /** The Harness project a project-level recipe is being built into. */
+  harness_project_id?: string;
 };
 
 /** One way of building a kept change again. Which kinds exist is per source. */
 export type Recipe =
-  /** A Harness entity, written the way the site's own content is copied in (`org-content.ts`). */
-  | { type: "harness"; kind: string; identifier: string; body: unknown }
+  /**
+   * A Harness entity, written the way the site's own content is copied in (`org-content.ts`).
+   * `project` puts it in that project rather than at the org's level; `attendees` says the
+   * project was an attendee's, so it is built into every attendee's project instead.
+   */
+  | { type: "harness"; kind: string; identifier: string; body: unknown; project?: string; attendees?: boolean }
   /** Azure: an ARM template deployed into the workshop's resource group, which ARM makes idempotent. */
   | { type: "arm_template"; template: Record<string, unknown>; parameters?: Record<string, unknown> }
   /** AWS: Cloud Control resources created in the workshop's account; one that exists already counts as done. */
