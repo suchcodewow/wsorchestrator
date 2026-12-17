@@ -16,6 +16,7 @@ export type RawChange = {
   kind: string;
   name: string;
   group?: string;
+  project?: string;
   type: ChangeType;
   before?: unknown;
   after?: unknown;
@@ -29,6 +30,8 @@ export type ChangeItem = {
   kind: string;
   name: string;
   group?: string;
+  /** The Harness project it is in; absent at the org's level and for the clouds. */
+  project?: string;
   type: ChangeType;
   body: unknown;
   before?: unknown;
@@ -94,8 +97,11 @@ export function diffSnapshots(base: SnapshotItem[], latest: SnapshotItem[], opts
   const after = new Map(latest.map((i) => [id(i), i]));
   const out: RawChange[] = [];
 
+  // An attendee's name on something in a project is the project's own name: those were ticked to be read.
+  const attendeeCopy = (i: SnapshotItem) => !i.project && isAttendeeCopy(i, opts.attendeeNames);
+
   for (const [k, now] of after) {
-    if (isAttendeeCopy(now, opts.attendeeNames)) continue;
+    if (attendeeCopy(now)) continue;
     const was = before.get(k);
     const common = {
       source: now.source,
@@ -103,6 +109,7 @@ export function diffSnapshots(base: SnapshotItem[], latest: SnapshotItem[], opts
       kind: now.kind,
       name: now.name,
       ...(now.group ? { group: now.group } : {}),
+      ...(now.project ? { project: now.project } : {}),
       hash: now.hash,
     };
     if (!was) {
@@ -113,13 +120,14 @@ export function diffSnapshots(base: SnapshotItem[], latest: SnapshotItem[], opts
     }
   }
   for (const [k, was] of before) {
-    if (after.has(k) || isAttendeeCopy(was, opts.attendeeNames)) continue;
+    if (after.has(k) || attendeeCopy(was)) continue;
     out.push({
       source: was.source,
       key: was.key,
       kind: was.kind,
       name: was.name,
       ...(was.group ? { group: was.group } : {}),
+      ...(was.project ? { project: was.project } : {}),
       type: "removed",
       before: was.body,
       hash: was.hash,
@@ -135,6 +143,7 @@ export function itemOf(change: RawChange): ChangeItem {
     kind: change.kind,
     name: change.name,
     ...(change.group ? { group: change.group } : {}),
+    ...(change.project ? { project: change.project } : {}),
     type: change.type,
     body: change.type === "removed" ? change.before : change.after,
     ...(change.type === "changed" ? { before: change.before } : {}),

@@ -1,8 +1,7 @@
 import { azureCfg, makeClusterName, region as gcpRegion } from "../config.js";
 import { harnessCfg } from "../config.js";
-import type { Cloud, RunRow } from "../db.js";
-import { orgIdentifier } from "../harness.js";
-import { isDuplicate } from "../harness.js";
+import { accountsFor, type Cloud, type RunRow } from "../db.js";
+import { createProject, importRepo, isDuplicate, orgIdentifier, projectIdentifier } from "../harness.js";
 import { detailOf, ok, request, rescopeYaml, type Json, type Reply } from "../org-content.js";
 import { applyAws, awsCluster } from "./aws.js";
 import { applyAzure, azureCluster, runResourceGroup } from "./azure.js";
@@ -123,13 +122,49 @@ function parseJson(text: string, what: string): Record<string, unknown> {
   throw new Error(`Claude's ${what} was not a JSON object`);
 }
 
-/** The recipe for one kept change: a list, since a card can hold a chain of items. */
-export async function prepareRecipe(source: CaptureSource, title: string, items: ChangeItem[]): Promise<Recipe[]> {
+/** A Harness item's identifier within its scope: its key without the kind and the project. */
+export function harnessIdentifier(item: Pick<ChangeItem, "key" | "kind" | "project">): string {
+  const rest = item.key.slice(item.kind.length + 1);
+  return item.project && rest.startsWith(`${item.project}:`) ? rest.slice(item.project.length + 1) : rest;
+}
+
+/**
+ * The recipe for one kept change: a list, since a card can hold a chain of items.
+ *
+ * `attendeeProjects` is the captured workshop's attendees' project identifiers.
+ * Something kept from one of those is built into every attendee's project of
+ * the new workshop, since their projects are named after them rather than
+ * after anything the recipe could carry; the same thing kept from several of
+ * them is one recipe.
+ */
+export async function prepareRecipe(
+  source: CaptureSource,
+  title: string,
+  items: ChangeItem[],
+  opts: { attendeeProjects?: ReadonlySet<string> } = {},
+): Promise<Recipe[]> {
   const kept = items.filter((i) => i.type !== "removed");
   if (kept.length === 0) throw new Error("a removal cannot be built again; recommend it instead");
 
   if (source === "harness") {
-    return kept.map((i) => ({ type: "harness", kind: i.kind, identifier: i.key.slice(i.kind.length + 1), body: i.body }));
+    const seen = new Set<string>();
+    const out: Recipe[] = [];
+    for (const i of kept) {
+      const attendees = !!i.project && !!opts.attendeeProjects?.has(i.project);
+      const recipe: Recipe = {
+        type: "harness",
+        kind: i.kind,
+        identifier: harnessIdentifier(i),
+        body: i.body,
+        ...(i.project ? { project: i.project } : {}),
+        ...(attendees ? { attendees: true } : {}),
+      };
+      const same = JSON.stringify([recipe.kind, recipe.identifier, recipe.body, attendees ? "*" : (i.project ?? "")]);
+      if (seen.has(same)) continue;
+      seen.add(same);
+      out.push(recipe);
+    }
+    return out;
   }
 
   const recipes: Recipe[] = [];
@@ -223,25 +258,37 @@ async function createOrReplace(create: () => Promise<Reply>, replace: () => Prom
   return ok(replaced) ? { ok: true, detail: "replaced the one already there" } : { ok: false, detail: detailOf(replaced) };
 }
 
-export async function applyHarness(org: string, recipe: Extract<Recipe, { type: "harness" }>): Promise<ApplyOutcome> {
+const GITHUB_REPO = /github\.com\/([\w.-]+\/[\w.-]+?)(?:\.git)?(?=[\s/]|\.?$)/;
+
+/**
+ * One Harness recipe into `org`, or into `project` in it when given. The
+ * project already exists (see `applyRecipe`).
+ */
+export async function applyHarness(org: string, recipe: Extract<Recipe, { type: "harness" }>, project?: string): Promise<ApplyOutcome> {
   const cfg = harnessCfg();
   const token = cfg.apiKey;
   const account = { accountIdentifier: cfg.accountId };
-  const scoped = { ...account, orgIdentifier: org };
+  const where = { orgIdentifier: org, ...(project ? { projectIdentifier: project } : {}) };
+  const scoped = { ...account, ...where };
+  const yamlScope = { orgIdentifier: org, projectIdentifier: project ?? null };
   const body = recipe.body as Json;
   const id = recipe.identifier;
   const name = typeof body.name === "string" ? body.name : id;
+  const space = [cfg.accountId, org, project].filter(Boolean).join("/");
+  const inProject = (what: string): ApplyOutcome | null =>
+    project ? null : { ok: false, detail: `a ${what} can only be built in a project` };
+  const projectBase = `/orgs/${encodeURIComponent(org)}/projects/${encodeURIComponent(project ?? "")}`;
 
   switch (recipe.kind) {
     case "connector": {
-      const connector = { ...body, orgIdentifier: org };
+      const connector = { ...body, ...where };
       return createOrReplace(
         () => request(token, "POST", "/ng/api/connectors", scoped, { connector }),
         () => request(token, "PUT", "/ng/api/connectors", scoped, { connector }),
       );
     }
     case "variable": {
-      const variable = { ...body, orgIdentifier: org };
+      const variable = { ...body, ...where };
       return createOrReplace(
         () => request(token, "POST", "/ng/api/variables", account, { variable }),
         () => request(token, "PUT", "/ng/api/variables", account, { variable }),
@@ -253,7 +300,7 @@ export async function applyHarness(org: string, recipe: Extract<Recipe, { type: 
       // value in; one that exists already is left alone.
       const secret = {
         ...body,
-        orgIdentifier: org,
+        ...where,
         description: "Created from My Content. The value was not saved: put the right one in before anything uses it.",
         spec: { ...((body.spec as Json) ?? {}), value: NEEDS_VALUE },
       };
@@ -267,8 +314,7 @@ export async function applyHarness(org: string, recipe: Extract<Recipe, { type: 
         name,
         identifier,
         versionLabel,
-        orgIdentifier: org,
-        projectIdentifier: null,
+        ...yamlScope,
       });
       return createOrReplace(
         () => request(token, "POST", "/template/api/templates", { ...scoped, storeType: "INLINE" }, yaml),
@@ -286,14 +332,11 @@ export async function applyHarness(org: string, recipe: Extract<Recipe, { type: 
     case "service": {
       const root = recipe.kind === "environment" ? "environment" : "service";
       const path = recipe.kind === "environment" ? "/ng/api/environmentsV2" : "/ng/api/servicesV2";
-      const yaml =
-        typeof body.yaml === "string"
-          ? rescopeYaml(body.yaml, root, { name, identifier: id, orgIdentifier: org, projectIdentifier: null })
-          : undefined;
+      const yaml = typeof body.yaml === "string" ? rescopeYaml(body.yaml, root, { name, identifier: id, ...yamlScope }) : undefined;
       const payload = {
         identifier: id,
         name,
-        orgIdentifier: org,
+        ...where,
         description: body.description,
         tags: body.tags,
         ...(recipe.kind === "environment" ? { type: body.type ?? "PreProduction" } : {}),
@@ -311,14 +354,13 @@ export async function applyHarness(org: string, recipe: Extract<Recipe, { type: 
       const yaml = rescopeYaml(String(body.yaml), "infrastructureDefinition", {
         name,
         identifier,
-        orgIdentifier: org,
-        projectIdentifier: null,
+        ...yamlScope,
         environmentRef: environment,
       });
       const payload = {
         identifier,
         name,
-        orgIdentifier: org,
+        ...where,
         environmentRef: environment,
         type: body.type,
         deploymentType: body.deploymentType,
@@ -355,13 +397,89 @@ export async function applyHarness(org: string, recipe: Extract<Recipe, { type: 
       const payload = {
         name,
         identifier: String(body.identifier ?? id.split("/").pop()),
-        orgIdentifier: org,
+        ...where,
         filterVisibility: "EveryOne",
         filterProperties: { ...((body.filterProperties as Json) ?? {}), filterType: type },
       };
       return createOrReplace(
         () => request(token, "POST", path, account, payload),
         () => request(token, "PUT", path, account, payload),
+      );
+    }
+    case "pipeline": {
+      const refused = inProject("pipeline");
+      if (refused) return refused;
+      // Raw YAML under a JSON content type, as the template endpoint takes it.
+      const yaml = rescopeYaml(String(body.yaml), "pipeline", { name, identifier: id, ...yamlScope });
+      return createOrReplace(
+        () => request(token, "POST", "/pipeline/api/pipelines/v2", { ...scoped, storeType: "INLINE" }, yaml),
+        () => request(token, "PUT", `/pipeline/api/pipelines/v2/${encodeURIComponent(id)}`, { ...scoped, storeType: "INLINE" }, yaml),
+      );
+    }
+    case "code_repo": {
+      // A repository's files are not saved. One imported from GitHub is imported
+      // again; any other is made empty, for someone to push to.
+      const from = typeof body.description === "string" ? body.description.match(GITHUB_REPO)?.[1] : undefined;
+      if (from) {
+        const already = await importRepo(org, project, id, from);
+        return { ok: true, detail: already ? "already there" : `imported from github.com/${from}` };
+      }
+      const created = await request(token, "POST", "/code/api/v1/repos", scoped, {
+        identifier: id,
+        description: body.description ?? "",
+        default_branch: body.default_branch ?? "main",
+        is_public: body.is_public ?? false,
+        readme: true,
+      });
+      if (ok(created)) return { ok: true, detail: "made empty: its files were not saved" };
+      return isDuplicate(created.status, created.text) ? { ok: true, detail: "already there" } : { ok: false, detail: detailOf(created) };
+    }
+    case "registry": {
+      const payload = { ...body, identifier: id, parentRef: space };
+      return createOrReplace(
+        () => request(token, "POST", "/har/api/v1/registry", { ...account, space_ref: `${space}/+` }, payload),
+        () => request(token, "PUT", `/har/api/v1/registry/${space}/${encodeURIComponent(id)}/+`, account, payload),
+      );
+    }
+    case "iacm_workspace": {
+      const refused = inProject("IaCM workspace");
+      if (refused) return refused;
+      const base = `/iacm/api${projectBase}/workspaces`;
+      const payload = { provider_connector: "", terraform_variables: {}, ...body, identifier: id, name };
+      return createOrReplace(
+        () => request(token, "POST", base, scoped, payload),
+        () => request(token, "PUT", `${base}/${encodeURIComponent(id)}`, scoped, payload),
+      );
+    }
+    case "iacm_variable_set": {
+      const refused = inProject("IaCM variable set");
+      if (refused) return refused;
+      const base = `/iacm/api${projectBase}/variable-set`;
+      const payload = { ...body, identifier: id, name };
+      return createOrReplace(
+        () => request(token, "POST", base, scoped, payload),
+        () => request(token, "PUT", `${base}/${encodeURIComponent(id)}`, scoped, payload),
+      );
+    }
+    case "db_schema": {
+      const refused = inProject("database schema");
+      if (refused) return refused;
+      const base = `/dbops/v1${projectBase}/dbschema`;
+      const payload = { ...body, identifier: id, name };
+      return createOrReplace(
+        () => request(token, "POST", base, scoped, payload),
+        () => request(token, "PUT", `${base}/${encodeURIComponent(id)}`, scoped, payload),
+      );
+    }
+    case "db_instance": {
+      const refused = inProject("database instance");
+      if (refused) return refused;
+      const [schema, identifier] = [id.split("/")[0]!, id.split("/").slice(1).join("/")];
+      const base = `/dbops/v1${projectBase}/dbschema/${encodeURIComponent(schema)}/instance`;
+      const payload = { ...body, identifier, name };
+      return createOrReplace(
+        () => request(token, "POST", base, scoped, payload),
+        () => request(token, "PUT", `${base}/${encodeURIComponent(identifier)}`, scoped, payload),
       );
     }
     default:
@@ -380,10 +498,17 @@ const HARNESS_ORDER = [
   "secret",
   "connector",
   "variable",
+  "code_repo",
+  "registry",
   "template",
   "environment",
   "infrastructure",
   "service",
+  "iacm_variable_set",
+  "iacm_workspace",
+  "db_schema",
+  "db_instance",
+  "pipeline",
   "policy",
   "policy_set",
   "filter",
@@ -405,9 +530,13 @@ export function orderRecipes(recipes: Recipe[]): Recipe[] {
     r !== other &&
     r.type === "harness" &&
     other.type === "harness" &&
-    new RegExp(`(^|[^A-Za-z0-9_])${other.identifier.split("@")[0]!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z0-9_]|$)`).test(
-      text.get(r)!,
-    );
+    new RegExp(
+      `(^|[^A-Za-z0-9_])${other.identifier
+        .split("@")[0]!
+        .split("/")
+        .pop()!
+        .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z0-9_]|$)`,
+    ).test(text.get(r)!);
 
   const ordered: Recipe[] = [];
   while (pending.length) {
@@ -420,12 +549,8 @@ export function orderRecipes(recipes: Recipe[]): Recipe[] {
 /** One recipe into the workshop `ctx` names. The cloud appliers fill placeholders and refuse anything outside the workshop themselves. */
 export async function applyRecipe(ctx: ApplyContext, recipe: Recipe): Promise<ApplyOutcome> {
   switch (recipe.type) {
-    case "harness": {
-      const filled = fillPlaceholders(recipe, ctx.placeholders);
-      const left = unfilled(filled);
-      if (left.length) return { ok: false, detail: `nothing to fill ${left.join(", ")} with` };
-      return applyHarness(ctx.placeholders.org_id, filled);
-    }
+    case "harness":
+      return applyHarnessRecipe(ctx, recipe);
     case "arm_template":
       return applyAzure(ctx, recipe);
     case "cloud_control":
@@ -441,6 +566,43 @@ export async function applyRecipe(ctx: ApplyContext, recipe: Recipe): Promise<Ap
       return applyManifests(conn, manifests);
     }
   }
+}
+
+/**
+ * Where a Harness recipe goes: the org's level, the project it came from
+ * (made first if the new workshop has none by that name), or every attendee's
+ * project when it came from one of theirs.
+ */
+async function applyHarnessRecipe(ctx: ApplyContext, recipe: Extract<Recipe, { type: "harness" }>): Promise<ApplyOutcome> {
+  const org = ctx.placeholders.org_id;
+  let targets: (string | undefined)[] = [undefined];
+  if (recipe.attendees) {
+    targets = (await accountsFor(ctx.run.id)).map(({ email }) => projectIdentifier(email));
+    if (targets.length === 0) return { ok: false, detail: "it belongs in attendees' projects, and this workshop has no attendees yet" };
+  } else if (recipe.project) {
+    targets = [recipe.project];
+    try {
+      await createProject(org, recipe.project, recipe.project, "Created from My Content.");
+    } catch (err) {
+      return { ok: false, detail: `its project ${recipe.project} could not be made: ${err instanceof Error ? err.message : String(err)}` };
+    }
+  }
+
+  const failed: string[] = [];
+  let detail: string | undefined;
+  for (const project of targets) {
+    const filled = fillPlaceholders(recipe, { ...ctx.placeholders, ...(project ? { harness_project_id: project } : {}) });
+    const left = unfilled(filled);
+    const outcome: ApplyOutcome = left.length
+      ? { ok: false, detail: `nothing to fill ${left.join(", ")} with` }
+      : await applyHarness(org, filled, project);
+    if (!outcome.ok) failed.push(targets.length > 1 ? `${project}: ${outcome.detail}` : outcome.detail);
+    else detail ??= outcome.detail;
+  }
+  if (failed.length === 0)
+    return { ok: true, ...(targets.length > 1 ? { detail: `in ${targets.length} attendee projects` } : detail ? { detail } : {}) };
+  if (targets.length === 1) return { ok: false, detail: failed[0]! };
+  return { ok: false, detail: `${failed.length} of ${targets.length} attendee projects failed: ${failed.slice(0, 3).join("; ")}` };
 }
 
 /** Which cloud a recipe needs, or null for Harness. */

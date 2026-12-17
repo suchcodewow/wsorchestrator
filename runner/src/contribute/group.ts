@@ -38,7 +38,7 @@ The workshop has a Harness organization (connectors, templates, environments, in
 
 Do three things.
 
-1. Drop noise. A difference is noise when it exists only because names, identifiers, regions, account or project ids, generated suffixes, timestamps, counters or default values differ, or because the platform rewrote a field on its own, and not because a person changed what the thing does. Placeholders like {{org_id}} or {{project_id}} stand for the workshop's own names and are never a change. A copy of the same thing made for one attendee is noise too. When in doubt, keep it: a person can ignore a card, but cannot recover one you dropped.
+1. Drop noise. A difference is noise when it exists only because names, identifiers, regions, account or project ids, generated suffixes, timestamps, counters or default values differ, or because the platform rewrote a field on its own, and not because a person changed what the thing does. Placeholders like {{org_id}} or {{project_id}} stand for the workshop's own names and are never a change. A copy of the same thing made for one attendee is noise too. Content inside a Harness project (an item with a project) was chosen to be read and is never noise for being in an attendee's project; the same item, made the same way in several projects, goes on one card. When in doubt, keep it: a person can ignore a card, but cannot recover one you dropped.
 
 2. Group chains into cards. A card is one change a person would describe in one sentence. Put items that only make sense together on one card: a new stage template with the step templates written for it, a deployment with its service and config map, a resource with the role assignment made for it. Each card names its primary item, the one the change is about. When an item that existed at the start (an official item) changed because something was added inside it, such as a step added to an official stage template, the card's primary item is that changed item and official_parent names it, so the page can show the official part greyed out with the addition under it.
 
@@ -110,6 +110,7 @@ export function promptFor(changes: RawChange[], context: { workshop: string; bas
       kind: c.kind,
       name: c.name,
       ...(c.group ? { inside: c.group } : {}),
+      ...(c.project ? { project: c.project } : {}),
       change: c.type,
       ...(c.before !== undefined ? { before: clip(c.before) } : {}),
       ...(c.after !== undefined ? { after: clip(c.after) } : {}),
@@ -121,6 +122,7 @@ export function promptFor(changes: RawChange[], context: { workshop: string; bas
       source: c.source,
       kind: c.kind,
       name: c.name,
+      ...(c.project ? { project: c.project } : {}),
       change: c.type,
       note: "configuration left out for length",
     });
