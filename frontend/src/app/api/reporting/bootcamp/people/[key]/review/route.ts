@@ -27,6 +27,7 @@ export const PUT = audited(async function PUT(req: Request, { params }: { params
       entranceExam: parsed.data.entranceExam,
       exitExam: parsed.data.exitExam,
       examAverage: review.examAverage,
+      pgPoints: parsed.data.pgPoints,
     },
   });
   return NextResponse.json({ ok: true, review });

@@ -21,6 +21,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import {
   BOOTCAMP_EXAM,
+  BOOTCAMP_PG,
   BOOTCAMP_SCORE,
   EVALS_ASSESSMENT_LIMITS,
   EVALS_SETTINGS_KEYS,
@@ -65,15 +66,21 @@ import {
   type PersonDiagnostic,
 } from "@/lib/reporting/person-training";
 import {
+  CLASS_WEIGHTS,
   NOT_ATTENDED,
   RELEASE_STAGES,
+  countsPg,
   examAverage,
-  examScore,
   isReleaseStage,
+  isScoreMode,
+  pgPending,
   releasesLast,
+  unweightedScore,
+  weightedScore,
   type BootcampLevel,
   type ClassSummary,
   type ReleaseStage,
+  type ScoreMode,
 } from "@/lib/reporting/bootcamp-values";
 import { canUseEvals, type Access } from "@/lib/roles";
 
@@ -153,7 +160,7 @@ export async function bootcampScores(
   filter: { bootcamps: number; stage?: ReleaseStage | null; minScore?: number | null; maxScore?: number | null },
 ): Promise<{ bootcampStarts: string[]; rows: ClassScoreRow[]; more: boolean }> {
   const n = Math.max(1, Math.min(SCORES_MAX_BOOTCAMPS, Math.floor(filter.bootcamps)));
-  const average = classScore(sql`p.bootcamp_id`, sql`p.email`, sql`p.stage`).average;
+  const average = classScore(sql`p.bootcamp_id`, sql`p.email`, sql`p.stage`, trackOfEmail(sql`p.email`)).average;
   const whole = sql`round(sc.average::numeric)::int`;
   const { rows: recent } = await db.execute<{ day: string }>(sql`
     select distinct p.bootcamp_id, p.day::text as day from ${pastRecords(reader)} p order by day desc limit ${n}`);
@@ -220,20 +227,68 @@ export const keyOf = (email: SQL) => sql`coalesce(
 
 const ATTENDED_INT = sql`bool_or(r.stage = 'intermediate')`;
 
+const weight = (n: number) => sql.raw(String(n));
+
+/** `email`'s track as eVals assesses them, from their employee row; null for someone HiBob does not send. */
+const trackOfEmail = (email: SQL) =>
+  sql`(select ${assessedTrackOf("n")} from ${employees} n where n.email = ${email} order by n.active desc, n.id limit 1)`;
+
 /**
- * The scored assessments of `email` in `stage` at `bootcamp`, and their mean
- * to one decimal place, both exams counting as one more once both are in:
- * the same score the current cohort shows.
+ * `email`'s class in `stage` at `bootcamp`, on `track`: how many of its
+ * assessments are scored, its score as `mode` asks (`weightedScore` or
+ * `unweightedScore`, worked out the same way here), and its Participation
+ * score. Participation is shown apart and is in neither score. A part not in
+ * yet is left out and the rest weighed up to fill its place, so the two
+ * agree with the person's card, which the unit tests keep true.
  */
-function classScore(bootcamp: SQL, email: SQL, stage: SQL): { scored: SQL; average: SQL } {
-  const scoredIn = sql`from ${evalsSubmissions} s join ${evalsAssessments} a on a.id = s.assessment_id
+function classScore(
+  bootcamp: SQL,
+  email: SQL,
+  stage: SQL,
+  track: SQL,
+  mode: ScoreMode = "weighted",
+): { scored: SQL; average: SQL; participation: SQL; pgPending: SQL } {
+  const submitted = sql`from ${evalsSubmissions} s join ${evalsAssessments} a on a.id = s.assessment_id
     where s.bootcamp_id = ${bootcamp} and s.attendee_email = ${email} and a.stage = ${stage}`;
-  const examIn = sql`(select ${EXAM_SCORE_SQL} from ${bootcampClassReviews} r
-    where r.bootcamp_id = ${bootcamp} and r.attendee_email = ${email} and r.stage = ${stage})`;
+  const assessed = sql`${submitted} and a.built_in is null and s.average_score is not null`;
+  const review = sql`from ${bootcampClassReviews} r
+    where r.bootcamp_id = ${bootcamp} and r.attendee_email = ${email} and r.stage = ${stage}`;
+  const { withPg, withoutPg } = CLASS_WEIGHTS;
+  const inputs = sql`select (select sum(s.average_score * a.weight) / sum(a.weight) ${assessed}) as a_mean,
+         (select sum(s.average_score) ${assessed}) as a_sum,
+         (select count(*) ${assessed}) as a_n,
+         (select r.entrance_exam ${review}) as entrance_pct,
+         (select r.exit_exam ${review}) as exit_pct,
+         (select r.pg_points ${review}) as points,
+         (select max(t.pg_points) from ${bootcampClassReviews} t where t.bootcamp_id = ${bootcamp} and t.stage = 'bootcamp') as top,
+         coalesce((select b.btc_released_at is not null from ${bootcamps} b where b.id = ${bootcamp}), false) as final,
+         coalesce(${stage} = 'bootcamp' and (${track} = 'sales' or (select r.pg_points ${review}) is not null), false) as with_pg`;
+  // The parts on the 1 to 4 scale: an exam percentage over 25, PG points as a share of the top times 4.
+  // PG: its share of the top; blank, it is 0 once the class is released and pending (left out) until then.
+  const parts = sql`select q.a_mean, q.a_sum, q.a_n, q.entrance_pct / 25 as entrance, q.exit_pct / 25 as exit_,
+         (case when q.with_pg and q.points is not null and q.top > 0 then q.points / q.top * 4
+               when q.with_pg and q.points is null and q.final then 0 end) as pg,
+         (case when q.with_pg then ${weight(withPg.assessments)} else ${weight(withoutPg.assessments)} end) as wa,
+         (case when q.with_pg then ${weight(withPg.entrance)} else ${weight(withoutPg.entrance)} end) as we,
+         (case when q.with_pg then ${weight(withPg.exit)} else ${weight(withoutPg.exit)} end) as wx,
+         (case when q.with_pg then ${weight(withPg.pg)} else ${weight(withoutPg.pg)} end) as wp
+      from (${inputs}) q`;
+  const weighted = sql`(select (case when o.w = 0 then null else round((o.s / o.w)::numeric, 2)::float8 end)
+    from (select coalesce(p.a_mean * p.wa, 0) + coalesce(p.entrance * p.we, 0) + coalesce(p.exit_ * p.wx, 0) + coalesce(p.pg * p.wp, 0) as s,
+                 (case when p.a_mean is null then 0 else p.wa end) + (case when p.entrance is null then 0 else p.we end)
+                   + (case when p.exit_ is null then 0 else p.wx end) + (case when p.pg is null then 0 else p.wp end) as w
+            from (${parts}) p) o)`;
+  const unweighted = sql`(select (case when o.n = 0 then null else round((o.s / o.n)::numeric, 2)::float8 end)
+    from (select coalesce(p.a_sum, 0) + coalesce(p.entrance, 0) + coalesce(p.exit_, 0) + coalesce(p.pg, 0) as s,
+                 coalesce(p.a_n, 0) + (case when p.entrance is null then 0 else 1 end) + (case when p.exit_ is null then 0 else 1 end)
+                   + (case when p.pg is null then 0 else 1 end) as n
+            from (${parts}) p) o)`;
   return {
-    scored: sql`(select count(s.average_score)::int ${scoredIn})`,
-    average: sql`(select round(avg(x.score)::numeric, 1)::float8
-      from (select s.average_score as score ${scoredIn} union all select ${examIn}) x)`,
+    scored: sql`(select count(s.average_score)::int ${assessed})`,
+    average: mode === "weighted" ? weighted : unweighted,
+    participation: sql`(select max(s.average_score) ${submitted} and a.built_in = 'participation')`,
+    // A rep who should have PG has none yet and the class is not released.
+    pgPending: sql`(select q.with_pg and q.points is null and not q.final from (${inputs}) q)`,
   };
 }
 
@@ -277,11 +332,20 @@ export async function graduatesBootcamp(): Promise<GraduatesBootcamp | null> {
  * day, name, key, whether they are still here, and their score in that level
  * at the newest bootcamp they had it.
  */
-function people(reader: BootcampReader): SQL {
-  const btc = classScore(sql`g.btc_id`, sql`g.email`, sql`'bootcamp'`);
-  const int = classScore(sql`g.int_id`, sql`g.email`, sql`'intermediate'`);
+function people(reader: BootcampReader, mode: ScoreMode = "weighted"): SQL {
+  const btc = classScore(sql`g.btc_id`, sql`g.email`, sql`'bootcamp'`, sql`g.track`, mode);
+  const int = classScore(sql`g.int_id`, sql`g.email`, sql`'intermediate'`, sql`g.track`, mode);
+  // The Participation of the class they are shown at: their furthest.
+  const part = classScore(sql`(case g.level when 'intermediate' then g.int_id else g.btc_id end)`, sql`g.email`, sql`g.level`, sql`g.track`, mode);
+  const pending = sql`coalesce(${btc.pgPending}, false)`;
+  // A graduate's place among those who graduated from the same class on the same track.
+  const shown = sql`(case h.graduated when 'intermediate' then h.int_average else h.btc_average end)`;
   return sql`(
-    select g.*, ${btc.average} as btc_average, ${int.average} as int_average
+    select h.*, (case when h.graduated is null or ${shown} is null or (h.graduated = 'bootcamp' and h.btc_pg_pending) then null
+                 else rank() over (partition by h.graduated, h.track order by ${shown} desc nulls last) end)::int as place
+      from (
+    select g.*, ${btc.average} as btc_average, ${int.average} as int_average, ${part.participation} as participation,
+           ${pending} as btc_pg_pending
       from (
         select r.email,
                (case when ${ATTENDED_INT} then 'intermediate' else 'bootcamp' end) as level,
@@ -300,6 +364,7 @@ function people(reader: BootcampReader): SQL {
          where ${inReach(reader, sql`r.email`)}
          group by r.email
       ) g
+      ) h
   )`;
 }
 
@@ -311,6 +376,8 @@ const RECORD_SORT_COLUMNS: Record<BootcampRecordSort, SQL> = {
   level: sql`p.rank`,
   bootcampScore: sql`p.btc_average`,
   intermediateScore: sql`p.int_average`,
+  participation: sql`p.participation`,
+  rank: sql`p.place`,
 };
 
 export type BootcampRecordRow = {
@@ -326,6 +393,18 @@ export type BootcampRecordRow = {
   bootcampScore: number | null;
   /** Their Intermediate score likewise; null before they have attended it or with none. */
   intermediateScore: number | null;
+  /** Their Participation score in the class shown (their furthest), from 1 to 4, in neither score; null before it is scored. */
+  participation: number | null;
+  /** Their track as eVals assesses them, which their rank is among; null for someone HiBob no longer sends. */
+  track: TrackFilter | null;
+  /** A Sales rep with no PG points yet in a Bootcamp class not released: their Bootcamp score is provisional and they are not ranked. */
+  pgPending: boolean;
+  /**
+   * Their place among those who graduated from the same class on the same
+   * track, or among the class still being judged on its track, by the score
+   * shown, from 1; ties share a place. Null for anyone else, and with no score.
+   */
+  rank: number | null;
   /** Who has opened their card, newest first, at most `VIEWERS_SHOWN`; none until the reader has. */
   viewers: CardViewer[];
   viewerCount: number;
@@ -360,6 +439,7 @@ export async function listBootcampRecords(
   status: HistoryStatus | null = null,
   track: TrackFilter | null = null,
   scope: RecordScope = {},
+  mode: ScoreMode = "weighted",
 ): Promise<Page<BootcampRecordRow>> {
   const { limit, offset } = pageWindow(query.page);
   const where = and(
@@ -375,9 +455,10 @@ export async function listBootcampRecords(
   const { rows } = await db.execute<BootcampRecordRow>(sql`
     with cls as (${await classMembersSql(inClass)})
     select p.key, p.email, p.full_name as "fullName", p.level, p.date, p.active, p.btc_average as "bootcampScore", p.int_average as "intermediateScore",
+           p.participation, p.track, p.btc_pg_pending as "pgPending", ${reader.all ? sql`p.place` : sql`null::int`} as rank,
            ${viewersOf(reader, sql`p.email`)} as viewers, ${viewerCountOf(reader, sql`p.email`)} as "viewerCount",
            p.graduated, (select c.stage from cls c where c.email = p.email limit 1) as "inClass"
-      from ${people(reader)} p
+      from ${people(reader, mode)} p
      where ${where}
      order by ${sql.join(order, sql`, `)}
      limit ${limit} offset ${offset}`);
@@ -520,10 +601,18 @@ export type CohortRow = {
   email: string;
   fullName: string | null;
   stage: ReleaseStage;
-  /** Assessments they have a submission for at this bootcamp, in their stage. */
+  /** Assessments they have a scored submission for at this bootcamp, in their stage, Participation left out. */
   scored: number;
-  /** The mean of those submissions' averages, to one decimal place; null with none. */
+  /** Their score, as the mode shown asks (`weightedScore` or `unweightedScore`), to two decimal places; null with nothing in. */
   averageScore: number | null;
+  /** Their Participation score, from 1 to 4, in neither score; null before it is scored. */
+  participation: number | null;
+  /** Their track as eVals assesses them. */
+  track: TrackFilter | null;
+  /** As on `BootcampRecordRow`: PG still to come, so the score is provisional and they are not ranked. */
+  pgPending: boolean;
+  /** Their place among the cohort's class on their track by that score, from 1; ties share a place; null with no score. */
+  rank: number | null;
   /** The bootcamp's start date, which is the day of both its classes. */
   date: string;
   /** Who has opened their card, newest first, at most `VIEWERS_SHOWN`; none until the reader has. */
@@ -537,6 +626,8 @@ const COHORT_SORT_COLUMNS: Record<BootcampCohortSort, SQL> = {
   fullName: sql`lower(m.full_name)`,
   stage: sql`m.stage`,
   averageScore: sql`m.average`,
+  participation: sql`m.participation`,
+  rank: sql`m.rank`,
   // Every member shares the day, so this falls back to name order.
   date: sql`1`,
 };
@@ -576,14 +667,25 @@ export async function cohortEmails(bootcamp: { id: string; startDate: string }, 
 }
 
 /** The cohort in reach of the reader, one row per member, with their score: `listCohort` and `cohortCounts` read it. */
-async function cohortMembers(reader: BootcampReader, bootcamp: CohortBootcamp, stages: ReleaseStage[]): Promise<SQL> {
-  const score = classScore(sql`${bootcamp.id}::uuid`, sql`c.email`, sql`c.stage`);
+async function cohortMembers(
+  reader: BootcampReader,
+  bootcamp: CohortBootcamp,
+  stages: ReleaseStage[],
+  mode: ScoreMode = "weighted",
+): Promise<SQL> {
+  const score = classScore(sql`${bootcamp.id}::uuid`, sql`c.email`, sql`c.stage`, sql`c.track`, mode);
   return sql`
-    with cohort as (${await cohortSql(bootcamp, stages)})
-    select c.email, c.stage, c.track, ${nameOf(sql`c.email`)} as full_name, ${keyOf(sql`c.email`)} as key,
-           ${score.scored} as scored, ${score.average} as average
-      from cohort c
-     where ${inReach(reader, sql`c.email`)}`;
+    with cohort as (${await cohortSql(bootcamp, stages)}),
+    scored as (
+      select c.email, c.stage, c.track, ${nameOf(sql`c.email`)} as full_name, ${keyOf(sql`c.email`)} as key,
+             ${score.scored} as scored, ${score.average} as average, ${score.participation} as participation,
+             coalesce(${score.pgPending}, false) as pg_pending
+        from cohort c
+       where ${inReach(reader, sql`c.email`)}
+    )
+    select s.*, (case when s.average is null or s.pg_pending then null
+                 else rank() over (partition by s.stage, s.track order by s.average desc nulls last) end)::int as rank
+      from scored s`;
 }
 
 /**
@@ -597,17 +699,18 @@ export async function listCohort(
   query: ListQuery<BootcampCohortSort>,
   stage: ReleaseStage | null = null,
   track: TrackFilter | null = null,
+  mode: ScoreMode = "weighted",
 ): Promise<Page<CohortRow>> {
   const stages = classStages(reader, bootcamp).filter((s) => !stage || s === stage);
   if (stages.length === 0) return toPage([], query.page);
   const { limit, offset } = pageWindow(query.page);
   const order = orderFor(COHORT_SORT_COLUMNS[query.sort], query.dir, sql`lower(m.full_name) asc nulls last`, sql`m.email`);
   const { rows } = await db.execute<CohortRow>(sql`
-    select m.key, m.email, m.full_name as "fullName", m.stage, m.scored, m.average as "averageScore",
+    select m.key, m.email, m.full_name as "fullName", m.stage, m.scored, m.average as "averageScore", m.participation, m.track, m.pg_pending as "pgPending", m.rank,
            ${bootcamp.startDate}::text as date,
            ${viewersOf(reader, sql`m.email`)} as viewers, ${viewerCountOf(reader, sql`m.email`)} as "viewerCount",
            ${graduatedIn(sql`m.email`)} as graduated
-      from (${await cohortMembers(reader, bootcamp, stages)}) m
+      from (${await cohortMembers(reader, bootcamp, stages, mode)}) m
      where ${and(sql`true`, searchAny(query.q, [sql`m.full_name`, sql`m.email`]), track ? sql`m.track = ${track}` : undefined)}
      order by ${sql.join(order, sql`, `)}
      limit ${limit} offset ${offset}`);
@@ -643,6 +746,8 @@ export type LiveSessionsFilters = {
   status: HistoryStatus | null;
   track: TrackFilter | null;
   stage: ReleaseStage | null;
+  /** Which of a class's two scores the table shows and ranks by. */
+  mode: ScoreMode;
 };
 
 /**
@@ -661,12 +766,29 @@ export function liveSessionsFilters(context: LiveSessionsContext, get: (name: st
   const stage = get("stage");
   const status = get("status");
   const track = get("track");
+  const weights = get("weights");
   return {
+    mode: isScoreMode(weights) ? weights : "weighted",
     show,
     status: show === "all" && isHistoryStatus(status) ? status : null,
     track: isTrackFilter(track) ? track : null,
     stage: isReleaseStage(stage) && held.includes(stage) ? stage : null,
   };
+}
+
+/**
+ * The query Live Sessions' table is read with: `query` as asked, except that a
+ * viewer opens a class or its graduates ranked, best first, until they sort
+ * otherwise. Shared with the person's page, so Previous and Next step through
+ * the table in the order it shows.
+ */
+export function rankedByDefault(
+  reader: BootcampReader,
+  filters: LiveSessionsFilters,
+  query: ListQuery<BootcampRecordSort>,
+  askedSort: unknown,
+): ListQuery<BootcampRecordSort> {
+  return reader.all && filters.show !== "all" && !askedSort ? { ...query, sort: "rank", dir: "asc" } : query;
 }
 
 /** A History sort as the class's own: its stage is the level shown. */
@@ -676,6 +798,8 @@ const COHORT_SORT_FOR: Record<BootcampRecordSort, BootcampCohortSort> = {
   level: "stage",
   bootcampScore: "averageScore",
   intermediateScore: "averageScore",
+  participation: "participation",
+  rank: "rank",
 };
 
 /**
@@ -691,6 +815,8 @@ export async function listLiveSessions(
   filters: LiveSessionsFilters,
   query: ListQuery<BootcampRecordSort>,
 ): Promise<Page<BootcampRecordRow>> {
+  // Only an Assessments Viewer compares the two scores, and sees where people rank.
+  const mode: ScoreMode = reader.all ? filters.mode : "weighted";
   if (filters.show === "class" && context.class) {
     const page = await listCohort(
       reader,
@@ -698,6 +824,7 @@ export async function listLiveSessions(
       { ...query, sort: COHORT_SORT_FOR[query.sort] },
       filters.stage,
       filters.track,
+      mode,
     );
     return {
       ...page,
@@ -712,25 +839,25 @@ export async function listLiveSessions(
         level: m.stage,
         active: true,
         inClass: m.stage,
+        participation: m.participation,
+        track: m.track,
+        pgPending: m.pgPending,
+        rank: reader.all ? m.rank : null,
         // A class's members show their score in that class only.
         bootcampScore: m.stage === "bootcamp" ? m.averageScore : null,
         intermediateScore: m.stage === "intermediate" ? m.averageScore : null,
       })),
     };
   }
-  return listBootcampRecords(reader, query, filters.status, filters.track, {
-    graduates: filters.show === "graduates",
-    stage: filters.stage,
-    inClass: context.class,
-  });
+  return listBootcampRecords(
+    reader,
+    query,
+    filters.status,
+    filters.track,
+    { graduates: filters.show === "graduates", stage: filters.stage, inClass: context.class },
+    mode,
+  );
 }
-
-/** `examScore` of the mean of `r`'s exams, or null until both are in. */
-const EXAM_SCORE_SQL = sql`(case when r.entrance_exam is null or r.exit_exam is null then null
-  when round(((r.entrance_exam + r.exit_exam) / 2)::numeric, 1) >= 96 then 4
-  when round(((r.entrance_exam + r.exit_exam) / 2)::numeric, 1) >= 88 then 3
-  when round(((r.entrance_exam + r.exit_exam) / 2)::numeric, 1) >= 80 then 2
-  else 1 end)::float8`;
 
 export type ReleaseError = "no_bootcamp" | "no_intermediate" | "unscored" | "no_exit_exam" | "no_feedback";
 
@@ -967,6 +1094,8 @@ export type PersonSubmission = {
   assessmentName: string;
   /** Set on the app's own assessment, Participation, whose score comes from marks. */
   builtIn: EvalsBuiltInAssessment | null;
+  /** Its weight in the weighted score, against the class's other assessments. */
+  weight: number;
   /** Null on a Participation assessment before Generate. */
   averageScore: number | null;
   positiveFeedback: string;
@@ -990,6 +1119,10 @@ export type PersonReview = {
   otherNotes: string;
   entranceExam: number | null;
   exitExam: number | null;
+  /** A Bootcamp Sales rep's Pipeline Generation points; null until entered. */
+  pgPoints: number | null;
+  /** The most PG points anyone has at that bootcamp's Bootcamp class, which theirs count against; null with none. */
+  topPg: number | null;
   /** Also the version an edit must name. */
   updatedAt: Date;
 };
@@ -999,6 +1132,8 @@ export type BootcampPerson = {
   email: string;
   /** As HiBob last sent them; null for someone it no longer sends, or never did. */
   employee: PersonEmployee | null;
+  /** Their track as eVals assesses them, which decides whether PG counts; null without one. */
+  track: TrackFilter | null;
   /** BTC and INT as a manager sees them. */
   classes: Record<ReleaseStage, ClassSummary>;
   /**
@@ -1035,6 +1170,7 @@ export async function getBootcampPerson(reader: BootcampReader, key: string): Pr
         reportsToEmail: employees.reportsToEmail,
         startDate: employees.startDate,
         track: employees.track,
+        assessedTrack: assessedTrackOf(),
       })
       .from(employees)
       .where(and(eq(employees.email, email), eq(employees.active, true)))
@@ -1047,6 +1183,7 @@ export async function getBootcampPerson(reader: BootcampReader, key: string): Pr
         stage: evalsAssessments.stage,
         assessmentName: s.assessmentName,
         builtIn: evalsAssessments.builtIn,
+        weight: evalsAssessments.weight,
         averageScore: s.averageScore,
         positiveFeedback: s.positiveFeedback,
         constructiveFeedback: s.constructiveFeedback,
@@ -1071,6 +1208,8 @@ export async function getBootcampPerson(reader: BootcampReader, key: string): Pr
         otherNotes: r.otherNotes,
         entranceExam: r.entranceExam,
         exitExam: r.exitExam,
+        pgPoints: r.pgPoints,
+        topPg: sql<number | null>`(select max(t.pg_points) from ${bootcampClassReviews} t where t.bootcamp_id = ${r.bootcampId} and t.stage = 'bootcamp')`,
         updatedAt: r.updatedAt,
       })
       .from(r)
@@ -1081,9 +1220,10 @@ export async function getBootcampPerson(reader: BootcampReader, key: string): Pr
   // A review belongs to a class they were assessed in, so it is seen where its submissions are.
   const reviews = reviewed.filter((x) => visible.some((v) => v.bootcamp.id === x.bootcampId && v.stage === x.stage));
 
+  const track = isTrackFilter(employee?.assessedTrack) ? employee.assessedTrack : null;
   const classes = {
-    bootcamp: classFor("bootcamp", visible, reviews),
-    intermediate: classFor("intermediate", visible, reviews),
+    bootcamp: classFor("bootcamp", track, visible, reviews),
+    intermediate: classFor("intermediate", track, visible, reviews),
   };
   // Not released in classes, so every reader who may see the person sees them.
   const userId = await userIdOf(email);
@@ -1093,7 +1233,8 @@ export async function getBootcampPerson(reader: BootcampReader, key: string): Pr
     userId && shown.diagnostic ? getPersonDiagnostic(userId) : null,
     userId && shown.coachCanary ? getPersonCoachCanary(userId) : null,
   ]);
-  if (!reader.all) return { key, email, employee: employee ?? null, classes, records: null, diagnostic, coachCanary };
+  const shownEmployee = employee ? withoutAssessedTrack(employee) : null;
+  if (!reader.all) return { key, email, employee: shownEmployee, track, classes, records: null, diagnostic, coachCanary };
 
   const ids = visible.map((x) => x.id);
   const scores =
@@ -1121,7 +1262,8 @@ export async function getBootcampPerson(reader: BootcampReader, key: string): Pr
   return {
     key,
     email,
-    employee: employee ?? null,
+    employee: shownEmployee,
+    track,
     classes,
     records: { submissions: visible.map((x) => ({ ...x, scores: scoresOf.get(x.id) ?? [] })), reviews },
     diagnostic,
@@ -1129,20 +1271,39 @@ export async function getBootcampPerson(reader: BootcampReader, key: string): Pr
   };
 }
 
+/** `employee` as the person's page shows it, without the track only the scores use. */
+function withoutAssessedTrack(employee: PersonEmployee & { assessedTrack: unknown }): PersonEmployee {
+  return {
+    fullName: employee.fullName,
+    title: employee.title,
+    department: employee.department,
+    site: employee.site,
+    reportsToName: employee.reportsToName,
+    reportsToEmail: employee.reportsToEmail,
+    startDate: employee.startDate,
+    track: employee.track,
+  };
+}
+
 /**
  * One class as a manager sees it: the newest bootcamp they were scored at in
- * it, with its review. Both exams in, their average counts as one more
- * exercise towards the overall score.
+ * it, with its review, scored by `weightedScore` and `unweightedScore` on
+ * `track` as the lists score it. Participation is shown on its own and is in
+ * neither score.
  */
 function classFor(
   stage: ReleaseStage,
+  track: TrackFilter | null,
   submitted: {
     bootcamp: { id: string; startDate: string };
     stage: ReleaseStage;
     assessmentName: string;
+    builtIn: EvalsBuiltInAssessment | null;
+    weight: number;
     averageScore: number | null;
     positiveFeedback: string;
     constructiveFeedback: string;
+    released: boolean;
   }[],
   reviews: PersonReview[],
 ): ClassSummary {
@@ -1150,22 +1311,37 @@ function classFor(
   // Newest bootcamp first, as fetched.
   const newest = inStage[0]?.bootcamp;
   if (!newest) return NOT_ATTENDED;
-  const scored = inStage.flatMap((x) =>
-    x.bootcamp.id === newest.id && x.averageScore !== null
-      ? [{ name: x.assessmentName, score: x.averageScore, feedback: feedbackShown(x.averageScore, x) }]
-      : [],
-  );
+  const atNewest = inStage.filter((x) => x.bootcamp.id === newest.id);
+  const counted = atNewest.filter((x) => x.builtIn === null && x.averageScore !== null);
+  const scored = counted.map((x) => ({ name: x.assessmentName, score: x.averageScore!, feedback: feedbackShown(x.averageScore!, x) }));
   const review = reviews.find((x) => x.bootcampId === newest.id && x.stage === stage);
-  const exams = review ? examAverage(review.entranceExam, review.exitExam) : null;
-  const counted = [...scored.map((x) => x.score), ...(exams === null ? [] : [examScore(exams)])];
+  const pgPoints = review?.pgPoints ?? null;
+  const withPg = countsPg(stage, track, pgPoints);
+  const topPg = review?.topPg ?? null;
+  const parts = {
+    assessments: counted.map((x) => ({ score: x.averageScore!, weight: x.weight })),
+    entrance: review?.entranceExam ?? null,
+    exit: review?.exitExam ?? null,
+    pgPoints,
+    topPg,
+    withPg,
+    // A class's scores are final once it is released.
+    final: atNewest.some((x) => x.released),
+  };
   return {
     date: newest.startDate,
-    score: averageScore(counted),
+    score: weightedScore(parts),
+    unweightedScore: unweightedScore(parts),
+    participation: atNewest.find((x) => x.builtIn === "participation")?.averageScore ?? null,
+    entranceExam: review?.entranceExam ?? null,
+    exitExam: review?.exitExam ?? null,
+    pg: withPg && pgPoints !== null ? { points: pgPoints, share: topPg ? Math.round((pgPoints / topPg) * 10000) / 100 : null } : null,
+    pgPending: pgPending(parts),
     exercises: scored,
     positiveFeedback: review?.positiveFeedback ?? "",
     constructiveFeedback: review?.constructiveFeedback ?? "",
     otherNotes: review?.otherNotes ?? "",
-    examAverage: exams,
+    examAverage: review ? examAverage(review.entranceExam, review.exitExam) : null,
   };
 }
 
@@ -1314,6 +1490,15 @@ const examSchema = z
   })
   .nullable();
 
+const pgSchema = z
+  .number()
+  .min(BOOTCAMP_PG.min)
+  .max(BOOTCAMP_PG.max)
+  .refine((n) => Number(n.toFixed(BOOTCAMP_PG.decimals)) === n, {
+    message: `at most ${BOOTCAMP_PG.decimals} decimal place`,
+  })
+  .nullable();
+
 /**
  * An administrator's overall view of someone in one class at one bootcamp:
  * the overall feedback their manager reads, and both exams as percentages,
@@ -1327,6 +1512,7 @@ export const classReviewSchema = z.object({
   otherNotes: z.string().trim().max(L.feedback).default(""),
   entranceExam: examSchema.default(null),
   exitExam: examSchema.default(null),
+  pgPoints: pgSchema.default(null),
   /** The `updatedAt` of the version this replaces; null for the first. */
   revises: z.string().datetime({ offset: true }).nullable(),
 });
@@ -1380,6 +1566,7 @@ export async function saveClassReview(
       otherNotes: input.otherNotes,
       entranceExam: input.entranceExam,
       exitExam: input.exitExam,
+      pgPoints: input.pgPoints,
       updatedBy: actorId,
       updatedAt: now,
     };

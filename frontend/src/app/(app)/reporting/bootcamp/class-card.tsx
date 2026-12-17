@@ -51,7 +51,7 @@ export function ClassCard({
   /** Starts closed, showing only the class, its overall score and its day; opened, it shows the rest. */
   collapsible?: boolean;
 }) {
-  const { date, exercises, examAverage } = summary;
+  const { date, exercises, examAverage, participation } = summary;
   const shown = (n: number | null) => (whole && n !== null ? Math.round(n) : n);
   const score = shown(summary.score);
   const [open, setOpen] = useState(!collapsible);
@@ -117,9 +117,28 @@ export function ClassCard({
 
           <FeedbackPanel label="Overall Positive Feedback" text={summary.positiveFeedback} />
           <FeedbackPanel label="Overall Constructive Feedback" text={summary.constructiveFeedback} />
-          <div className="flex items-baseline gap-2 text-sm">
-            <span className="text-muted-foreground">Average exam score</span>
-            <span className="tabular-nums">{examAverage === null ? "—" : `${Math.round(examAverage)}%`}</span>
+          <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1 text-sm">
+            <span>
+              <span className="text-muted-foreground">Entrance exam</span>{" "}
+              <span className="tabular-nums">{summary.entranceExam === null ? "—" : `${Math.round(summary.entranceExam)}%`}</span>
+            </span>
+            <span>
+              <span className="text-muted-foreground">Exit exam</span>{" "}
+              <span className="tabular-nums">{summary.exitExam === null ? "—" : `${Math.round(summary.exitExam)}%`}</span>
+            </span>
+            <span>
+              <span className="text-muted-foreground">Average</span>{" "}
+              <span className="tabular-nums">{examAverage === null ? "—" : `${Math.round(examAverage)}%`}</span>
+            </span>
+            {summary.pg && (
+              <span>
+                <span className="text-muted-foreground">Pipeline Generation</span>{" "}
+                <span className="tabular-nums">
+                  {summary.pg.points} {summary.pg.points === 1 ? "point" : "points"}
+                  {summary.pg.share !== null && <span className="text-muted-foreground"> · {Math.round(summary.pg.share)}% of the top</span>}
+                </span>
+              </span>
+            )}
           </div>
           {summary.otherNotes && <FeedbackPanel label="Other Notes" text={summary.otherNotes} />}
 
@@ -144,6 +163,17 @@ export function ClassCard({
               </ul>
             </div>
           )}
+
+          <div className="space-y-1.5 border-t pt-3">
+            <h3 className="text-xs text-muted-foreground">Participation · not part of the overall score</h3>
+            <div className={cn("space-y-1", SCORE_COLUMN)}>
+              <div className="flex items-baseline justify-between gap-4 text-sm">
+                <span>Participation</span>
+                <span className="tabular-nums">{participation === null ? "—" : formatWholeScore(shown(participation))}</span>
+              </div>
+              <ScoreBar score={shown(participation)} thin />
+            </div>
+          </div>
         </div>
       )}
     </section>

@@ -78,6 +78,7 @@ export function AssessmentsView({
                     {label}
                   </SortHeader>
                 ))}
+                <PlainHeader>Weight</PlainHeader>
                 <PlainHeader>Criteria</PlainHeader>
                 <PlainHeader>Scored</PlainHeader>
                 <SortHeader column="updatedAt" {...sortProps}>
@@ -88,7 +89,7 @@ export function AssessmentsView({
             <tbody>
               {page.rows.length === 0 && (
                 <tr>
-                  <td colSpan={COLUMNS.length + 3} className="px-5 py-8 text-center text-muted-foreground">
+                  <td colSpan={COLUMNS.length + 4} className="px-5 py-8 text-center text-muted-foreground">
                     {query.q ? "No assessments match that search." : "No assessments yet."}
                   </td>
                 </tr>
@@ -105,6 +106,7 @@ export function AssessmentsView({
                   <td className="px-5 py-3">
                     <Badge variant={a.active ? "default" : "secondary"}>{a.active ? "Active" : "Inactive"}</Badge>
                   </td>
+                  <td className="px-5 py-3 text-muted-foreground tabular-nums">{a.weight}</td>
                   <td className="px-5 py-3 text-muted-foreground">{a.criteria}</td>
                   <td className="px-5 py-3 text-muted-foreground">{a.submissions.toLocaleString()}</td>
                   <td className="px-5 py-3 text-muted-foreground">{formatWhen(a.updatedAt)}</td>

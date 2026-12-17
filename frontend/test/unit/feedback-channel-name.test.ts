@@ -36,6 +36,12 @@ describe("feedbackChannelText", () => {
   const summary: ClassSummary = {
     date: "2026-11-17",
     score: 2.66,
+    unweightedScore: 2.5,
+    participation: 3,
+    entranceExam: 85,
+    exitExam: 90,
+    pg: null,
+    pgPending: false,
     exercises: [
       { name: "Discovery", score: 4, feedback: "Asked great questions." },
       { name: "Demo", score: 3.2, feedback: null },
