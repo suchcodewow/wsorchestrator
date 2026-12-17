@@ -914,11 +914,12 @@ export async function runEventSlackSync(
   { preview = false }: { preview?: boolean } = {},
 ): Promise<SlackSyncResult | { ok: false; runId: null; error: "not_found" | "off" }> {
   const [event] = await db
-    .select({ name: events.name, slackEnabled: events.slackEnabled, slackChannel: events.slackChannel })
+    .select({ name: events.name, status: events.status, slackEnabled: events.slackEnabled, slackChannel: events.slackChannel })
     .from(events)
     .where(eq(events.id, eventId));
   if (!event) return { ok: false, runId: null, error: "not_found" };
-  if (!event.slackEnabled && !preview) return { ok: false, runId: null, error: "off" };
+  // An inactive event is no longer managed: nothing syncs, preview included.
+  if (event.status !== "active" || (!event.slackEnabled && !preview)) return { ok: false, runId: null, error: "off" };
   const dryRun = preview || !(await getSlackSyncLive());
   const runId = await startRun("manual", actorId, dryRun, "event", eventId);
   if (!runId) return { ok: false, runId: null, error: "already_running" };

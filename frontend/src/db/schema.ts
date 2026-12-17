@@ -4756,6 +4756,8 @@ export const events = pgTable(
     slackLeaderReminders: boolean("slack_leader_reminders").notNull().default(false),
     /** The America/New_York day the leader reminders last went out. */
     slackLeaderRemindedOn: date("slack_leader_reminded_on", { mode: "string" }),
+    /** The America/New_York day Val last told the administrators that every track has wrapped up while the event is still active. */
+    slackWrapupRemindedOn: date("slack_wrapup_reminded_on", { mode: "string" }),
     /** Its Meetings tab's switch: the sync makes a Google meeting for each full day of each track while it is on. */
     meetingsEnabled: boolean("meetings_enabled").notNull().default(false),
     /** Whether Google emails guests about its meetings' invites and changes; off, silent, until turned on. */

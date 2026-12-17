@@ -95,7 +95,7 @@ export function EventsView({
               onChange={(e) => toggleComplete(e.target.checked)}
               className="size-4 cursor-pointer accent-primary"
             />
-            Show complete
+            Show inactive
           </label>
         </div>
         {canCreate && (
