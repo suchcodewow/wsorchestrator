@@ -191,23 +191,25 @@ export function RosterView({
 
       {awaiting.length > 0 && (
         <motion.div variants={riseChild} className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
-          <span className="font-medium">Awaiting leaders</span>
-          {awaiting.map((l, i) => (
-            <span key={l.email} title={l.email} className="text-muted-foreground">
-              {i > 0 && "· "}
-              {canEdit ? (
-                <Link
-                  href={`/leader-choice/${event.id}?${new URLSearchParams({ as: l.email })}`}
-                  className="underline-offset-2 hover:text-foreground hover:underline"
-                >
-                  {l.fullName}
-                </Link>
-              ) : (
-                l.fullName
-              )}{" "}
-              <span className="tabular-nums">({l.people})</span>
-            </span>
-          ))}
+          <span className="font-medium">Awaiting leader choices</span>
+          {awaiting.map((l, i) => {
+            const href = `/leader-choice/${event.id}?${new URLSearchParams({ as: l.email })}`;
+            const waiting = l.people > 0;
+            return (
+              <span key={l.email} title={l.email} className={waiting ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground"}>
+                {i > 0 && "· "}
+                {canEdit ? (
+                  <Link href={href} className={cn("underline-offset-2 hover:underline", !waiting && "hover:text-foreground")}>
+                    {l.fullName} <span className="tabular-nums">({l.people})</span>
+                  </Link>
+                ) : (
+                  <>
+                    {l.fullName} <span className="tabular-nums">({l.people})</span>
+                  </>
+                )}
+              </span>
+            );
+          })}
         </motion.div>
       )}
 

@@ -570,7 +570,7 @@ export async function saveLeaderChoices(
 
 export type LeaderAwaiting = { email: string; fullName: string; people: number };
 
-/** Each leader on an event with anyone still to decide, and how many people, most first; at most a page of them. */
+/** Each leader on an event and how many people are still to decide, most first, those with none last; at most a page of them. */
 export async function leadersAwaiting(eventId: string): Promise<LeaderAwaiting[]> {
   const tracks = (await eventTrackRules(eventId)).filter((t) => t.chooses);
   if (tracks.length === 0) return [];
@@ -579,11 +579,16 @@ export async function leadersAwaiting(eventId: string): Promise<LeaderAwaiting[]
                 where ${employees.active} and ${undecidedOn(eventId, t)}`,
   );
   const { rows } = await db.execute<{ email: string; full_name: string | null; people: number }>(sql`
-    select s.leader as email, ${employeeName(sql`s.leader`)} as full_name,
-           count(distinct s.email)::int as people
-      from (${sql.join(slots, sql` union all `)}) s
-     group by s.leader
-     order by people desc, s.leader
+    select l.email, ${employeeName(sql`l.email`)} as full_name, count(distinct s.email)::int as people
+      from (select ${eventTrackLeaders.email} as email from ${eventTrackLeaders}
+             where ${inArray(
+               eventTrackLeaders.trackId,
+               tracks.map((t) => t.trackId),
+             )}
+            union select leader from (${sql.join(slots, sql` union all `)}) u(leader, email)) l
+      left join (${sql.join(slots, sql` union all `)}) s on s.leader = l.email
+     group by l.email
+     order by people desc, l.email
      limit ${PAGE_SIZE}`);
   return rows.map((r) => ({ email: r.email, fullName: r.full_name || r.email, people: r.people }));
 }

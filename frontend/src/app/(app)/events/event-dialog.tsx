@@ -19,7 +19,7 @@ import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, v
 import { CSS } from "@dnd-kit/utilities";
 import { EmployeePicker } from "@/components/employee-picker";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { FloatingField, FloatingSelect } from "@/components/ui/floating-field";
 import { EVENT_ACCESS_LEVELS, EVENT_LIMITS, EVENT_STATUSES, type EventAccessLevel, type EventStatus } from "@/db/schema";
 import type { EventDetail, TrackRow, TrackSource } from "@/lib/events/events";
@@ -30,7 +30,7 @@ import { daysFrom, shiftDay, trackDaysOf } from "@/lib/events/track-dates";
 import { useRequiredCheck } from "@/components/use-required-check";
 import { riseChild, staggerParent } from "@/lib/motion";
 import { cn } from "@/lib/utils";
-import { EVENT_STATUS_LABELS, formatDays } from "./format";
+import { EVENT_STATUS_LABELS } from "./format";
 import { EMPTY_SPACES, RosterSpacesRows, type LeaderDraft, type RosterSpaceDraft } from "./roster-spaces-rows";
 import { Select } from "@/components/ui/select";
 
@@ -45,6 +45,8 @@ type TrackDraft = {
   hotel: boolean;
   /** The rule groups in each of its spaces, by id. */
   spaces: RosterSpaceDraft;
+  /** Its Required Teams. */
+  teams: LeaderDraft[];
   /** Its Leader Choice. */
   leaders: LeaderDraft[];
   copyFrom?: string;
@@ -79,6 +81,7 @@ const newTrack = (list: TrackDraft[]): TrackDraft => ({
   endDate: list[0]?.endDate ?? "",
   hotel: false,
   spaces: EMPTY_SPACES,
+  teams: [],
   leaders: [],
   sessions: 0,
 });
@@ -94,6 +97,7 @@ const draftOf = (t: TrackRow): Omit<TrackDraft, "key"> => ({
     optional: t.spaces.optional.map((g) => g.id),
     ignored: t.spaces.ignored.map((g) => g.id),
   },
+  teams: t.teams,
   leaders: t.leaders,
   sessions: t.sessions,
 });
@@ -112,7 +116,7 @@ function movedTo(t: TrackDraft, startDate: string): Partial<TrackDraft> {
 
 /** The tracks' dates as the server will take them, or why not; null while one is still missing a date. */
 function countedDates(tracks: TrackDraft[]): ReturnType<typeof trackDaysOf> | null {
-  if (tracks.some((t) => !t.startDate || !t.endDate)) return null;
+  if (tracks.length === 0 || tracks.some((t) => !t.startDate || !t.endDate)) return null;
   return trackDaysOf(tracks.map((t) => ({ startDate: t.startDate, endDate: t.endDate })));
 }
 
@@ -191,7 +195,7 @@ function EventForm({
   const [status, setStatus] = useState<EventStatus>("active");
   const [facilityId, setFacilityId] = useState<string | null>(null);
   /** The first check-in and the last check-out. */
-  const [tracks, setTracks] = useState<TrackDraft[]>(() => [newTrack([])]);
+  const [tracks, setTracks] = useState<TrackDraft[]>([]);
   const [staff, setStaff] = useState<StaffDraft[]>([]);
   const [sources, setSources] = useState<TrackSource[]>([]);
   const [tab, setTab] = useState<"info" | "tracks">("info");
@@ -293,6 +297,7 @@ function EventForm({
         endDate: t.endDate,
         hotel: t.hotel,
         spaces: t.spaces,
+        teams: t.teams.map((l) => l.email),
         leaders: t.leaders.map((l) => l.email),
         ...(!t.id && t.copyFrom ? { copyFrom: t.copyFrom } : {}),
       })),
@@ -330,6 +335,7 @@ function EventForm({
   if (!location) missing.add("ev-location");
   if (!zonesReady) missing.add("ev-zones");
   const infoBad = missing.size > 0;
+  if (tracks.length === 0) missing.add("tr-none");
   for (const t of tracks) {
     if (!t.name.trim()) missing.add(`tr-name-${t.key}`);
     if (!t.startDate || datesError) missing.add(`tr-start-${t.key}`);
@@ -344,11 +350,6 @@ function EventForm({
     <DialogContent className="sm:max-w-4xl">
       <DialogHeader>
         <DialogTitle>{eventId ? name || "Event" : "New event"}</DialogTitle>
-        {counted && "startDate" in counted && (
-          <DialogDescription>
-            {formatDays(counted.startDate, lastDate(tracks))}, {tracks.length} {tracks.length === 1 ? "track" : "tracks"}
-          </DialogDescription>
-        )}
       </DialogHeader>
 
       {!loaded ? (
@@ -357,6 +358,7 @@ function EventForm({
         </DialogBody>
       ) : (
         <motion.form
+          noValidate
           variants={staggerParent(0.04, 0.08)}
           initial="hidden"
           animate="show"
@@ -481,27 +483,7 @@ function EventForm({
             {tab === "tracks" && (
               <motion.div variants={riseChild} className="grid gap-2">
                 <div className={CARD}>
-                  <div className="flex items-center justify-between gap-3 bg-muted/40 pr-2">
-                    <Section title="Tracks" className="bg-transparent" />
-                    {sources.length > 0 && (
-                      <Select
-                        aria-label="Copy tracks from another event"
-                        value=""
-                        onChange={(e) => {
-                          const source = sources.find((s) => s.eventId === e.target.value);
-                          if (source) copyTracksOf(source);
-                        }}
-                        className="h-7 rounded-md bg-transparent px-2 text-xs text-muted-foreground hover:text-foreground"
-                      >
-                        <option value="">Copy tracks from…</option>
-                        {sources.map((s) => (
-                          <option key={s.eventId} value={s.eventId}>
-                            {s.eventName} ({s.tracks.length})
-                          </option>
-                        ))}
-                      </Select>
-                    )}
-                  </div>
+                  <Section title="Tracks" />
                   <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onTrackDragEnd}>
                     <SortableContext items={tracks.map((t) => t.key)} strategy={verticalListSortingStrategy}>
                       {tracks.map((t, i) => (
@@ -545,7 +527,6 @@ function EventForm({
                               variant="ghost"
                               size="icon"
                               aria-label={`Remove track ${t.name || i + 1}`}
-                              disabled={tracks.length === 1}
                               className="justify-self-end text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                               onClick={() => setTracks((list) => list.filter((x) => x.key !== t.key))}
                             >
@@ -558,19 +539,22 @@ function EventForm({
                               ruleGroups={ruleGroups}
                               value={t.spaces}
                               onChange={(spaces) => change(t.key, { spaces })}
+                              teams={t.teams}
+                              onTeamsChange={(teams) => change(t.key, { teams })}
                               leaders={t.leaders}
                               onLeadersChange={(leaders) => change(t.key, { leaders })}
-                            />
+                            >
+                              <label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
+                                <input
+                                  type="checkbox"
+                                  checked={t.hotel}
+                                  onChange={(e) => change(t.key, { hotel: e.target.checked })}
+                                  className="size-3.5 accent-brand"
+                                />
+                                Harness booked hotel
+                              </label>
+                            </RosterSpacesRows>
                           </div>
-                          <label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
-                            <input
-                              type="checkbox"
-                              checked={t.hotel}
-                              onChange={(e) => change(t.key, { hotel: e.target.checked })}
-                              className="size-3.5 accent-brand"
-                            />
-                            Harness booked hotel
-                          </label>
                           {((t.copyLabel && !t.id) || (t.id && t.sessions > 0)) && (
                             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
                               {t.copyLabel && !t.id && (
@@ -599,16 +583,37 @@ function EventForm({
                     </SortableContext>
                   </DndContext>
                 </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="w-fit"
-                  disabled={tracks.length >= EVENT_LIMITS.tracks}
-                  onClick={() => setTracks((list) => [...list, newTrack(list)])}
-                >
-                  <Plus />
-                  Add track
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className={cn("w-fit", shake("tr-none"))}
+                    {...flag("tr-none")}
+                    disabled={tracks.length >= EVENT_LIMITS.tracks}
+                    onClick={() => setTracks((list) => [...list, newTrack(list)])}
+                  >
+                    <Plus />
+                    Add track
+                  </Button>
+                  {sources.length > 0 && (
+                    <Select
+                      aria-label="Copy tracks from another event"
+                      placeholder="Copy tracks from…"
+                      value=""
+                      onChange={(e) => {
+                        const source = sources.find((s) => s.eventId === e.target.value);
+                        if (source) copyTracksOf(source);
+                      }}
+                      className="h-9 w-auto rounded-md bg-transparent px-3 text-sm"
+                    >
+                      {sources.map((s) => (
+                        <option key={s.eventId} value={s.eventId}>
+                          {s.eventName} ({s.tracks.length})
+                        </option>
+                      ))}
+                    </Select>
+                  )}
+                </div>
                 {datesError && (
                   <p role="alert" className="text-sm text-destructive">
                     {datesError}
@@ -619,12 +624,11 @@ function EventForm({
 
             {tab === "info" && (
               <motion.div variants={riseChild} className="grid gap-2">
-                <p className="text-sm font-medium">Additional Staff (optional)</p>
                 {managesStaff && (
                   <div>
                     <EmployeePicker
                       id="ev-staff"
-                      label="Add someone"
+                      label="(Optional) Add someone"
                       required={false}
                       placeholder="Name, or any email address"
                       busy={false}
@@ -746,9 +750,4 @@ function SortableTrack({ id, label, movable, children }: { id: string; label: st
       <div className="grid min-w-0 flex-1 gap-2 py-3">{children}</div>
     </div>
   );
-}
-
-/** The event's last day: the latest of its tracks' end dates. */
-function lastDate(tracks: TrackDraft[]): string {
-  return tracks.map((t) => t.endDate).reduce((a, b) => (b > a ? b : a));
 }

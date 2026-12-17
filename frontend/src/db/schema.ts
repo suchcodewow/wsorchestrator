@@ -4647,6 +4647,8 @@ export const EVENT_LIMITS = {
   spaceGroups: 20,
   /** People in one track's Leader Choice. */
   trackLeaders: 100,
+  /** People in one track's Required Teams. */
+  trackTeams: 100,
   /** Choices one leader saves at once. */
   leaderChoices: 2_000,
   /** "Everyone below someone" choices one leader saves at once. */
@@ -4872,6 +4874,24 @@ export const eventTrackLeaders = pgTable(
     addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.trackId, t.email] }), index("event_track_leaders_email_idx").on(t.email)],
+);
+
+/**
+ * A track's Required Teams: people who manage someone, and everyone who reports up to each of them, the person
+ * included, is required on the track. A Required rule, read from `company_chain` like any "Reports up to" rule.
+ */
+export const eventTrackTeams = pgTable(
+  "event_track_teams",
+  {
+    trackId: uuid("track_id")
+      .notNull()
+      .references(() => eventTracks.id, { onDelete: "cascade" }),
+    /** Lowercased. */
+    email: text("email").notNull(),
+    addedBy: text("added_by").references(() => users.id, { onDelete: "set null" }),
+    addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.trackId, t.email] })],
 );
 
 /** What a leader can choose for someone on a track: on it as required or optional, or off it. */

@@ -33,6 +33,7 @@ import { employeeName } from "@/lib/employee-name";
 import { namedOn } from "@/lib/events/access";
 import { managersAmong, setTrackLeaders, trackLeadersOf } from "@/lib/events/leader-choice";
 import { refreshRoster } from "@/lib/events/roster";
+import { setTrackTeams, trackTeamsOf } from "@/lib/events/track-teams";
 import { NO_SPACES, rosterSpacesSchema, setTrackSpaces, trackSpacesOf, type RosterSpaceGroups } from "@/lib/events/roster-spaces";
 import { MAX_EARLY_ARRIVAL_ZONES } from "@/lib/events/regions";
 import { isTimeZone } from "@/lib/timezones";
@@ -124,6 +125,8 @@ export type TrackRow = {
   spaces: RosterSpaceGroups;
   /** Its Leader Choice: who decides for their own org on it, in name order. */
   leaders: { email: string; name: string | null }[];
+  /** Its Required Teams: each head and everyone reporting up to them is required on it, in name order. */
+  teams: { email: string; name: string | null }[];
   sessions: number;
 };
 
@@ -168,11 +171,12 @@ export async function eventTracksOf(eventId: string): Promise<TrackRow[]> {
     .orderBy(asc(eventTracks.position), eventTracks.createdAt)
     .limit(EVENT_LIMITS.tracks);
   const ids = rows.map((t) => t.id);
-  const [spaces, leaders] = await Promise.all([trackSpacesOf(ids), trackLeadersOf(ids)]);
+  const [spaces, leaders, teams] = await Promise.all([trackSpacesOf(ids), trackLeadersOf(ids), trackTeamsOf(ids)]);
   return rows.map(({ eventStart, ...t }) => ({
     ...t,
     spaces: spaces.get(t.id)!,
     leaders: leaders.get(t.id) ?? [],
+    teams: teams.get(t.id) ?? [],
     ...trackDatesOf(eventStart, t),
   }));
 }
@@ -245,6 +249,8 @@ export const trackInputSchema = z.object({
   spaces: rosterSpacesSchema.default(NO_SPACES),
   /** Its Leader Choice, by email: each must manage someone. Left out, a track it has keeps its own, and a new one has none. */
   leaders: z.array(z.string().trim().toLowerCase().email().max(320)).max(EVENT_LIMITS.trackLeaders).optional(),
+  /** Its Required Teams, by email: each and everyone reporting up to them is required on it. Left out, a track keeps its own, and a new one has none. */
+  teams: z.array(z.string().trim().toLowerCase().email().max(320)).max(EVENT_LIMITS.trackTeams).optional(),
   /** For a new track: another event's track whose schedule it starts with. */
   copyFrom: z.string().uuid().optional(),
 });
@@ -369,6 +375,7 @@ async function setTracks(tx: Tx, eventId: string, actorId: string, input: z.infe
       await tx.update(eventTracks).set(values).where(eq(eventTracks.id, t.id));
       await setTrackSpaces(tx, t.id, t.spaces);
       if (t.leaders) await setTrackLeaders(tx, t.id, t.leaders, actorId);
+      if (t.teams) await setTrackTeams(tx, t.id, t.teams, actorId);
       // Days a shorter track no longer has take their sessions with them.
       await tx.delete(scheduleSessions).where(and(eq(scheduleSessions.eventTrackId, t.id), sql`${scheduleSessions.day} > ${t.days}`));
       continue;
@@ -379,6 +386,7 @@ async function setTracks(tx: Tx, eventId: string, actorId: string, input: z.infe
       .returning({ id: eventTracks.id });
     await setTrackSpaces(tx, made!.id, t.spaces);
     if (t.leaders) await setTrackLeaders(tx, made!.id, t.leaders, actorId);
+    if (t.teams) await setTrackTeams(tx, made!.id, t.teams, actorId);
     if (t.copyFrom) {
       // Each session comes across with its staff; rooms stay behind, since the
       // source may be held somewhere else.
