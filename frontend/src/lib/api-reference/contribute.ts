@@ -101,17 +101,22 @@ export const CONTRIBUTE_GROUPS: EndpointGroup[] = [
       {
         method: "GET",
         path: "/api/contribute/captures/{id}/changes",
-        summary: "Lists one source's changes on one of your captures.",
+        summary: "Lists the changes on one of your captures, one source's or every source's.",
         access: "contributor",
         token: true,
         notes: "`items` hold full copies of each captured piece, with secrets removed.",
         params: [{ name: "id", type: "string", required: true, note: "capture UUID" }],
         query: [
-          { name: "source", type: '"harness" | "aws" | "azure" | "gcp"', required: true, note: "which tab's changes" },
+          {
+            name: "source",
+            type: '"harness" | "aws" | "azure" | "gcp"',
+            required: false,
+            note: "which tab's changes; omit for every source's",
+          },
           ...listQuery(CAPTURE_CHANGE_LIST.sorts, "a change's title or summary"),
         ],
         returns: `{ changes: ${CHANGE}[], ${PAGE_FIELDS} }`,
-        errors: [{ status: 400, error: "invalid_source", when: "`source` is missing or not one of the four" }, NOT_YOURS],
+        errors: [{ status: 400, error: "invalid_source", when: "`source` is given but is not one of the four" }, NOT_YOURS],
       },
       {
         method: "PATCH",

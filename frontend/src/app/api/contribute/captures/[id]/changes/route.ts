@@ -1,4 +1,4 @@
-/** One source's changes on one of the caller's captures. */
+/** One source's changes on one of the caller's captures, or every source's when none is named. */
 
 import { NextResponse } from "next/server";
 import { requireCaller } from "@/lib/api-auth";
@@ -13,7 +13,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 
   const search = new URL(req.url).searchParams;
   const source = search.get("source");
-  if (!isCaptureSource(source)) return NextResponse.json({ error: "invalid_source" }, { status: 400 });
+  if (source !== null && !isCaptureSource(source)) return NextResponse.json({ error: "invalid_source" }, { status: 400 });
 
   const result = await listChanges(user.id, (await params).id, source, parseListQuery(search, CAPTURE_CHANGE_LIST));
   if (!result) return NextResponse.json({ error: "not_found" }, { status: 404 });

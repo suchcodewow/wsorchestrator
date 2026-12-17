@@ -318,14 +318,14 @@ const CHANGE_SORTS = {
 } as const;
 
 /**
- * One page of one source's changes on the caller's capture, in the order the
- * runner placed them. The search matches a change's title or summary. Null
- * when the capture is not theirs.
+ * One page of one source's changes on the caller's capture (every source's,
+ * when none is named), in the order the runner placed them. The search matches
+ * a change's title or summary. Null when the capture is not theirs.
  */
 export async function listChanges(
   userId: string,
   captureId: string,
-  source: CaptureSource,
+  source: CaptureSource | null,
   query: ListQuery<CaptureChangeSort>,
 ): Promise<Page<ChangeRow> | null> {
   if (!isUuid(captureId)) return null;
@@ -342,7 +342,7 @@ export async function listChanges(
     .where(
       and(
         eq(contributionChanges.captureId, captureId),
-        eq(contributionChanges.source, source),
+        source ? eq(contributionChanges.source, source) : undefined,
         searchAny(query.q, [contributionChanges.title, contributionChanges.summary]),
       ),
     )
