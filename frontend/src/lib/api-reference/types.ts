@@ -20,7 +20,7 @@ export type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
  *   trainingAdmin Training Administrator              (canManageTrainingSettings)
  *   assessmentsViewer Assessments Viewer or above      (canUseEvals, canTakeIris)
  *   assessmentsAdmin Assessments Administrator         (canManageEvalsSettings, canManageIris)
- *   employeeSearch Assessments or Training Administrator (canSearchEmployees)
+ *   employeeSearch Assessments or Training Administrator, Events Manager or above, or Edit/Admin on an event (canSearchEmployees)
  *   mimirStudio  Assessments Administrator             (canRunMimirStudio)
  *   evalsReader  Assessments Viewer or above, or anyone on the active bootcamp's Additional Staff (canSeeEvals)
  *   scorer       Assessments Administrator, or anyone on the active bootcamp's Additional Staff (canScoreAssessments)
@@ -92,7 +92,7 @@ export const ACCESS_LABELS: Record<AccessKey, string> = {
   assessmentsAdmin: ASSESSMENTS_ROLE_LABELS.administrator,
   participant: "A Participant in the Diagnostic, whatever their roles",
   diagnosticSitter: `A Diagnostic Participant for a live sitting, or an ${ASSESSMENTS_ROLE_LABELS.administrator} for a preview`,
-  employeeSearch: `${ASSESSMENTS_ROLE_LABELS.administrator} or ${TRAINING_ROLE_LABELS.administrator}`,
+  employeeSearch: `${ASSESSMENTS_ROLE_LABELS.administrator}, ${TRAINING_ROLE_LABELS.administrator}, ${EVENTS_ROLE_LABELS.manager} or above, or anyone at Edit or Admin on an event`,
   mimirStudio: ASSESSMENTS_ROLE_LABELS.administrator,
   evalsReader: `${ASSESSMENTS_ROLE_LABELS.viewer} or above, or anyone on the active bootcamp's Additional Staff`,
   scorer: `${ASSESSMENTS_ROLE_LABELS.administrator}, or anyone on the active bootcamp's Additional Staff`,

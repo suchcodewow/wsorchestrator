@@ -117,7 +117,7 @@ const POLICY: Record<string, { actual: Check; expected: Check }> = {
     expected: (a) =>
       evals("administrator")(a) ||
       training("administrator")(a) ||
-      events("administrator")(a) ||
+      events("manager")(a) ||
       a.eventStaff === "edit" ||
       a.eventStaff === "admin",
   },

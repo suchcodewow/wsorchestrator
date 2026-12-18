@@ -242,12 +242,13 @@ export const canScoreAssessments = (access: Access) => canManageEvalsSettings(ac
 
 /**
  * Searches the employee list: eVals administrators for their settings, Training administrators to add judges,
- * and Events administrators and anyone who can change an event, to add people to its roster and Additional Staff.
+ * and Events Managers (who create events and add people straight away), Events administrators and anyone who can
+ * change an event, to add people to its roster and Additional Staff.
  */
 export const canSearchEmployees = (access: Access) =>
   canManageEvalsSettings(access) ||
   canManageTrainingSettings(access) ||
-  canManageEvents(access) ||
+  canCreateEvents(access) ||
   access.eventStaff === "edit" ||
   access.eventStaff === "admin";
 
