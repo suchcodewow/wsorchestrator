@@ -981,16 +981,45 @@ function instanceMark(m: MemberMeeting, x: NonNullable<MemberMeeting["instances"
   };
 }
 
-/** A white sealed envelope on a green disc: they saved their stage's registration form, so they RSVP'd to the session. */
-function RsvpIcon({ className }: { className?: string }) {
+/**
+ * A white sealed envelope on a green square: they saved their stage's registration form, so they RSVP'd to the session.
+ * `undecided` is an orange outline with a question mark in the Undecided counter's amber, for someone who has not.
+ */
+function RsvpIcon({ className, undecided = false }: { className?: string; undecided?: boolean }) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" className={cn("size-4", className)}>
-      <circle cx="12" cy="12" r="12" className="fill-emerald-600 dark:fill-emerald-500" />
-      <g fill="none" stroke="white" strokeWidth="1.6" strokeLinejoin="round">
-        <rect x="5.5" y="7.25" width="13" height="9.5" rx="1.5" />
-        <path d="M5.9 7.7 10.6 12.3M18.1 7.7 13.4 12.3" />
-      </g>
-      <circle cx="12" cy="12.9" r="2.1" fill="white" />
+      {undecided ? (
+        <>
+          <rect
+            x="1"
+            y="1"
+            width="22"
+            height="22"
+            rx="3.5"
+            fill="none"
+            strokeWidth="2"
+            className="stroke-orange-500 dark:stroke-orange-400"
+          />
+          <path
+            d="M9 9.5a3 3 0 1 1 4.4 2.65c-.9.5-1.4 1-1.4 2"
+            fill="none"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="stroke-yellow-600 dark:stroke-amber-300"
+          />
+          <circle cx="12" cy="17.6" r="1.25" className="fill-yellow-600 dark:fill-amber-300" />
+        </>
+      ) : (
+        <>
+          <rect width="24" height="24" rx="4" className="fill-emerald-600 dark:fill-emerald-500" />
+          <g fill="none" stroke="white" strokeWidth="1.6" strokeLinejoin="round">
+            <rect x="5.5" y="7.25" width="13" height="9.5" rx="1.5" />
+            <path d="M5.9 7.7 10.6 12.3M18.1 7.7 13.4 12.3" />
+          </g>
+          <circle cx="12" cy="12.9" r="2.1" fill="white" />
+        </>
+      )}
     </svg>
   );
 }
@@ -1018,8 +1047,8 @@ function MeetingMarks({
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<{ meetingId: string; name: string } | null>(null);
-  if (!rsvp && meetings.length === 0) return null;
-  const rsvpDetail = rsvp && `RSVP'd to ${member.stage === "bootcamp" ? "Bootcamp" : "Intermediate"}, ${formatWhen(rsvp.submittedAt)}`;
+  const stageName = member.stage === "bootcamp" ? "Bootcamp" : "Intermediate";
+  const rsvpDetail = rsvp ? `RSVP'd to ${stageName}, ${formatWhen(rsvp.submittedAt)}` : `Undecided: has not RSVP'd to ${stageName}`;
 
   async function mark(meetingId: string, attended: boolean | null) {
     setBusy(meetingId);
@@ -1056,7 +1085,7 @@ function MeetingMarks({
                 aria-label={rsvpDetail}
                 className="rounded-sm p-0.5 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
               >
-                <RsvpIcon />
+                <RsvpIcon undecided={!rsvp} />
               </span>
             </TooltipTrigger>
             <TooltipContent>{rsvpDetail}</TooltipContent>
