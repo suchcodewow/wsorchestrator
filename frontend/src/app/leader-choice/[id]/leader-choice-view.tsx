@@ -679,9 +679,11 @@ function PersonRow({
             )}
           />
         );
+        // A choice that can't change shows only what was picked; the column of each choice still holds its place.
+        const hidden = (c: { id: LeaderChoice }) => readOnly && shown !== c.id;
         const group = wide ? (
           <div role="radiogroup" aria-label={`${row.fullName}`} className="grid grid-cols-3 justify-items-center">
-            {CHOICES.map(radio)}
+            {CHOICES.map((c) => (hidden(c) ? <span key={c.id} /> : radio(c)))}
           </div>
         ) : (
           // Under the name, each track on its own line with its choices spelled out beside their buttons.
@@ -696,7 +698,7 @@ function PersonRow({
                 {tracks.find((t) => t.id === slot.trackId)?.name}
               </span>
             )}
-            {CHOICES.map((c) => (
+            {CHOICES.filter((c) => !hidden(c)).map((c) => (
               <label key={c.id} className="flex items-center gap-1.5 py-1 text-xs">
                 {radio(c)}
                 {c.label}
