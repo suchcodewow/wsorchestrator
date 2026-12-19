@@ -34,7 +34,7 @@ begin
   end if;
 
   -- `create type` has no `if not exists`, so the guards are explicit.
-  -- 20261128204328_workshops_rename.sql renamed site_role to workshop_role,
+  -- site_role has since been renamed to workshop_role,
   -- type and column alike.
   if to_regtype('workshop_role') is not null then
     raise notice 'workshop_role type already exists — skipped';

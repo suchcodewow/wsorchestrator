@@ -229,11 +229,6 @@ const PAGES: Record<string, PageCase> = {
     path: () => `/scheduler/active/survey-results/superlatives/${MISSING}`,
     expect: () => 404,
   },
-  "/survey-results": {
-    path: () => "/survey-results",
-    expect: () => ({ to: "/scheduler/active/survey-results" }),
-    signedOut: { to: "/scheduler/active/survey-results" },
-  },
   "/events": { path: () => "/events", expect: gated(canUseEvents) },
   "/events?past": { path: () => "/events?past=1", expect: gated(canUseEvents) },
   // An event someone cannot open is not there, whoever they are.
@@ -291,24 +286,6 @@ const PAGES: Record<string, PageCase> = {
     expect: gated(canSeeCurrentCohort),
   },
   "/cohorts/name-cards": { path: () => "/cohorts/name-cards", expect: gated(canUseTraining) },
-  // Cohorts and Cohort Settings are gone; their old addresses lead where each page went, for anyone.
-  "/cohorts": { path: () => "/cohorts", expect: () => ({ to: "/scheduler/active/cohort" }), signedOut: { to: "/scheduler/active/cohort" } },
-  // With ?deferred=show, which the comparison leaves out: only a location's path is compared.
-  "/cohorts/deferred": {
-    path: () => "/cohorts/deferred",
-    expect: () => ({ to: "/scheduler/active/cohort" }),
-    signedOut: { to: "/scheduler/active/cohort" },
-  },
-  "/cohort-settings/slack": {
-    path: () => "/cohort-settings/slack",
-    expect: () => ({ to: "/scheduler/active/slack" }),
-    signedOut: { to: "/scheduler/active/slack" },
-  },
-  "/cohort-settings/hibob": {
-    path: () => "/cohort-settings/hibob",
-    expect: () => ({ to: "/admin-settings/hibob" }),
-    signedOut: { to: "/admin-settings/hibob" },
-  },
   "/logistics": {
     path: () => "/logistics",
     expect: (a) => (canUseTraining(a) ? { to: LOGISTICS_TABS[0]!.href } : 404),
@@ -343,11 +320,6 @@ const PAGES: Record<string, PageCase> = {
   "/logistics-settings/pre-bootcamp": { path: () => "/logistics-settings/pre-bootcamp", expect: gated(canManageTrainingSettings) },
   "/logistics-settings/pre-intermediate": { path: () => "/logistics-settings/pre-intermediate", expect: gated(canManageTrainingSettings) },
   "/logistics-settings/responses": { path: () => "/logistics-settings/responses", expect: gated(canManageTrainingSettings) },
-  "/logistics-settings/superlatives": {
-    path: () => "/logistics-settings/superlatives",
-    expect: () => ({ to: "/scheduler/active/superlatives" }),
-    signedOut: { to: "/scheduler/active/superlatives" },
-  },
   "/scheduler/active/superlatives": { path: () => "/scheduler/active/superlatives", expect: gated(canSeeScheduler) },
   "/logistics-settings/responses?all": {
     path: () => "/logistics-settings/responses?form=all&q=x",

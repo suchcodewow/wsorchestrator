@@ -1,6 +1,5 @@
 -- An event's hotel is the event's, not each track's, and every attendee picks
--- their own nights within it on the RSVP. Its location is a region. Its roster
--- no longer locks.
+-- their own nights within it on the RSVP.
 --
 --   * events.hotel_from/hotel_to     the first check-in and last check-out
 --                                    date, copied from its tracks: the first
@@ -9,11 +8,6 @@
 --   * event_tracks.hotel_from/to     left in place, no longer read or written
 --   * event_rsvp_responses
 --       .hotel_arrival/departure     the nights someone picked
---   * events.location                a region: one that names a US state
---                                    ("Dallas, TX") becomes US, anything else
---                                    not already a region becomes blank
---   * events.roster_locked           every roster unlocked; left in place,
---                                    no longer read or written
 --
 -- Safe to run on any database:
 --   * fresh/empty      — skipped entirely; db:push creates the schema outright
@@ -43,17 +37,6 @@ begin
            where t.hotel_from is not null
            group by t.event_id) h
    where h.event_id = e.id and e.hotel_from is null;
-
-  update events set location = 'US'
-   where location !~ '^(US|EMEA|APAC|LATAM)$'
-     and location ~* ',\s*(A[KLRZ]|C[AOT]|D[CE]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\s*$';
-  -- Re-run on every deploy, and location has since become an IANA time zone
-  -- (20261207190000), so leave a zone alone: only a free-text address is blanked.
-  update events set location = ''
-   where location !~ '^(US|EMEA|APAC|LATAM)$'
-     and location !~ '^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$';
-
-  update events set roster_locked = false where roster_locked;
 
   alter table events drop constraint if exists events_hotel_check;
   alter table events add constraint events_hotel_check

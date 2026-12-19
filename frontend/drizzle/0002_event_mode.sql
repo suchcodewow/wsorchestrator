@@ -21,7 +21,7 @@ begin
     return;
   end if;
 
-  -- 20261128204328_workshops_rename.sql renamed the type to workshop_mode.
+  -- The type has since been renamed to workshop_mode.
   if to_regtype('workshop_mode') is not null then
     raise notice 'workshop_mode type already exists — skipped';
     return;
