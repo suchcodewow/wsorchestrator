@@ -39,8 +39,8 @@ begin
   end if;
 end $$;
 
--- Guarded on the type's old name: 20261128204328_workshops_rename.sql renames
--- it to `workshop_role`, which already holds every value, so a database
+-- Guarded on the type's old name: it has since been renamed
+-- to `workshop_role`, which already holds every value, so a database
 -- migrated past that skips this.
 do $$
 begin

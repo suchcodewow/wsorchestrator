@@ -27,8 +27,8 @@ begin;
 
 -- ALTER TYPE ... ADD VALUE is transactional on PG 12+ as long as the new value
 -- is not *used* in the same transaction, and nothing here uses it.
--- Guarded on the type's old name: 20261128204328_workshops_rename.sql renames
--- it to `workshop_role`, which already holds every value, so a database
+-- Guarded on the type's old name: it has since been renamed
+-- to `workshop_role`, which already holds every value, so a database
 -- migrated past that skips this.
 do $$
 begin
