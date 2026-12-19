@@ -48,14 +48,13 @@ type Level = { rows: LeaderOrgRow[]; page: number; hasMore: boolean; loading: bo
 const keyOf = (trackId: string, email: string) => `${trackId} ${email}`;
 
 /** A choice for one person, with whom they sit under, from the leader down. */
-type Edit = { email: string; trackId: string; choice: LeaderChoice; path: string[] };
+type Edit = { email: string; trackId: string; choice: LeaderChoice; path: string[]; open: boolean };
 
-/** A choice for everyone below `under` on a track, with whom `under` sits under. */
-type Below = { under: string; trackId: string; choice: LeaderChoice; path: string[] };
+type Below = { under: string; trackId: string; choice: LeaderChoice; path: string[]; unselected?: boolean };
 
-/** The latest of `below` that covers someone with `path` above them on a track, if any. */
-const coveringOf = (below: Below[], trackId: string, path: string[]) =>
-  [...below].reverse().find((b) => b.trackId === trackId && path.includes(b.under));
+/** The latest of `below` that covers someone with `path` above them on a track, if any; `open` is whether they are still to decide. */
+const coveringOf = (below: Below[], trackId: string, path: string[], open: boolean) =>
+  [...below].reverse().find((b) => b.trackId === trackId && path.includes(b.under) && (open || !b.unselected));
 
 /** One track's choices put on another, for everyone the leader decides on the second, saved or not yet on screen. */
 type Copy = { from: string; to: string };
@@ -153,18 +152,20 @@ export function LeaderChoiceView({
     setEdits((m) => {
       const next = new Map(m);
       if (otherwise === choice) next.delete(key);
-      else next.set(key, { email: row.email, trackId: slot.trackId, choice, path });
+      else next.set(key, { email: row.email, trackId: slot.trackId, choice, path, open: (slot.choice ?? slot.rule) === null });
       return next;
     });
   }
 
   /** Picks for everyone below `under` on a track: what was picked there before, and for one person there, gives way. */
-  function chooseBelow(under: string, path: string[], trackId: string, choice: LeaderChoice) {
+  function chooseBelow(under: string, path: string[], trackId: string, choice: LeaderChoice, onlyUnselected = false) {
+    // Picking for only those still to decide leaves earlier picks for the rest standing.
+    const gives = (b: Below) => !onlyUnselected || b.unselected;
     setBelow((list) => [
-      ...list.filter((b) => b.trackId !== trackId || !(b.under === under || b.path.includes(under))),
-      { under, trackId, choice, path },
+      ...list.filter((b) => b.trackId !== trackId || !(b.under === under || b.path.includes(under)) || !gives(b)),
+      { under, trackId, choice, path, unselected: onlyUnselected },
     ]);
-    setEdits((m) => new Map([...m].filter(([, e]) => e.trackId !== trackId || !e.path.includes(under))));
+    setEdits((m) => new Map([...m].filter(([, e]) => e.trackId !== trackId || !e.path.includes(under) || (onlyUnselected && !e.open))));
   }
 
   /** Puts `from`'s choices on `to` for everyone, replacing what was picked for `to` here, until a pick made after it. */
@@ -194,7 +195,7 @@ export function LeaderChoiceView({
       if (edit) return { value: edit.choice, changed: true };
     }
     // Picking for a whole team after a copy onto the track beats the copy for them, as on the server.
-    const covering = readOnly ? undefined : coveringOf(below, trackId, path);
+    const covering = readOnly ? undefined : coveringOf(below, trackId, path, (slot.choice ?? slot.rule) === null);
     if (covering) return { value: covering.choice, changed: true };
     const copy = readOnly ? undefined : copies.find((c) => c.to === trackId && !seen.includes(c.from));
     if (copy) {
@@ -236,7 +237,7 @@ export function LeaderChoiceView({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           choices: [...edits.values()].map(({ email, trackId, choice }) => ({ email, trackId, choice })),
-          below: below.map(({ under, trackId, choice }) => ({ under, trackId, choice })),
+          below: below.map(({ under, trackId, choice, unselected }) => ({ under, trackId, choice, ...(unselected && { unselected }) })),
           copy: copies,
           dryRun,
         }),
@@ -385,14 +386,14 @@ export function LeaderChoiceView({
     choice: { id: LeaderChoice; label: string };
     label?: string;
   }) {
-    const picked = [...below].reverse().find((b) => b.trackId === track.id && b.under === root)?.choice;
+    const picked = [...below].reverse().find((b) => b.trackId === track.id && b.under === root && !!b.unselected === unselected)?.choice;
     return (
       <button
         type="button"
         disabled={locked}
         aria-pressed={picked === choice.id}
         aria-label={`Set everyone${tracks.length > 1 ? ` on ${track.name}` : ""} to ${choice.label}`}
-        onClick={() => chooseBelow(root, [], track.id, choice.id)}
+        onClick={() => chooseBelow(root, [], track.id, choice.id, unselected)}
         className={cn(
           "rounded-md border px-2 py-0.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50",
           picked === choice.id && "border-amber-500/60 bg-amber-500/15 text-amber-700 dark:text-amber-300",

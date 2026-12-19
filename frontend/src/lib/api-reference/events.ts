@@ -849,8 +849,8 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
             },
             {
               name: "below",
-              type: '{ under: email, trackId, choice: "required" | "optional" | "no" }[]',
-              note: `up to ${EVENT_LIMITS.belowChoices}, applied in order before choices; choices and below together must hold at least one`,
+              type: '{ under: email, trackId, choice: "required" | "optional" | "no", unselected?: boolean }[]',
+              note: `unselected true reaches only those still to decide on the track; up to ${EVENT_LIMITS.belowChoices}, applied in order before choices; choices and below together must hold at least one`,
             },
             {
               name: "copy",

@@ -405,7 +405,15 @@ export const leaderChoicesSchema = z
      */
     below: z
       .array(
-        z.object({ under: z.string().trim().toLowerCase().email().max(320), trackId: z.string().uuid(), choice: choiceValue }).strict(),
+        z
+          .object({
+            under: z.string().trim().toLowerCase().email().max(320),
+            trackId: z.string().uuid(),
+            choice: choiceValue,
+            /** Reaches only those still to decide on the track, leaving anyone with a choice or a rule as they are. */
+            unselected: z.boolean().optional(),
+          })
+          .strict(),
       )
       .max(EVENT_LIMITS.belowChoices)
       .default([]),
@@ -490,6 +498,7 @@ export async function saveLeaderChoices(
     const { rows } = await db.execute<{ email: string }>(sql`
       select ${employees.email} as email from ${employees}
        where ${employees.active} and ${ownerOn(t.trackId)} = ${me} and ${choosableOn(t)} and not ${setByStaff(eventId)}
+         ${op.unselected ? sql`and ${undecidedOn(eventId, t, me)}` : sql``}
          and ${placeIn(sql`${op.under}`, sql`${employees.companyChain}`)} > 0`);
     for (const r of rows) final.set(`${op.trackId} ${r.email}`, { email: r.email, trackId: op.trackId, choice: op.choice });
   }
@@ -575,7 +584,7 @@ export async function saveLeaderChoices(
       people: touched,
       saved: set.length,
       cleared: clear.length,
-      below: below.map((b) => ({ under: b.under, track: b.trackId, choice: b.choice })),
+      below: below.map((b) => ({ under: b.under, track: b.trackId, choice: b.choice, unselected: b.unselected ?? false })),
       copy: copies.map((c) => ({ from: c.from, to: c.to })),
       choices: input.choices.slice(0, 50).map((c) => ({ email: c.email, track: c.trackId, choice: c.choice })),
     },
