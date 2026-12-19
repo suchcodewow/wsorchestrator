@@ -50,9 +50,9 @@ export async function AppShell({
       {lightningBugMode && <LightningBugs />}
 
       <TourProvider autoPlay={!session.impersonator}>
-        <SiteHeader session={session} width="max-w-none" sidebar />
-
         <FavoriteTabsProvider initial={favoriteTabs}>
+          <SiteHeader session={session} width="max-w-none" sidebar />
+
           <div className="flex min-h-0 flex-1">
             <AppSidebar
               name={user.name ?? null}

@@ -4,9 +4,10 @@
 
 import { Fragment, useState, useTransition } from "react";
 import Link from "next/link";
-import { ChevronDown, ChevronsUpDown, FlaskConical, Loader2, LogOut, ShieldCheck, Undo2, VenetianMask } from "lucide-react";
+import { ChevronDown, ChevronsUpDown, FlaskConical, Loader2, LogOut, Settings, ShieldCheck, Star, Undo2, VenetianMask } from "lucide-react";
 import { Avatar } from "@/components/avatar";
 import { useEmployeeSearch, useTestAccountSearch } from "@/components/employee-picker";
+import { useFavoriteTabs } from "@/components/favorite-tabs";
 import { Input } from "@/components/ui/input";
 import {
   DropdownMenu,
@@ -17,6 +18,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { BuildInfo } from "@/lib/build-info";
+import { favoriteIcon } from "@/lib/favorite-icons";
 import { visibleSections } from "@/lib/nav";
 import { accessBadges, canImpersonate, type Access } from "@/lib/roles";
 import { cn } from "@/lib/utils";
@@ -222,6 +224,11 @@ export function UserMenu({
 
   const badges = accessBadges(access);
   const sections = accountOnly ? [] : visibleSections(access, new Set(hiddenPages));
+  // As in the sidebar: a settings page with a gear on its parent's row has no row of its own.
+  const gearPages = new Set(sections.flatMap((sec) => sec.items.flatMap((i) => (i.settings ? [i.settings] : []))));
+  const hasPage = (href: string) => sections.some((sec) => sec.items.some((i) => i.href === href));
+  const favoriteTabs = useFavoriteTabs()?.tabs ?? [];
+  const favorites = accountOnly ? [] : favoriteTabs;
 
   return (
     <DropdownMenu>
@@ -272,18 +279,52 @@ export function UserMenu({
 
         {impersonator && <ImpersonationNotice impersonator={impersonator} name={name ?? email} />}
 
+        {favorites.length > 0 && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel className={SECTION_HEADING}>Favorites</DropdownMenuLabel>
+            {favorites.map((tab) => {
+              const Icon = favoriteIcon(tab.href) ?? Star;
+              return (
+                <DropdownMenuItem key={tab.href} asChild>
+                  <Link href={tab.href}>
+                    <Icon />
+                    {tab.label}
+                  </Link>
+                </DropdownMenuItem>
+              );
+            })}
+          </>
+        )}
+
         {sections.map((section) => (
           <Fragment key={section.heading}>
             <DropdownMenuSeparator />
             <DropdownMenuLabel className={SECTION_HEADING}>{section.heading}</DropdownMenuLabel>
-            {section.items.map((item) => (
-              <DropdownMenuItem key={item.href} asChild>
-                <Link href={item.href}>
-                  <item.Icon />
-                  {item.label}
-                </Link>
-              </DropdownMenuItem>
-            ))}
+            {section.items
+              .filter((item) => !gearPages.has(item.href))
+              .map((item) => (
+                <div key={item.href} className="flex items-center">
+                  {item.settings && hasPage(item.settings) ? (
+                    <>
+                      <DropdownMenuItem asChild className="shrink-0 px-2">
+                        <Link href={item.settings} aria-label={`${item.label} settings`}>
+                          <Settings />
+                        </Link>
+                      </DropdownMenuItem>
+                      <span aria-hidden className="h-5 w-px shrink-0 bg-border" />
+                    </>
+                  ) : (
+                    <span aria-hidden className="w-[calc(--spacing(8)+1px)] shrink-0" />
+                  )}
+                  <DropdownMenuItem asChild className="min-w-0 flex-1">
+                    <Link href={item.href}>
+                      <item.Icon />
+                      {item.label}
+                    </Link>
+                  </DropdownMenuItem>
+                </div>
+              ))}
           </Fragment>
         ))}
 
