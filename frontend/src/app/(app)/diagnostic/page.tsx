@@ -1,4 +1,4 @@
-/** Sends /iris to the tests. */
+/** Sends /diagnostic to the tests. */
 
 import { notFound, redirect } from "next/navigation";
 import { auth, signInPath } from "@/auth";

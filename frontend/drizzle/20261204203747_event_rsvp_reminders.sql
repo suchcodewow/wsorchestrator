@@ -12,8 +12,6 @@ alter table events add column if not exists slack_rsvp_reminders boolean not nul
 alter table events add column if not exists slack_rsvp_reminded_on date;
 
 -- Slack off takes the reminders with it.
-update events set slack_rsvp_reminders = false where slack_rsvp_reminders and not slack_enabled;
-
 alter table events drop constraint if exists events_slack_reminders_check;
 alter table events add constraint events_slack_reminders_check check (not slack_rsvp_reminders or slack_enabled);
 

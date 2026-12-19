@@ -4753,7 +4753,7 @@ export const events = pgTable(
     /** Day 1 of the event: its earliest track's first day, never set on its own. */
     startDate: date("start_date", { mode: "string" }).notNull(),
     status: text("status").$type<EventStatus>().notNull().default("active"),
-    /** No longer read or written; `20261204135644_event_hotel_regions.sql` unlocked every roster. */
+    /** No longer read or written. */
     rosterLocked: boolean("roster_locked").notNull().default(false),
     /** No longer read or written: a track says whether Harness books its hotel (`eventTracks.hotel`). */
     hotelFrom: date("hotel_from", { mode: "string" }),

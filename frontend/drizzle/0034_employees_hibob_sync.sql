@@ -8,18 +8,16 @@
 --     entry.
 --   * hibob_connection, which held the sealed token, is dropped.
 --
--- A view named hibob_employees stands in for the old table, because this runs
--- before the new image goes live and the revision still serving reads (and
--- imports into) that name. It is a plain view over one table, so Postgres lets
--- that revision delete and insert through it too. Nothing in the new code reads
--- it; a later migration can drop it.
+-- A hibob_employees view once stood in for the old table while the previous
+-- revision was still serving. Nothing reads it, and it pinned employees'
+-- columns, so it is dropped.
 --
 -- Safe to run on any database:
 --   * fresh/empty      — skipped entirely; db:push creates the schema outright
 --   * before this      — renamed, created, backfilled and dropped as above
---   * already migrated — every step is a guarded no-op
+--   * already migrated — the view dropped, every other step a guarded no-op
 --   * pushed, then run  — an empty hibob_employees table left by 0033 is
---                        replaced with the view
+--                        dropped
 
 begin;
 
@@ -30,7 +28,7 @@ begin
     return;
   end if;
 
-  -- relkind 'r' because once renamed, hibob_employees is the view.
+  -- relkind 'r': a view of that name is not the old table.
   if exists (select 1 from pg_class where relname = 'hibob_employees' and relkind = 'r')
      and to_regclass('public.employees') is null then
     alter table hibob_employees rename to employees;
@@ -60,7 +58,7 @@ begin
 
   -- Before 0033 learned to skip them, a database built by db:push and then
   -- migrated got an empty hibob_employees table beside employees (QA did).
-  -- Drop it so the view goes in, as everywhere else. One with rows is left.
+  -- Drop it, as everywhere else. One with rows is left.
   if exists (select 1 from pg_class where relname = 'hibob_employees' and relkind = 'r')
      and to_regclass('public.employees') is not null then
     if exists (select 1 from hibob_employees) then
@@ -70,8 +68,8 @@ begin
     end if;
   end if;
 
-  if to_regclass('public.hibob_employees') is null then
-    create view hibob_employees as select * from employees;
+  if exists (select 1 from pg_class where relname = 'hibob_employees' and relkind = 'v') then
+    drop view hibob_employees;
   end if;
 
   create table if not exists hibob_sync_runs (
