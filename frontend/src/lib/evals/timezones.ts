@@ -4,15 +4,16 @@
  *
  * - The HiBob sync gives every employee it sends who has none the one Slack
  *   has for them (`slackTimezones`), and refreshes it each run while Slack is
- *   where it came from (`timezone_source` is `slack`). It never replaces one
- *   a person gave, or one stored before the source was kept.
+ *   where it came from (`timezone_source` is `slack`, or unset for one stored
+ *   before the source was kept). It never replaces one a person gave
+ *   (`form`).
  * - Their answer to the Pre-Bootcamp form's time zone question replaces
  *   whatever is there and is theirs from then on (`setTimezone`).
  */
 
 import "server-only";
 
-import { and, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { employees } from "@/db/schema";
 import { slackClient, SlackError, SlackOutOfTime, slackToken } from "@/lib/slack";
@@ -20,12 +21,12 @@ import { isTimeZone } from "@/lib/timezones";
 
 const SLACK_BUDGET_MS = 60_000;
 
-/** Everyone whose time zone the sync leaves alone, by lowercased email: they gave it, or it was stored before its source was kept. */
+/** Everyone whose time zone the sync leaves alone, by lowercased email: they gave it. */
 export async function emailsWithOwnTimezone(): Promise<Set<string>> {
   const rows = await db
     .select({ email: employees.email })
     .from(employees)
-    .where(and(isNotNull(employees.timezone), or(isNull(employees.timezoneSource), ne(employees.timezoneSource, "slack"))));
+    .where(and(isNotNull(employees.timezone), eq(employees.timezoneSource, "form")));
   return new Set(rows.map((r) => r.email));
 }
 
