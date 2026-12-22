@@ -184,6 +184,8 @@ export function EventSlackView({
     ) {
       return;
     }
+    // Preview also says which leaders Remind now would message, when the Daily Leader Reminders are on.
+    if (preview && settings.enabled && settings.leaderReminders) await remindLeaders(true);
     setBusy(preview ? "preview" : "sync");
     setError(null);
     try {
@@ -207,7 +209,7 @@ export function EventSlackView({
   }
 
   /** Messages every leader still to decide now, or with `preview` only says whom it would. */
-  async function remindLeaders(preview: boolean) {
+  async function remindLeaders(preview: boolean): Promise<boolean> {
     if (
       !preview &&
       settings.live &&
@@ -217,9 +219,9 @@ export function EventSlackView({
         confirmLabel: "Remind",
       }))
     ) {
-      return;
+      return false;
     }
-    setBusy(preview ? "leaders-preview" : "leaders");
+    setBusy(preview ? "preview" : "leaders");
     setError(null);
     try {
       const res = await fetch(`/api/events/${eventId}/slack/leader-reminders`, {
@@ -230,7 +232,7 @@ export function EventSlackView({
       const body = await res.json().catch(() => null);
       if (!res.ok) {
         setError(message(body, res.status));
-        return;
+        return false;
       }
       const names = (body.leaders as { fullName: string; email: string; people: number }[]).map(
         (l) => `${l.fullName || l.email} (${l.people})`,
@@ -248,8 +250,10 @@ export function EventSlackView({
           .join(" "),
       });
       router.refresh();
+      return true;
     } catch {
       setError("Could not reach the server.");
+      return false;
     } finally {
       setBusy(null);
     }
@@ -298,16 +302,6 @@ export function EventSlackView({
             <div className="flex flex-wrap items-center gap-2">
               {canManage && (
                 <>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={busy !== null}
-                    title="A dry run: see which leaders Remind now would message, without sending anything"
-                    onClick={() => void remindLeaders(true)}
-                  >
-                    {busy === "leaders-preview" ? <Loader2 className="animate-spin" /> : <Eye />}
-                    Preview
-                  </Button>
                   <Button variant="outline" size="sm" disabled={busy !== null} onClick={() => void remindLeaders(false)}>
                     {busy === "leaders" ? <Loader2 className="animate-spin" /> : <Send />}
                     Remind now
@@ -373,7 +367,7 @@ export function EventSlackView({
                 variant="outline"
                 size="sm"
                 disabled={syncing}
-                title="A dry run: see what Sync now would create and invite, without doing any of it"
+                title="A dry run: see what Sync now would create and invite, and which leaders Remind now would message, without doing any of it"
                 onClick={() => void sync(true)}
               >
                 {busy === "preview" ? <Loader2 className="animate-spin" /> : <Eye />}
