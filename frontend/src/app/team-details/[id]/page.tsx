@@ -7,11 +7,14 @@
  */
 
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
+import { ArrowLeft } from "lucide-react";
 import { auth, signInPath } from "@/auth";
 import { AmbientBackdrop } from "@/components/ambient-backdrop";
 import { SiteHeader } from "@/components/site-header";
 import { teamOrg, teamSummary } from "@/lib/events/team-details";
+import { WELCOME_HREF } from "@/lib/nav";
 import { isUuid } from "@/lib/utils";
 import { IntakeNotice as Notice } from "../../intake/intake-shell";
 import { LeaderChoiceView } from "../../leader-choice/[id]/leader-choice-view";
@@ -38,6 +41,10 @@ export default async function TeamDetailsPage({ params }: { params: Promise<{ id
       <AmbientBackdrop className="fixed inset-0 -z-10" />
       <SiteHeader session={session} width={SHELL} />
       <main className={`relative mx-auto ${SHELL} px-3 py-6 sm:px-6 sm:py-10`}>
+        <Link href={WELCOME_HREF} className="mb-4 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+          <ArrowLeft className="size-3.5" />
+          Back to Welcome Page
+        </Link>
         {summary && org ? (
           <LeaderChoiceView summary={summary} initial={org} />
         ) : (

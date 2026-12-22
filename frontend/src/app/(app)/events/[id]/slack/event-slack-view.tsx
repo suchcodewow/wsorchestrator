@@ -178,7 +178,7 @@ export function EventSlackView({
           .map((r) => `#${r.set}`)
           .join(
             ", ",
-          )} ${rows.filter((r) => r.mode !== "off").length === 1 ? "is" : "are"} created if Slack has no channel of that name, and everyone who belongs in each and is not in it is invited. No one is removed.`,
+          )} ${rows.filter((r) => r.mode !== "off").length === 1 ? "is" : "are"} created if Slack has no channel of that name, and everyone who belongs in each and is not in it is invited. No one is removed.${settings.leaderReminders ? " Leaders with people still to decide are sent their reminder." : ""}`,
         confirmLabel: "Sync",
       }))
     ) {
@@ -304,7 +304,7 @@ export function EventSlackView({
                 variant="outline"
                 size="sm"
                 disabled={syncing}
-                title="A dry run: see what Sync now would create and invite, without doing any of it"
+                title="A dry run: see what Sync now would create, invite and send, without doing any of it"
                 onClick={() => void sync(true)}
               >
                 {busy === "preview" ? <Loader2 className="animate-spin" /> : <Eye />}

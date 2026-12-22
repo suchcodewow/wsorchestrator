@@ -11,9 +11,11 @@ import {
   EVENT_RULE_GROUP_LIST,
   EVENT_TEMPLATE_LIST,
   SESSION_COMMENT_LIST,
+  SESSION_TYPE_LIST,
 } from "@/lib/list-specs";
 import { PAGE_SIZE } from "@/lib/paging";
 import { CHECKLIST_ITEM_ROW } from "./account";
+import { SESSION_LOOK_FIELDS, SESSION_TYPE_SHAPE } from "./admin";
 import { PAGE_FIELDS, listQuery } from "./paging";
 import type { EndpointGroup, Field } from "./types";
 
@@ -942,7 +944,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         access: "eventEditor",
         token: true,
         notes:
-          "Everyone on the roster with an email is invited, but the excluded and those who have left; anyone Slack has no account for is logged as not_in_slack, outside guests among them. No one is ever removed. Each channel not off is made, public or private as set: the event's channel holds everyone on the roster, a track's holds those on that track who have not said they are not coming. The run is logged, and GET /api/events/{id}/slack/runs/{runId} says what it did, and to whom. In dry run, or with preview, it changes nothing and logs what it would do; a dry run with Slack not connected lists everyone as one to invite. With preview it runs whether or not the event's switch is on. Allows 300 seconds; Slack's rate limits can stop it part-way, when unfinished is true.",
+          "Everyone on the roster with an email is invited, but the excluded and those who have left; anyone Slack has no account for is logged as not_in_slack, outside guests among them. No one is ever removed. While the event's Daily Leader Reminders are on and today's have not gone out, it also sends each Leader Choice leader with anyone in their org still to decide a Slack direct message from Val with a link to Leader Choice (logged as messaged; one Slack has no account for as not_in_slack), and counts as today's. Each channel not off is made, public or private as set: the event's channel holds everyone on the roster, a track's holds those on that track who have not said they are not coming. The run is logged, and GET /api/events/{id}/slack/runs/{runId} says what it did, and to whom. In dry run, or with preview, it changes nothing and logs what it would do; a dry run with Slack not connected lists everyone as one to invite. With preview it runs whether or not the event's switch is on. Allows 300 seconds; Slack's rate limits can stop it part-way, when unfinished is true.",
         params: [EVENT_ID],
         body: { kind: "json", fields: [{ name: "preview", type: "boolean", note: "true for a dry run whether or not the sync is live" }] },
         returns:
@@ -1476,6 +1478,67 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         query: [{ name: "q", type: "string", note: "only values containing this" }],
         returns: "{ values: { value, count }[] }",
         errors: [{ status: 404, error: "not_found", when: "not a text field" }],
+      },
+      {
+        method: "GET",
+        path: "/api/event-settings/session-types",
+        summary:
+          "Lists the session types that start a new session on an event's schedule, a page at a time, in the order the session dialog offers them.",
+        access: "eventsUser",
+        token: true,
+        notes: "Not the Scheduler's list: events and bootcamps each keep their own.",
+        query: listQuery(SESSION_TYPE_LIST.sorts, "the name or the description"),
+        returns: `{ sessionTypes: ${SESSION_TYPE_SHAPE}[], ${PAGE_FIELDS} }`,
+      },
+      {
+        method: "POST",
+        path: "/api/event-settings/session-types",
+        summary: "Adds a session type for events.",
+        access: "eventsAdmin",
+        token: true,
+        body: {
+          kind: "json",
+          fields: [
+            ...SESSION_LOOK_FIELDS,
+            { name: "position", type: "number", note: "where the session dialog lists it, lower first; left out, last" },
+          ],
+        },
+        returns: `201 ${SESSION_TYPE_SHAPE}`,
+        errors: [
+          { status: 400, error: "invalid", when: "the body is not that shape" },
+          { status: 409, error: "duplicate", when: "a type has that name already, ignoring case" },
+          { status: 409, error: "too_many", when: `there are ${SCHEDULE_LIMITS.types} already` },
+        ],
+      },
+      {
+        method: "PATCH",
+        path: "/api/event-settings/session-types/{id}",
+        summary: "Changes an events session type.",
+        access: "eventsAdmin",
+        token: true,
+        notes: "Takes any of POST's fields. Sessions already started from it are not changed.",
+        params: [{ name: "id", type: "string", required: true, note: "the type's id" }],
+        body: {
+          kind: "json",
+          fields: [...SESSION_LOOK_FIELDS.map((f) => ({ ...f, required: false })), { name: "position", type: "number" }],
+        },
+        returns: SESSION_TYPE_SHAPE,
+        errors: [
+          { status: 400, error: "invalid", when: "the body is not that shape" },
+          { status: 404, error: "not_found", when: "no such type" },
+          { status: 409, error: "duplicate", when: "another type has that name" },
+        ],
+      },
+      {
+        method: "DELETE",
+        path: "/api/event-settings/session-types/{id}",
+        summary: "Removes an events session type.",
+        access: "eventsAdmin",
+        token: true,
+        notes: "Sessions started from it keep everything they took from it.",
+        params: [{ name: "id", type: "string", required: true, note: "the type's id" }],
+        returns: "{ ok: true }",
+        errors: [{ status: 404, error: "not_found", when: "no such type" }],
       },
       {
         method: "GET",

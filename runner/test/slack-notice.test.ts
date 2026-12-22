@@ -8,7 +8,17 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 
-import { appUrl, buildPageUrl, escapeSlack, failedText, readyText, startedText, userPageUrl } from "../src/slack-notice.js";
+import {
+  appUrl,
+  buildPageUrl,
+  capturePageUrl,
+  captureText,
+  escapeSlack,
+  failedText,
+  readyText,
+  startedText,
+  userPageUrl,
+} from "../src/slack-notice.js";
 
 const BASE = "https://app.example.com";
 const RUN = "7d0c6a52-1b64-4c4e-9a43-0d6a1c1f2b11";
@@ -64,5 +74,26 @@ describe("the failure alert", () => {
     const text = failedText("Kubernetes 101", null, admins, BASE);
     assert.match(text, /Not in Slack, so not tagged: Cy\./);
     assert.ok(!text.includes("created by"));
+  });
+});
+
+describe("the capture notice", () => {
+  const CAPTURE = "3b1f0c2e-5d44-4a8e-9c1d-2e7a6b5c4d33";
+
+  test("links to the capture's page", () => {
+    assert.equal(capturePageUrl(BASE, CAPTURE), `${BASE}/contribute/${CAPTURE}`);
+    assert.ok(captureText("Zero Touch", true, capturePageUrl(BASE, CAPTURE)).includes(`<${BASE}/contribute/${CAPTURE}|`));
+  });
+
+  test("names the workshop with Slack's markup escaped, and tells a failure from a finish", () => {
+    const ok = captureText("A <b> & C", true, "https://x/y", 0);
+    assert.ok(ok.includes("A &lt;b&gt; &amp; C"));
+    assert.ok(ok.startsWith(":white_check_mark:"));
+    assert.ok(captureText("W", false, "https://x/y", 0).startsWith(":warning:"));
+  });
+
+  test("the wording varies", () => {
+    const said = new Set([0, 0.25, 0.5, 0.75, 0.99].map((p) => captureText("W", true, "https://x/y", p)));
+    assert.ok(said.size > 1);
   });
 });

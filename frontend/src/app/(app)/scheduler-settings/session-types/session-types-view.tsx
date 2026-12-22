@@ -33,7 +33,16 @@ const ERRORS: Record<string, string> = {
 
 const BLANK: SessionLook = { kind: "main", name: "", emoji: "", color: "slate", minutes: 60, description: "" };
 
-export function SessionTypesView({ query, page }: { query: ListQuery<SessionTypeSort>; page: Page<SessionTypeRow> }) {
+export function SessionTypesView({
+  query,
+  page,
+  apiBase = "/api/scheduler/session-types",
+}: {
+  query: ListQuery<SessionTypeSort>;
+  page: Page<SessionTypeRow>;
+  /** The routes behind this list: the Scheduler's, or Events Settings'. */
+  apiBase?: string;
+}) {
   const router = useRouter();
   const [editing, setEditing] = useState<SessionTypeRow | "new" | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -54,7 +63,7 @@ export function SessionTypesView({ query, page }: { query: ListQuery<SessionType
     setBusy(t.id);
     setError(null);
     try {
-      const res = await fetch(`/api/scheduler/session-types/${t.id}`, { method: "DELETE" });
+      const res = await fetch(`${apiBase}/${t.id}`, { method: "DELETE" });
       if (!res.ok && res.status !== 404) setError(`Could not remove it (${res.status}).`);
       router.refresh();
     } catch {
@@ -80,7 +89,7 @@ export function SessionTypesView({ query, page }: { query: ListQuery<SessionType
               [other.id, t.position],
             ];
       for (const [id, position] of writes) {
-        const res = await fetch(`/api/scheduler/session-types/${id}`, {
+        const res = await fetch(`${apiBase}/${id}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ position }),
@@ -226,12 +235,20 @@ export function SessionTypesView({ query, page }: { query: ListQuery<SessionType
         </div>
       </motion.div>
 
-      <SessionTypeDialog editing={editing} onClose={() => setEditing(null)} />
+      <SessionTypeDialog apiBase={apiBase} editing={editing} onClose={() => setEditing(null)} />
     </motion.div>
   );
 }
 
-function SessionTypeDialog({ editing, onClose }: { editing: SessionTypeRow | "new" | null; onClose: () => void }) {
+function SessionTypeDialog({
+  editing,
+  onClose,
+  apiBase,
+}: {
+  editing: SessionTypeRow | "new" | null;
+  onClose: () => void;
+  apiBase: string;
+}) {
   const router = useRouter();
   const existing = editing && editing !== "new" ? editing : null;
   const [look, setLook] = useState<SessionLook>(BLANK);
@@ -253,7 +270,7 @@ function SessionTypeDialog({ editing, onClose }: { editing: SessionTypeRow | "ne
     setError(null);
     try {
       const { kind, name, emoji, color, minutes, description } = look;
-      const res = await fetch(existing ? `/api/scheduler/session-types/${existing.id}` : "/api/scheduler/session-types", {
+      const res = await fetch(existing ? `${apiBase}/${existing.id}` : apiBase, {
         method: existing ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ kind, name: name.trim(), emoji: emoji.trim(), color, minutes, description }),

@@ -2508,6 +2508,29 @@ export const sessionTypes = pgTable(
 
 export type SessionType = typeof sessionTypes.$inferSelect;
 
+/** The same quick starts for an event's schedule: a list of its own, kept by event administrators. */
+export const eventSessionTypes = pgTable(
+  "event_session_types",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    kind: text("kind").$type<SessionKind>().notNull(),
+    emoji: text("emoji").notNull().default(""),
+    color: text("color").$type<SessionColor>().notNull().default("slate"),
+    minutes: integer("minutes").notNull().default(60),
+    description: text("description").notNull().default(""),
+    position: integer("position").notNull().default(0),
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("event_session_types_name_idx").on(sql`lower(${t.name})`),
+    check("event_session_types_kind_check", sql`${t.kind} in ('main', 'breakout', 'unstructured')`),
+    check("event_session_types_minutes_check", sql`${t.minutes} between 15 and 600 and ${t.minutes} % 15 = 0`),
+  ],
+);
+
 /**
  * One session on one day of one track, from `start` for `minutes`. The
  * sessions of one lane of a track-day never overlap; the time between them is
@@ -2539,6 +2562,8 @@ export const scheduleSessions = pgTable(
     audience: text("audience").$type<SessionAudience>().notNull().default("both"),
     /** The type it was started from, if any; nothing follows from it afterwards. */
     typeId: uuid("type_id").references(() => sessionTypes.id, { onDelete: "set null" }),
+    /** An event session's type, from the Events Settings list; `typeId` is a bootcamp session's. */
+    eventTypeId: uuid("event_type_id").references(() => eventSessionTypes.id, { onDelete: "set null" }),
     name: text("name").notNull(),
     description: text("description").notNull().default(""),
     emoji: text("emoji").notNull().default(""),

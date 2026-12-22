@@ -263,6 +263,7 @@ const PAGES: Record<string, PageCase> = {
   "/event-settings/rules": { path: () => "/event-settings/rules", expect: gated(canManageEventSettings) },
   "/event-settings/rules/new": { path: () => "/event-settings/rules/new", expect: gated(canManageEventSettings) },
   "/event-settings/rules/<unknown>": { path: () => `/event-settings/rules/${MISSING}`, expect: () => 404 },
+  "/event-settings/session-types": { path: () => "/event-settings/session-types", expect: gated(canManageEventSettings) },
   // Anyone signed in is told whether an RSVP is theirs.
   "/rsvp/<unknown>": { path: () => `/rsvp/${MISSING}`, expect: () => 200 },
   "/leader-choice/<unknown>": { path: () => `/leader-choice/${MISSING}`, expect: () => 200 },
@@ -567,7 +568,6 @@ const PAGES: Record<string, PageCase> = {
   "/contribute/my-content": { path: () => "/contribute/my-content", expect: gated(canUseWorkshops) },
   // Someone else's capture, or none, is not found.
   "/contribute/<unknown>": { path: () => `/contribute/${MISSING}`, expect: () => 404 },
-  "/contribute/<unknown>/harness": { path: () => `/contribute/${MISSING}/harness`, expect: () => 404 },
   "/contribute-settings": {
     path: () => "/contribute-settings",
     expect: (a) => (canManageWorkshopSettings(a) ? { to: "/contribute-settings/recommendations" } : 404),
@@ -906,6 +906,10 @@ const ROUTES: RouteCase[] = [
   { method: "GET", path: `/api/event-settings/templates/${MISSING}`, allowed: canUseEvents },
   { method: "PUT", path: `/api/event-settings/templates/${MISSING}`, allowed: canManageEventSettings, body: () => ({}) },
   { method: "DELETE", path: `/api/event-settings/templates/${MISSING}`, allowed: canManageEventSettings },
+  { method: "GET", path: "/api/event-settings/session-types", allowed: canUseEvents },
+  { method: "POST", path: "/api/event-settings/session-types", allowed: canManageEventSettings, body: () => ({}) },
+  { method: "PATCH", path: `/api/event-settings/session-types/${MISSING}`, allowed: canManageEventSettings, body: () => ({ minutes: 7 }) },
+  { method: "DELETE", path: `/api/event-settings/session-types/${MISSING}`, allowed: canManageEventSettings },
 
   { method: "GET", path: "/api/cohorts/previous", allowed: canUseTraining },
   { method: "GET", path: "/api/cohorts/previous/2000-01-01", allowed: canUseTraining },

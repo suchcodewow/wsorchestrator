@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 
 export const CAPTURE_STATE_LABELS: Record<CaptureStatus, string> = {
   queued: "Waiting to capture",
-  capturing: "Capturing",
+  capturing: "Capturing... will DM you when done",
   ready: "Ready for review",
   failed: "Capture failed",
 };

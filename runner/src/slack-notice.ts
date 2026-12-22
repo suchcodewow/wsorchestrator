@@ -2,6 +2,7 @@ import { openSecret } from "./secret-box.js";
 import {
   adminContacts,
   cachedSlackChannel,
+  captureNoticeContext,
   forgetSlackChannel,
   log,
   recordRunAudit,
@@ -60,6 +61,32 @@ export function startedText(workshop: string, buildUrl: string): string {
 
 export function readyText(workshop: string, userUrl: string): string {
   return `:white_check_mark: Your workshop *${escapeSlack(workshop)}* is ready. Attendees claim their accounts here: <${userUrl}|workshop user page>`;
+}
+
+/** Val's ways of saying a capture is done, so no two messages read alike. */
+const CAPTURE_READY_LINES = [
+  "All done: I've captured what changed in *{w}*.",
+  "Good news, I finished capturing *{w}*!",
+  "I'm back with your capture of *{w}*. It's ready for you.",
+  "Your capture of *{w}* is complete, and I think you'll want to take a look.",
+  "Finished! I've gone through *{w}* and gathered up what changed.",
+];
+
+const CAPTURE_FAILED_LINES = [
+  "I couldn't finish capturing *{w}*.",
+  "Sorry, my capture of *{w}* didn't work out.",
+  "I hit a snag capturing *{w}*.",
+];
+
+export function capturePageUrl(base: string, captureId: string): string {
+  return `${base}/contribute/${captureId}`;
+}
+
+/** What Val says when a capture ends, with the page that shows it. `pick` is a number in [0, 1) so a test can fix the wording. */
+export function captureText(workshop: string, ok: boolean, pageUrl: string, pick: number = Math.random()): string {
+  const lines = ok ? CAPTURE_READY_LINES : CAPTURE_FAILED_LINES;
+  const line = lines[Math.floor(pick * lines.length)]!.replace("{w}", escapeSlack(workshop));
+  return `${ok ? ":white_check_mark:" : ":warning:"} ${line} <${pageUrl}|${ok ? "Open the capture" : "See what happened"}>`;
 }
 
 /**
@@ -321,5 +348,38 @@ export async function notifyBuild(runId: string, kind: BuildNotice): Promise<voi
     console.error(`slack notice ${kind} for ${runId}:`, err);
     await log(runId, "system", `Slack (${kind}) failed: ${message}`).catch(() => {});
     await recordRunAudit(runId, action, "Could not send a Slack notice.", "failed", { kind, error: message }).catch(() => {});
+  }
+}
+
+/**
+ * Tells whoever asked for a capture that it is done, in a direct message from
+ * Val with a link to the capture. Best-effort like every notice here: never
+ * throws, and says how it went on the run's log when the run is still there.
+ */
+export async function notifyCapture(captureId: string, ok: boolean): Promise<void> {
+  const context = await captureNoticeContext(captureId).catch(() => null);
+  const record = async (outcome: string) => {
+    if (context?.runId) await log(context.runId, "system", `Slack (capture): ${outcome}`).catch(() => {});
+  };
+  try {
+    const base = appUrl();
+    if (!context) return;
+    if (!base) return await record("no APP_URL, so there is no page to link to");
+    if (!context.email) return await record("the person who asked has no email address");
+    if (!(await slackLive())) return await record(`Slack is in dry run; would have messaged ${context.email}`);
+    const token = await botToken();
+    if (!token) return await record("Slack is not connected");
+    const call = caller(token, Date.now() + DEADLINE_MS);
+    const id = await lookupUser(call, context.email);
+    if (!id) return await record(`${context.email} is not in Slack`);
+    await call("chat.postMessage", {
+      channel: id,
+      text: captureText(context.workshop, ok, capturePageUrl(base, captureId)),
+      unfurl_links: "false",
+    });
+    await record(`messaged ${context.email}`);
+  } catch (err) {
+    console.error(`slack capture notice for ${captureId}:`, err);
+    await record(`failed: ${err instanceof Error ? err.message : String(err)}`);
   }
 }

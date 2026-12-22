@@ -68,18 +68,28 @@ export type LeaderReminderResult = {
   note: string | null;
 };
 
+/** One leader's outcome, as the event's Slack run logs it. */
+export type LeaderReminderChange = { action: "messaged" | "not_in_slack" | "failed"; email: string; detail: string };
+
+/** `only` runs one event, as its Slack sync does; `preview` forces a dry run; `log` is told each leader's outcome. */
+export type LeaderReminderOptions = { only?: string; preview?: boolean; log?: (change: LeaderReminderChange) => void };
+
 /** One run over every event with its leader reminders on. `deadline` is when it must stop by, as `Date.now()` counts. */
-export async function runEventLeaderReminders(deadline: number, appUrl: string): Promise<LeaderReminderResult> {
+export async function runEventLeaderReminders(
+  deadline: number,
+  appUrl: string,
+  options: LeaderReminderOptions = {},
+): Promise<LeaderReminderResult> {
   const result: LeaderReminderResult = { events: 0, messaged: 0, notInSlack: 0, failed: 0, dryRun: false, note: null };
   const today = easternDay();
   const live = await getSlackSyncLive();
   const token = await slackToken();
-  result.dryRun = !live || !token;
-  if (live && !token) {
+  result.dryRun = !live || !token || options.preview === true;
+  if (live && !token && !options.preview) {
     result.note = "Slack is not connected, so nothing was sent.";
     return result;
   }
-  if (token && live) {
+  if (token && live && !options.preview) {
     const installation = await getSlackInstallation();
     const missing = installation?.readable ? SLACK_DM_SCOPES.filter((s) => !installation.scopes.includes(s)) : [];
     if (missing.length > 0) {
@@ -94,6 +104,7 @@ export async function runEventLeaderReminders(deadline: number, appUrl: string):
     .from(events)
     .where(
       and(
+        options.only ? eq(events.id, options.only) : undefined,
         eq(events.status, "active"),
         eq(events.slackEnabled, true),
         eq(events.slackLeaderReminders, true),
@@ -130,10 +141,12 @@ export async function runEventLeaderReminders(deadline: number, appUrl: string):
         const user = ids.get(leader.email);
         if (!user) {
           result.notInSlack++;
+          options.log?.({ action: "not_in_slack", email: leader.email, detail: "Not reminded to make their Leader Choice picks" });
           continue;
         }
         if (result.dryRun || !slack) {
           result.messaged++;
+          options.log?.({ action: "messaged", email: leader.email, detail: `Leader Choice reminder: ${leader.people} waiting` });
           continue;
         }
         try {
@@ -145,9 +158,11 @@ export async function runEventLeaderReminders(deadline: number, appUrl: string):
             unfurl_links: "false",
           });
           result.messaged++;
+          options.log?.({ action: "messaged", email: leader.email, detail: `Leader Choice reminder: ${leader.people} waiting` });
         } catch (err) {
           if (!(err instanceof SlackError) || isFatal(err)) throw err;
           result.failed++;
+          options.log?.({ action: "failed", email: leader.email, detail: `Message: ${err.error}` });
         }
       }
     }

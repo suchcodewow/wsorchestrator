@@ -1,25 +1,16 @@
 "use client";
 
 /**
- * One source's changes, a card each: the official item it was made inside,
- * greyed, what it is and what it is made of, and the choice of what becomes
- * of it. While a kept change's recipe is being prepared the page refreshes
- * itself.
+ * One change, a card: the official item it was made inside, greyed, what it is
+ * and what it is made of, and the choice of what becomes of it.
  */
 
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
-import { motion } from "framer-motion";
+import { useState } from "react";
 import { ChevronDown, Loader2, Lock, TriangleAlert } from "lucide-react";
-import { Pager } from "@/components/data-table";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { CHANGE_CHOICE_LABELS, type ChangeChoice, type ChangeType } from "@/db/schema";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { CAPTURE_SOURCE_LABELS, CHANGE_CHOICE_LABELS, type ChangeChoice, type ChangeType } from "@/db/schema";
 import type { ChangeItem, ChangeRow } from "@/lib/contribute/captures";
-import { riseChild, staggerParent } from "@/lib/motion";
-import type { Page } from "@/lib/paging";
 import { cn } from "@/lib/utils";
-
-const REFRESH_MS = 5_000;
 
 /** The choices in the order a card offers them; Ignore, the default, last. */
 const CHOICES: ChangeChoice[] = ["recommend", "my_content", "ignore"];
@@ -32,41 +23,26 @@ const TYPE_STYLES: Record<ChangeType, string> = {
   removed: "bg-red-100 text-red-700 dark:bg-red-400/15 dark:text-red-300",
 };
 
+/** Words for an item's kind; any other shows as its own name with underscores opened out. */
+const KIND_LABELS: Record<string, string> = {
+  code_repo: "Code repository",
+  registry: "Artifact registry",
+  iacm_workspace: "IaCM workspace",
+  iacm_variable_set: "IaCM variable set",
+  db_schema: "Database schema",
+  db_instance: "Database instance",
+  policy_set: "Policy set",
+};
+
+const kindLabel = (kind: string) => KIND_LABELS[kind] ?? kind.replace(/^k8s:/, "").replace(/_/g, " ");
+
 /** PATCH /api/contribute/changes/{id} refusals worth more than a status code. */
 const CHOICE_ERRORS: Record<string, string> = {
   removal_only_recommend: "A removal can only be recommended.",
   not_found: "This change is no longer there. Reload the page.",
 };
 
-export function ChangesView({ page }: { page: Page<ChangeRow> }) {
-  const router = useRouter();
-  const preparing = page.rows.some((c) => c.recipeStatus === "preparing");
-
-  useEffect(() => {
-    if (!preparing) return;
-    const timer = setInterval(() => router.refresh(), REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [preparing, router]);
-
-  if (page.rows.length === 0 && page.page === 1) {
-    return <p className="text-sm text-muted-foreground">No changes here.</p>;
-  }
-
-  return (
-    <TooltipProvider>
-      <motion.div variants={staggerParent(0.04)} initial="hidden" animate="show" className="space-y-4">
-        {page.rows.map((change) => (
-          <motion.div key={change.id} variants={riseChild}>
-            <ChangeCard change={change} onSaved={() => router.refresh()} />
-          </motion.div>
-        ))}
-        <Pager page={page} noun="changes" />
-      </motion.div>
-    </TooltipProvider>
-  );
-}
-
-function ChangeCard({ change, onSaved }: { change: ChangeRow; onSaved: () => void }) {
+export function ChangeCard({ change, onSaved }: { change: ChangeRow; onSaved: () => void }) {
   const [current, setCurrent] = useState(change);
   const [shown, setShown] = useState(change);
   if (change !== shown) {
@@ -119,6 +95,7 @@ function ChangeCard({ change, onSaved }: { change: ChangeRow; onSaved: () => voi
           <span className={cn("rounded-full px-2 py-px text-xs font-medium", TYPE_STYLES[current.changeType])}>
             {TYPE_LABELS[current.changeType]}
           </span>
+          <span className="rounded-full bg-muted px-2 py-px text-xs text-muted-foreground">{CAPTURE_SOURCE_LABELS[current.source]}</span>
           {!current.present && (
             <span className="rounded-full bg-muted px-2 py-px text-xs text-muted-foreground">No longer in the workshop</span>
           )}
@@ -147,7 +124,10 @@ function ItemRow({ item }: { item: ChangeItem }) {
       <div className="flex items-center justify-between gap-3">
         <span className="flex min-w-0 items-baseline gap-2">
           <span className="truncate">{item.name}</span>
-          <span className="shrink-0 font-mono text-xs text-muted-foreground">{item.kind}</span>
+          <span className="shrink-0 text-xs text-muted-foreground">
+            {kindLabel(item.kind)}
+            {item.project ? ` · project ${item.project}` : ""}
+          </span>
         </span>
         <button
           type="button"

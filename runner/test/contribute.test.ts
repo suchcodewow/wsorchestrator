@@ -171,6 +171,26 @@ describe("cardsFrom", () => {
     assert.ok(cards.some((c) => c.changeKey === "harness|connector:lonely" && c.title === "Added connector connector:lonely"));
   });
 
+  test("a piece the title and summary leave out is named on the card, as a repository with where it lives", () => {
+    const pieces = [
+      change("pipeline:Migrate"),
+      { ...change("code_repo:brownfield-aws-azure-resources"), kind: "code_repo", name: "brownfield-aws-azure-resources" },
+    ];
+    const [card] = cardsFrom(pieces, {
+      cards: [
+        {
+          primary: changeId(pieces[0]!),
+          members: pieces.map(changeId),
+          title: "Added pipeline pipeline:Migrate",
+          summary: "",
+          official_parent: null,
+        },
+      ],
+      noise: [],
+    });
+    assert.match(card!.summary, /Also includes: code repository brownfield-aws-azure-resources \(org\)\./);
+  });
+
   test("without Claude, every change is still kept", () => {
     assert.equal(cardsFrom(changes, null).length, 4);
   });

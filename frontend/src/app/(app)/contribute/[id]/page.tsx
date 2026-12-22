@@ -1,4 +1,4 @@
-/** Sends a capture to its Harness Org tab. */
+/** A capture's link, such as the one Val sends, opens its line on Capture Content. */
 
 import { notFound, redirect } from "next/navigation";
 import { auth, signInPath } from "@/auth";
@@ -10,7 +10,7 @@ export default async function CapturePage({ params }: { params: Promise<{ id: st
   if (!session?.user) redirect(await signInPath());
   if (!canUseWorkshops(session.user.access)) notFound();
   const { id } = await params;
-  // Asked here as well as in the layout, so a capture that is not theirs is a 404 rather than a redirect to one.
+  // A capture that is not theirs is a 404 rather than a redirect to an empty line.
   if (!(await getCapture(session.user.id, id))) notFound();
-  redirect(`/contribute/${id}/harness`);
+  redirect(`/contribute/capture?open=${id}`);
 }
