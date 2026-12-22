@@ -66,20 +66,29 @@ export type LeaderReminderResult = {
   failed: number;
   dryRun: boolean;
   note: string | null;
+  /** Whom each message went to, or would go to in a dry run. */
+  leaders: { email: string; fullName: string; people: number }[];
 };
 
+/** `only` runs one event for a person who asked, ignoring its switch and the day's claim; `preview` forces a dry run. */
+export type LeaderReminderOptions = { only?: string; preview?: boolean };
+
 /** One run over every event with its leader reminders on. `deadline` is when it must stop by, as `Date.now()` counts. */
-export async function runEventLeaderReminders(deadline: number, appUrl: string): Promise<LeaderReminderResult> {
-  const result: LeaderReminderResult = { events: 0, messaged: 0, notInSlack: 0, failed: 0, dryRun: false, note: null };
+export async function runEventLeaderReminders(
+  deadline: number,
+  appUrl: string,
+  options: LeaderReminderOptions = {},
+): Promise<LeaderReminderResult> {
+  const result: LeaderReminderResult = { events: 0, messaged: 0, notInSlack: 0, failed: 0, dryRun: false, note: null, leaders: [] };
   const today = easternDay();
   const live = await getSlackSyncLive();
   const token = await slackToken();
-  result.dryRun = !live || !token;
-  if (live && !token) {
+  result.dryRun = !live || !token || options.preview === true;
+  if (live && !token && !options.preview) {
     result.note = "Slack is not connected, so nothing was sent.";
     return result;
   }
-  if (token && live) {
+  if (token && live && !options.preview) {
     const installation = await getSlackInstallation();
     const missing = installation?.readable ? SLACK_DM_SCOPES.filter((s) => !installation.scopes.includes(s)) : [];
     if (missing.length > 0) {
@@ -93,13 +102,15 @@ export async function runEventLeaderReminders(deadline: number, appUrl: string):
     .select({ id: events.id, name: events.name })
     .from(events)
     .where(
-      and(
-        eq(events.status, "active"),
-        eq(events.slackEnabled, true),
-        eq(events.slackLeaderReminders, true),
-        gt(events.startDate, today),
-        or(isNull(events.slackLeaderRemindedOn), ne(events.slackLeaderRemindedOn, today)),
-      ),
+      options.only
+        ? and(eq(events.id, options.only), eq(events.status, "active"))
+        : and(
+            eq(events.status, "active"),
+            eq(events.slackEnabled, true),
+            eq(events.slackLeaderReminders, true),
+            gt(events.startDate, today),
+            or(isNull(events.slackLeaderRemindedOn), ne(events.slackLeaderRemindedOn, today)),
+          ),
     )
     .orderBy(events.startDate, events.id);
 
@@ -112,7 +123,11 @@ export async function runEventLeaderReminders(deadline: number, appUrl: string):
         const claimed = await db
           .update(events)
           .set({ slackLeaderRemindedOn: today })
-          .where(and(eq(events.id, event.id), or(isNull(events.slackLeaderRemindedOn), ne(events.slackLeaderRemindedOn, today))))
+          .where(
+            options.only
+              ? eq(events.id, event.id)
+              : and(eq(events.id, event.id), or(isNull(events.slackLeaderRemindedOn), ne(events.slackLeaderRemindedOn, today))),
+          )
           .returning({ id: events.id });
         if (claimed.length === 0) continue;
       }
@@ -134,6 +149,7 @@ export async function runEventLeaderReminders(deadline: number, appUrl: string):
         }
         if (result.dryRun || !slack) {
           result.messaged++;
+          result.leaders.push(leader);
           continue;
         }
         try {
@@ -145,6 +161,7 @@ export async function runEventLeaderReminders(deadline: number, appUrl: string):
             unfurl_links: "false",
           });
           result.messaged++;
+          result.leaders.push(leader);
         } catch (err) {
           if (!(err instanceof SlackError) || isFatal(err)) throw err;
           result.failed++;

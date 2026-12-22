@@ -869,6 +869,7 @@ const ROUTES: RouteCase[] = [
   { method: "GET", path: `/api/events/${MISSING}/slack`, allowed: true },
   { method: "PATCH", path: `/api/events/${MISSING}/slack`, allowed: true, body: () => ({}) },
   { method: "POST", path: `/api/events/${MISSING}/slack/sync`, allowed: true },
+  { method: "POST", path: `/api/events/${MISSING}/slack/leader-reminders`, allowed: true },
   { method: "GET", path: `/api/events/${MISSING}/meetings`, allowed: true },
   { method: "PATCH", path: `/api/events/${MISSING}/meetings`, allowed: true, body: () => ({}) },
   { method: "POST", path: `/api/events/${MISSING}/meetings/sync`, allowed: true },

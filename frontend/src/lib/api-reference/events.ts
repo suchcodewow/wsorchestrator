@@ -956,6 +956,24 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         ],
       },
       {
+        method: "POST",
+        path: "/api/events/{id}/slack/leader-reminders",
+        summary:
+          "Remind leaders now: a Slack direct message from Val, with a link to Leader Choice, to each leader with anyone in their org still to decide.",
+        access: "eventEditor",
+        token: true,
+        notes:
+          "The same message the Daily Leader Reminders send, sent at once, whether or not that switch is on and whatever today's reminders have done; it then counts as today's, so the daily run sends no second. Needs the event's Slack switch on, and an active event. It follows the Slack sync's mode: in dry run, or with preview, nothing is sent and leaders lists whom it would message. Leaders Slack has no account for are counted in notInSlack. Allows 300 seconds.",
+        params: [EVENT_ID],
+        body: { kind: "json", fields: [{ name: "preview", type: "boolean", note: "true for a dry run whether or not the sync is live" }] },
+        returns:
+          "{ ok: true, events, messaged, notInSlack, failed: number, dryRun: boolean, note: string | null, leaders: { email, fullName: string, people: number }[] }",
+        errors: [
+          { status: 400, error: "invalid", when: "the body is not that shape" },
+          { status: 409, error: "off", when: "the event's Slack switch is off, and it is not a preview" },
+        ],
+      },
+      {
         method: "GET",
         path: "/api/events/{id}/slack/runs",
         summary: "Lists the event's Slack syncs and previews, newest first, a page at a time.",
