@@ -202,7 +202,7 @@ const SESSION_COLUMNS = {
   lane: scheduleSessions.lane,
   kind: scheduleSessions.kind,
   audience: scheduleSessions.audience,
-  typeId: scheduleSessions.typeId,
+  typeId: sql<string | null>`coalesce(${scheduleSessions.typeId}, ${scheduleSessions.eventTypeId})`,
   name: scheduleSessions.name,
   description: scheduleSessions.description,
   emoji: scheduleSessions.emoji,
@@ -790,6 +790,10 @@ async function assessmentFits(track: ScheduleTrack, id: string): Promise<boolean
 }
 
 /** What a foreign key refused: something named here that was removed in between. */
+/** A session's type is a bootcamp session type or an Events Settings one, by whose schedule it is on. */
+const typeColumn = (owner: Pick<ScheduleOwner, "kind">, id: string | null) =>
+  owner.kind === "bootcamp" ? { typeId: id, eventTypeId: null } : { typeId: null, eventTypeId: id };
+
 const missing = (asked: { typeId?: string | null; assessmentId?: string | null }): SessionError =>
   asked.typeId ? "unknown_type" : asked.assessmentId ? "unknown_assessment" : "unknown_room";
 
@@ -904,7 +908,7 @@ export async function createOwnedSession(
           lane,
           kind: next.kind,
           audience,
-          typeId: input.typeId,
+          ...typeColumn(owner, input.typeId),
           name: input.name,
           description: input.description,
           emoji: input.emoji,
@@ -1033,7 +1037,15 @@ export async function updateOwnedSession(
   // Kind, room and staff come from `next`, which settled them together.
   const { name, emoji, color, description, typeId } = patch;
   const audience = patch.audience as SessionAudience | undefined;
-  const fields = { name, emoji, color, minutes: patch.minutes, description, typeId, audience };
+  const fields = {
+    name,
+    emoji,
+    color,
+    minutes: patch.minutes,
+    description,
+    ...(typeId === undefined ? {} : typeColumn(owner, typeId)),
+    audience,
+  };
   try {
     await db.transaction(async (tx) => {
       await writeStarts(tx, owner, laid, day);
@@ -1289,7 +1301,15 @@ async function writeSchedule(
       const batch = sessions!.slice(i, i + INSERT_BATCH);
       const made = await tx
         .insert(scheduleSessions)
-        .values(batch.map((s) => ({ ...s, staff: undefined, ...ownerValues(owner, s.track), createdBy: actorId })))
+        .values(
+          batch.map(({ typeId, ...s }) => ({
+            ...s,
+            staff: undefined,
+            ...typeColumn(owner, typeId),
+            ...ownerValues(owner, s.track),
+            createdBy: actorId,
+          })),
+        )
         .returning({ id: scheduleSessions.id });
       const staff = batch.flatMap((s, j) =>
         s.staff.map(({ email, leader, roomId }, position) => ({ sessionId: made[j]!.id, email, leader, roomId, position })),

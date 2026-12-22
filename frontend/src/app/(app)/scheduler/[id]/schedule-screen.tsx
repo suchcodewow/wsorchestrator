@@ -11,6 +11,7 @@ import type { EventSchedule } from "@/lib/events/schedule";
 import { checklistCounts, checklistMarks } from "@/lib/scheduler/checklist";
 import { copySources, type Schedule } from "@/lib/scheduler/schedule";
 import { parseScheduleCondensed, parseScheduleView, SCHEDULE_CONDENSED_COOKIE, SCHEDULE_VIEW_COOKIE } from "@/lib/scheduler/schedule-prefs";
+import { allEventSessionTypes } from "@/lib/events/session-types";
 import { allSessionTypes } from "@/lib/scheduler/session-types";
 import { eventSurveyDays } from "@/lib/surveys/event-surveys";
 import { copySourcesOn } from "@/lib/scheduler/schedules";
@@ -31,7 +32,7 @@ export async function ScheduleScreen({
   const ref = bootcamp
     ? ({ kind: "bootcamp", id: bootcamp.id } as const)
     : ({ kind: "event", id: (schedule as EventSchedule).event.id } as const);
-  const [types, cookieJar] = await Promise.all([canManage ? allSessionTypes() : [], cookies()]);
+  const [types, cookieJar] = await Promise.all([canManage ? (bootcamp ? allSessionTypes() : allEventSessionTypes()) : [], cookies()]);
   let features: ScheduleFeatures;
   if (bootcamp) {
     const [days, counts, marks, sources] = await Promise.all([

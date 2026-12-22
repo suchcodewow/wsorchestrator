@@ -125,9 +125,9 @@ const GROUP_ATTENDEE_SHAPE = `{ email, fullName, title, track: "sales" | "engine
 
 const GROUP_SHAPE = "{ email, fullName, instructorEmail, track: string | null }";
 
-const SESSION_TYPE_SHAPE = `{ id, name, kind: ${KIND_TYPE}, emoji, color, minutes: number, description, position: number }`;
+export const SESSION_TYPE_SHAPE = `{ id, name, kind: ${KIND_TYPE}, emoji, color, minutes: number, description, position: number }`;
 
-const SESSION_LOOK_FIELDS: Field[] = [
+export const SESSION_LOOK_FIELDS: Field[] = [
   {
     name: "kind",
     type: KIND_TYPE,
@@ -3579,7 +3579,11 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
             note: "only the active or only the inactive; everyone if omitted",
           },
           { name: "track", type: '"sales" | "engineer"', note: "only that assessed track; both if omitted" },
-          { name: "weights", type: '"weighted" | "unweighted"', note: "which score to show and rank by; weighted if omitted. Only an Assessments Viewer may ask for unweighted" },
+          {
+            name: "weights",
+            type: '"weighted" | "unweighted"',
+            note: "which score to show and rank by; weighted if omitted. Only an Assessments Viewer may ask for unweighted",
+          },
         ],
         returns: `{ people: { key, email, fullName: string | null, level: "intermediate" | "bootcamp", date: "YYYY-MM-DD", active: boolean, bootcampScore: number | null, intermediateScore: number | null, participation: number | null, pgPending: boolean, rank: number | null, viewers: { name, at }[], viewerCount: number, graduated: "bootcamp" | "intermediate" | null, inClass: "bootcamp" | "intermediate" | null }[], ${PAGE_FIELDS}, show: "graduates" | "class" | "all", stage: "bootcamp" | "intermediate" | null, status: "active" | "inactive" | null, track: "sales" | "engineer" | null, graduates: { startDate: "YYYY-MM-DD", stages: ("bootcamp" | "intermediate")[] } | null, class: { startDate: "YYYY-MM-DD", stages: ("bootcamp" | "intermediate")[] } | null, counts: { total: number, active: number, inactive: number, sales: number, engineer: number, graduates: { bootcamp: number, intermediate: number } } }`,
         errors: [
