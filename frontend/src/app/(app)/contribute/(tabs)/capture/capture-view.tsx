@@ -3,19 +3,18 @@
 /**
  * The Capture content button and a search for a workshop, and a table with a
  * line per workshop captured before, the most recently updated first. A line
- * that is ready for review opens an accordion of its changes. While any is
+ * that is ready for review opens an accordion of its changes, each to choose on. While any is
  * waiting or capturing the page refreshes itself, so its spinner turns into
  * "Ready for review" on its own.
  */
 
 import { Fragment, useEffect, useState } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
 import { ChevronRight, Loader2, ScanSearch } from "lucide-react";
 import { HEADER_ROW, Pager, PlainHeader, SortHeader, TableSearch } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
-import { CAPTURE_SOURCE_LABELS, type ChangeType } from "@/db/schema";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import type { CaptureSummary, ChangeRow } from "@/lib/contribute/captures";
 import { formatWhen } from "@/lib/format-values";
 import type { CaptureSort } from "@/lib/list-specs";
@@ -24,21 +23,14 @@ import type { ListQuery, Page } from "@/lib/paging";
 import { cn } from "@/lib/utils";
 import { CaptureState } from "../../capture-state";
 import { CaptureDialog } from "./capture-dialog";
+import { ChangeCard } from "./change-card";
 
 const REFRESH_MS = 5_000;
-
-const TYPE_LABELS: Record<ChangeType, string> = { added: "Added", changed: "Changed", removed: "Removed" };
-
-const TYPE_STYLES: Record<ChangeType, string> = {
-  added: "bg-emerald-100 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300",
-  changed: "bg-amber-100 text-amber-800 dark:bg-amber-400/15 dark:text-amber-300",
-  removed: "bg-red-100 text-red-700 dark:bg-red-400/15 dark:text-red-300",
-};
 
 export function CaptureView({ page, query }: { page: Page<CaptureSummary>; query: ListQuery<CaptureSort> }) {
   const router = useRouter();
   const [dialog, setDialog] = useState(false);
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(useSearchParams().get("open"));
   const working = page.rows.some((c) => c.status === "queued" || c.status === "capturing");
   const sortProps = { sort: query.sort, dir: query.dir };
 
@@ -153,7 +145,7 @@ export function CaptureView({ page, query }: { page: Page<CaptureSummary>; query
 
 type Loaded = { changes: ChangeRow[]; page: number; hasMore: boolean };
 
-/** A capture's changes across every source, fetched when its line opens, a page at a time, with a way on to review them. */
+/** A capture's changes across every source, fetched when its line opens, a page at a time, each a card to choose on. */
 function CaptureChanges({ captureId }: { captureId: string }) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [busy, setBusy] = useState(true);
@@ -181,8 +173,24 @@ function CaptureChanges({ captureId }: { captureId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- loads once per capture; the parent remounts it on a change
   }, [captureId]);
 
+  /** While a kept change's recipe is being prepared, the pages shown are fetched again so it turns ready on its own. */
+  const loadedPages = loaded?.page ?? 0;
+  const preparing = loaded?.changes.some((c) => c.recipeStatus === "preparing") ?? false;
+  useEffect(() => {
+    if (!preparing) return;
+    const timer = setInterval(() => {
+      void Promise.all(Array.from({ length: loadedPages }, (_, i) => fetchPage(i + 1))).then((pages) => {
+        const ok = pages.filter((p): p is Loaded => typeof p !== "string");
+        if (ok.length !== pages.length) return;
+        setLoaded({ ...ok[ok.length - 1]!, changes: ok.flatMap((p) => p.changes) });
+      });
+    }, REFRESH_MS);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchPage only reads captureId
+  }, [preparing, loadedPages, captureId]);
+
   return (
-    <div className="grid gap-1.5 text-sm">
+    <div className="grid gap-3 text-sm">
       {error && (
         <p role="alert" className="text-destructive">
           {error}
@@ -190,19 +198,11 @@ function CaptureChanges({ captureId }: { captureId: string }) {
       )}
       {!loaded && busy && <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label="Loading the changes" />}
       {loaded && loaded.changes.length === 0 && <p className="text-muted-foreground">No changes were found.</p>}
-      {loaded && loaded.changes.length > 0 && (
-        <ul className={cn("divide-y", loaded.changes.length > 1 && "rounded-lg border bg-card")}>
-          {loaded.changes.map((c) => (
-            <li key={c.id} className={cn("flex items-baseline gap-2 py-1.5", loaded.changes.length > 1 && "px-3")}>
-              <span className="min-w-0 truncate font-medium">{c.title}</span>
-              <span className={cn("shrink-0 rounded-full px-2 py-px text-xs font-medium", TYPE_STYLES[c.changeType])}>
-                {TYPE_LABELS[c.changeType]}
-              </span>
-              <span className="ml-auto shrink-0 text-xs text-muted-foreground">{CAPTURE_SOURCE_LABELS[c.source]}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+      <TooltipProvider>
+        {loaded?.changes.map((c) => (
+          <ChangeCard key={c.id} change={c} onSaved={() => undefined} />
+        ))}
+      </TooltipProvider>
       {loaded?.hasMore && (
         <button
           type="button"
@@ -216,9 +216,6 @@ function CaptureChanges({ captureId }: { captureId: string }) {
           {busy ? "Loading…" : "Show more"}
         </button>
       )}
-      <Link href={`/contribute/${captureId}`} className="w-fit text-xs font-medium text-brand hover:underline">
-        Review changes
-      </Link>
     </div>
   );
 }

@@ -568,7 +568,6 @@ const PAGES: Record<string, PageCase> = {
   "/contribute/my-content": { path: () => "/contribute/my-content", expect: gated(canUseWorkshops) },
   // Someone else's capture, or none, is not found.
   "/contribute/<unknown>": { path: () => `/contribute/${MISSING}`, expect: () => 404 },
-  "/contribute/<unknown>/harness": { path: () => `/contribute/${MISSING}/harness`, expect: () => 404 },
   "/contribute-settings": {
     path: () => "/contribute-settings",
     expect: (a) => (canManageWorkshopSettings(a) ? { to: "/contribute-settings/recommendations" } : 404),
