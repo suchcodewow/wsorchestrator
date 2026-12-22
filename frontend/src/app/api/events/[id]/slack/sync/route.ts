@@ -1,13 +1,16 @@
 /**
  * An event's Sync now: makes its Slack channel if there is none, and invites
- * everyone on the roster not yet in it; with `preview`, a dry run that logs
- * what it would do without doing it.
+ * everyone on the roster not yet in it, and sends the Leader Choice leaders the
+ * Daily Leader Reminders that are due; with `preview`, a dry run that logs what
+ * it would do without doing it.
  */
 
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { appBase } from "@/lib/oauth-callback";
 import { audited, noteAudit } from "@/lib/audit";
 import { STATUS_FOR, runEventSlackSync } from "@/lib/cohorts/slack-sync";
+import { runEventLeaderReminders } from "@/lib/events/leader-reminders";
 import { requireEventLevel, type IdParams } from "@/lib/events/route-gate";
 
 // A first run looks up every email, and Slack rate-limits that.
@@ -33,7 +36,15 @@ export const POST = audited(async function POST(req: Request, { params }: IdPara
   const parsed = bodySchema.safeParse(raw);
   if (!parsed.success) return NextResponse.json({ error: "invalid" }, { status: 400 });
 
-  const result = await runEventSlackSync(gate.eventId, gate.user.id, started + DEADLINE_MS, { preview: parsed.data.preview === true });
+  const deadline = started + DEADLINE_MS;
+  const result = await runEventSlackSync(gate.eventId, gate.user.id, deadline, {
+    preview: parsed.data.preview === true,
+    // Beside its channels, the event's Daily Leader Reminders: sent, or in a dry run logged, in this same run.
+    remind: async (log, preview) => {
+      const sent = await runEventLeaderReminders(deadline, appBase(req), { only: gate.eventId, preview, log });
+      return sent.note ? [sent.note] : sent.events === 0 ? ["No leader reminders were due."] : [];
+    },
+  });
   if (result.runId) noteAudit({ detail: { runId: result.runId } });
   if (!result.ok) {
     const detail = "detail" in result ? result.detail : undefined;

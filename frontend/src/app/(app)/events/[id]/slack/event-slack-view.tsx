@@ -13,12 +13,12 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
-import { Eye, Loader2, RefreshCw, Send, User } from "lucide-react";
+import { Eye, Loader2, RefreshCw, User } from "lucide-react";
 import { HEADER_ROW, LINK_ROW, Pager, PlainHeader, SortHeader, useRowLink } from "@/components/data-table";
 import { PillSwitch } from "@/components/pill-switch";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { confirmDialog, noticeDialog } from "@/components/ui/confirm";
+import { confirmDialog } from "@/components/ui/confirm";
 import { FloatingField } from "@/components/ui/floating-field";
 import type { EventSlackSettings } from "@/lib/events/slack";
 import { CHANNEL_NAME, SLACK_CHANNEL_MODES, type SlackChannelMode } from "@/lib/events/slack-values";
@@ -178,14 +178,12 @@ export function EventSlackView({
           .map((r) => `#${r.set}`)
           .join(
             ", ",
-          )} ${rows.filter((r) => r.mode !== "off").length === 1 ? "is" : "are"} created if Slack has no channel of that name, and everyone who belongs in each and is not in it is invited. No one is removed.`,
+          )} ${rows.filter((r) => r.mode !== "off").length === 1 ? "is" : "are"} created if Slack has no channel of that name, and everyone who belongs in each and is not in it is invited. No one is removed.${settings.leaderReminders ? " Leaders with people still to decide are sent their reminder." : ""}`,
         confirmLabel: "Sync",
       }))
     ) {
       return;
     }
-    // Preview also says which leaders Remind now would message, when the Daily Leader Reminders are on.
-    if (preview && settings.enabled && settings.leaderReminders) await remindLeaders(true);
     setBusy(preview ? "preview" : "sync");
     setError(null);
     try {
@@ -203,57 +201,6 @@ export function EventSlackView({
       }
     } catch {
       setError("Could not reach the server.");
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  /** Messages every leader still to decide now, or with `preview` only says whom it would. */
-  async function remindLeaders(preview: boolean): Promise<boolean> {
-    if (
-      !preview &&
-      settings.live &&
-      !(await confirmDialog({
-        title: "Remind leaders now?",
-        description: "Val sends each leader with people still to decide a Slack message with a link to Leader Choice.",
-        confirmLabel: "Remind",
-      }))
-    ) {
-      return false;
-    }
-    setBusy(preview ? "preview" : "leaders");
-    setError(null);
-    try {
-      const res = await fetch(`/api/events/${eventId}/slack/leader-reminders`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(preview ? { preview: true } : {}),
-      });
-      const body = await res.json().catch(() => null);
-      if (!res.ok) {
-        setError(message(body, res.status));
-        return false;
-      }
-      const names = (body.leaders as { fullName: string; email: string; people: number }[]).map(
-        (l) => `${l.fullName || l.email} (${l.people})`,
-      );
-      const dry = preview || body.dryRun;
-      await noticeDialog({
-        title: dry ? "Dry run: no one was messaged" : `${body.messaged} ${body.messaged === 1 ? "leader" : "leaders"} messaged`,
-        description: [
-          names.length > 0 ? `${dry ? "Would message" : "Messaged"}: ${names.join(", ")}.` : "No leader has anyone still to decide.",
-          body.notInSlack > 0 && `${body.notInSlack} not in Slack.`,
-          body.failed > 0 && `${body.failed} failed.`,
-          body.note,
-        ]
-          .filter(Boolean)
-          .join(" "),
-      });
-      router.refresh();
-      return true;
-    } catch {
-      setError("Could not reach the server.");
-      return false;
     } finally {
       setBusy(null);
     }
@@ -299,23 +246,13 @@ export function EventSlackView({
         {settings.enabled && (
           <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5">
             <span className="text-sm font-medium">Daily Leader Reminders</span>
-            <div className="flex flex-wrap items-center gap-2">
-              {canManage && (
-                <>
-                  <Button variant="outline" size="sm" disabled={busy !== null} onClick={() => void remindLeaders(false)}>
-                    {busy === "leaders" ? <Loader2 className="animate-spin" /> : <Send />}
-                    Remind now
-                  </Button>
-                </>
-              )}
-              <PillSwitch
-                label={settings.leaderReminders ? "On" : "Off"}
-                on={settings.leaderReminders}
-                disabled={!canManage || busy !== null}
-                title={canManage ? undefined : "Edit on this event turns it on or off"}
-                onChange={(on) => void save({ leaderReminders: on }, "reminders")}
-              />
-            </div>
+            <PillSwitch
+              label={settings.leaderReminders ? "On" : "Off"}
+              on={settings.leaderReminders}
+              disabled={!canManage || busy !== null}
+              title={canManage ? undefined : "Edit on this event turns it on or off"}
+              onChange={(on) => void save({ leaderReminders: on }, "reminders")}
+            />
           </div>
         )}
         {rows.map((r) => (
@@ -367,7 +304,7 @@ export function EventSlackView({
                 variant="outline"
                 size="sm"
                 disabled={syncing}
-                title="A dry run: see what Sync now would create and invite, and which leaders Remind now would message, without doing any of it"
+                title="A dry run: see what Sync now would create, invite and send, without doing any of it"
                 onClick={() => void sync(true)}
               >
                 {busy === "preview" ? <Loader2 className="animate-spin" /> : <Eye />}

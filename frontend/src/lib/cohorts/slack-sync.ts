@@ -918,6 +918,16 @@ export async function runSlackSync(
 /* ------------------------------------------------------------------ */
 
 /**
+ * What an event's sync does beside its channels: sends, or in a dry run logs,
+ * the event's reminders. Given a way to log each person's outcome, it returns
+ * notes to show. Passed in, since the reminders' own module imports this one.
+ */
+export type EventReminders = (
+  log: (change: { action: "messaged" | "not_in_slack" | "failed"; email: string; detail: string }) => void,
+  preview: boolean,
+) => Promise<string[]>;
+
+/**
  * An event's Sync now, or Preview: makes its channel if Slack has none of that
  * name, then invites everyone on the roster with an email who is not in it,
  * the excluded and those who have left aside. It removes no one. Logged as a
@@ -929,7 +939,7 @@ export async function runEventSlackSync(
   eventId: string,
   actorId: string,
   deadline: number,
-  { preview = false }: { preview?: boolean } = {},
+  { preview = false, remind }: { preview?: boolean; remind?: EventReminders } = {},
 ): Promise<SlackSyncResult | { ok: false; runId: null; error: "not_found" | "off" }> {
   const [event] = await db
     .select({
@@ -1025,6 +1035,15 @@ export async function runEventSlackSync(
       } else throw err;
     }
     if (emails.length === 0 && wantedChannels.length > 0) notes.push("No one on the roster has an email to invite.");
+    if (remind && !unfinished) {
+      try {
+        notes.push(...(await remind((change) => log.note({ channelName: "", ...change }), preview)));
+      } catch (err) {
+        if (err instanceof SlackOutOfTime) unfinished = true;
+        else if (err instanceof SlackError) notes.push(`Leader reminders stopped: ${err.message}`);
+        else throw err;
+      }
+    }
     await log.flush();
     await finishRun(runId, "succeeded", { ...log.tally, unfinished, notes });
     return { ok: true, runId, status: "succeeded", dryRun, unfinished, notes, ...log.tally };

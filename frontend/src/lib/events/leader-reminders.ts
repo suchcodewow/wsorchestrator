@@ -66,12 +66,13 @@ export type LeaderReminderResult = {
   failed: number;
   dryRun: boolean;
   note: string | null;
-  /** Whom each message went to, or would go to in a dry run. */
-  leaders: { email: string; fullName: string; people: number }[];
 };
 
-/** `only` runs one event for a person who asked, ignoring its switch and the day's claim; `preview` forces a dry run. */
-export type LeaderReminderOptions = { only?: string; preview?: boolean };
+/** One leader's outcome, as the event's Slack run logs it. */
+export type LeaderReminderChange = { action: "messaged" | "not_in_slack" | "failed"; email: string; detail: string };
+
+/** `only` runs one event, as its Slack sync does; `preview` forces a dry run; `log` is told each leader's outcome. */
+export type LeaderReminderOptions = { only?: string; preview?: boolean; log?: (change: LeaderReminderChange) => void };
 
 /** One run over every event with its leader reminders on. `deadline` is when it must stop by, as `Date.now()` counts. */
 export async function runEventLeaderReminders(
@@ -79,7 +80,7 @@ export async function runEventLeaderReminders(
   appUrl: string,
   options: LeaderReminderOptions = {},
 ): Promise<LeaderReminderResult> {
-  const result: LeaderReminderResult = { events: 0, messaged: 0, notInSlack: 0, failed: 0, dryRun: false, note: null, leaders: [] };
+  const result: LeaderReminderResult = { events: 0, messaged: 0, notInSlack: 0, failed: 0, dryRun: false, note: null };
   const today = easternDay();
   const live = await getSlackSyncLive();
   const token = await slackToken();
@@ -102,15 +103,14 @@ export async function runEventLeaderReminders(
     .select({ id: events.id, name: events.name })
     .from(events)
     .where(
-      options.only
-        ? and(eq(events.id, options.only), eq(events.status, "active"))
-        : and(
-            eq(events.status, "active"),
-            eq(events.slackEnabled, true),
-            eq(events.slackLeaderReminders, true),
-            gt(events.startDate, today),
-            or(isNull(events.slackLeaderRemindedOn), ne(events.slackLeaderRemindedOn, today)),
-          ),
+      and(
+        options.only ? eq(events.id, options.only) : undefined,
+        eq(events.status, "active"),
+        eq(events.slackEnabled, true),
+        eq(events.slackLeaderReminders, true),
+        gt(events.startDate, today),
+        or(isNull(events.slackLeaderRemindedOn), ne(events.slackLeaderRemindedOn, today)),
+      ),
     )
     .orderBy(events.startDate, events.id);
 
@@ -123,11 +123,7 @@ export async function runEventLeaderReminders(
         const claimed = await db
           .update(events)
           .set({ slackLeaderRemindedOn: today })
-          .where(
-            options.only
-              ? eq(events.id, event.id)
-              : and(eq(events.id, event.id), or(isNull(events.slackLeaderRemindedOn), ne(events.slackLeaderRemindedOn, today))),
-          )
+          .where(and(eq(events.id, event.id), or(isNull(events.slackLeaderRemindedOn), ne(events.slackLeaderRemindedOn, today))))
           .returning({ id: events.id });
         if (claimed.length === 0) continue;
       }
@@ -145,11 +141,12 @@ export async function runEventLeaderReminders(
         const user = ids.get(leader.email);
         if (!user) {
           result.notInSlack++;
+          options.log?.({ action: "not_in_slack", email: leader.email, detail: "Not reminded to make their Leader Choice picks" });
           continue;
         }
         if (result.dryRun || !slack) {
           result.messaged++;
-          result.leaders.push(leader);
+          options.log?.({ action: "messaged", email: leader.email, detail: `Leader Choice reminder: ${leader.people} waiting` });
           continue;
         }
         try {
@@ -161,10 +158,11 @@ export async function runEventLeaderReminders(
             unfurl_links: "false",
           });
           result.messaged++;
-          result.leaders.push(leader);
+          options.log?.({ action: "messaged", email: leader.email, detail: `Leader Choice reminder: ${leader.people} waiting` });
         } catch (err) {
           if (!(err instanceof SlackError) || isFatal(err)) throw err;
           result.failed++;
+          options.log?.({ action: "failed", email: leader.email, detail: `Message: ${err.error}` });
         }
       }
     }

@@ -942,7 +942,7 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
         access: "eventEditor",
         token: true,
         notes:
-          "Everyone on the roster with an email is invited, but the excluded and those who have left; anyone Slack has no account for is logged as not_in_slack, outside guests among them. No one is ever removed. Each channel not off is made, public or private as set: the event's channel holds everyone on the roster, a track's holds those on that track who have not said they are not coming. The run is logged, and GET /api/events/{id}/slack/runs/{runId} says what it did, and to whom. In dry run, or with preview, it changes nothing and logs what it would do; a dry run with Slack not connected lists everyone as one to invite. With preview it runs whether or not the event's switch is on. Allows 300 seconds; Slack's rate limits can stop it part-way, when unfinished is true.",
+          "Everyone on the roster with an email is invited, but the excluded and those who have left; anyone Slack has no account for is logged as not_in_slack, outside guests among them. No one is ever removed. While the event's Daily Leader Reminders are on and today's have not gone out, it also sends each Leader Choice leader with anyone in their org still to decide a Slack direct message from Val with a link to Leader Choice (logged as messaged; one Slack has no account for as not_in_slack), and counts as today's. Each channel not off is made, public or private as set: the event's channel holds everyone on the roster, a track's holds those on that track who have not said they are not coming. The run is logged, and GET /api/events/{id}/slack/runs/{runId} says what it did, and to whom. In dry run, or with preview, it changes nothing and logs what it would do; a dry run with Slack not connected lists everyone as one to invite. With preview it runs whether or not the event's switch is on. Allows 300 seconds; Slack's rate limits can stop it part-way, when unfinished is true.",
         params: [EVENT_ID],
         body: { kind: "json", fields: [{ name: "preview", type: "boolean", note: "true for a dry run whether or not the sync is live" }] },
         returns:
@@ -953,24 +953,6 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           { status: 409, error: "already_running", when: "one of this event's syncs is under way" },
           { status: 409, error: "not_configured", when: "Slack is not connected, and the sync is live" },
           { status: 502, error: "slack_error", when: "Slack refused the sync; detail has its answer" },
-        ],
-      },
-      {
-        method: "POST",
-        path: "/api/events/{id}/slack/leader-reminders",
-        summary:
-          "Remind leaders now: a Slack direct message from Val, with a link to Leader Choice, to each leader with anyone in their org still to decide.",
-        access: "eventEditor",
-        token: true,
-        notes:
-          "The same message the Daily Leader Reminders send, sent at once, whether or not that switch is on and whatever today's reminders have done; it then counts as today's, so the daily run sends no second. Needs the event's Slack switch on, and an active event. It follows the Slack sync's mode: in dry run, or with preview, nothing is sent and leaders lists whom it would message. Leaders Slack has no account for are counted in notInSlack. Allows 300 seconds.",
-        params: [EVENT_ID],
-        body: { kind: "json", fields: [{ name: "preview", type: "boolean", note: "true for a dry run whether or not the sync is live" }] },
-        returns:
-          "{ ok: true, events, messaged, notInSlack, failed: number, dryRun: boolean, note: string | null, leaders: { email, fullName: string, people: number }[] }",
-        errors: [
-          { status: 400, error: "invalid", when: "the body is not that shape" },
-          { status: 409, error: "off", when: "the event's Slack switch is off, and it is not a preview" },
         ],
       },
       {
