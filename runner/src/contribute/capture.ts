@@ -4,6 +4,7 @@ import { projectIdentifier } from "../harness.js";
 import { readHarnessScope } from "./harness-org.js";
 import { loadTemplateSources } from "../db.js";
 import { resolveRunAccount } from "../run-account.js";
+import { notifyCapture } from "../slack-notice.js";
 import { openSecret } from "../secret-box.js";
 import { diffSnapshots, generalizeSuffix, planMerge, type Card, type ChangeItem } from "./diff.js";
 import { groupChanges } from "./group.js";
@@ -157,6 +158,7 @@ export async function runCapture(captureId: string): Promise<void> {
     await setCapture(captureId, { status: "failed", error });
     if (capture.run_id)
       await recordRunAudit(capture.run_id, "contribute.capture", `Capture of ${capture.workshop_name} failed`, "failed", { error });
+    await notifyCapture(captureId, false);
   };
 
   const run = capture.run_id ? await getRun(capture.run_id) : undefined;
@@ -233,6 +235,7 @@ export async function runCapture(captureId: string): Promise<void> {
     return;
   }
 
+  await notifyCapture(captureId, true);
   await prepareRecipes(captureId);
 }
 

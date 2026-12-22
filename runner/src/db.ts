@@ -1385,6 +1385,21 @@ export async function runNoticeContext(
   return row ? { name: row.name, creatorEmail: row.email, creatorName: row.user_name } : null;
 }
 
+/** Who asked for a capture, to tell them how it went; null when the capture or its person is gone. */
+export async function captureNoticeContext(
+  captureId: string,
+): Promise<{ workshop: string; email: string | null; runId: string | null } | null> {
+  const { rows } = await pool.query<{ workshop_name: string; email: string | null; run_id: string | null }>(
+    `select c.workshop_name, u.email, c.run_id
+       from contribution_captures c
+       join users u on u.id = c.user_id
+      where c.id = $1`,
+    [captureId],
+  );
+  const row = rows[0];
+  return row ? { workshop: row.workshop_name, email: row.email, runId: row.run_id } : null;
+}
+
 /** The sealed bot token of the Slack app's install, if the app has been added to the workspace. */
 export async function slackInstallationToken(): Promise<Buffer | null> {
   const { rows } = await pool.query<{ token: Buffer }>("select token from slack_installation");
