@@ -301,6 +301,7 @@ export type ChangeItem = {
   kind: string;
   name: string;
   group?: string;
+  project?: string;
   type: ChangeType;
   body: unknown;
   before?: unknown;

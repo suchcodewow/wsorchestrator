@@ -44,6 +44,8 @@ Do three things.
 
 3. Write a title (under 80 characters, plain words, starting with what happened, such as "Added stage template Build and Test" or "Changed connector GitHub to use a token") and a summary of one or two sentences saying what changed and why it matters to someone running the workshop again.
 
+The title and summary must name every kind of thing on the card, dependencies included. A repository, registry, workspace, pipeline, connector, secret, policy or variable that a card includes only because something else needs it is still named: say "with the code repository X and the secret Y", never leave one out because it is a supporting piece. Item kinds include Harness Code repositories (code_repo), Artifact Registry registries (registry), IaCM workspaces and variable sets, Database DevOps schemas and instances, and pipelines, as well as the kinds listed above. An item with a project is in that project; one without is at the org's level, and the summary says which when a card mixes the two.
+
 Every item id you are given appears exactly once: in one card's members, or in noise. Use the ids exactly as given.`;
 
 const SCHEMA = {
@@ -133,6 +135,34 @@ export function promptFor(changes: RawChange[], context: { workshop: string; bas
   return lines.join("\n");
 }
 
+/** Words for an item's kind, as the page shows it. */
+const KIND_LABELS: Record<string, string> = {
+  code_repo: "code repository",
+  registry: "artifact registry",
+  iacm_workspace: "IaCM workspace",
+  iacm_variable_set: "IaCM variable set",
+  db_schema: "database schema",
+  db_instance: "database instance",
+  policy_set: "policy set",
+};
+
+const kindLabel = (kind: string) => KIND_LABELS[kind] ?? kind.replace(/^k8s:/, "").replace(/_/g, " ");
+
+/**
+ * What a card says about its own pieces, whatever Claude wrote: every piece
+ * not already named in the title or summary, by kind and name, with where it
+ * lives. A repository only there as a dependency is still on the card's face.
+ */
+export function includesLine(title: string, summary: string, items: RawChange[]): string {
+  const said = `${title} ${summary}`.toLowerCase();
+  const missing = items.filter((i) => !said.includes(i.name.toLowerCase()));
+  if (!missing.length) return "";
+  const shown = missing
+    .slice(0, 12)
+    .map((i) => `${kindLabel(i.kind)} ${i.name}${i.project ? ` (project ${i.project})` : i.source === "harness" ? " (org)" : ""}`);
+  return `Also includes: ${shown.join(", ")}${missing.length > shown.length ? `, and ${missing.length - shown.length} more` : ""}.`;
+}
+
 const titleOf = (c: RawChange) =>
   `${c.type === "added" ? "Added" : c.type === "changed" ? "Changed" : "Removed"} ${c.kind.replace(/^k8s:/, "")} ${c.name}`;
 
@@ -154,14 +184,16 @@ export function cardsFrom(changes: RawChange[], reply: Reply | null): Card[] {
     summary: string,
     parent: { id: string; name: string } | null,
   ): Card => {
-    const items = [primary, ...members.filter((m) => m !== primary)].map(itemOf);
+    const pieces = [primary, ...members.filter((m) => m !== primary)];
+    const items = pieces.map(itemOf);
+    const also = includesLine(title, summary, pieces);
     const parentChange = parent ? byId.get(parent.id) : undefined;
     return {
       source: primary.source as CaptureSource,
       changeKey: changeId(primary),
       changeType: primary.type,
       title: title.trim().slice(0, 200) || titleOf(primary),
-      summary: summary.trim(),
+      summary: [summary.trim(), also].filter(Boolean).join(" "),
       officialParent: parent ? { key: parent.id, kind: parentChange?.kind ?? "", name: parent.name } : null,
       items,
       fingerprint: fingerprintOf(items),
