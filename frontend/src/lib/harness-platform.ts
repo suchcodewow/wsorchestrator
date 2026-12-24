@@ -330,3 +330,21 @@ export async function harnessAccountName(raw: string): Promise<string | null> {
     return null;
   }
 }
+
+/**
+ * Whether a token can read the account's own level, outside any org: tried
+ * rather than inferred, since no permission probe says "view".
+ */
+export async function canReadAccountLevel(raw: string): Promise<boolean> {
+  const parsed = parseHarnessToken(raw.trim());
+  if (!parsed) return false;
+  try {
+    const res = await request<unknown>(
+      `/ng/api/connectors?accountIdentifier=${encodeURIComponent(parsed.accountId)}&pageIndex=0&pageSize=1`,
+      raw.trim(),
+    );
+    return res.ok;
+  } catch {
+    return false;
+  }
+}

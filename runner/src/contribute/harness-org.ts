@@ -44,9 +44,12 @@ import type { SnapshotGap, SnapshotItem } from "./types.js";
 export type HarnessScope = {
   token: string;
   accountId: string;
-  org: string;
+  /** The org; the account's own level when absent. */
+  org?: string;
   /** A project in the org; the org's own level when absent. */
   project?: string;
+  /** Keys and items say which org or the account they came from, for a read that spans several. */
+  labelOrg?: boolean;
 };
 
 /** Harness's own bookkeeping, which changes without anyone editing anything. */
@@ -79,7 +82,7 @@ const PROVENANCE_TAG = "managed_by";
 
 const scopeQuery = (scope: HarnessScope): Query => ({
   accountIdentifier: scope.accountId,
-  orgIdentifier: scope.org,
+  ...(scope.org ? { orgIdentifier: scope.org } : {}),
   ...(scope.project ? { projectIdentifier: scope.project } : {}),
 });
 
@@ -145,11 +148,11 @@ export function comparableYaml(yaml: string): string {
 type Reading = { items: SnapshotItem[]; gaps: SnapshotGap[]; tagged: Set<string> };
 
 function add(reading: Reading, scope: HarnessScope, kind: string, identifier: string, name: string, raw: Json, group?: string): void {
-  const key = itemKey(kind, identifier, group, scope.project);
+  const key = (scope.labelOrg ? `${scope.org ? `org:${scope.org}` : "account"}|` : "") + itemKey(kind, identifier, group, scope.project);
   if (madeByOrchestrator(raw)) reading.tagged.add(key);
   let body = withoutProvenance(stripVolatile(raw, HARNESS_VOLATILE) as Json);
   if (typeof body.yaml === "string") body = { ...body, yaml: comparableYaml(body.yaml) };
-  body = placeholderOrg(body, scope.org);
+  if (scope.org) body = placeholderOrg(body, scope.org);
   if (scope.project) body = placeholderWord(body, scope.project, "{{harness_project_id}}");
   delete body.orgIdentifier;
   reading.items.push({
@@ -159,6 +162,7 @@ function add(reading: Reading, scope: HarnessScope, kind: string, identifier: st
     name,
     ...(group ? { group } : {}),
     ...(scope.project ? { project: scope.project } : {}),
+    ...(scope.labelOrg && scope.org ? { org: scope.org } : {}),
     body,
     hash: hashBody(body),
   });
@@ -543,7 +547,7 @@ const WORKSPACE_FIELDS = [
 ] as const;
 
 async function readIacm(scope: HarnessScope, r: Reading) {
-  const base = `/iacm/api/orgs/${encodeURIComponent(scope.org)}/projects/${encodeURIComponent(scope.project!)}`;
+  const base = `/iacm/api/orgs/${encodeURIComponent(scope.org!)}/projects/${encodeURIComponent(scope.project!)}`;
   const listed = await listArray(scope, `${base}/workspaces`, { page: "page", size: "limit", first: 1, max: 30 });
   if (!listed.ok) gap(r, `IaCM workspaces: ${listed.detail}`);
   else
@@ -585,7 +589,7 @@ async function readIacm(scope: HarnessScope, r: Reading) {
 }
 
 async function readDatabases(scope: HarnessScope, r: Reading) {
-  const base = `/dbops/v1/orgs/${encodeURIComponent(scope.org)}/projects/${encodeURIComponent(scope.project!)}/dbschema`;
+  const base = `/dbops/v1/orgs/${encodeURIComponent(scope.org!)}/projects/${encodeURIComponent(scope.project!)}/dbschema`;
   const listed = await listArray(scope, base, { page: "page", size: "limit", first: 0, max: 100 });
   if (!listed.ok) return gap(r, `database schemas: ${listed.detail}`);
   for (const schema of listed.items) {
@@ -665,7 +669,7 @@ export async function listProjects(scope: HarnessScope): Promise<{ ok: true; pro
     scope.token,
     "GET",
     "/ng/api/projects",
-    { accountIdentifier: scope.accountId, orgIdentifier: scope.org },
+    { accountIdentifier: scope.accountId, orgIdentifier: scope.org ?? "" },
     { page: "pageIndex", size: "pageSize" },
   );
   if (!listed.ok) return listed;
@@ -717,4 +721,33 @@ export async function readOrgAndProjects(scope: HarnessScope, projects: string[]
 export async function readWorkshopOrg(orgId: string, projects: string[] | null = null): Promise<Reading & { projects: string[] }> {
   const cfg = harnessCfg();
   return readOrgAndProjects({ token: cfg.apiKey, accountId: cfg.accountId, org: orgId }, projects);
+}
+
+/**
+ * Everything a saved token can see in the places ticked: the account's own
+ * level, and each org's level with every project in it. Nothing is compared;
+ * what is read is all of it. Each item says where it came from, so the same
+ * identifier in two orgs stays two items.
+ */
+export async function readAccountContent(
+  token: string,
+  accountId: string,
+  where: { account: boolean; orgs: string[] },
+): Promise<Reading & { projects: string[] }> {
+  const reading: Reading & { projects: string[] } = { items: [], gaps: [], tagged: new Set(), projects: [] };
+  const take = (read: Reading, label: string) => {
+    reading.items.push(...read.items);
+    for (const g of read.gaps) reading.gaps.push({ ...g, detail: `${label}: ${g.detail}` });
+  };
+  if (where.account) take(await readHarnessScope({ token, accountId, labelOrg: true }), "account");
+  for (const org of where.orgs) {
+    try {
+      const read = await readOrgAndProjects({ token, accountId, org, labelOrg: true }, null);
+      take(read, `org ${org}`);
+      reading.projects.push(...read.projects.map((p) => `${org}/${p}`));
+    } catch (err) {
+      reading.gaps.push({ source: "harness", detail: `org ${org}: ${err instanceof Error ? err.message : String(err)}` });
+    }
+  }
+  return reading;
 }

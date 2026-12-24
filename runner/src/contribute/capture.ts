@@ -1,7 +1,7 @@
 import { withHarnessAccount } from "../config.js";
 import { accountsFor, getRun, log, pool, recordRunAudit, type RunRow } from "../db.js";
 import { projectIdentifier } from "../harness.js";
-import { readHarnessScope } from "./harness-org.js";
+import { readAccountContent, readHarnessScope } from "./harness-org.js";
 import { loadTemplateSources } from "../db.js";
 import { resolveRunAccount } from "../run-account.js";
 import { notifyCapture } from "../slack-notice.js";
@@ -31,6 +31,10 @@ type CaptureRow = {
   status: string;
   /** The Harness projects ticked in the Capture dialog; every one when null. */
   projects: string[] | null;
+  kind: "workshop" | "account";
+  harness_token_id: string | null;
+  account_level: boolean;
+  orgs: string[] | null;
 };
 
 const setCapture = (id: string, fields: Record<string, unknown>) => {
@@ -146,13 +150,71 @@ async function saveCards(captureId: string, cards: Card[]): Promise<{ added: num
   return { added: plan.insert.length, updated: plan.update.length, gone: plan.gone.length };
 }
 
+/**
+ * Capture Content: everything in the places ticked of a Harness account, read
+ * with the person's saved token. No starting point and no comparison, so every
+ * item is a card's piece; Harness only, never a cloud.
+ */
+async function runAccountCapture(capture: CaptureRow): Promise<void> {
+  const fail = async (error: string) => {
+    await setCapture(capture.id, { status: "failed", error });
+    await recordAccountAudit(capture, "failed", { error });
+    await notifyCapture(capture.id, false);
+  };
+
+  if (!capture.harness_token_id) return fail("The saved token for this capture is gone.");
+  const { rows } = await pool.query<{ secret: Buffer; account_id: string }>(
+    `select secret, account_id from harness_tokens where id = $1 and user_id = $2`,
+    [capture.harness_token_id, capture.user_id],
+  );
+  const row = rows[0];
+  const token = row ? openSecret(row.secret) : null;
+  if (!row || !token) return fail("The saved token cannot be opened.");
+
+  await setCapture(capture.id, { status: "capturing", error: null });
+  try {
+    const read = await readAccountContent(token, row.account_id, { account: capture.account_level, orgs: capture.orgs ?? [] });
+    const changes = diffSnapshots([], read.items, { attendeeNames: [] });
+    const gaps = read.gaps.map((g) => `${g.source}: ${g.detail}`);
+    const grouped = await groupChanges(changes, { workshop: capture.workshop_name, baseline: "account" });
+    const counts = await saveCards(capture.id, grouped.cards);
+    const notes = grouped.note ? [grouped.note] : [];
+    await setCapture(capture.id, {
+      status: "ready",
+      baseline: null,
+      captured_at: new Date(),
+      error: [...notes, ...(gaps.length ? [`Some parts could not be read: ${gaps.slice(0, 10).join("; ")}`] : [])].join("\n") || null,
+    });
+    await recordAccountAudit(capture, "succeeded", { ...counts, items: read.items.length, gaps: gaps.length });
+  } catch (err) {
+    await fail(err instanceof Error ? err.message : String(err));
+    return;
+  }
+  await notifyCapture(capture.id, true);
+  await prepareRecipes(capture.id);
+}
+
+async function recordAccountAudit(capture: CaptureRow, outcome: "succeeded" | "failed", detail: Record<string, unknown>): Promise<void> {
+  try {
+    await pool.query(
+      `insert into audit_events (actor_name, via, action, summary, target, target_label, outcome, detail)
+       values ('Runner', 'system', 'contribute.capture', $1, $2, $3, $4::audit_outcome, $5::jsonb)`,
+      [`Captured ${capture.workshop_name}`, capture.id, capture.workshop_name, outcome, JSON.stringify(detail)],
+    );
+  } catch (err) {
+    console.error(`audit: could not record the capture of ${capture.id}:`, err);
+  }
+}
+
 export async function runCapture(captureId: string): Promise<void> {
   const { rows } = await pool.query<CaptureRow>(
-    `select id, run_id, user_id, workshop_name, status, projects from contribution_captures where id = $1`,
+    `select id, run_id, user_id, workshop_name, status, projects, kind, harness_token_id, account_level, orgs
+       from contribution_captures where id = $1`,
     [captureId],
   );
   const capture = rows[0];
   if (!capture) throw new Error(`capture ${captureId} not found`);
+  if (capture.kind === "account") return runAccountCapture(capture);
 
   const fail = async (error: string) => {
     await setCapture(captureId, { status: "failed", error });

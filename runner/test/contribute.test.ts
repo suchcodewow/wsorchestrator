@@ -105,6 +105,18 @@ describe("diffSnapshots", () => {
     assert.deepEqual(changes[0]!.before, { yaml: "x" });
   });
 
+  test("an account capture compares against nothing, so every item is added and keeps its org", () => {
+    const a = { ...item("org:x|connector:git", { url: "a" }), org: "x" };
+    const b = { ...item("account|connector:git", { url: "a" }) };
+    const changes = diffSnapshots([], [a, b], { attendeeNames: [] });
+    assert.deepEqual(
+      changes.map((c) => c.type),
+      ["added", "added"],
+    );
+    assert.equal(changes.find((c) => c.key === a.key)!.org, "x");
+    assert.equal(changes.find((c) => c.key === b.key)!.org, undefined);
+  });
+
   test("an attendee's own copy is left out, whole-token matches only", () => {
     assert.equal(isAttendeeCopy({ key: "k8s:Namespace/jdoe", name: "jdoe" }, ["jdoe"]), true);
     assert.equal(isAttendeeCopy({ key: "connector:jdoe-git", name: "x" }, ["jdoe"]), true);

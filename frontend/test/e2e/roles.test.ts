@@ -674,6 +674,7 @@ const ROUTES: RouteCase[] = [
 
   // Contribute. Past the gate, a body with no workshop is refused and a capture or change that does not exist is not found.
   { method: "GET", path: "/api/contribute/workshops", allowed: canUseWorkshops },
+  { method: "GET", path: `/api/contribute/accounts/${MISSING}/scopes`, allowed: canUseWorkshops },
   { method: "GET", path: "/api/contribute/captures", allowed: canUseWorkshops },
   { method: "POST", path: "/api/contribute/captures", allowed: canUseWorkshops, body: () => ({}) },
   { method: "GET", path: `/api/contribute/captures/${MISSING}`, allowed: canUseWorkshops },

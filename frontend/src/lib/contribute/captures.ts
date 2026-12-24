@@ -18,6 +18,7 @@ import {
   CONTRIBUTION_LIMITS,
   contributionCaptures,
   contributionChanges,
+  harnessTokens,
   users,
   workshopRuns,
   type CaptureSource,
@@ -30,7 +31,7 @@ import {
   type RecipeStatus,
 } from "@/db/schema";
 import { localRun } from "@/lib/deployment";
-import { listHarnessProjects } from "@/lib/harness-platform";
+import { canReadAccountLevel, listHarnessOrgs, listHarnessProjects } from "@/lib/harness-platform";
 import { harnessTokenSecret } from "@/lib/harness-tokens";
 import type { CaptureChangeSort, CaptureSort, MyContentSort, RecommendationSort } from "@/lib/list-specs";
 import { PAGE_SIZE, pageWindow, toPage, type ListQuery, type Page } from "@/lib/paging";
@@ -39,7 +40,14 @@ import { triggerContribute } from "@/lib/trigger";
 import { isUuid } from "@/lib/utils";
 
 export type ContributeError =
-  "invalid_body" | "invalid_name" | "invalid_source" | "not_found" | "not_capturable" | "removal_only_recommend" | "harness_unreadable";
+  | "invalid_body"
+  | "invalid_name"
+  | "invalid_source"
+  | "not_found"
+  | "not_capturable"
+  | "removal_only_recommend"
+  | "harness_unreadable"
+  | "nothing_chosen";
 
 export const CONTRIBUTE_STATUS: Record<ContributeError, number> = {
   invalid_body: 400,
@@ -49,6 +57,7 @@ export const CONTRIBUTE_STATUS: Record<ContributeError, number> = {
   not_found: 404,
   not_capturable: 409,
   harness_unreadable: 502,
+  nothing_chosen: 400,
 };
 
 /* ------------------------------------------------------------------ */
@@ -68,6 +77,12 @@ export type CaptureSummary = {
   myContentEnabled: boolean;
   /** The Harness projects it reads; every project in the org when null. */
   projects: string[] | null;
+  /** `account` is a Harness account's own content, read whole with a saved token; `workshop` is a live workshop. */
+  kind: "workshop" | "account";
+  /** An account capture reads the account's own level. */
+  accountLevel: boolean;
+  /** The orgs an account capture reads, each with every project in it. */
+  orgs: string[] | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -84,6 +99,9 @@ const summarize = (c: ContributionCapture): CaptureSummary => ({
   myContentName: c.myContentName,
   myContentEnabled: c.myContentEnabled,
   projects: c.projects,
+  kind: c.kind,
+  accountLevel: c.accountLevel,
+  orgs: c.orgs,
   createdAt: c.createdAt.toISOString(),
   updatedAt: c.updatedAt.toISOString(),
 });
@@ -155,6 +173,67 @@ export async function captureProjects(userId: string, runId: string): Promise<Ca
   const listed = await listHarnessProjects(token, org);
   if (!listed.ok) return { ok: false, error: "harness_unreadable", detail: listed.detail ?? listed.error };
   return { ok: true, projects: listed.scopes.slice(0, PAGE_SIZE) };
+}
+
+export type AccountScopesResult =
+  { ok: true; account: boolean; orgs: CaptureProject[] } | { ok: false; error: ContributeError; detail?: string };
+
+/** One of the caller's saved tokens, opened: its account and what it can read, for Capture Content. */
+async function ownToken(userId: string, tokenId: string) {
+  if (!isUuid(tokenId)) return null;
+  const [row] = await db
+    .select({ id: harnessTokens.id, accountId: harnessTokens.accountId, accountName: harnessTokens.accountName })
+    .from(harnessTokens)
+    .where(and(eq(harnessTokens.id, tokenId), eq(harnessTokens.userId, userId)));
+  if (!row) return null;
+  const token = await harnessTokenSecret(userId, tokenId);
+  return token ? { ...row, token } : ("unreadable" as const);
+}
+
+/**
+ * What a saved token can capture: whether it reads the account's own level
+ * (tried against Harness) and the orgs it can see, at most a page, by name.
+ */
+export async function accountScopes(userId: string, tokenId: string): Promise<AccountScopesResult> {
+  const own = await ownToken(userId, tokenId);
+  if (!own) return { ok: false, error: "not_found" };
+  if (own === "unreadable") return { ok: false, error: "harness_unreadable", detail: "The saved token cannot be opened." };
+  const [account, orgs] = await Promise.all([canReadAccountLevel(own.token), listHarnessOrgs(own.token)]);
+  if (!orgs.ok) return { ok: false, error: "harness_unreadable", detail: orgs.detail ?? orgs.error };
+  return { ok: true, account, orgs: orgs.scopes.slice(0, PAGE_SIZE) };
+}
+
+/**
+ * Captures everything in the places ticked of a saved token's Harness account.
+ * Each ask is a new capture: there is no workshop to be one capture of.
+ */
+export async function startAccountCapture(
+  userId: string,
+  tokenId: string,
+  accountLevel: boolean,
+  orgs: string[],
+): Promise<StartCaptureResult> {
+  if (!accountLevel && orgs.length === 0) return { ok: false, error: "nothing_chosen" };
+  const own = await ownToken(userId, tokenId);
+  if (!own) return { ok: false, error: "not_found" };
+  if (own === "unreadable") return { ok: false, error: "harness_unreadable" };
+
+  const [row] = await db
+    .insert(contributionCaptures)
+    .values({
+      userId,
+      kind: "account",
+      harnessTokenId: own.id,
+      accountLevel,
+      orgs,
+      workshopName: `${own.accountName ?? own.accountId} account`,
+      status: "queued",
+      requestedAt: new Date(),
+    })
+    .returning();
+  if (!row) return { ok: false, error: "not_found" };
+  const started = await triggerContribute("capture", row.id);
+  return { ok: true, capture: summarize(row), created: true, already: false, started };
 }
 
 const CAPTURE_SORTS = {
@@ -302,6 +381,7 @@ export type ChangeItem = {
   name: string;
   group?: string;
   project?: string;
+  org?: string;
   type: ChangeType;
   body: unknown;
   before?: unknown;

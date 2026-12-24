@@ -958,6 +958,17 @@ export const contributionCaptures = pgTable(
     capturedAt: timestamp("captured_at", { withTimezone: true }),
     /** The Harness projects this capture reads, as ticked in the Capture dialog; every project in the org when null. */
     projects: text("projects").array(),
+    /**
+     * What was captured: `workshop` is a live workshop, compared with its starting point; `account` is a Harness
+     * account's own content, read whole with a saved token and never compared.
+     */
+    kind: text("kind").$type<"workshop" | "account">().notNull().default("workshop"),
+    /** An account capture's saved token; null for a workshop, and once the token is deleted. */
+    harnessTokenId: uuid("harness_token_id").references(() => harnessTokens.id, { onDelete: "set null" }),
+    /** An account capture reads the account's own level. */
+    accountLevel: boolean("account_level").notNull().default(false),
+    /** The org identifiers an account capture reads, each with every project in it. */
+    orgs: text("orgs").array(),
     /** The My Content card's own name; the workshop's name when null. */
     myContentName: text("my_content_name"),
     myContentEnabled: boolean("my_content_enabled").notNull().default(false),

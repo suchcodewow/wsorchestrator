@@ -17,6 +17,7 @@ export type RawChange = {
   name: string;
   group?: string;
   project?: string;
+  org?: string;
   type: ChangeType;
   before?: unknown;
   after?: unknown;
@@ -32,6 +33,8 @@ export type ChangeItem = {
   group?: string;
   /** The Harness project it is in; absent at the org's level and for the clouds. */
   project?: string;
+  /** The org it is in, for an account capture. */
+  org?: string;
   type: ChangeType;
   body: unknown;
   before?: unknown;
@@ -110,6 +113,7 @@ export function diffSnapshots(base: SnapshotItem[], latest: SnapshotItem[], opts
       name: now.name,
       ...(now.group ? { group: now.group } : {}),
       ...(now.project ? { project: now.project } : {}),
+      ...(now.org ? { org: now.org } : {}),
       hash: now.hash,
     };
     if (!was) {
@@ -128,6 +132,7 @@ export function diffSnapshots(base: SnapshotItem[], latest: SnapshotItem[], opts
       name: was.name,
       ...(was.group ? { group: was.group } : {}),
       ...(was.project ? { project: was.project } : {}),
+      ...(was.org ? { org: was.org } : {}),
       type: "removed",
       before: was.body,
       hash: was.hash,
@@ -144,6 +149,7 @@ export function itemOf(change: RawChange): ChangeItem {
     name: change.name,
     ...(change.group ? { group: change.group } : {}),
     ...(change.project ? { project: change.project } : {}),
+    ...(change.org ? { org: change.org } : {}),
     type: change.type,
     body: change.type === "removed" ? change.before : change.after,
     ...(change.type === "changed" ? { before: change.before } : {}),

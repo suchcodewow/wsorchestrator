@@ -40,6 +40,8 @@ export type SnapshotItem = {
   group?: string;
   /** The Harness project it is in, for project-level content; absent at the org's own level. */
   project?: string;
+  /** The org it is in, on an account capture only, which reads several; absent at the account's own level. */
+  org?: string;
   /**
    * Its full configuration, with secret values removed and the fields that
    * change on their own (etags, timestamps, status, resource versions)
