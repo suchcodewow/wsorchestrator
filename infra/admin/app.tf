@@ -260,10 +260,17 @@ resource "google_cloud_run_v2_service" "app" {
       # `after()` still does — the recordings purge and chunk clean-up — waits
       # for the next request, and the bucket's lifecycle rules catch anything
       # it never gets to.
+      #
+      # Two vCPUs and the startup boost are for the instance a burst scales
+      # out to. On 2026-12-24 a new 1-vCPU instance said "Ready" in 2s but
+      # took 15–20s to answer its first requests (static chunks included), so
+      # whoever a burst routed there sat on a loading screen. About $32 a month
+      # at list prices; the boost itself is pennies.
       resources {
-        cpu_idle = true
+        cpu_idle          = true
+        startup_cpu_boost = true
         limits = {
-          cpu    = "1"
+          cpu    = "2"
           memory = "512Mi"
         }
       }
