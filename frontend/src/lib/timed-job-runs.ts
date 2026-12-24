@@ -11,6 +11,7 @@
  * answer as a failure, and `{ skipped: reason }` as a skip.
  */
 
+import { runDueCustomJobs } from "@/lib/events/custom-jobs/jobs";
 import "server-only";
 
 import { NextResponse } from "next/server";
@@ -100,6 +101,14 @@ export const TIMED_JOB_RUNS: Record<string, TimedJobRun> = {
   },
 
   /** Each event's Daily RSVP Reminders, on its Slack tab; a dry run while the Slack sync is. */
+  "custom-jobs": {
+    async run({ appUrl, deadline }) {
+      const pass = await runDueCustomJobs(new Date(), deadline, appUrl);
+      if (pass.due === 0 && pass.note === null) return NextResponse.json({ skipped: "No custom job was due" });
+      return NextResponse.json(pass);
+    },
+    describe: (body) => (typeof body.ran === "number" ? `${body.ran} custom jobs run, ${body.failed} failed` : null),
+  },
   "event-rsvp-reminders": {
     async run({ appUrl, deadline }) {
       const result = await runEventRsvpReminders(deadline, appUrl);

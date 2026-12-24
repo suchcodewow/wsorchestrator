@@ -97,6 +97,7 @@ describe("dispatched jobs", () => {
       "hibob-sync": [/syncHibobEmployees\("schedule", null\)/, /runSlackSync\("schedule", null, deadline, \{ scope: "all", appUrl \}\)/],
       "google-meetings-sync": [/runMeetingSync\("schedule", null, deadline\)/, /runAllEventMeetings\(deadline\)/],
       "canary-wire-pull": [/scheduledStep\(\)/],
+      "custom-jobs": [/runDueCustomJobs\(new Date\(\), deadline, appUrl\)/],
       "event-rsvp-reminders": [/runEventRsvpReminders\(deadline, appUrl\)/],
       "diagnostic-reminders": [/runDiagnosticReminders\("schedule", null, deadline, \{ appUrl \}\)/],
       "team-notification-replies": [/runTeamReplies\(deadline, appUrl\)/],

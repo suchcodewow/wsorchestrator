@@ -96,6 +96,17 @@ export const TIMED_JOBS: readonly TimedJobDef[] = [
     resource: TICK_RESOURCE,
   },
   {
+    key: "custom-jobs",
+    name: "Custom jobs",
+    summary:
+      "Starts each event's Custom jobs that have come due, for the events that are active, each on its own schedule; a job's failure is sent to the event's administrators.",
+    cron: "*/5 * * * *",
+    timeZone: "UTC",
+    schedule: "Every 5 minutes",
+    via: "dispatcher",
+    resource: TICK_RESOURCE,
+  },
+  {
     key: "google-meetings-sync",
     name: "Google Meetings sync",
     summary:
