@@ -151,16 +151,16 @@ export type SyncResult =
   { ok: true; runId: string; count: number; skipped: number } | { ok: false; runId: string | null; error: HibobError; detail?: string };
 
 /**
- * The zone and source a synced row takes: what it already holds if they gave it or it predates the source,
- * otherwise Slack's, or the last one Slack gave when Slack has none now.
+ * The zone and source a synced row takes: what it already holds if they gave it, otherwise Slack's, or what
+ * it held when Slack has none now (a zone stored before the source was kept stays unsourced).
  */
 function zoneFor(
   own: { timezone: string | null; timezoneSource: "slack" | "form" | null } | undefined,
   slack: string | undefined,
 ): { timezone: string | null; timezoneSource: "slack" | "form" | null } {
-  if (own?.timezone && own.timezoneSource !== "slack") return { timezone: own.timezone, timezoneSource: own.timezoneSource };
-  const zone = slack ?? own?.timezone ?? null;
-  return { timezone: zone, timezoneSource: zone ? "slack" : null };
+  if (own?.timezone && own.timezoneSource === "form") return { timezone: own.timezone, timezoneSource: "form" };
+  if (slack) return { timezone: slack, timezoneSource: "slack" };
+  return { timezone: own?.timezone ?? null, timezoneSource: own?.timezone ? own.timezoneSource : null };
 }
 
 export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -206,7 +206,7 @@ export async function syncHibobEmployees(trigger: HibobSyncTrigger, actorId: str
     const [lists, deferral, added] = await Promise.all([titleListMap(), deferralRule(), addedTracks()]);
 
     // Slack's zone for everyone HiBob sends, not only those under the leader: Events needs one for each person on
-    // a roster. Those with a zone of their own keep it; Slack's own values are refreshed. Before the
+    // a roster. Those with a zone they gave keep it; every other value is refreshed from Slack. Before the
     // transaction so the wait on Slack holds no lock.
     const haveZone = await emailsWithOwnTimezone();
     const wantZone = new Set(unique.filter((r) => !haveZone.has(r.email)).map((r) => r.email));
