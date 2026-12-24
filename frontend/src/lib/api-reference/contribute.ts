@@ -4,10 +4,10 @@ import type { EndpointGroup } from "./types";
 
 const CAPTURE =
   "Capture { id, runId: string | null, workshopName, status, error: string | null, baseline: " +
-  '"start" | "official" | null, requestedAt, capturedAt: string | null, myContentName: string | null, myContentEnabled: boolean, projects: string[] | null, createdAt, updatedAt }';
+  '"start" | "official" | null, requestedAt, capturedAt: string | null, myContentName: string | null, myContentEnabled: boolean, projects: string[] | null, kind: "workshop" | "account", accountLevel: boolean, orgs: string[] | null, createdAt, updatedAt }';
 
 const CHANGE =
-  "Change { id, captureId, source, changeType, title, summary, officialParent: { key, kind, name } | null, items: { key, kind, name, group?, type, body, before?, hash }[], choice, present: boolean, position, recipeStatus: " +
+  "Change { id, captureId, source, changeType, title, summary, officialParent: { key, kind, name } | null, items: { key, kind, name, group?, project?, org?, type, body, before?, hash }[], choice, present: boolean, position, recipeStatus: " +
   '"preparing" | "ready" | "failed" | null, recipeError: string | null, choiceAt: string | null }';
 
 const NOT_YOURS = { status: 404, error: "not_found", when: "no such capture, or not yours" };
@@ -54,6 +54,25 @@ export const CONTRIBUTE_GROUPS: EndpointGroup[] = [
       },
       {
         method: "GET",
+        path: "/api/contribute/accounts/{tokenId}/scopes",
+        summary: "Lists what one of your saved Harness tokens can capture.",
+        access: "contributor",
+        token: true,
+        params: [{ name: "tokenId", type: "string", required: true, note: "a saved token's UUID from GET /api/me/harness-tokens" }],
+        notes:
+          "`account` is whether the token can read the account's own level, tried against Harness. `orgs` are the orgs it can see, sorted by name, at most 100.",
+        returns: "{ account: boolean, orgs: { identifier, name }[] }",
+        errors: [
+          { status: 404, error: "not_found", when: "no such saved token, or not yours" },
+          {
+            status: 502,
+            error: "harness_unreadable",
+            when: "the token cannot be opened, or Harness refused the list; `detail` says which",
+          },
+        ],
+      },
+      {
+        method: "GET",
         path: "/api/contribute/captures",
         summary: "Lists your captured workshops, the most recently updated first.",
         access: "contributor",
@@ -64,17 +83,34 @@ export const CONTRIBUTE_GROUPS: EndpointGroup[] = [
       {
         method: "POST",
         path: "/api/contribute/captures",
-        summary: "Captures one of your live workshops, or captures it again.",
+        summary: "Captures one of your live workshops, or captures it again; or everything in a Harness account you saved a token for.",
         access: "contributor",
         token: true,
         notes:
           "Queues the capture and starts the runner's Cloud Run job, which reads the workshop's Harness org, the chosen projects in it, and its clouds, and compares them with how the workshop started. " +
           "A workshop has one capture: capturing it again re-queues the same one, and its changes keep their choices. One already queued or capturing is returned unchanged with `already: true`. " +
-          "If the job cannot be started now, `started` is false and the runner's scheduler picks the capture up within a few minutes.",
+          "If the job cannot be started now, `started` is false and the runner's scheduler picks the capture up within a few minutes. " +
+          "Capture Content sends `tokenId` instead of `runId`: it reads every item at the account's own level and in each org ticked, projects included, with no comparison and never a cloud. " +
+          "Each such call is a new capture, `kind` is `account` and `workshopName` is the account's name.",
         body: {
           kind: "json",
           fields: [
-            { name: "runId", type: "string", required: true, note: "UUID of a workshop from GET /api/contribute/workshops" },
+            {
+              name: "runId",
+              type: "string",
+              note: "UUID of a workshop from GET /api/contribute/workshops; required unless `tokenId` is sent",
+            },
+            {
+              name: "tokenId",
+              type: "string",
+              note: "a saved token's UUID from GET /api/me/harness-tokens, to capture its account instead of a workshop",
+            },
+            {
+              name: "account",
+              type: "boolean",
+              note: "with `tokenId`: read the account's own level; offered when `account` is true in GET /api/contribute/accounts/{tokenId}/scopes",
+            },
+            { name: "orgs", type: "string[]", note: "with `tokenId`: org identifiers from the same list, at most 100" },
             {
               name: "projects",
               type: "string[]",
@@ -85,7 +121,8 @@ export const CONTRIBUTE_GROUPS: EndpointGroup[] = [
         returns: `201 for a first capture, else 200: { capture: ${CAPTURE}, already: boolean, started: boolean }`,
         errors: [
           { status: 400, error: "invalid_body", when: "`runId` is missing or not a UUID, or `projects` is not a list of identifiers" },
-          { status: 404, error: "not_found", when: "no such workshop, or not yours" },
+          { status: 400, error: "nothing_chosen", when: "with `tokenId`, neither `account` nor any org was chosen" },
+          { status: 404, error: "not_found", when: "no such workshop or saved token, or not yours" },
           { status: 409, error: "not_capturable", when: "the workshop is a challenge, or is not ready" },
         ],
       },

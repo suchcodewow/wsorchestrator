@@ -592,7 +592,7 @@ async function defaultTracks(eventId: string, rosterId: string) {
  */
 export async function addEmployee(
   eventId: string,
-  actorId: string,
+  actorId: string | null,
   email: string,
   trackIds?: string[],
   attendance: RosterAttendance = "required",
@@ -668,7 +668,7 @@ export type GuestInput = { firstName: string; lastName: string; role: string; em
 /** Adds someone from outside the company: a first name, last name and role at least; required unless `attendance` says optional. */
 export async function addGuest(
   eventId: string,
-  actorId: string,
+  actorId: string | null,
   guest: GuestInput,
   trackIds?: string[],
   attendance: RosterAttendance = "required",

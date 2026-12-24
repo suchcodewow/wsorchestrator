@@ -33,7 +33,7 @@ export type WrapupReminderResult = {
 };
 
 /** Who is told about one event: Events Administrators and platform administrators, its Admin staff and its creator, lowercased. */
-async function recipientsOf(eventId: string, createdBy: string | null): Promise<string[]> {
+export async function recipientsOf(eventId: string, createdBy: string | null): Promise<string[]> {
   const [admins, staff, creator] = await Promise.all([
     db
       .select({ email: users.email })

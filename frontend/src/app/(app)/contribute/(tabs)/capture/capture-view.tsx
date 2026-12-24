@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * The Capture content button and a search for a workshop, and a table with a
+ * The Capture Workshop and Capture Content buttons and a search for a workshop, and a table with a
  * line per workshop captured before, the most recently updated first. A line
  * that is ready for review opens an accordion of its changes, each to choose on. While any is
  * waiting or capturing the page refreshes itself, so its spinner turns into
@@ -22,6 +22,7 @@ import { riseChild, staggerParent } from "@/lib/motion";
 import type { ListQuery, Page } from "@/lib/paging";
 import { cn } from "@/lib/utils";
 import { CaptureState } from "../../capture-state";
+import { CaptureAccountDialog } from "./capture-account-dialog";
 import { CaptureDialog } from "./capture-dialog";
 import { ChangeCard } from "./change-card";
 
@@ -30,6 +31,7 @@ const REFRESH_MS = 5_000;
 export function CaptureView({ page, query }: { page: Page<CaptureSummary>; query: ListQuery<CaptureSort> }) {
   const router = useRouter();
   const [dialog, setDialog] = useState(false);
+  const [accountDialog, setAccountDialog] = useState(false);
   const [open, setOpen] = useState<string | null>(useSearchParams().get("open"));
   const working = page.rows.some((c) => c.status === "queued" || c.status === "capturing");
   const sortProps = { sort: query.sort, dir: query.dir };
@@ -44,9 +46,13 @@ export function CaptureView({ page, query }: { page: Page<CaptureSummary>; query
     <motion.div variants={staggerParent(0.05)} initial="hidden" animate="show" className="space-y-6">
       <motion.div variants={riseChild} className="flex flex-wrap items-center gap-3">
         <TableSearch value={query.q} placeholder="Search by workshop" label="Search captured workshops" className="min-w-56 flex-1" />
-        <Button variant="brand" onClick={() => setDialog(true)}>
+        <Button variant="outline" onClick={() => setDialog(true)}>
           <ScanSearch />
-          Capture content
+          Capture Workshop
+        </Button>
+        <Button variant="brand" onClick={() => setAccountDialog(true)}>
+          <ScanSearch />
+          Capture Content
         </Button>
       </motion.div>
 
@@ -138,6 +144,7 @@ export function CaptureView({ page, query }: { page: Page<CaptureSummary>; query
         </motion.div>
       )}
 
+      <CaptureAccountDialog open={accountDialog} onOpenChange={setAccountDialog} onCaptured={() => router.refresh()} />
       <CaptureDialog open={dialog} onOpenChange={setDialog} onCaptured={() => router.refresh()} />
     </motion.div>
   );

@@ -126,6 +126,7 @@ function ItemRow({ item }: { item: ChangeItem }) {
           <span className="truncate">{item.name}</span>
           <span className="shrink-0 text-xs text-muted-foreground">
             {kindLabel(item.kind)}
+            {item.org ? ` · org ${item.org}` : ""}
             {item.project ? ` · project ${item.project}` : ""}
           </span>
         </span>

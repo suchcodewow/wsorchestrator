@@ -95,12 +95,14 @@ type Reply = {
   noise: { id: string; reason: string }[];
 };
 
-export function promptFor(changes: RawChange[], context: { workshop: string; baseline: "start" | "official" }): string {
+export function promptFor(changes: RawChange[], context: { workshop: string; baseline: "start" | "official" | "account" }): string {
   const lines = [
     `Workshop: ${context.workshop}`,
-    context.baseline === "start"
-      ? "Compared against: the workshop's own starting point, saved when it finished building."
-      : "Compared against: the site's official content, because this workshop has no saved starting point. Items the build itself made are already left out.",
+    context.baseline === "account"
+      ? "Not compared: this is everything read from a Harness account, so every item is listed as added. Items are at the account's level or in an org, and each says which. Group the pieces that belong together as usual."
+      : context.baseline === "start"
+        ? "Compared against: the workshop's own starting point, saved when it finished building."
+        : "Compared against: the site's official content, because this workshop has no saved starting point. Items the build itself made are already left out.",
     "",
     "Items that differ:",
   ];
@@ -113,6 +115,7 @@ export function promptFor(changes: RawChange[], context: { workshop: string; bas
       name: c.name,
       ...(c.group ? { inside: c.group } : {}),
       ...(c.project ? { project: c.project } : {}),
+      ...(c.org ? { org: c.org } : {}),
       change: c.type,
       ...(c.before !== undefined ? { before: clip(c.before) } : {}),
       ...(c.after !== undefined ? { after: clip(c.after) } : {}),
@@ -159,7 +162,10 @@ export function includesLine(title: string, summary: string, items: RawChange[])
   if (!missing.length) return "";
   const shown = missing
     .slice(0, 12)
-    .map((i) => `${kindLabel(i.kind)} ${i.name}${i.project ? ` (project ${i.project})` : i.source === "harness" ? " (org)" : ""}`);
+    .map(
+      (i) =>
+        `${kindLabel(i.kind)} ${i.name}${i.project ? ` (project ${i.project})` : i.source === "harness" ? (i.org ? ` (org ${i.org})` : i.key.startsWith("account|") ? " (account)" : " (org)") : ""}`,
+    );
   return `Also includes: ${shown.join(", ")}${missing.length > shown.length ? `, and ${missing.length - shown.length} more` : ""}.`;
 }
 
@@ -227,7 +233,7 @@ export function cardsFrom(changes: RawChange[], reply: Reply | null): Card[] {
  */
 export async function groupChanges(
   changes: RawChange[],
-  context: { workshop: string; baseline: "start" | "official" },
+  context: { workshop: string; baseline: "start" | "official" | "account" },
 ): Promise<{ cards: Card[]; note: string | null }> {
   if (changes.length === 0) return { cards: [], note: null };
   try {
