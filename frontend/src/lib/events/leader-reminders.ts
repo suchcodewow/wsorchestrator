@@ -100,7 +100,7 @@ export async function runEventLeaderReminders(
   }
 
   const due = await db
-    .select({ id: events.id, name: events.name })
+    .select({ id: events.id, name: events.name, remindedOn: events.slackLeaderRemindedOn })
     .from(events)
     .where(
       and(
@@ -109,7 +109,8 @@ export async function runEventLeaderReminders(
         eq(events.slackEnabled, true),
         eq(events.slackLeaderReminders, true),
         gt(events.startDate, today),
-        or(isNull(events.slackLeaderRemindedOn), ne(events.slackLeaderRemindedOn, today)),
+        // A dry run sends and claims nothing, so a day already sent still shows whom it went to rather than "none due".
+        result.dryRun ? undefined : or(isNull(events.slackLeaderRemindedOn), ne(events.slackLeaderRemindedOn, today)),
       ),
     )
     .orderBy(events.startDate, events.id);
@@ -127,7 +128,9 @@ export async function runEventLeaderReminders(
           .returning({ id: events.id });
         if (claimed.length === 0) continue;
       }
-      const leaders = await leadersAwaiting(event.id);
+      // Leaders with no one left to decide are listed last by `leadersAwaiting` for the roster; they are not reminded.
+      const leaders = (await leadersAwaiting(event.id)).filter((l) => l.people > 0);
+      const sentToday = event.remindedOn === today ? " (already sent today)" : "";
       result.events++;
       if (leaders.length === 0) continue;
       const link = `${appUrl.replace(/\/+$/, "")}/leader-choice/${event.id}`;
@@ -146,7 +149,11 @@ export async function runEventLeaderReminders(
         }
         if (result.dryRun || !slack) {
           result.messaged++;
-          options.log?.({ action: "messaged", email: leader.email, detail: `Leader Choice reminder: ${leader.people} waiting` });
+          options.log?.({
+            action: "messaged",
+            email: leader.email,
+            detail: `Leader Choice reminder: ${leader.people} waiting${sentToday}`,
+          });
           continue;
         }
         try {
