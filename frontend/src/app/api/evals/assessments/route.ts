@@ -11,8 +11,12 @@ export async function GET(req: Request) {
   const { error } = await requireEvalsAdministrator(req);
   if (error) return error;
 
-  const query = parseListQuery(new URL(req.url).searchParams, ASSESSMENT_LIST);
-  const [{ rows, page, hasMore }, total] = await Promise.all([listAssessments(query), assessmentCount()]);
+  const params = new URL(req.url).searchParams;
+  const query = parseListQuery(params, ASSESSMENT_LIST);
+  const [{ rows, page, hasMore }, total] = await Promise.all([
+    listAssessments(query, undefined, params.get("active") === "1"),
+    assessmentCount(),
+  ]);
   return NextResponse.json({ assessments: rows, page, hasMore, total });
 }
 
