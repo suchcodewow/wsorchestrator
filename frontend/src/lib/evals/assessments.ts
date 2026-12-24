@@ -86,6 +86,7 @@ const SORT_COLUMNS = {
 export async function listAssessments(
   query: ListQuery<AssessmentSort>,
   only?: { stage: EvalsAssessmentStage; active: true },
+  activeOnly = false,
 ): Promise<Page<AssessmentRow>> {
   const { limit, offset } = pageWindow(query.page);
   const rows = await db
@@ -106,6 +107,7 @@ export async function listAssessments(
         isNull(evalsAssessments.builtIn),
         searchAny(query.q, [evalsAssessments.name]),
         only ? and(eq(evalsAssessments.stage, only.stage), eq(evalsAssessments.active, true)) : undefined,
+        activeOnly ? eq(evalsAssessments.active, true) : undefined,
       ),
     )
     .orderBy(...orderFor(SORT_COLUMNS[query.sort], query.dir, sql`lower(${evalsAssessments.name})`, evalsAssessments.id))

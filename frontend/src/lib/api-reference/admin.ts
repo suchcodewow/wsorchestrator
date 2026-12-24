@@ -4102,7 +4102,10 @@ export const ADMIN_GROUPS: EndpointGroup[] = [
         token: true,
         notes:
           "criteria counts those still asked; submissions counts the attendees scored on it at any bootcamp. total counts every assessment, whatever the search.",
-        query: listQuery(ASSESSMENT_LIST.sorts, "the name"),
+        query: [
+          ...listQuery(ASSESSMENT_LIST.sorts, "the name"),
+          { name: "active", type: `"1"`, note: "Only the assessments the eVals page offers; every assessment when omitted." },
+        ],
         returns: `{ assessments: { id, name, stage: "bootcamp" | "intermediate", audience: "sales" | "engineer" | "both", active: boolean, weight: number, updatedAt, criteria: number, submissions: number }[], ${PAGE_FIELDS}, total: number }`,
       },
       {

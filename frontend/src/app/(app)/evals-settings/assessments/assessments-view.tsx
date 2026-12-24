@@ -8,7 +8,7 @@
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { ClipboardPlus } from "lucide-react";
-import { HEADER_ROW, LINK_ROW, Pager, PlainHeader, SortHeader, TableSearch, useRowLink } from "@/components/data-table";
+import { HEADER_ROW, LINK_ROW, Pager, PlainHeader, SortHeader, TableSearch, useListParams, useRowLink } from "@/components/data-table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AUDIENCE_LABELS, STAGE_LABELS } from "@/lib/evals/assessment-values";
@@ -19,6 +19,7 @@ import type { ListQuery, Page } from "@/lib/paging";
 import type { UnassignedBreakout } from "@/lib/scheduler/schedule";
 import { TRACK_LABELS, formatClock } from "@/lib/scheduler/timeline";
 import { formatWhen } from "@/lib/format-values";
+import { cn } from "@/lib/utils";
 
 export type AssessmentListing = Omit<AssessmentRow, "updatedAt"> & { updatedAt: string };
 
@@ -33,17 +34,20 @@ const COLUMNS: { column: AssessmentSort; label: string }[] = [
 
 export function AssessmentsView({
   query,
+  activeOnly,
   page,
   count,
   unassigned,
 }: {
   query: ListQuery<AssessmentSort>;
+  activeOnly: boolean;
   page: Page<AssessmentListing>;
   count: number;
   unassigned: { rows: UnassignedBreakout[]; total: number };
 }) {
   const sortProps = { sort: query.sort, dir: query.dir };
   const rowLink = useRowLink();
+  const { set } = useListParams();
 
   return (
     <motion.div variants={staggerParent(0.05)} initial="hidden" animate="show" className="space-y-6">
@@ -64,8 +68,28 @@ export function AssessmentsView({
         </Button>
       </motion.div>
 
-      <motion.div variants={riseChild}>
-        <TableSearch value={query.q} placeholder="Search by name" label="Search assessments" />
+      <motion.div variants={riseChild} className="flex flex-wrap items-center gap-4">
+        <TableSearch value={query.q} placeholder="Search by name" label="Search assessments" className="min-w-56 flex-1" />
+        <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={activeOnly}
+            onClick={() => set({ active: activeOnly ? "0" : null })}
+            className={cn(
+              "relative h-5 w-9 shrink-0 rounded-full transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+              activeOnly ? "bg-brand" : "bg-muted-foreground/30",
+            )}
+          >
+            <span
+              className={cn(
+                "absolute top-0.5 left-0.5 size-4 rounded-full bg-white shadow transition-transform",
+                activeOnly && "translate-x-4",
+              )}
+            />
+          </button>
+          Active Only
+        </label>
       </motion.div>
 
       <motion.div variants={riseChild} className="overflow-hidden rounded-2xl border bg-card shadow-sm">
@@ -90,7 +114,7 @@ export function AssessmentsView({
               {page.rows.length === 0 && (
                 <tr>
                   <td colSpan={COLUMNS.length + 4} className="px-5 py-8 text-center text-muted-foreground">
-                    {query.q ? "No assessments match that search." : "No assessments yet."}
+                    {query.q ? "No assessments match that search." : activeOnly ? "No active assessments." : "No assessments yet."}
                   </td>
                 </tr>
               )}
