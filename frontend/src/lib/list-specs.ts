@@ -181,6 +181,14 @@ export type EventSort = (typeof EVENT_LIST.sorts)[number];
 export const EVENT_ROSTER_LIST = spec(["name", "email", "role", "attendance", "source", "rsvp", "addedAt", "updatedAt"]);
 export type EventRosterSort = (typeof EVENT_ROSTER_LIST.sorts)[number];
 
+/** One event's Custom jobs, by name. */
+export const EVENT_CUSTOM_JOBS_LIST = spec(["name", "lastRun", "status"]);
+export type EventCustomJobSort = (typeof EVENT_CUSTOM_JOBS_LIST.sorts)[number];
+
+/** One Custom job's runs, the latest first. */
+export const EVENT_CUSTOM_RUNS_LIST = spec(["startedAt", "status"], "desc");
+export type EventCustomRunSort = (typeof EVENT_CUSTOM_RUNS_LIST.sorts)[number];
+
 /** Each person's latest RSVP to one event, the most recently saved first. */
 export const EVENT_RSVP_LIST = spec(["submittedAt", "name", "attending"], "desc");
 export type EventRsvpSort = (typeof EVENT_RSVP_LIST.sorts)[number];

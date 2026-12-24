@@ -5102,6 +5102,131 @@ export const eventRoster = pgTable(
   ],
 );
 
+/**
+ * An event's Custom jobs: a prompt the app carries out on a schedule while the
+ * event is active, as the application and never as the person who wrote it. A
+ * job reads only the sheets listed for it, posts only to the Slack channels
+ * listed for it, and changes only its own event's Roster. Every run is kept
+ * with each change it made, so the latest run can be undone.
+ */
+export const EVENT_CUSTOM_JOB_STATUSES = ["running", "succeeded", "failed", "skipped"] as const;
+export type EventCustomJobStatus = (typeof EVENT_CUSTOM_JOB_STATUSES)[number];
+
+export const eventCustomJobs = pgTable(
+  "event_custom_jobs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    prompt: text("prompt").notNull(),
+    cron: text("cron").notNull(),
+    timeZone: text("time_zone").notNull().default("UTC"),
+    /** Off keeps the job and its history but never runs it. */
+    enabled: boolean("enabled").notNull().default(true),
+    /** The latest time the dispatcher started it for, so a tick, or a retried one, never starts it twice for one time. */
+    scheduledFor: timestamp("scheduled_for", { withTimezone: true }),
+    lastStartedAt: timestamp("last_started_at", { withTimezone: true }),
+    lastStatus: text("last_status", { enum: EVENT_CUSTOM_JOB_STATUSES }),
+    lastDetail: text("last_detail"),
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("event_custom_jobs_event_idx").on(t.eventId)],
+);
+
+/** A Google Sheet a job may read, checked as opened when it was saved. */
+export const eventCustomJobSheets = pgTable(
+  "event_custom_job_sheets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    jobId: uuid("job_id")
+      .notNull()
+      .references(() => eventCustomJobs.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    url: text("url").notNull(),
+    spreadsheetId: text("spreadsheet_id").notNull(),
+    /** The spreadsheet's own title, as found when it was checked. */
+    title: text("title").notNull().default(""),
+    verifiedAt: timestamp("verified_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("event_custom_job_sheets_job_idx").on(t.jobId)],
+);
+
+/** A Slack channel a job may post to, checked as one Val is in when it was saved. */
+export const eventCustomJobChannels = pgTable(
+  "event_custom_job_channels",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    jobId: uuid("job_id")
+      .notNull()
+      .references(() => eventCustomJobs.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    channelId: text("channel_id").notNull(),
+    /** The channel's own name in Slack, as found when it was checked. */
+    channelName: text("channel_name").notNull().default(""),
+    verifiedAt: timestamp("verified_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("event_custom_job_channels_job_idx").on(t.jobId)],
+);
+
+/** One run of a job, scheduled, run now, or a test run that changes nothing. */
+export const eventCustomJobRuns = pgTable(
+  "event_custom_job_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    jobId: uuid("job_id")
+      .notNull()
+      .references(() => eventCustomJobs.id, { onDelete: "cascade" }),
+    trigger: text("trigger", { enum: ["schedule", "manual", "test"] as const }).notNull(),
+    status: text("status", { enum: EVENT_CUSTOM_JOB_STATUSES }).notNull().default("running"),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    startedBy: text("started_by").references(() => users.id, { onDelete: "set null" }),
+    /** What the run did, in plain language. */
+    summary: text("summary"),
+    error: text("error"),
+    /** Set when an administrator undid the run's changes. */
+    undoneAt: timestamp("undone_at", { withTimezone: true }),
+    undoneBy: text("undone_by").references(() => users.id, { onDelete: "set null" }),
+    undoNote: text("undo_note"),
+  },
+  (t) => [index("event_custom_job_runs_job_idx").on(t.jobId, t.startedAt)],
+);
+
+/**
+ * One change a run made (or, on a test run, would have made), with the
+ * Roster entry as it was before and after, which is what undoing it reads.
+ * A Slack post is recorded too but cannot be undone.
+ */
+export const EVENT_CUSTOM_CHANGE_KINDS = ["roster_add", "roster_update", "roster_remove", "slack_post"] as const;
+export type EventCustomChangeKind = (typeof EVENT_CUSTOM_CHANGE_KINDS)[number];
+
+export const eventCustomJobChanges = pgTable(
+  "event_custom_job_changes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => eventCustomJobRuns.id, { onDelete: "cascade" }),
+    seq: integer("seq").notNull(),
+    kind: text("kind", { enum: EVENT_CUSTOM_CHANGE_KINDS }).notNull(),
+    /** A test run's changes are only listed; nothing was done. */
+    applied: boolean("applied").notNull().default(true),
+    /** The Roster entry's id, for the roster kinds. */
+    rosterId: uuid("roster_id"),
+    /** One line for the history: "Added Vikram Rajan (vikram.rajan@capgemini.com)". */
+    label: text("label").notNull(),
+    before: jsonb("before").$type<Record<string, unknown> | null>(),
+    after: jsonb("after").$type<Record<string, unknown> | null>(),
+    undone: boolean("undone").notNull().default(false),
+    undoNote: text("undo_note"),
+  },
+  (t) => [index("event_custom_job_changes_run_idx").on(t.runId, t.seq)],
+);
+
 /** The tracks one person on a roster attends. */
 export const eventRosterTracks = pgTable(
   "event_roster_tracks",
