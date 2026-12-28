@@ -72,7 +72,7 @@ capped rows; Claude writes the answer from what they return:
 | `cohort_people` | Who in the cohort, by stage, track, RSVP'd or not, manages people or not (at most 50 names) | `listCurrentCohort` | `canSeeCurrentCohort` |
 | `upcoming_bootcamps` | When the next bootcamps are | `upcomingBootcamps`, as `/val` | everyone |
 | `bootcamp_scores` | Who scored what in the last _n_ released bootcamps (at most 6), by stage, with a whole score or range (at most 50 rows) | `bootcampScores` in `lib/reporting/bootcamp.ts` | everyone, scoped by `BootcampReader` |
-| `find_people` | Who is in someone's org or team, by any part of a name, title or department (at most 40, with the total) | `lib/val/people.ts` | everyone, for their own org; the whole company needs `canSearchEmployees` |
+| `find_people` | Who is in the asker's, or a named leader's, org or team, by any part of a name, title or department (at most 40, with the total) | `lib/val/people.ts` | everyone, for their own org; the whole company, or the org of a leader outside their own, needs `canSearchEmployees` |
 | `read_page` | Everything else: one GET of the app's own API | `lib/val/read.ts` | everyone; the route decides |
 | `describe_pages` | What some of those GETs take and return | the API reference | everyone |
 
@@ -89,6 +89,8 @@ Session-only routes never look at it, so they stay closed.
   `/api/contribute/accounts/{tokenId}/scopes` (calls to other services).
 - **The model sees the list** of those the asker's roles could open, one line
   each, in the cached system prompt.
+- **"How many from Arpit's org are coming?"** is one read: the event roster's
+  `org` takes a leader's email and narrows both its people and its counts.
 - **What comes back** has the text under any credential-like key hidden, and
   long lists shortened to 40,000 characters, saying so.
 

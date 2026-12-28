@@ -17,6 +17,7 @@ import {
 import { leadersAwaiting } from "@/lib/events/leader-choice";
 import { rosterCsv } from "@/lib/events/roster-csv";
 import { requireEventLevel, type IdParams } from "@/lib/events/route-gate";
+import { leaderOrg } from "@/lib/events/team-details";
 import { EVENT_ROSTER_LIST } from "@/lib/list-specs";
 import { parseListQuery } from "@/lib/paging";
 
@@ -32,8 +33,12 @@ export async function GET(req: Request, { params }: IdParams) {
   const changedToday = search.get("changed") === "today";
   const format = search.get("format");
   if (format !== null && format !== "csv") return NextResponse.json({ error: "invalid_format" }, { status: 400 });
+  const under = search.get("org")?.trim();
+  const leader = under ? await leaderOrg(gate.user, under) : null;
+  if (leader && !leader.ok) return NextResponse.json({ error: leader.error }, { status: leader.error === "forbidden" ? 403 : 404 });
+  const org = leader?.email ?? null;
   if (format === "csv") {
-    const made = await rosterCsv(gate.eventId, search, filter, trackId, changedToday);
+    const made = await rosterCsv(gate.eventId, search, filter, trackId, changedToday, org);
     if (!made) return NextResponse.json({ error: "not_found" }, { status: 404 });
     const name = `${made.eventName}-roster-${filter}`
       .toLowerCase()
@@ -48,8 +53,8 @@ export async function GET(req: Request, { params }: IdParams) {
     });
   }
   const [page, counts, nights, awaitingLeaders] = await Promise.all([
-    listRoster(gate.eventId, parseListQuery(search, EVENT_ROSTER_LIST), filter, trackId, changedToday),
-    rosterCounts(gate.eventId, trackId),
+    listRoster(gate.eventId, parseListQuery(search, EVENT_ROSTER_LIST), filter, trackId, changedToday, org),
+    rosterCounts(gate.eventId, trackId, org),
     hotelNights(gate.eventId),
     leadersAwaiting(gate.eventId),
   ]);

@@ -8,16 +8,40 @@
  */
 
 import "server-only";
-import { and, asc, eq, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { employees, eventRoster, eventRosterTracks, eventTracks, events, type LeaderChoice } from "@/db/schema";
 import type { LeaderOrgRow, LeaderSummary } from "@/lib/events/leader-choice";
 import { pageWindow, toPage, type Page } from "@/lib/paging";
+import { canSearchEmployees, type Access } from "@/lib/roles";
 
 const lower = (email: string) => email.trim().toLowerCase();
 
+/** Whether `who` is in a `company_chain`. */
+export const inChain = (chain: SQL, who: string): SQL => sql`position(';' || ${who} || ';' in ';' || coalesce(${chain}, '') || ';') > 0`;
+
 /** Whether `who` is above an employee row in its `company_chain`. Use it where `employees` is in the query. */
-export const above = (who: string): SQL => sql`position(';' || ${who} || ';' in ';' || coalesce(${employees.companyChain}, '') || ';') > 0`;
+export const above = (who: string): SQL => inChain(sql`${employees.companyChain}`, who);
+
+/**
+ * The leader whose org someone asked for, everyone below them at any depth: their email and name, or why not.
+ * Whoever may search employees may ask for anyone's; anyone else only their own, or that of someone in it.
+ */
+export async function leaderOrg(
+  asker: { email: string | null; access: Access },
+  leader: string,
+): Promise<{ ok: true; email: string; name: string } | { ok: false; error: "forbidden" | "unknown_leader" }> {
+  const me = asker.email ? lower(asker.email) : null;
+  const email = lower(leader);
+  const [row] = await db
+    .select({ name: employees.fullName, mine: me ? sql<boolean>`${above(me)}` : sql<boolean>`false` })
+    .from(employees)
+    .where(eq(employees.email, email))
+    .orderBy(desc(employees.active), desc(employees.importedAt))
+    .limit(1);
+  if (email !== me && !row?.mine && !canSearchEmployees(asker.access)) return { ok: false, error: "forbidden" };
+  return row ? { ok: true, email, name: row.name || email } : { ok: false, error: "unknown_leader" };
+}
 
 /** Someone on an event's roster still: not taken off it, nor gone from the company. */
 const onRoster = (eventId: string, email: SQL): SQL =>

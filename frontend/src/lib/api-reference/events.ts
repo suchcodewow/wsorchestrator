@@ -447,13 +447,22 @@ export const EVENTS_GROUPS: EndpointGroup[] = [
           { name: "track", type: "string", note: "only those on this track" },
           { name: "changed", type: '"today"', note: "only those whose entry changed since midnight today, Eastern" },
           {
+            name: "org",
+            type: "email",
+            note: "only those in this leader's org: everyone below them at any depth, not the leader. people and every one of counts follow it, so counts.attending is how many of the org said they are coming; nights and awaitingLeaders stay the whole event's",
+          },
+          {
             name: "format",
             type: '"csv"',
             note: "a CSV download instead of JSON: everyone the filter, track and search match, not a page, one row each with their type, tracks, RSVP, hotel days, notes and dates",
           },
         ],
-        returns: `{ people: ${ROSTER_SHAPE}[], ${PAGE_FIELDS}, counts: { in, required, optional, excluded, left, attending, declined, requiredDeclined, tracks: Record<trackId, number> (every track), trackRsvp: Record<trackId, { required, requiredYes, optional, optionalYes }> (every track; yes is those who said they are coming) }; the counts but tracks and trackRsvp are of only the track asked for, if any, nights: { night, rooms, confirmed }[], awaitingLeaders: { email, fullName, people: number }[] }; text/csv with format=csv`,
-        errors: [{ status: 400, error: "invalid_format", when: "format is set to anything but csv" }],
+        returns: `{ people: ${ROSTER_SHAPE}[], ${PAGE_FIELDS}, counts: { in, required, optional, excluded, left, attending, declined, requiredDeclined, tracks: Record<trackId, number> (every track), trackRsvp: Record<trackId, { required, requiredYes, optional, optionalYes }> (every track; yes is those who said they are coming) }; the counts but tracks and trackRsvp are of only the track asked for, if any, and all of only the org asked for, if any, nights: { night, rooms, confirmed }[], awaitingLeaders: { email, fullName, people: number }[] }; text/csv with format=csv`,
+        errors: [
+          { status: 400, error: "invalid_format", when: "format is set to anything but csv" },
+          { status: 403, error: "forbidden", when: "org is someone else's, not in your own org, and you may not search employees" },
+          { status: 404, error: "unknown_leader", when: "no employee has the email given as org" },
+        ],
       },
       {
         method: "POST",

@@ -164,6 +164,7 @@ describe("finding people", () => {
     person("mid", "Morgan Middle", lead, lead),
     person("other", "Hunter Elsewhere", `boss@${TEST_EMAIL_DOMAIN}`, `boss@${TEST_EMAIL_DOMAIN}`),
     person("gone", "Hunter Gone", lead, lead, false),
+    person("boss", "Blake Boss", "", ""),
   ];
   const ids = people.map((p) => p.id);
   const names = async (access: Access, search: PeopleSearch) => {
@@ -191,6 +192,16 @@ describe("finding people", () => {
     const all = await names(PERSONAS.platform, { name: "hunter", within: "company" });
     assert.equal(all[0], "Hunter Toomajian", "the asker's own org comes first");
     assert.ok(all.includes("Hunter Elsewhere") && !all.includes("Hunter Gone"));
+  });
+
+  test("under another leader, for someone who may search employees or has that leader in their org", async () => {
+    const boss = `boss@${TEST_EMAIL_DOMAIN}`;
+    // Morgan is in the asker's org; the lead of the other org is not.
+    assert.deepEqual(await names(PERSONAS.nobody, { within: "leaders_org", leader: mid }), ["Hunter Toomajian"]);
+    assert.match((await names(PERSONAS.nobody, { within: "leaders_org", leader: boss }))[0]!, /own org/);
+    assert.deepEqual(await names(PERSONAS.platform, { within: "leaders_org", leader: boss.toUpperCase() }), ["Hunter Elsewhere"]);
+    assert.match((await names(PERSONAS.platform, { within: "leaders_org", leader: `none@${TEST_EMAIL_DOMAIN}` }))[0]!, /No employee/);
+    assert.match((await names(PERSONAS.platform, { within: "leaders_org" }))[0]!, /leader's email/);
   });
 });
 

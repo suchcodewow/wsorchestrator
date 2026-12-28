@@ -57,6 +57,7 @@ export async function rosterCsv(
   filter: RosterFilter,
   track: string | null,
   changedToday = false,
+  org: string | null = null,
 ): Promise<{ csv: string; eventName: string } | null> {
   const event = await getEvent(eventId);
   if (!event) return null;
@@ -65,7 +66,7 @@ export async function rosterCsv(
 
   const people: RosterRow[] = [];
   for (let page = 1; page <= MAX_PAGES; page++) {
-    const got = await listRoster(eventId, { ...query, page }, filter, track, changedToday);
+    const got = await listRoster(eventId, { ...query, page }, filter, track, changedToday, org);
     people.push(...got.rows);
     if (!got.hasMore) break;
   }
