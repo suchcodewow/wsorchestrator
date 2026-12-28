@@ -17,7 +17,7 @@ import "../support/test-env";
 
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 
 import { db } from "@/db";
 import { employees, eventRoster, eventRosterTracks, events } from "@/db/schema";
@@ -220,6 +220,29 @@ describe("a track's three spaces", () => {
       [spaces.required.map((g) => g.id), spaces.optional.map((g) => g.id), spaces.ignored.map((g) => g.id)],
       [[required], [optional], [ignored]],
     );
+  });
+
+  test("narrows the people and every count to one leader's org", async () => {
+    const boss = await scope.createEmployee("s-boss");
+    await db
+      .update(employees)
+      .set({ companyChain: `top@x.test;${boss}` })
+      .where(inArray(employees.email, [ana, cal]));
+    try {
+      const page = await listRoster(eventId, parseListQuery(new URLSearchParams("sort=email"), EVENT_ROSTER_LIST), "in", null, false, boss);
+      assert.deepEqual(page.rows.map((r) => r.email).sort(), [ana, cal].sort());
+      const counts = await rosterCounts(eventId, null, boss);
+      assert.deepEqual([counts.in, counts.required, counts.optional], [2, 1, 1]);
+      assert.deepEqual(counts.tracks, { [trackId]: 2 });
+      assert.equal(counts.trackRsvp[trackId]!.required + counts.trackRsvp[trackId]!.optional, 2);
+      assert.equal((await rosterCounts(eventId)).in, 3, "the whole roster without one");
+      assert.equal((await rosterCounts(eventId, null, ana)).in, 0, "nobody is below Ana, herself included");
+    } finally {
+      await db
+        .update(employees)
+        .set({ companyChain: null })
+        .where(inArray(employees.email, [ana, cal]));
+    }
   });
 
   test("refuses a group in two spaces of one track", () => {

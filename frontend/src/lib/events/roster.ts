@@ -39,6 +39,7 @@ import {
   type RosterChangeCause,
   type RosterSource,
 } from "@/db/schema";
+import { inChain } from "@/lib/events/team-details";
 import { noteAudit } from "@/lib/audit-context";
 import { INTERNATIONAL_EARLY_DAYS, isInternational } from "@/lib/events/regions";
 import { emptySnapshot, recordLeavers, recordRosterDiff, snapshotRoster, withRosterHistory } from "@/lib/events/roster-history";
@@ -112,8 +113,8 @@ const SORT: Record<EventRosterSort, SQL> = {
   updatedAt: sql`x.updated_at`,
 };
 
-/** One roster as rows with their HiBob details, latest RSVP and tracks; filtered and ordered by the caller. */
-function rosterSelect(eventId: string): SQL {
+/** One roster as rows with their HiBob details, latest RSVP and tracks; filtered and ordered by the caller. `org` keeps only those below that leader. */
+function rosterSelect(eventId: string, org: string | null = null): SQL {
   return sql`
     select r.id, r.email, r.external, r.first_name, r.last_name, r.source, r.attendance, r.attendance_pinned,
            r.excluded, r."left", r.tracks_pinned, r.notes, r.added_at, r.updated_at,
@@ -133,14 +134,15 @@ function rosterSelect(eventId: string): SQL {
                     '{}'::jsonb) as track_attendance
       from ${eventRoster} r
       left join lateral (
-        select full_name, title, department, site from ${employees} em
+        select full_name, title, department, site, company_chain from ${employees} em
          where em.email = r.email order by em.active desc, em.imported_at desc limit 1
       ) e on not r.external
       left join lateral (
         select v.attending, v.decline_reason, v.hotel_arrival, v.hotel_departure from ${eventRsvpResponses} v
          where v.event_id = r.event_id and v.email = r.email order by v.submitted_at desc limit 1
       ) v on true
-     where r.event_id = ${eventId}`;
+     where r.event_id = ${eventId}
+       ${org ? sql`and ${inChain(sql`e.company_chain`, org)}` : sql``}`;
 }
 
 const IN = sql`not x.excluded and not x."left"`;
@@ -214,7 +216,7 @@ const toRow = (r: RawRow): RosterRow => ({
   updatedAt: new Date(r.updated_at),
 });
 
-/** One page of a roster. The search matches the name, email, role, department and site; `track` narrows to one track; `changedToday` to those changed today. */
+/** One page of a roster. The search matches the name, email, role, department and site; `track` narrows to one track; `changedToday` to those changed today; `org` to those below that leader, by email. */
 export async function listRoster(
   eventId: string,
   query: ListQuery<EventRosterSort>,
@@ -222,11 +224,12 @@ export async function listRoster(
   track: string | null = null,
   /** Only those whose entry changed since midnight today, Eastern: put on, taken off, an RSVP saved, and so on. */
   changedToday = false,
+  org: string | null = null,
 ): Promise<Page<RosterRow>> {
   const { limit, offset } = pageWindow(query.page);
   const pattern = query.q ? containsPattern(query.q) : null;
   const { rows } = await db.execute<RawRow>(sql`
-    select * from (${rosterSelect(eventId)}) x
+    select * from (${rosterSelect(eventId, org)}) x
      where ${FILTER_SQL[filter]}
        ${pattern ? sql`and (x.name ilike ${pattern} or x.email ilike ${pattern} or x.role ilike ${pattern} or x.department ilike ${pattern} or x.site ilike ${pattern})` : sql``}
        ${track ? sql`and ${track} = any(x.tracks)` : sql``}
@@ -396,8 +399,11 @@ export type RosterCounts = {
 
 export type TrackRsvp = { required: number; requiredYes: number; optional: number; optionalYes: number };
 
-/** The counts for the roster, or with `track` for only the people on that track; `tracks` always counts every one. */
-export async function rosterCounts(eventId: string, track: string | null = null): Promise<RosterCounts> {
+/**
+ * The counts for the roster, or with `track` for only the people on that track; `tracks` always counts every one.
+ * With `org`, all of them count only those below that leader, by email.
+ */
+export async function rosterCounts(eventId: string, track: string | null = null, org: string | null = null): Promise<RosterCounts> {
   const [{ rows: totals }, { rows: perTrack }, { rows: rsvpRows }] = await Promise.all([
     db.execute<Omit<RosterCounts, "tracks" | "trackRsvp">>(sql`
       select count(*) filter (where ${FILTER_SQL.in})::int as "in",
@@ -408,12 +414,13 @@ export async function rosterCounts(eventId: string, track: string | null = null)
              count(*) filter (where ${IN} and x.rsvp)::int as attending,
              count(*) filter (where ${IN} and x.rsvp = false)::int as declined,
              count(*) filter (where ${FILTER_SQL.declined})::int as "requiredDeclined"
-        from (${rosterSelect(eventId)}) x
+        from (${rosterSelect(eventId, org)}) x
        ${track ? sql`where ${track} = any(x.tracks)` : sql``}`),
     db.execute<{ track_id: string; n: number }>(sql`
       select rt.track_id, count(*)::int as n
         from ${eventRosterTracks} rt join ${eventRoster} r on r.id = rt.roster_id
        where r.event_id = ${eventId} and not r.excluded and not r."left"
+         ${org ? sql`and r.id in (select o.id from (${rosterSelect(eventId, org)}) o)` : sql``}
        group by rt.track_id
        limit ${EVENT_LIMITS.tracks}`),
     db.execute<{ track_id: string } & TrackRsvp>(sql`
@@ -422,7 +429,7 @@ export async function rosterCounts(eventId: string, track: string | null = null)
              count(*) filter (where x.attendance = 'required' and x.rsvp)::int as "requiredYes",
              count(*) filter (where x.attendance = 'optional')::int as optional,
              count(*) filter (where x.attendance = 'optional' and x.rsvp)::int as "optionalYes"
-        from (${rosterSelect(eventId)}) x, unnest(x.tracks) t
+        from (${rosterSelect(eventId, org)}) x, unnest(x.tracks) t
        where ${IN}
        group by t
        limit ${EVENT_LIMITS.tracks}`),

@@ -1373,6 +1373,9 @@ describe("someone named on an event", () => {
       ["eventGuest", "GET", `/api/events/${guestEvent}`, undefined, 200],
       ["eventGuest", "GET", `/events/${guestEvent}/schedule`, undefined, 200],
       ["eventGuest", "GET", `/events/${guestEvent}/roster`, undefined, 200],
+      // Someone else's org takes being able to search employees; no such leader is a 404 for whoever may.
+      ["eventGuest", "GET", `/api/events/${guestEvent}/roster?org=nobody@example.test`, undefined, 403],
+      ["eventEditor", "GET", `/api/events/${editorEvent}/roster?org=nobody@example.test`, undefined, 404],
       ["eventGuest", "GET", `/events/${guestEvent}/summary`, undefined, 200],
       ["eventGuest", "GET", `/api/events/${guestEvent}/rsvp/summary`, undefined, 200],
       // Survey results are for everyone who can view the event; sending them takes Edit.
