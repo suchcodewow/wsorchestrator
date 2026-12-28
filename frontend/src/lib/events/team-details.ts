@@ -17,7 +17,7 @@ import { pageWindow, toPage, type Page } from "@/lib/paging";
 const lower = (email: string) => email.trim().toLowerCase();
 
 /** Whether `who` is above an employee row in its `company_chain`. Use it where `employees` is in the query. */
-const above = (who: string): SQL => sql`position(';' || ${who} || ';' in ';' || coalesce(${employees.companyChain}, '') || ';') > 0`;
+export const above = (who: string): SQL => sql`position(';' || ${who} || ';' in ';' || coalesce(${employees.companyChain}, '') || ';') > 0`;
 
 /** Someone on an event's roster still: not taken off it, nor gone from the company. */
 const onRoster = (eventId: string, email: SQL): SQL =>

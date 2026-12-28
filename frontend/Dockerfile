@@ -20,6 +20,9 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV PORT=8080
+# Every interface, loopback included: Val reads the app's own API there
+# (src/lib/val/read.ts). Unset, the server listens on the container's hostname.
+ENV HOSTNAME=0.0.0.0
 
 # Cloud Run injects $PORT (8080); Next standalone server honors it.
 COPY --from=build /app/public ./public

@@ -82,6 +82,10 @@ describe("the question Val is given", () => {
   it("has no thread for a new question", () => {
     assert.doesNotMatch(buildQuestionPrompt("hi", [], "2026-12-06"), /<thread>/);
   });
+
+  it("names who is asking, when known", () => {
+    assert.match(buildQuestionPrompt("hi", [], "2026-12-06", "Adam <T>"), /^Today is 2026-12-06\. The person asking is Adam &lt;T&gt;\.\n/);
+  });
 });
 
 describe("cleanAnswer", () => {

@@ -165,10 +165,12 @@ async function dispatchMessage(event: SlackMessageEvent, ctx: Context): Promise<
     }
 
     const actor = await actorOf(slack, user);
-    if (actor) await settle(channel, ts, { actorId: actor.id });
+    // Someone who has never signed in has no account to record, or to change anything as.
+    const account = actor?.hasAccount ? actor : null;
+    if (account) await settle(channel, ts, { actorId: account.id });
 
     if (teamPost && (await getTeamNotificationsOn())) {
-      const outcome = await handleReply(slack, teamPost, { ts, user, text: event.text }, cohortUrlOf(ctx.appUrl), botUserId, actor);
+      const outcome = await handleReply(slack, teamPost, { ts, user, text: event.text }, cohortUrlOf(ctx.appUrl), botUserId, account);
       if (outcome === null) {
         await settle(channel, ts, { intent: "track_change", status: "answered" });
         return "already_handled";

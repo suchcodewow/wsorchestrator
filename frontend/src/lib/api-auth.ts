@@ -2,7 +2,8 @@
  * Authenticates an API request from either a session or a personal access
  * token. Every route goes through `requireCaller` (or one of the shorthands
  * below) unless it is deliberately session-only; those call `auth()` directly
- * and are listed in docs/api.md.
+ * and are listed in docs/api.md. Val's reads for someone asking it in Slack
+ * come with a ticket instead (`lib/val/ticket.ts`), for a GET alone.
  */
 
 import "server-only";
@@ -21,6 +22,7 @@ import {
   canUseEvals,
   type Access,
 } from "@/lib/roles";
+import { isTicket, redeemTicket } from "@/lib/val/ticket";
 
 export type Caller = TokenBearer;
 
@@ -49,6 +51,9 @@ export async function sessionOrToken(req: Request): Promise<Caller | null> {
 
   const match = /^bearer\s+(\S+)$/i.exec(header.trim());
   if (!match) return null;
+
+  // Val, reading one page as the person asking it (`lib/val/read.ts`).
+  if (isTicket(match[1]!)) return redeemTicket(match[1]!, req);
 
   const bearer = await resolveToken(match[1]!);
   if (bearer) noteCaller(bearer, "token");

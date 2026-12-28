@@ -11,15 +11,21 @@ import assert from "node:assert/strict";
 import { eq, inArray } from "drizzle-orm";
 
 import { db } from "@/db";
-import { EVALS_SETTINGS_KEYS, evalsSettings, valChannels, valMessages } from "@/db/schema";
+import { EVALS_SETTINGS_KEYS, employees, evalsSettings, valChannels, valMessages } from "@/db/schema";
 import { countCurrentCohort } from "@/lib/evals/current-cohort";
 import { VAL_CHANNEL_LIST } from "@/lib/list-specs";
 import { bootcampScores } from "@/lib/reporting/bootcamp";
+import type { Access } from "@/lib/roles";
 import type { SlackClient } from "@/lib/slack";
+import { actorOf } from "@/lib/val/actor";
 import { addValChannel, channelAllowed, deleteValChannel, listValChannels, updateValChannel } from "@/lib/val/channels";
 import { handleSlackEvent } from "@/lib/val/dispatch";
+import { findPeople, type PeopleSearch } from "@/lib/val/people";
+import { readApp } from "@/lib/val/read";
+import { redeemTicket } from "@/lib/val/ticket";
 import { NOT_HERE_TEXT, TROUBLE_LINES } from "@/lib/val/values";
 import { PERSONAS } from "../support/access";
+import { TEST_EMAIL_DOMAIN, TEST_PREFIX } from "../support/db";
 import { testScope } from "../support/seed";
 
 const scope = testScope("val");
@@ -110,6 +116,105 @@ describe("the channels Val answers in", () => {
     assert.deepEqual(await updateValChannel(row!.id, { name: RENAMED }), { ok: true, name: RENAMED });
     assert.deepEqual(await deleteValChannel(row!.id), { ok: true, name: RENAMED });
     assert.deepEqual(await deleteValChannel(row!.id), { ok: false, error: "not_found" });
+  });
+});
+
+describe("who Val takes an asker for", () => {
+  const slackFor = (email: string): SlackClient => ({
+    async call<T>() {
+      return { user: { profile: { email } } } as T;
+    },
+  });
+
+  test("their account, when they have one", async () => {
+    const found = await actorOf(slackFor(actor.email), "UVALTESTNONE");
+    assert.deepEqual([found?.id, found?.hasAccount, found?.access.platform], [actor.id, true, true]);
+  });
+
+  test("an employee who has never signed in, with a new account's access", async () => {
+    const email = await scope.createEmployee("newcomer");
+    const domains = process.env.AUTH_ALLOWED_EMAIL_DOMAINS;
+    process.env.AUTH_ALLOWED_EMAIL_DOMAINS = TEST_EMAIL_DOMAIN;
+    try {
+      const found = await actorOf(slackFor(email), "UVALTESTNONE");
+      assert.deepEqual([found?.hasAccount, found?.email, found?.access.platform, found?.canSetTracks], [false, email, false, false]);
+    } finally {
+      if (domains === undefined) delete process.env.AUTH_ALLOWED_EMAIL_DOMAINS;
+      else process.env.AUTH_ALLOWED_EMAIL_DOMAINS = domains;
+    }
+    assert.equal(await actorOf(slackFor("stranger@elsewhere.test"), "UVALTESTNONE"), null);
+  });
+});
+
+describe("finding people", () => {
+  const lead = `adam@${TEST_EMAIL_DOMAIN}`;
+  const mid = `mid@${TEST_EMAIL_DOMAIN}`;
+  const person = (key: string, fullName: string, reportsToEmail: string, companyChain: string, active = true) => ({
+    id: `${TEST_PREFIX}valppl_${key}`,
+    email: `${key}@${TEST_EMAIL_DOMAIN}`,
+    fullName,
+    title: "Account Executive",
+    reportsToEmail,
+    companyChain,
+    active,
+    raw: {},
+  });
+  const people = [
+    person("hunter", "Hunter Toomajian", mid, `${lead};${mid}`),
+    person("mid", "Morgan Middle", lead, lead),
+    person("other", "Hunter Elsewhere", `boss@${TEST_EMAIL_DOMAIN}`, `boss@${TEST_EMAIL_DOMAIN}`),
+    person("gone", "Hunter Gone", lead, lead, false),
+  ];
+  const ids = people.map((p) => p.id);
+  const names = async (access: Access, search: PeopleSearch) => {
+    const result = await findPeople({ email: lead, access }, search);
+    return result.people?.map((p) => p.name) ?? [String(result.error)];
+  };
+
+  before(async () => {
+    await db.delete(employees).where(inArray(employees.id, ids));
+    await db.insert(employees).values(people);
+  });
+  after(async () => {
+    await db.delete(employees).where(inArray(employees.id, ids));
+  });
+
+  test("in someone's own org, by part of a name, at any depth", async () => {
+    assert.deepEqual(await names(PERSONAS.nobody, { name: "hunter", within: "my_org" }), ["Hunter Toomajian"]);
+    assert.deepEqual(await names(PERSONAS.nobody, { name: "tooma HUNT", within: "my_org" }), ["Hunter Toomajian"]);
+    assert.deepEqual(await names(PERSONAS.nobody, { role: "executive", within: "my_org" }), ["Hunter Toomajian", "Morgan Middle"]);
+    assert.deepEqual(await names(PERSONAS.nobody, { within: "my_direct_reports" }), ["Morgan Middle"]);
+  });
+
+  test("across the company only for someone who may search employees", async () => {
+    assert.match((await names(PERSONAS.nobody, { name: "hunter", within: "company" }))[0]!, /own org/);
+    const all = await names(PERSONAS.platform, { name: "hunter", within: "company" });
+    assert.equal(all[0], "Hunter Toomajian", "the asker's own org comes first");
+    assert.ok(all.includes("Hunter Elsewhere") && !all.includes("Hunter Gone"));
+  });
+});
+
+describe("reading a page", () => {
+  const asker = () => ({ ...actor, hasAccount: true, name: null, access: PERSONAS.platform, canSetTracks: true });
+  const later = () => Date.now() + 10_000;
+
+  test("goes to the app itself with a ticket for the asker, and hides credentials", async () => {
+    let seen: { url: string; bearer: string } | null = null;
+    const result = await readApp(asker(), { path: "/api/runs", query: { q: "x" } }, later(), (async (url: string, init: RequestInit) => {
+      seen = { url, bearer: new Headers(init.headers).get("authorization")!.slice("Bearer ".length) };
+      return Response.json({ runs: [{ name: "One", tempPassword: "p" }] });
+    }) as typeof fetch);
+    assert.deepEqual(result, { data: { runs: [{ name: "One", tempPassword: "[hidden]" }] } });
+    assert.match(seen!.url, /^http:\/\/127\.0\.0\.1:\d+\/api\/runs\?q=x$/);
+    assert.equal(redeemTicket(seen!.bearer, { method: "GET", url: seen!.url })?.id, actor.id);
+  });
+
+  test("says so when the route refuses, and asks nothing for a path off the list", async () => {
+    const refused = await readApp(asker(), { path: "/api/runs" }, later(), (async () =>
+      Response.json({ error: "forbidden" }, { status: 403 })) as typeof fetch);
+    assert.match((refused as { error: string }).error, /cannot see/);
+    const off = await readApp(asker(), { path: "/api/backups" }, later(), (async () => assert.fail("asked")) as typeof fetch);
+    assert.ok("error" in (off as object));
   });
 });
 

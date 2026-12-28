@@ -107,6 +107,10 @@ You can still *read* users (`GET /api/users`), sign-in domains
 (`GET /api/settings/domains`) and frame domains
 (`GET /api/settings/frame-domains`) with a token.
 
+Val's answers in Slack read these same GET routes as the person asking, so a
+token-taking GET is one Val can read for them; a session-only one is not. See
+[val-assistant.md](val-assistant.md).
+
 To make a new route session-only, call `auth()` directly instead of going
 through `requireCaller`. Then mark it `sessionOnly: true` in the e2e matrix
 (`frontend/test/e2e/roles.test.ts`), give its catalog entry `token: false`, and
