@@ -1,8 +1,9 @@
 /**
  * The lookups Val may run to answer a question: read-only app code, each
- * returning a few capped rows, each checked against what the asker could see
- * in the app. Claude picks them and writes the answer from what they return;
- * it never writes a query. See docs/val-assistant.md.
+ * returning capped rows, each checked against what the asker could see in the
+ * app. `read_page` reaches anything else the app's API shows them. Claude
+ * picks them and writes the answer from what they return; it never writes a
+ * query. See docs/val-assistant.md.
  */
 
 import "server-only";
@@ -13,19 +14,25 @@ import { canSeeCurrentCohort } from "@/lib/roles";
 import { upcomingBootcamps } from "@/lib/scheduler/bootcamps";
 import { classesLabel } from "@/lib/scheduler/timeline";
 import type { ValActor } from "@/lib/val/actor";
+import { describePages } from "@/lib/val/pages";
+import { findPeople } from "@/lib/val/people";
+import { readApp } from "@/lib/val/read";
 import { TOOL_INPUTS, type ToolName } from "@/lib/val/values";
 import type * as z from "zod/v4";
 
 /** The most names `cohort_people` gives. */
 const PEOPLE_SHOWN = 50;
 
-/** The lookups an asker may use: someone with no app account may only ask when the bootcamps are. */
+/** The lookups an asker may use: someone Val cannot place may only ask when the bootcamps are. */
 export function toolsFor(actor: ValActor | null): ToolName[] {
   if (!actor) return ["upcoming_bootcamps"];
   return [
     ...(canSeeCurrentCohort(actor.access) ? (["cohort_counts", "cohort_people"] as const) : []),
     "upcoming_bootcamps",
     "bootcamp_scores",
+    "find_people",
+    "describe_pages",
+    "read_page",
   ];
 }
 
@@ -41,7 +48,7 @@ function cohortFilterOf(input: z.infer<typeof TOOL_INPUTS.cohort_counts>): Curre
 const STAGE_LABEL = { bootcamp: "Bootcamp", intermediate: "Intermediate" } as const;
 
 /** Runs one lookup for `actor`; what it returns is what Claude reads. Never throws for bad input. */
-export async function runTool(name: string, rawInput: unknown, actor: ValActor | null): Promise<unknown> {
+export async function runTool(name: string, rawInput: unknown, actor: ValActor | null, deadline: number): Promise<unknown> {
   if (!(name in TOOL_INPUTS) || !toolsFor(actor).includes(name as ToolName)) {
     return { error: "This lookup is not available to the person asking." };
   }
@@ -87,5 +94,11 @@ export async function runTool(name: string, rawInput: unknown, actor: ValActor |
         moreNotShown: result.more,
       };
     }
+    case "find_people":
+      return findPeople(actor!, parsed.data as z.infer<typeof TOOL_INPUTS.find_people>);
+    case "describe_pages":
+      return describePages((parsed.data as z.infer<typeof TOOL_INPUTS.describe_pages>).paths);
+    case "read_page":
+      return readApp(actor!, parsed.data as z.infer<typeof TOOL_INPUTS.read_page>, deadline);
   }
 }

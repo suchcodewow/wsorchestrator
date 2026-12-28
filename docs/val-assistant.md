@@ -17,8 +17,12 @@ People talk to Val in two places:
   bootcamps?" The list starts with #enablement-team alone, whose members are
   all Training or Assessments administrators, or their managers.
 
-Val answers simple questions about the app's data in Val's voice: "Ooh, good
-one! Seven people in the current cohort manage people." The one thing Val
+- **By part of a name.** "do I have someone named Hunter in my org?" Val names
+  who it found, Hunter Toomajian, and asks if that's who was meant. The answer
+  goes in the thread, so "yes, what's their score?" follows on.
+
+Val answers questions about anything the asker could see in the app, in Val's
+voice: "Ooh, good one! Seven people in the current cohort manage people." The one thing Val
 changes stays the one it changes today: a listed person's track, from a Team
 Notifications thread.
 
@@ -56,18 +60,37 @@ Every message that reaches Val goes through one dispatcher,
      thread is answered, not told "I couldn't tell who".
    - "thanks @Val" is a question too, and gets a short warm answer.
 
-### 2. Lookups are a fixed set of tools, never model-written SQL
+### 2. Lookups are app code, never model-written SQL
 
 Claude (`claude-sonnet-5-5`, which is more reliable than Haiku at picking and
 chaining tools) gets a few read-only tools. Each is app code that returns
-capped rows; Claude writes the answer from what they return. The first set:
+capped rows; Claude writes the answer from what they return:
 
 | Tool | Answers | Built on | Who may use it |
 | --- | --- | --- | --- |
 | `cohort_counts` | How many in the current cohort, by stage, track, RSVP, deferred, manages people | `currentCohortSummary`, plus a manager count | `canSeeCurrentCohort` |
 | `cohort_people` | Who in the cohort, by stage, track, RSVP'd or not, manages people or not (at most 50 names) | `listCurrentCohort` | `canSeeCurrentCohort` |
 | `upcoming_bootcamps` | When the next bootcamps are | `upcomingBootcamps`, as `/val` | everyone |
-| `bootcamp_scores` | Who scored what in the last _n_ released bootcamps (at most 6), by stage, with a whole score or range (at most 50 rows) | `bootcampScores` in `lib/reporting/bootcamp.ts` | anyone with an account, scoped by `BootcampReader` |
+| `bootcamp_scores` | Who scored what in the last _n_ released bootcamps (at most 6), by stage, with a whole score or range (at most 50 rows) | `bootcampScores` in `lib/reporting/bootcamp.ts` | everyone, scoped by `BootcampReader` |
+| `find_people` | Who is in someone's org or team, by any part of a name, title or department (at most 40, with the total) | `lib/val/people.ts` | everyone, for their own org; the whole company needs `canSearchEmployees` |
+| `read_page` | Everything else: one GET of the app's own API | `lib/val/read.ts` | everyone; the route decides |
+| `describe_pages` | What some of those GETs take and return | the API reference | everyone |
+
+**`read_page` reads as the asker.** Val calls the app over loopback with a
+ticket (`lib/val/ticket.ts`) that `sessionOrToken` takes as that person, so
+each route applies its own role checks and row scoping. A ticket is random,
+kept in memory, and good for one GET of one path within 20 seconds.
+Session-only routes never look at it, so they stay closed.
+
+- **What it can reach** is `lib/val/pages.ts`: every GET in the API reference
+  that takes a token and answers with JSON. A new route is readable as soon as
+  its reference entry exists. Left out by hand: `/api/attend/{id}` (attendees'
+  passwords), and `/api/cloud-status` and
+  `/api/contribute/accounts/{tokenId}/scopes` (calls to other services).
+- **The model sees the list** of those the asker's roles could open, one line
+  each, in the cached system prompt.
+- **What comes back** has the text under any credential-like key hidden, and
+  long lists shortened to 40,000 characters, saying so.
 
 Filtering happens in SQL, never on rows already fetched:
 
@@ -87,8 +110,8 @@ Filtering happens in SQL, never on rows already fetched:
 "Manages people" means what it means everywhere else in the app: the last
 HiBob sync has someone active reporting to them.
 
-A question no tool covers gets an honest "I can't look that up yet!". Val
-never guesses. New tools are reviewed changes, each with its own check.
+A question nothing covers gets an honest "I can't look that up". Val never
+guesses, and never changes anything from a question.
 
 ### 3. Val answers only what the asker could see in the app
 
@@ -100,13 +123,16 @@ never guesses. New tools are reviewed changes, each with its own check.
   question, not once per tool.
 - **Scores:** go through the asker's `BootcampReader`, so a manager sees only
   their own org, as on Reporting.
-- **No app account:** they can ask about upcoming bootcamps and nothing else.
+- **No app account yet:** an active employee who could sign in is answered as
+  a new account would be. Anyone else can ask about upcoming bootcamps and
+  nothing else.
 
 ### 4. Only direct messages and listed channels
 
 Val answers in full in a direct message and in a channel on Allow Channel
-Responses, each answer limited to what the asker could see. Everywhere else
-it only refuses (step 3 above). There is no "details by DM" path: the
+Responses, each answer limited to what the asker could see. An answer in a
+channel is read by the whole channel, whoever asked. Everywhere else it only
+refuses (step 3 above). There is no "details by DM" path: the
 channels on the list are ones whose members may see the data anyway. A
 platform administrator edits the list (`val_channels`, by Slack's channel
 name, read fresh on each message; a channel's name is looked up with
@@ -202,15 +228,13 @@ outcome do.
 
 ## Cost
 
-One question is a Sonnet conversation of 2–4 turns with small tool results:
-about one or two US cents. A hundred a week is a few dollars a month.
+One question is a Sonnet conversation of 2–4 turns, up to 10, with the list of
+pages (up to 7,000 tokens) cached between them: a few US cents.
 
 ## Cut from the first version
 
 - An admin page listing what Val was asked.
-- `person_status`, a single person's details.
 - A "not taking questions yet" reply while the toggle is off.
-- Questions about workshops, labs, events or Mimir.
 - Group DMs, and memory across threads.
 
 ## Decided with the user
@@ -219,6 +243,6 @@ about one or two US cents. A hundred a week is a few dollars a month.
    everywhere else (1.5 up to 2.5). Only whole numbers are ever shown.
 2. **Who may ask:** Val answers only in direct messages and the channels on
    Allow Channel Responses, starting with #enablement-team; everyone gets
-   only what they could see in the app.
+   only what they could see in the app, and all of what they could see.
 3. **Names in channels:** no channel outside the list gets an answer, so no
    DM pointer is needed.
